@@ -18,3 +18,8 @@ option(KP_VIEWER "Окно просмотра на OpenGL (GLFW)" OFF)
 if(KP_VIEWER)
   add_subdirectory(viewer)
 endif()
+# Расчёт на видеокарте NVIDIA: ядра собирает clang в PTX, драйвер грузится при запуске (gpu/CMakeLists.txt).
+option(KP_GPU "Расчёт на видеокарте (CUDA, clang)" OFF)
+if(KP_GPU)
+  add_subdirectory(gpu)
+endif()

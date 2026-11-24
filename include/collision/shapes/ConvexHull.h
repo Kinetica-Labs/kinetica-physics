@@ -37,12 +37,10 @@ public:
 
     Vector3 support(Vector3 direction) const override;
     Real boundingRadius() const override { return extent_; }
+    ShapeData data() const override { return {ShapeKind::Hull, radius, 0, 0, boundingRadius(), 0, int(vertices_.size())}; }
     const ConvexHull* hull() const override { return this; }
     std::optional<Flat> flatTowards(const Transform& pose, Vector3 towards) const override;
     Outline outlineOver(const Transform& pose, const Flat& flat) const override;
-    // Грань face как плоский элемент.
-    Flat faceFlat(const Transform& pose, int face) const;
-
     // Единственная грань, которой тело обращено наружу, или −1. Так устроена призма рельефа
     // (CompoundBodyBuilder::ground): её поверхность — сам треугольник, а боковые грани лежат внутри рельефа,
     // вплотную к соседним призмам. Контакт с таким телом идёт только через наружную грань: иначе
@@ -62,5 +60,8 @@ private:
     std::vector<Edge> edges_;
     Real extent_ = 0;
 };
+
+// Грань face многогранника hull в позе pose как плоский элемент.
+Flat faceFlatOf(const ConvexHull& hull, const Transform& pose, int face);
 
 } // namespace kp

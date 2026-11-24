@@ -1,5 +1,6 @@
 #include <math/StepMemory.h>
 #include <collision/PairFinder.h>
+#include <collision/broadphase/ReachBounds.h>
 
 #include <math/WorkerPool.h>
 
@@ -8,19 +9,12 @@
 namespace kp {
 namespace {
 
-// Брусок вокруг тела: точные габариты формы вдоль осей мира, увеличенные на путь, который любая
-// точка тела может пройти за h, и на полосу касания. Если бруски двух тел не пересеклись, тела за
-// это время не сблизятся до касания, и examinePair такую пару отверг бы. fastest — maxPointSpeed тела.
+// Брусок досягаемости тела (reachBoundsOf): если бруски двух тел не пересеклись, examinePair такую пару отверг
+// бы. fastest — maxPointSpeed тела.
 Bounds reachBounds(const Body& body, Real fastest, Vector3 gravity, Real h, Real slack) {
-    // Габарит вдоль оси — опорная точка формы в этом направлении плюс радиус скругления.
-    const auto extent = [&](Vector3 axis) {
-        const Vector3 local = body.pose().localDirection(axis);
-        return local.dot(body.shape->support(local)) + body.shape->radius;
-    };
-    const Real reach = (fastest + gravity.length() * h) * h + kContactDistance + slack;
-    const Vector3 grow{reach, reach, reach};
-    return {body.position - Vector3{extent({-1, 0, 0}), extent({0, -1, 0}), extent({0, 0, -1})} - grow,
-            body.position + Vector3{extent({1, 0, 0}), extent({0, 1, 0}), extent({0, 0, 1})} + grow};
+    const ConvexShape& shape = *body.shape;
+    return reachBoundsOf(body.position, body.pose().orientation, shape.radius, [&](Vector3 d) { return shape.support(d); }, fastest, gravity, h,
+                         kContactDistance, slack);
 }
 
 // Наибольшая скорость точки каждого тела за время h: нынешняя (maxPointSpeed) и прибавка от приложенных
@@ -44,21 +38,22 @@ DynamicTree reachTree(const std::vector<Body>& bodies, const StepArray<Real>& fa
 
 DynamicTree PairFinder::tree(Real h) const { return reachTree(bodies_, speedsOf(bodies_, h), gravity_, h, 0); }
 
-// Кандидаты — пары тел, чьи бруски досягаемости за время h пересеклись; отбирает их дерево брусков.
-// Идут по возрастанию номеров: порядок пар не должен зависеть от формы дерева.
+// Кандидаты — пары тел, чьи бруски досягаемости за время h пересеклись; отбирает их дерево брусков — постоянное
+// (CandidateMemory), если оно есть, иначе построенное заново. Идут по возрастанию номеров: порядок пар не
+// должен зависеть от формы дерева.
 StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Real>& fastest) const {
-    StepArray<Real> path;
     if (remembered) {
-        path.resize(bodies_.size());
+        StepArray<Real> path(bodies_.size());
         const Real gravitySpeed = gravity_.length() * h;
         for (size_t i = 0; i < path.size(); ++i) path[i] = (fastest[i] + gravitySpeed) * h + kContactDistance;
-        if (const auto* kept = remembered->valid(bodies_, path)) return {kept->begin(), kept->end()};
+        const auto fat = [&](int i, Real slack) { return reachBounds(bodies_[size_t(i)], fastest[size_t(i)], gravity_, h, slack); };
+        const std::vector<CandidateMemory::Pair>& kept = remembered->update(bodies_, path, fat);
+        return {kept.begin(), kept.end()};
     }
-    const DynamicTree tree = reachTree(bodies_, fastest, gravity_, h, remembered ? CandidateMemory::kSlack : Real(0));
+    const DynamicTree tree = reachTree(bodies_, fastest, gravity_, h, 0);
     StepArray<std::pair<int, int>> candidates;
     tree.queryPairs([&](int a, int b) { candidates.emplace_back(std::min(a, b), std::max(a, b)); });
     std::sort(candidates.begin(), candidates.end());
-    if (remembered) remembered->replace(bodies_, path, candidates);
     return candidates;
 }
 

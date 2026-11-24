@@ -25,7 +25,12 @@ struct Quaternion {
     // (cos |θ|/2, θ · sin(|θ|/2) / |θ|). При малом угле множитель при θ — это 0/0; там он берётся из
     // ряда sin(a/2) / a = 1/2 − a²/48 + …, следующий член которого меньше точности числа.
     // Тело, которое вращается с постоянной угловой скоростью ω, за время t поворачивается ровно на ω t.
-    static Quaternion fromRotationVector(Vector3 theta);
+    static Quaternion fromRotationVector(Vector3 theta) {
+        const Real angle = theta.length();
+        const SinCos half = sinCos(angle / 2);
+        const Real scale = angle < Real(1e-4) ? Real(0.5) - angle * angle / 48 : half.sin / angle;
+        return {half.cos, scale * theta.x, scale * theta.y, scale * theta.z};
+    }
     // Поворот, который переводит оси x, y, z в данную правую тройку единичных взаимно перпендикулярных
     // векторов. Из четырёх формул берётся та, где делитель наибольший (Shepperd, «Quaternion from rotation
     // matrix», J. Guidance and Control 1, 1978); знак кватерниона при этом не выбирается: q и −q — один поворот.

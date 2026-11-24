@@ -14,14 +14,6 @@ inline void integrateVelocity(Body& body, Vector3 force, Vector3 torque, Real dt
     body.angularMomentum += dt * torque;
 }
 
-// Тело без массы идёт с заданными скоростями (Body::drivenVelocity, drivenSpin): x += v dt, поворот —
-// точная экспонента ω dt. Неподвижное не трогается вовсе: его поза обязана остаться прежней бит в бит.
-inline void carryDriven(Body& body, Real dt) {
-    if (!isDriven(body)) return;
-    body.position += dt * body.drivenVelocity;
-    if (body.drivenSpin.x != 0 || body.drivenSpin.y != 0 || body.drivenSpin.z != 0) body.orientation = (Quaternion::fromRotationVector(dt * body.drivenSpin) * body.orientation).unit();
-}
-
 // Наибольший поворот несимметричного тела за одну часть шага, рад.
 constexpr Real kMaxTurn = Real(0.25);
 

@@ -11,6 +11,7 @@
 // --blast ставит взрыв в точку, на которую смотрит камера, и пускает его на заданном кадре: проверка
 // источников импульсов без мыши. E — пуск всех источников импульсов с панели.
 
+#include "GdiPresent.h"
 #include "GlRenderer.h"
 #include "HullEventsScene.h"
 #include "Panel.h"
@@ -160,7 +161,7 @@ void stopPanel() {
 int main(int argc, char** argv) {
     size_t firstScene = 0;
     int frameLimit = 0, blastFrame = -1;
-    bool exact = false, measured = false;
+    bool exact = false, measured = false, throughGdi = false;
     std::string screenshot, record;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string key = argv[i];
@@ -177,6 +178,7 @@ int main(int argc, char** argv) {
         if (key == "--screenshot") screenshot = argv[i + 1];
         if (key == "--record") record = argv[i + 1];
         if (key == "--blast") blastFrame = std::atoi(argv[i + 1]);
+        if (key == "--present") throughGdi = std::string(argv[i + 1]) == "gdi"; // кадр в окно через GDI (GdiPresent.h)
         if (key == "--measured") measured = std::atoi(argv[i + 1]) != 0; // настройки прибора с замерами: кнопка «Считать как прибор»
     }
 
@@ -207,7 +209,10 @@ int main(int argc, char** argv) {
         pointer(window, width, height);
         if (scenes()[viewer.scene].vehicle) viewer.drive = driveInput(window);
         const bool recording = frameLimit > 0 || !record.empty();
-        const int steps = clock.steps(glfwGetTime(), viewer.paused, viewer.stepOnce, recording);
+        // Физика медленнее реального времени — после каждого её кадра рисуем: иначе часы догоняют по четыре кадра
+        // за отрисовку, и окно на тысячах тел выглядит зависшим (дождь из 2000 кубов — около 5 кадров в секунду).
+        const int behind = clock.steps(glfwGetTime(), viewer.paused, viewer.stepOnce, recording);
+        const int steps = viewer.lastStep > 1000 * double(Viewer::kFrame) ? std::min(behind, 1) : behind;
         for (int i = 0; i < steps; ++i) {
             if (hull_events::replaying(viewer.scene)) hull_events::step(viewer, viewer.stepOnce);
             else {
@@ -238,7 +243,7 @@ int main(int argc, char** argv) {
                         viewer.frame, viewer.slowestStep, viewer.mostSegments);
             break;
         }
-        glfwSwapBuffers(window);
+        if (!throughGdi || !presentThroughGdi(window, pixelsWide, pixelsHigh)) glfwSwapBuffers(window);
     }
     stopPanel();
     glfwDestroyWindow(window);

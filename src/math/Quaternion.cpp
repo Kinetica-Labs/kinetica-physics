@@ -2,13 +2,6 @@
 
 namespace kp {
 
-Quaternion Quaternion::fromRotationVector(Vector3 theta) {
-    const Real angle = theta.length();
-    const SinCos half = sinCos(angle / 2);
-    const Real scale = angle < Real(1e-4) ? Real(0.5) - angle * angle / 48 : half.sin / angle;
-    return {half.cos, scale * theta.x, scale * theta.y, scale * theta.z};
-}
-
 // Элементы матрицы поворота — столбцы x, y, z. След 1 + 2 cos θ; при следе меньше нуля делитель берётся от
 // наибольшего диагонального элемента.
 Quaternion Quaternion::fromAxes(Vector3 x, Vector3 y, Vector3 z) {

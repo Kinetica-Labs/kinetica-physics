@@ -1,0 +1,60 @@
+#pragma once
+// Видеокарта с загруженным модулем ядер: контекст, запуск ядра, массивы в памяти карты.
+
+#include "CudaDriver.h"
+
+#include <string>
+#include <type_traits>
+#include <vector>
+
+namespace kp::gpu {
+
+class Device {
+public:
+    // Первая карта машины и модуль из текста PTX; ошибка компиляции PTX драйвером — в исключении.
+    explicit Device(const char* ptx);
+    ~Device();
+    Device(const Device&) = delete;
+    Device& operator=(const Device&) = delete;
+
+    std::string name() const;
+    int multiprocessors() const;
+    Function function(const char* name) const;
+    // Ядро на count нитей группами по threads; arguments — адреса аргументов, как ждёт cuLaunchKernel.
+    void launch(Function kernel, int count, void** arguments, int threads = 128) const;
+    void synchronize() const;
+    const CudaDriver& driver() const { return cuda_; }
+
+private:
+    const CudaDriver& cuda_;
+    DeviceHandle device_ = 0;
+    Context context_ = nullptr;
+    Module module_ = nullptr;
+};
+
+// Массив простых данных в памяти карты. Копирование — байт в байт, поэтому раскладка T на CPU и на карте
+// обязана совпадать (проверка — ядро layout в gpu/kernels/Motion.cu).
+template <class T> class DeviceArray {
+    static_assert(std::is_trivially_copyable_v<T>, "на карту копируются только простые данные");
+
+public:
+    DeviceArray(const Device& device, size_t count) : cuda_(device.driver()), count_(count) {
+        cuda_.check(cuda_.memAlloc(&address_, bytes()), "cuMemAlloc");
+    }
+    ~DeviceArray() { cuda_.memFree(address_); }
+    DeviceArray(const DeviceArray&) = delete;
+    DeviceArray& operator=(const DeviceArray&) = delete;
+
+    void upload(const std::vector<T>& from) { cuda_.check(cuda_.memcpyHtoD(address_, from.data(), bytes()), "cuMemcpyHtoD"); }
+    void download(std::vector<T>& to) const { to.resize(count_), cuda_.check(cuda_.memcpyDtoH(to.data(), address_, bytes()), "cuMemcpyDtoH"); }
+    // Аргумент ядра: адрес поля, в котором лежит адрес массива.
+    void* argument() { return &address_; }
+    size_t bytes() const { return count_ * sizeof(T); }
+
+private:
+    const CudaDriver& cuda_;
+    Address address_ = 0;
+    size_t count_;
+};
+
+} // namespace kp::gpu

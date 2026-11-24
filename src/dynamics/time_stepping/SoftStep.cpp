@@ -1,6 +1,7 @@
 #include <math/StepMemory.h>
 #include <dynamics/time_stepping/SoftStep.h>
 #include "EquilibriumStep.h"
+#include "StepForces.h"
 #include "StepKinematics.h"
 
 #include <dynamics/time_stepping/IslandNormals.h>
@@ -91,10 +92,7 @@ template <class Job> void eachOf(size_t count, const Job& job) {
 // по которым контакт знает нынешний зазор. Позы и скорости перед последним сдвигом запоминаются:
 // к ним шаг возвращается, если сдвиг приходится повторить (MissedContacts).
 struct Moving {
-    struct Pose {
-        Vector3 position, angularMomentum;
-        Quaternion orientation;
-    };
+    using Pose = step_motion::Pose;
     std::vector<Body>& bodies;
     StepArray<SolverBody>& states;
     StepArray<Pose> origin, before;
@@ -121,22 +119,10 @@ struct Moving {
         for (size_t i = 0; i < bodies.size(); ++i) now[i] = {bodies[i].position, bodies[i].angularMomentum, bodies[i].orientation};
         return now;
     }
-    // Тела сдвигаются с найденными скоростями. Момент импульса при повороте сохраняется, а угловая
-    // скорость пересчитывается по новой ориентации: это и есть гироскопический член.
+    // Тела сдвигаются с найденными скоростями (step_motion::advanceBody — та же функция, что на видеокарте).
     void advance(Real h) {
         before = poses(), statesBefore = states;
-        eachOf(bodies.size(), [&](size_t i) {
-            SolverBody& s = states[i];
-            Body& body = bodies[i];
-            if (s.inverseMass == 0) { // тело без массы: движимое идёт как задано, неподвижное стоит
-                if (isDriven(body)) carryDriven(body, h), s.moved = body.position - origin[i].position, s.turned = body.orientation * origin[i].orientation.conjugate();
-                return;
-            }
-            step_motion::advancePose(body, s, h);
-            s.moved = body.position - origin[i].position, s.turned = body.orientation * origin[i].orientation.conjugate();
-            s.w = body.angularVelocity();
-            s.inverseInertia = inverseInertiaInWorld(body);
-        });
+        eachOf(bodies.size(), [&](size_t i) { step_motion::advanceBody(bodies[i], states[i], origin[i], h); });
     }
     // Скорости решателя — в импульсы тел: по ним считают досягаемость PairReach и PairFinder.
     void sync() {

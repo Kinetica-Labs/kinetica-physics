@@ -16,13 +16,29 @@
 
 namespace kp {
 
+#ifdef KP_REAL
+using Real = KP_REAL; // только ядра видеокарты во float (gpu/CMakeLists.txt); движок на CPU — double (H54)
+#else
 using Real = double;
+#endif
 
 constexpr Real kEpsilon = std::numeric_limits<Real>::epsilon();
 constexpr Real kPi = Real(3.14159265358979323846264338327950288);
 
-inline Real sqrt(Real x) { return std::sqrt(x); }
-inline Real abs(Real x) { return std::fabs(x); }
+// Встроенные функции компилятора, а не std::: корень по IEEE 754 округляется правильно везде, а
+// встроенную функцию компилятор умеет и для видеокарты (команда sqrt.rn.f64), библиотечную — нет.
+// Шаблоном: ветка для другой точности не проверяется и не предупреждает.
+template <class T> inline T rootOf(T x) {
+    if constexpr (sizeof(T) == sizeof(float)) return __builtin_sqrtf(x);
+    else return __builtin_sqrt(x);
+}
+template <class T> inline T magnitudeOf(T x) {
+    if constexpr (sizeof(T) == sizeof(float)) return __builtin_fabsf(x);
+    else return __builtin_fabs(x);
+}
+inline Real sqrt(Real x) { return rootOf(x); }
+inline Real abs(Real x) { return magnitudeOf(x); }
+inline bool isFinite(Real x) { return __builtin_isfinite(x); }
 
 // Синус и косинус без библиотеки: только сложение, умножение и сравнение.
 //

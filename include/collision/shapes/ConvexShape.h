@@ -6,6 +6,7 @@
 // Расстояние между формами равно расстоянию между ядрами минус оба радиуса, поэтому
 // скруглённым формам не нужен отдельный алгоритм — хватает расстояния между ядрами.
 
+#include <collision/shapes/Support.h>
 #include <math/Transform.h>
 
 #include <optional>
@@ -27,14 +28,11 @@ public:
     // Наибольшее расстояние от начала осей формы до её поверхности: радиус охватывающего шара.
     virtual Real boundingRadius() const = 0;
 
-    // Ядро состоит только из начала осей. Нулевые экстремумы вдоль трёх осей
-    // отличают точку от короткого отрезка даже при округлении boundingRadius() до radius.
-    bool hasPointCore() const {
-        if (boundingRadius() != radius) return false;
-        return support({1, 0, 0}).x == 0 && support({-1, 0, 0}).x == 0 &&
-               support({0, 1, 0}).y == 0 && support({0, -1, 0}).y == 0 &&
-               support({0, 0, 1}).z == 0 && support({0, 0, -1}).z == 0;
-    }
+    // Форма простыми данными (Support.h): по ним считают GJK и видеокарта; вершины многогранника — coreVertices().
+    virtual ShapeData data() const = 0;
+    const Vector3* coreVertices() const; // у формы без вершин — nullptr
+    // Ядро состоит только из начала осей (kp::hasPointCore).
+    bool hasPointCore() const;
 
     // Чем форма упирается в касательную плоскость (collision/narrowphase): по этим элементам
     // строятся точки контакта. pose — поза формы в мире, направления — в мире.

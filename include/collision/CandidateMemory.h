@@ -1,17 +1,26 @@
 #pragma once
-// Память кандидатов в пары: пока ни одно тело не вышло из бруска, с которым кандидаты искались в прошлый
-// раз, дерево брусков не строится и не опрашивается заново — берётся прежний список (в Box3D и
-// ReactPhysics3D для того же дерево держится постоянным, а бруски в нём шире нужного).
+// Память кандидатов в пары — постоянное дерево брусков (b3BroadPhase в Box3D, «постепенный» SAP в Bullet 3):
+// брусок тела в дереве шире нужного на свой запас, и пока тело из него не вышло, ни его лист, ни его пары не
+// трогаются. Тело, вышедшее из бруска, вынимается из дерева и вставляется с новым бруском, а его пары ищутся
+// заново запросом к дереву; пары остальных тел остаются прежними. Раньше выход одного тела перестраивал
+// дерево и все пары целиком — на обрушении 1 000 кубов почти при каждом поиске (H119).
 //
-// Брусок тела при постройке шире нужного на kSlack. С тех пор любая точка тела сместилась не больше чем на
-// drift = |Δp| + 2 sin(θ/2) R, где R — охватывающий радиус от центра масс, а путь досягаемости стал reach
-// вместо reach₀. Пока drift + reach − reach₀ <= kSlack у каждого тела, нынешний брусок каждого лежит внутри
-// прежнего, и прежние кандидаты содержат всех нынешних. Лишнего кандидата отвергает проверка пары
-// (examinePair), поэтому список пар от этой памяти не зависит.
+// Вышло ли тело: с постройки его бруска любая точка тела сместилась не больше чем на drift = |Δp| + 2 sin(θ/2) R
+// (R — охватывающий радиус от центра масс), а путь досягаемости стал reach вместо reach₀. Пока
+// drift + reach − reach₀ <= slack, нынешний брусок лежит внутри прежнего. Кандидаты — пары пересекшихся
+// прежних брусков — поэтому содержат всех нынешних; лишнего кандидата отвергает проверка пары (examinePair),
+// и список пар от этой памяти не зависит.
+//
+// Запас медленного тела — kSlack; быстрого — kGrowth путей досягаемости, чтобы брусок пережил несколько
+// обновлений, а не одно. Брусок, запас которого больше kShrink нужных нынешней скорости, тоже строится заново:
+// иначе тело, остановившееся в бруске после падения, навсегда держало бы лишних кандидатов (стопка из десяти
+// кубов теряла быстрый путь carryAll и стала на 31 % медленнее, H119).
 
 #include <body/Body.h>
+#include <collision/broadphase/DynamicTree.h>
 #include <math/StepMemory.h>
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -19,22 +28,34 @@ namespace kp {
 
 class CandidateMemory {
 public:
-    static constexpr Real kSlack = Real(1e-3); // м: на столько брусок тела при постройке шире нужного
+    static constexpr Real kSlack = Real(1e-3); // м: наименьший запас бруска
+    static constexpr Real kGrowth = Real(2);   // запас быстрого тела в путях досягаемости
+    static constexpr Real kShrink = Real(2);   // во сколько раз запас может быть больше нужного
     using Pair = std::pair<int, int>;
-    // Прежние кандидаты, если они годятся телам в нынешних позах с путями досягаемости reach; иначе nullptr.
-    const std::vector<Pair>* valid(const std::vector<Body>& bodies, const StepArray<Real>& reach) const;
-    // Новые кандидаты: они найдены по брускам тел в нынешних позах, расширенным на reach + kSlack.
-    void replace(const std::vector<Body>& bodies, const StepArray<Real>& reach, const StepArray<Pair>& candidates);
+    // Брусок тела с номером body в нынешней позе, шире пути досягаемости на slack.
+    using FatBounds = std::function<Bounds(int body, Real slack)>;
+    // Кандидаты, упорядоченные по номерам, для тел в нынешних позах с путями досягаемости reach.
+    const std::vector<Pair>& update(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat);
 
 private:
     struct Origin {
         Vector3 position;
         Quaternion orientation;
-        const ConvexShape* shape; // у тела с другой формой брусок другой
-        Real reach;
+        const ConvexShape* shape = nullptr; // у тела с другой формой брусок другой
+        Real reach = 0, slack = 0;
+        Bounds box;
+        int leaf = -1;
     };
-    std::vector<Origin> origin_; // между шагами не освобождается
-    std::vector<Pair> candidates_;
+    static Real slackFor(Real reach) { return reach * kGrowth > kSlack ? reach * kGrowth : kSlack; }
+    bool inside(const Body& body, const Origin& was, Real reach) const;
+    void place(int body, const Body& state, Real reach, const FatBounds& fat);
+    void rebuild(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat);
+    void repair(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat, const StepArray<int>& moved);
+
+    DynamicTree tree_;
+    std::vector<Origin> origin_; // всё ниже живёт между шагами
+    std::vector<Pair> candidates_, kept_;
+    std::vector<char> moved_;
 };
 
 } // namespace kp

@@ -9,35 +9,15 @@
 // площадь бруска пропорциональна вероятности, что случайный запрос в него попадёт, и дерево с
 // меньшей суммой площадей в среднем отвечает быстрее. После вставки путь к корню выравнивается
 // поворотами, как в АВЛ-дереве: высоты потомков любого узла различаются не больше чем на единицу,
-// поэтому высота дерева не превышает примерно 1,44 log₂ n.
+// поэтому высота дерева не превышает примерно 1,44 log₂ n. Лист можно вынуть (remove): его место у родителя
+// занимает сосед, путь к корню выравнивается так же; освобождённые узлы идут под следующие вставки.
 // Catto, «Dynamic Bounding Volume Hierarchies», Game Developers Conference, 2019.
 
-#include <math/Vector3.h>
+#include <collision/broadphase/Bounds.h>
 
 #include <vector>
 
 namespace kp {
-
-// Брусок со сторонами вдоль осей мира.
-struct Bounds {
-    Vector3 lower, upper;
-};
-
-inline Bounds enclosing(const Bounds& a, const Bounds& b) {
-    return {{a.lower.x < b.lower.x ? a.lower.x : b.lower.x, a.lower.y < b.lower.y ? a.lower.y : b.lower.y, a.lower.z < b.lower.z ? a.lower.z : b.lower.z},
-            {a.upper.x > b.upper.x ? a.upper.x : b.upper.x, a.upper.y > b.upper.y ? a.upper.y : b.upper.y, a.upper.z > b.upper.z ? a.upper.z : b.upper.z}};
-}
-
-// Касание гранями считается пересечением.
-inline bool overlapping(const Bounds& a, const Bounds& b) {
-    return a.lower.x <= b.upper.x && b.lower.x <= a.upper.x && a.lower.y <= b.upper.y && b.lower.y <= a.upper.y && a.lower.z <= b.upper.z &&
-           b.lower.z <= a.upper.z;
-}
-
-inline Real surfaceArea(const Bounds& b) {
-    const Vector3 d = b.upper - b.lower;
-    return 2 * (d.x * d.y + d.y * d.z + d.z * d.x);
-}
 
 class DynamicTree {
 public:
@@ -51,7 +31,9 @@ public:
 
     // Место под items листьев сразу: дерево из n листьев — это 2n − 1 узел.
     void reserve(int items) { nodes_.reserve(size_t(2 * items)); }
-    void insert(const Bounds& bounds, int item);
+    // Возвращает номер листа — по нему лист вынимается.
+    int insert(const Bounds& bounds, int item);
+    void remove(int leaf);
 
     // Вызывает visit(item) для каждого листа, брусок которого пересекается с bounds.
     template <class Visit> void query(const Bounds& bounds, Visit&& visit) const {
@@ -74,6 +56,7 @@ public:
 
     int height() const { return root_ < 0 ? 0 : nodes_[size_t(root_)].height; }
     int root() const { return root_; }
+    // Все узлы, и освобождённые: у тех высота −1, и они выглядят как лист без бруска.
     const std::vector<Node>& nodes() const { return nodes_; }
 
 private:
@@ -94,12 +77,15 @@ private:
 
     static constexpr int kMaxHeight = 96; // с запасом: выровненному дереву из 2³² листьев хватает 47
 
+    int allocate(const Node& node);
+    void release(int node);
     void refit(int node);
     int balanced(int node);
     int raised(int node, int tall, int other);
     void replaceChild(int parent, int from, int to);
 
     std::vector<Node> nodes_;
+    std::vector<int> free_; // освобождённые узлы
     int root_ = -1;
 };
 

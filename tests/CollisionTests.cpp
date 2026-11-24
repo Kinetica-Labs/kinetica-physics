@@ -142,9 +142,78 @@ static void treeEmitsEachOverlapOnce() {
     }
 }
 
+// Случайные числа с постоянным зерном (splitmix64): одни и те же на любой машине.
+static Real unitRandom(std::uint64_t& state) {
+    std::uint64_t z = (state += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull, z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return Real((z ^ (z >> 31)) >> 11) / Real(1ull << 53);
+}
+
+// Пары пересекшихся брусков полным перебором, i < j.
+static std::vector<std::pair<int, int>> overlapsOf(const std::vector<Bounds>& boxes) {
+    std::vector<std::pair<int, int>> pairs;
+    for (int i = 0; i < int(boxes.size()); ++i)
+        for (int j = i + 1; j < int(boxes.size()); ++j)
+            if (overlapping(boxes[size_t(i)], boxes[size_t(j)])) pairs.emplace_back(i, j);
+    return pairs;
+}
+
+// Листья вынимаются и вставляются заново со сдвинутыми брусками: дерево обязано давать ровно пары полного
+// перебора и оставаться выровненным (высота не больше 1,44 log₂ n + 2).
+static void treeRemovesAndReinsertsLeaves() {
+    std::uint64_t seed = 7;
+    const auto box = [&](Real span) {
+        const Vector3 at{span * unitRandom(seed), span * unitRandom(seed), span * unitRandom(seed)};
+        return Bounds{at, at + Vector3{1, 1, 1}};
+    };
+    std::vector<Bounds> boxes;
+    std::vector<int> leaf;
+    DynamicTree tree;
+    for (int i = 0; i < 300; ++i) boxes.push_back(box(20)), leaf.push_back(tree.insert(boxes.back(), i));
+    for (int round = 0; round < 20; ++round) {
+        for (int i = round % 3; i < int(boxes.size()); i += 3 + round % 4)
+            tree.remove(leaf[size_t(i)]), boxes[size_t(i)] = box(20), leaf[size_t(i)] = tree.insert(boxes[size_t(i)], i);
+        std::vector<std::pair<int, int>> actual;
+        tree.queryPairs([&](int a, int b) { actual.emplace_back(std::min(a, b), std::max(a, b)); });
+        std::sort(actual.begin(), actual.end());
+        const auto expected = overlapsOf(boxes);
+        CHECK(actual == expected, "круг %d: дерево дало %zu пар, перебор %zu", round, actual.size(), expected.size());
+        CHECK(tree.height() <= 1.44 * std::log2(300.0) + 2, "круг %d: высота дерева %d", round, tree.height());
+    }
+}
+
+// Память кандидатов при случайных сдвигах тел: в кандидатах каждая пара, чьи нынешние бруски пересеклись, и
+// список упорядочен без повторов. Брусок тела — куб вокруг охватывающего шара плюс путь и запас.
+static void candidateMemoryKeepsEveryOverlap() {
+    std::uint64_t seed = 11;
+    std::vector<Body> bodies;
+    for (int i = 0; i < 200; ++i) bodies.push_back(Body::box({0.5, 0.5, 0.5}, 1, {12 * unitRandom(seed), 12 * unitRandom(seed), 12 * unitRandom(seed)}));
+    StepArray<Real> reach(bodies.size(), Real(0.01));
+    const auto boundsOf = [&](int i, Real slack) {
+        const Real r = bodies[size_t(i)].boundingRadius() + reach[size_t(i)] + slack;
+        return Bounds{bodies[size_t(i)].position - Vector3{r, r, r}, bodies[size_t(i)].position + Vector3{r, r, r}};
+    };
+    CandidateMemory memory;
+    for (int round = 0; round < 30; ++round) {
+        for (size_t i = round % 5; i < bodies.size(); i += 2 + size_t(round % 3)) {
+            bodies[i].position += Real(round % 2 ? 0.002 : 0.3) * Vector3{unitRandom(seed) - Real(0.5), unitRandom(seed) - Real(0.5), unitRandom(seed) - Real(0.5)};
+            reach[i] = Real(0.01) + Real(0.05) * unitRandom(seed);
+        }
+        const std::vector<CandidateMemory::Pair>& candidates = memory.update(bodies, reach, boundsOf);
+        std::vector<Bounds> tight;
+        for (int i = 0; i < int(bodies.size()); ++i) tight.push_back(boundsOf(i, 0));
+        int missing = 0;
+        for (const auto& pair : overlapsOf(tight)) missing += !std::binary_search(candidates.begin(), candidates.end(), pair);
+        CHECK(missing == 0, "круг %d: в кандидатах нет %d пересекшихся пар", round, missing);
+        CHECK(std::adjacent_find(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return !(a < b); }) == candidates.end(), "круг %d: кандидаты не упорядочены или повторяются", round);
+    }
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
     treeEmitsEachOverlapOnce();
     treeStaysBalanced();
+    treeRemovesAndReinsertsLeaves();
+    candidateMemoryKeepsEveryOverlap();
 }

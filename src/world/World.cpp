@@ -7,8 +7,8 @@
 
 namespace kp {
 
-// Тихий кадр: наибольший путь точки любого тела за dt при нынешних скоростях не больше допуска
-// soft.contactDrift, с которым площадка пары и так идёт за телами (ManifoldMemory).
+// Тихий кадр: наибольший путь точки любого тела за dt при нынешних скоростях не больше soft.contactDrift —
+// с таким сдвигом площадка пары и так идёт за телами (ManifoldMemory: допуск recycleDistance не меньше).
 bool World::quiet(Real dt) const {
     for (const Body& body : bodies_)
         if ((!body.isStatic() || isDriven(body)) && (body.linearVelocity().length() + body.angularVelocity().length() * body.boundingRadius()) * dt > soft.contactDrift) return false;
@@ -24,7 +24,7 @@ void World::step(Real dt) {
     if (realtime) {
         SoftStep part = soft;
         part.observer = watch;
-        manifolds_.tolerance = soft.contactDrift;
+        manifolds_.tolerance = soft.recycleDistance;
         // В тихом кадре контакты ищутся один раз: четыре поиска нужны при ударах, а в покое не меняют ни
         // осадку, ни перекрытие и стоят трети кадра (замер H69).
         const int updates = (soft.contactUpdates == 1 || quiet(dt)) ? 1 : soft.contactUpdates;

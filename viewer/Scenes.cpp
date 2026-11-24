@@ -36,6 +36,18 @@ World stressCubes(bool rain) {
     return world;
 }
 
+// Решётка 10 × 10 × 20 кубов падает на пол: 2 000 тел, куча растёт слоями (смотреть, как идёт шаг на тысячах тел).
+World cubeRain2000() {
+    World world;
+    world.soft.coupledFriction = world.soft.reuseEquilibrium = true;
+    world.addBody(Body::box({20,.25,20}, 0, {0,-.25,0}));
+    const Real a = Real(stress::halfSide), pitch = Real(0.375);
+    for (int layer = 0; layer < 20; ++layer)
+        for (int z = 0; z < 10; ++z)
+            for (int x = 0; x < 10; ++x) world.addBody(Body::box({a,a,a}, 64, {pitch * Real(2 * x - 9) / 2, Real(1.125) + pitch * Real(layer), pitch * Real(2 * z - 9) / 2}));
+    return world;
+}
+
 World withFloor() {
     World world;
     world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
@@ -244,6 +256,8 @@ const std::vector<Scene>& scenes() {
                       nullptr, nullptr, nullptr, "контакт и равновесие", "pyramid1000", 8, nullptr, true});
       list.push_back({"падение решётки из 1000 кубов", [] { return stressCubes(true); }, {0,2,0}, 11,
                       nullptr, nullptr, nullptr, "контакт и равновесие", "rain1000", 8, nullptr, true});
+      list.push_back({"дождь из 2000 кубов", cubeRain2000, {0,2,0}, 14,
+                      nullptr, nullptr, nullptr, "контакт и равновесие", "rain2000", 8, nullptr, true});
       list.push_back({"весы — равные грузы", [] { return support_scene::beam(1,1); }, {0,.13,0}, 2.6,
                       nullptr, nullptr, nullptr, "контакт и равновесие", "beam-equal", 8, nullptr, true});
       list.push_back({"весы — справа двойной груз", [] { return support_scene::beam(1,2); }, {0,.13,0}, 2.6,

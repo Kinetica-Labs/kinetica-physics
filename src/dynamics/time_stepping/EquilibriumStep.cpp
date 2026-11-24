@@ -1,4 +1,5 @@
 #include "EquilibriumStep.h"
+#include "StepForces.h"
 #include "StepKinematics.h"
 
 #include <algorithm>

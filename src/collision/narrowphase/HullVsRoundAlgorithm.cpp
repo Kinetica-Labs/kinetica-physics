@@ -45,7 +45,7 @@ ContactManifold HullVsRoundAlgorithm::against(const ConvexHull& hull, const Tran
         const Real height = normal.dot(point - hullPose.point(hull.vertices()[size_t(hull.faces()[size_t(f)].loop[0])]));
         if (height > best) best = height, face = f, deepest = point;
     }
-    ContactPatch patch{hull.faceFlat(hullPose, face), {}, {}, 0};
+    ContactPatch patch{faceFlatOf(hull, hullPose, face), {}, {}, 0};
     patch.outline = round.outlineOver(roundPose, patch.flat);
     patch.points = ContactPatch::pointsOf(patch.flat, patch.outline);
     ContactManifold manifold = patch.manifold(false, margin, touching);

@@ -2,13 +2,19 @@
 
 namespace kp {
 
-void DynamicTree::insert(const Bounds& bounds, int item) {
-    const int leaf = int(nodes_.size());
-    nodes_.push_back({bounds, -1, -1, -1, item, 0});
-    if (root_ < 0) {
-        root_ = leaf;
-        return;
-    }
+int DynamicTree::allocate(const Node& node) {
+    if (free_.empty()) return nodes_.push_back(node), int(nodes_.size()) - 1;
+    const int index = free_.back();
+    free_.pop_back();
+    nodes_[size_t(index)] = node;
+    return index;
+}
+
+void DynamicTree::release(int node) { nodes_[size_t(node)] = {{}, -1, -1, -1, -1, -1}, free_.push_back(node); }
+
+int DynamicTree::insert(const Bounds& bounds, int item) {
+    const int leaf = allocate({bounds, -1, -1, -1, item, 0});
+    if (root_ < 0) return root_ = leaf;
     // Сосед для нового листа. В узле два выбора: стать соседом самого узла — тогда появится новый
     // родитель с объединённым бруском — или спуститься в одного из потомков, и тогда все узлы на
     // пути вырастут. Берётся то, что прибавляет меньше площади.
@@ -27,12 +33,29 @@ void DynamicTree::insert(const Bounds& bounds, int item) {
         sibling = left < right ? node.left : node.right;
     }
 
-    const int grandparent = nodes_[size_t(sibling)].parent, parent = int(nodes_.size());
-    nodes_.push_back({enclosing(bounds, nodes_[size_t(sibling)].bounds), grandparent, sibling, leaf, -1, nodes_[size_t(sibling)].height + 1});
+    const int grandparent = nodes_[size_t(sibling)].parent;
+    const int parent = allocate({enclosing(bounds, nodes_[size_t(sibling)].bounds), grandparent, sibling, leaf, -1, nodes_[size_t(sibling)].height + 1});
     nodes_[size_t(sibling)].parent = nodes_[size_t(leaf)].parent = parent;
     replaceChild(grandparent, sibling, parent);
 
     for (int node = parent; node >= 0; node = nodes_[size_t(node)].parent) {
+        refit(node);
+        node = balanced(node);
+    }
+    return leaf;
+}
+
+// Лист уходит вместе с родителем: место родителя занимает сосед листа, путь к корню выравнивается заново.
+void DynamicTree::remove(int leaf) {
+    const int parent = nodes_[size_t(leaf)].parent;
+    release(leaf);
+    if (parent < 0) return void(root_ = -1);
+    const int sibling = nodes_[size_t(parent)].left == leaf ? nodes_[size_t(parent)].right : nodes_[size_t(parent)].left;
+    const int grandparent = nodes_[size_t(parent)].parent;
+    replaceChild(grandparent, parent, sibling);
+    nodes_[size_t(sibling)].parent = grandparent;
+    release(parent);
+    for (int node = grandparent; node >= 0; node = nodes_[size_t(node)].parent) {
         refit(node);
         node = balanced(node);
     }

@@ -1,4 +1,5 @@
 #include <collision/shapes/ConvexHull.h>
+#include <collision/shapes/Support.h>
 
 #include <collision/shapes/Flat.h>
 #include <collision/shapes/Outline.h>
@@ -46,20 +47,12 @@ ConvexHull ConvexHull::box(Vector3 h) {
 
 // Перебор вершин. При равенстве остаётся вершина с меньшим номером — выбор не зависит ни от чего,
 // кроме самих чисел.
-Vector3 ConvexHull::support(Vector3 direction) const {
-    size_t best = 0;
-    Real bestProjection = vertices_[0].dot(direction);
-    for (size_t i = 1; i < vertices_.size(); ++i) {
-        const Real projection = vertices_[i].dot(direction);
-        if (projection > bestProjection) best = i, bestProjection = projection;
-    }
-    return vertices_[best];
-}
+Vector3 ConvexHull::support(Vector3 direction) const { return hullSupport(vertices_.data(), int(vertices_.size()), direction); }
 
-Flat ConvexHull::faceFlat(const Transform& pose, int face) const {
+Flat faceFlatOf(const ConvexHull& hull, const Transform& pose, int face) {
     Flat flat;
-    flat.normal = pose.direction(faces_[size_t(face)].normal);
-    for (int vertex : faces_[size_t(face)].loop) flat.corners.push_back(pose.point(vertices_[size_t(vertex)]));
+    flat.normal = pose.direction(hull.faces()[size_t(face)].normal);
+    for (int vertex : hull.faces()[size_t(face)].loop) flat.corners.push_back(pose.point(hull.vertices()[size_t(vertex)]));
     flat.origin = flat.corners[0];
     return flat;
 }
@@ -69,7 +62,7 @@ std::optional<Flat> ConvexHull::flatTowards(const Transform& pose, Vector3 towar
     int best = 0;
     for (int f = 1; f < int(faces_.size()); ++f)
         if (faces_[size_t(f)].normal.dot(local) > faces_[size_t(best)].normal.dot(local)) best = f;
-    return faceFlat(pose, best);
+    return faceFlatOf(*this, pose, best);
 }
 
 Outline ConvexHull::outlineOver(const Transform& pose, const Flat& flat) const {
@@ -85,7 +78,7 @@ Outline ConvexHull::outlineOver(const Transform& pose, const Flat& flat) const {
         if (std::find(face.loop.begin(), face.loop.end(), lowest) == face.loop.end()) continue;
         if (best < 0 || face.normal.dot(local) < faces_[size_t(best)].normal.dot(local)) best = f;
     }
-    const Flat face = faceFlat(pose, best);
+    const Flat face = faceFlatOf(*this, pose, best);
     outline.kind = Outline::Kind::Loop, outline.points = face.corners, outline.normal = face.normal;
     return outline;
 }
