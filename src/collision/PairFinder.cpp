@@ -38,21 +38,23 @@ DynamicTree reachTree(const std::vector<Body>& bodies, const StepArray<Real>& fa
 
 DynamicTree PairFinder::tree(Real h) const { return reachTree(bodies_, speedsOf(bodies_, h), gravity_, h, 0); }
 
-// Кандидаты — пары тел, чьи бруски досягаемости за время h пересеклись; отбирает их дерево брусков — постоянное
-// (CandidateMemory), если оно есть, иначе построенное заново. Идут по возрастанию номеров: порядок пар не
-// должен зависеть от формы дерева.
+// Кандидаты — пары тел, чьи бруски досягаемости за время h пересеклись и которых не исключил фильтр (Body::filter);
+// отбирает их дерево брусков — постоянное (CandidateMemory), если оно есть, иначе построенное заново. Идут по
+// возрастанию номеров: порядок пар не должен зависеть от формы дерева.
 StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Real>& fastest) const {
+    StepArray<std::pair<int, int>> candidates;
+    const auto keep = [&](int a, int b) {
+        if (touches(bodies_[size_t(a)].filter, bodies_[size_t(b)].filter)) candidates.emplace_back(std::min(a, b), std::max(a, b));
+    };
     if (remembered) {
         StepArray<Real> path(bodies_.size());
         const Real gravitySpeed = gravity_.length() * h;
         for (size_t i = 0; i < path.size(); ++i) path[i] = (fastest[i] + gravitySpeed) * h + kContactDistance;
         const auto fat = [&](int i, Real slack) { return reachBounds(bodies_[size_t(i)], fastest[size_t(i)], gravity_, h, slack); };
-        const std::vector<CandidateMemory::Pair>& kept = remembered->update(bodies_, path, fat);
-        return {kept.begin(), kept.end()};
+        for (const auto& [a, b] : remembered->update(bodies_, path, fat)) keep(a, b);
+        return candidates;
     }
-    const DynamicTree tree = reachTree(bodies_, fastest, gravity_, h, 0);
-    StepArray<std::pair<int, int>> candidates;
-    tree.queryPairs([&](int a, int b) { candidates.emplace_back(std::min(a, b), std::max(a, b)); });
+    reachTree(bodies_, fastest, gravity_, h, 0).queryPairs(keep);
     std::sort(candidates.begin(), candidates.end());
     return candidates;
 }

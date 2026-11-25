@@ -23,11 +23,25 @@
 #include <collision/broadphase/DynamicTree.h>
 #include <math/Transform.h>
 
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <vector>
 
 namespace kp {
+
+// Кто с кем не сталкивается: тела a и b не касаются, если в a.ignores есть бит из b.marks или в b.ignores — из a.marks,
+// а также если у них одна группа group > 0 (звенья одного робота). Нули — тело касается всего. Как b3Filter у Box3D
+// (categoryBits, maskBits, groupIndex), но маска записана исключением: так нули по умолчанию и значат «касается всего»,
+// и ни один бит не уходит на это умолчание.
+struct CollisionFilter {
+    std::uint64_t marks = 0, ignores = 0;
+    int group = 0;
+};
+
+inline bool touches(const CollisionFilter& a, const CollisionFilter& b) {
+    return !(a.ignores & b.marks) && !(b.ignores & a.marks) && !(a.group > 0 && a.group == b.group);
+}
 
 // Тело: состояние движения (MotionState) и всё, что нужно для контакта, — форма, части, трение.
 struct Body : MotionState {
@@ -51,6 +65,7 @@ struct Body : MotionState {
     std::shared_ptr<const DynamicTree> partTree;
     Real friction = Real(0.5);    // коэффициент трения Кулона
     Real restitution = 0;         // коэффициент восстановления: 0 — неупругий удар, 1 — упругий
+    CollisionFilter filter;       // с кем тело не сталкивается и кого не видит его луч (castRay)
     // Сопротивление среды, 1/с: скорость убывает как v' = −c v — поступательная с linearDamping,
     // угловая с angularDamping. Ноль — движение без потерь. За шаг h: v ← v / (1 + h c), как в
     // ReactPhysics3D и Box3D (у Bullet (1 − c)^h — то же в первом порядке). Затухание исчезает вместе

@@ -1083,6 +1083,25 @@ void islandsSleepAndWake() {
     }
 }
 
+// Фильтр столкновений в обоих шагах: куб одной группы с полом проходит сквозь пол свободным падением — за 1 с с
+// высоты 0,5 м до 0,5 − g/2 = −4,405 м; допуск — ошибка схемы первого порядка g h t = 0,164 м при h = 1/60 с. Тот же куб
+// без фильтра лежит на полу: допуск 1 см.
+void filterLetsBodiesThrough() {
+    for (const bool realtime : {false, true})
+        for (const bool filtered : {false, true}) {
+            World world;
+            world.realtime = realtime;
+            Body floor = Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), box = Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0});
+            floor.filter.group = box.filter.group = filtered ? 1 : 0;
+            world.addBody(floor);
+            const BodyId cube = world.addBody(box);
+            for (int step = 0; step < 60; ++step) world.step(Real(1) / 60);
+            const double y = double(world.body(cube).position.y), expected = filtered ? 0.5 - 9.81 / 2 : 0.5;
+            CHECK(std::abs(y - expected) < (filtered ? 0.164 : 0.01), "%s шаг, %s: высота куба %.4f м, ждали %.4f", realtime ? "быстрый" : "точный",
+                  filtered ? "с фильтром" : "без фильтра", y, expected);
+        }
+}
+
 // Сухое трение, демпфер и пружина в сочленении.
 // Луч через сцену и упругая привязь: то, чем тело выбирают и тянут мышью.
 void rayAndTether() {
@@ -1662,6 +1681,7 @@ void dynamicsTests() {
     jointsResistMotion();
     realtimeStep();
     rayAndTether();
+    filterLetsBodiesThrough();
     stepMemoryReturnsPerThread();
     forcesAct();
     drivenBodies();

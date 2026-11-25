@@ -75,6 +75,7 @@
 | ось наименьшего проникновения | `findSeparatingAxis` → `SeparatingAxis` | Gregorius, GDC 2013 |
 | точки контакта пары | `collide` → `ContactManifold`, `ContactPoint` | Box3D `b3CollideHulls` → `b3Manifold` |
 | пара тел в контакте | `ContactPair`, `PairFinder` | PhysX `PxContactPair`, Rapier `ContactPair` |
+| кто с кем не сталкивается | `CollisionFilter` (`marks`, `ignores`, `group`), `touches` | Box3D `b3Filter` (`categoryBits`, `maskBits`, `groupIndex`), Rapier `InteractionGroups` |
 | время удара | `timeOfImpact` | Box3D `b3TimeOfImpact` |
 | шаг интегратора | `integrateVelocity`, `integratePosition` | Box3D `b3IntegrateVelocitiesTask`, `b3IntegratePositionsTask` |
 | решатель | `ContactSolver::solveImpacts`, `solveRestingContacts` | «resting contact» — Baraff |

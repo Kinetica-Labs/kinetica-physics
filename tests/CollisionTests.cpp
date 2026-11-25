@@ -5,6 +5,7 @@
 
 #include <collision/ContactPair.h>
 #include <collision/ManifoldMemory.h>
+#include <collision/RayCast.h>
 
 #include <algorithm>
 
@@ -209,6 +210,31 @@ static void candidateMemoryKeepsEveryOverlap() {
     }
 }
 
+// Фильтр столкновений (Body::filter): пары нет, если ignores одного тела содержит бит marks другого или у тел одна
+// группа group > 0; нули — тело касается всего. Куб стоит на полу: по каждой строке таблицы пара либо есть, либо нет.
+// Луч от тела (castRay с excluded) не видит тел, которых это тело не касается.
+static void filterExcludesPairs() {
+    struct Case { CollisionFilter floor, box; bool touch; };
+    const Case cases[] = {
+        {{}, {}, true},
+        {{1, 0, 0}, {0, 1, 0}, false}, // куб не касается метки 1, она у пола
+        {{0, 2, 0}, {2, 0, 0}, false}, // пол не касается метки 2, она у куба
+        {{1, 0, 0}, {0, 2, 0}, true},  // куб не касается другой метки
+        {{0, 0, 3}, {0, 0, 3}, false}, // одна группа — звенья одного робота
+        {{0, 0, 3}, {0, 0, 4}, true},
+        {{0, 0, -1}, {0, 0, -1}, true}, // группа не больше нуля — не группа
+    };
+    for (const Case& c : cases) {
+        std::vector<Body> bodies = {Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0})};
+        bodies[0].filter = c.floor, bodies[1].filter = c.box;
+        const bool found = !PairFinder(bodies, {0, Real(-9.81), 0}).pairs(Real(1) / 60).empty();
+        CHECK(found == c.touch, "пол {%d %d %d}, куб {%d %d %d}: пара %s", int(c.floor.marks), int(c.floor.ignores), c.floor.group, int(c.box.marks),
+              int(c.box.ignores), c.box.group, found ? "найдена" : "не найдена");
+        const RayHit below = castRay(bodies, {{0, 3, 0}, {0, -1, 0}}, &bodies[1]);
+        CHECK(bool(below) == c.touch, "луч от куба вниз %s пол, а куб его %s", below ? "видит" : "не видит", c.touch ? "касается" : "не касается");
+    }
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -216,4 +242,5 @@ void collisionTests() {
     treeStaysBalanced();
     treeRemovesAndReinsertsLeaves();
     candidateMemoryKeepsEveryOverlap();
+    filterExcludesPairs();
 }

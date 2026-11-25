@@ -21,6 +21,7 @@ struct RayHit {
 // Ближайшее к началу луча пересечение с поверхностями тел. Начало луча внутри тела — попадание
 // на нулевом расстоянии.
 RayHit castRay(const std::vector<Body>& bodies, const Ray& ray);
+// То же без тела excluded и тел, которых оно не касается (Body::filter): датчик видит то, на что наткнулось бы его тело.
 RayHit castRay(const std::vector<Body>& bodies, const Ray& ray, const Body* excluded);
 
 } // namespace kp
