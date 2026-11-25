@@ -197,7 +197,8 @@ __device__ kp::Real massAlong(const PairBodies& s, kp::Vector3 rA, kp::Vector3 r
     return k > 0 ? 1 / k : 0;
 }
 
-// Точки пары из площадки c: плечи, масса вдоль нормали, скорость сближения в начале кадра. Центр трения — среднее плеч с
+// Точки пары из площадки c: плечи, масса вдоль нормали, скорость сближения в начале кадра; deepest[0] — наибольшее
+// перекрытие (биты float), deepest[1] — число точек глубже 5 мм. Центр трения — среднее плеч с
 // весом clamp(2 − s / τ, 1e-10, 1): точки дальше двух запасов почти не сдвигают его (Box3D, «C0 friction center decay»).
 __device__ void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 xA, kp::Vector3 xB, kp::Real tau, SolverPair& p, unsigned* deepest) {
     kp::Real total = 0;
@@ -215,6 +216,7 @@ __device__ void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 x
             unsigned bits;
             __builtin_memcpy(&bits, &depth, sizeof(bits));
             __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
+            if (depth > kp::Real(0.005)) __atomic_fetch_add(deepest + 1, 1u, __ATOMIC_RELAXED); // точек глубже 5 мм
         }
     }
     p.centerA = (1 / total) * p.centerA, p.centerB = (1 / total) * p.centerB;

@@ -126,6 +126,28 @@ def scoreboard():
     save(fig, "gpu-m2-scoreboard")
 
 
+# Устойчивость: ряды по времени (раз в 30 кадров) прибора gpu-cubes, сценарий validation/studies/gpu_stability.ps1, 2026-11-25.
+STABILITY = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-m2-stability-2026-11-25.jsonl"
+
+
+def stability():
+    rows = [json.loads(line) for line in STABILITY.read_text(encoding="utf-8").splitlines() if line.strip()]
+    groups = [("rain", "дождь из 100 000 кубов"), ("column", "одна колонна из 10 кубов")]
+    colors = [BETTER, WORSE, AQUA, YELLOW]
+    fig, axes = plt.subplots(2, 2, figsize=(10.4, 6.2), gridspec_kw={"hspace": 0.5, "wspace": 0.18})
+    for line, (scene, title) in zip(axes, groups):
+        labels = list(dict.fromkeys(r["label"] for r in rows if r["scene"] == scene))
+        for ax, key, unit, scale in ((line[0], "overlap_mm", "наибольшее перекрытие, мм", "log"), (line[1], "drift_mm", "наибольший уход вбок, мм", "linear")):
+            for label, color in zip(labels, colors):
+                series = [r for r in rows if r["label"] == label]
+                ax.plot([r["frame"] / 60 for r in series], [max(r[key], 0.05) for r in series], "-", color=color, linewidth=2, label=label)
+            ax.set_yscale(scale), ax.set_xlabel("время, с", fontsize=8), ax.set_title(f"{title}: {unit}", loc="left", fontsize=9)
+            ax.grid(axis="y", color=GRID, linewidth=0.8), frame(ax)
+        line[0].legend(frameon=False, fontsize=7, loc="upper right")
+    fig.suptitle("Устойчивость кубов на карте: перекрытие и уход вбок по времени", x=0.02, ha="left", fontweight="bold")
+    save(fig, "gpu-m2-stability")
+
+
 def overlap():
     fig, ax = plt.subplots(figsize=(8.4, 2.6))
     for y, (name, was, now) in enumerate(OVERLAP):
@@ -145,4 +167,4 @@ if __name__ == "__main__":
     stages(STEPS, "gpu-m2-stages", "Дождь из 100 000 кубов по стадиям после каждого шага (поиск пар и раскраска — меньше 2 мс)", 215,
            "мс на кадр: 8 подшагов, 60 Гц")
     stages(PYRAMID_STEPS, "gpu-m2-pyramid", "Пирамида из 73 810 кубов по стадиям: шаги 1–2", 190, "мс на кадр: 4 подшага, 30 Гц")
-    versus(), overlap(), ablation(), scoreboard()
+    versus(), overlap(), ablation(), scoreboard(), stability()

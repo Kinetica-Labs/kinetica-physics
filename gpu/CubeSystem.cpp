@@ -165,7 +165,7 @@ struct CubeSystem::Buffers {
           pairCount{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
           active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), total(d, 1), uncolored(d, 1), reused(d, 1),
-          colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)), deepest(d, 1), broken(d, 1),
+          colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)), deepest(d, 2), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
                 inverseInertia.pointer<Vector3>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(), restitution.pointer<Real>(), extent.pointer<Vector3>(),
                 shapeOf.pointer(),
@@ -176,7 +176,7 @@ struct CubeSystem::Buffers {
         halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
         vertices.upload(narrow(s.table.vertices, 3)), faces.upload(narrowFaces(s.table.faces)), loops.upload(s.table.loops), edges.upload(s.table.edges);
         state.upload(s.state), friction.upload(s.friction), restitution.upload(s.restitution);
-        deepest.upload({0u}), reused.upload({0});
+        deepest.upload({0u, 0u}), reused.upload({0});
         for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamic), 0));
     }
 
@@ -386,11 +386,12 @@ CubeSystem::Report CubeSystem::report() {
     std::vector<float> state;
     b.deepest.download(bits), b.broken.download(broken), b.pairStart.download(starts), b.pairsOf.download(counts), b.state.download(state);
     b.reused.download(reused);
-    b.deepest.upload({0u}), b.reused.upload({0});
+    b.deepest.upload({0u, 0u}), b.reused.upload({0});
     Report report{};
     std::memcpy(&report.deepest, bits.data(), sizeof(float));
+    report.deepPoints = int(bits[1]);
     report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = int(colorCount_.size()), report.capacity = capacity_;
-    report.broken = broken[0], report.reused = reused[0];
+    report.broken = broken[0], report.reused = reused[0], report.colorSizes = colorCount_;
     double speed = 0;
     for (int i = 0; i < dynamic_; ++i) {
         const float* v = &state[size_t(kStateFloats * i)]; // скорость — первые три числа записи
