@@ -26,7 +26,7 @@ SeparatingAxis findSeparatingAxis(const TransformedHull& A, const TransformedHul
 // При успехе response содержит геометрически предпочтительную ось для построения площадки.
 bool findContactAxis(const TransformedHull& A, const TransformedHull& B, Real margin, Real preference, SeparatingAxis& response);
 // Лучшая ось только среди нормалей граней. Нужна контакту почти параллельных граней: точная ось
-// там — пара рёбер, но касаются тела всей площадкой (HullVsHullAlgorithm).
+// там — пара рёбер, но касаются тела всей площадкой (HullClip.h, clip::settleAxis).
 SeparatingAxis findFaceAxis(const TransformedHull& A, const TransformedHull& B, Real preference = kFacePreference);
 
 // Ось наружной грани (ConvexHull::outerFace), если она есть у одного из тел: зазор — от плоскости
