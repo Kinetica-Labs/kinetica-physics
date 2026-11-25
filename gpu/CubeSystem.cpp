@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 
 extern const char kKernelsFloatPtx[];
@@ -106,6 +107,27 @@ ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
     const auto cellsAlong = [&](int a) { return int(std::ceil((high[a] - low[a] + 2 * pad) / cell)); };
     return {{low[0] - pad, low[1] - pad, low[2] - pad}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), maxMargin, s.speculative,
             float(kContactDistance), float(kOnBoundary), s.recycleDistance, s.carryImpulses ? 1 : 0};
+}
+
+// Острова — тела, связанные парами с точками (неподвижное тело острова не связывает): объединение множеств с укорочением
+// путей. Ответ — пар с точками в каждом острове.
+std::vector<int> islandsOf(const std::vector<int>& pairs, const std::vector<int>& active, int total, int dynamic) {
+    std::vector<int> parent(static_cast<size_t>(dynamic)), pairsIn(static_cast<size_t>(dynamic), 0), sizes;
+    std::iota(parent.begin(), parent.end(), 0);
+    const auto root = [&](int x) {
+        while (parent[size_t(x)] != x) x = parent[size_t(x)] = parent[size_t(parent[size_t(x)])];
+        return x;
+    };
+    for (int at = 0; at < total; ++at)
+        if (active[size_t(at)] && pairs[size_t(2 * at + 1)] < dynamic) {
+            const int a = root(pairs[size_t(2 * at)]), b = root(pairs[size_t(2 * at + 1)]);
+            parent[size_t(std::max(a, b))] = std::min(a, b);
+        }
+    for (int at = 0; at < total; ++at)
+        if (active[size_t(at)]) ++pairsIn[size_t(root(pairs[size_t(2 * at)]))];
+    for (int n : pairsIn)
+        if (n > 0) sizes.push_back(n);
+    return sizes;
 }
 
 } // namespace
@@ -392,6 +414,9 @@ CubeSystem::Report CubeSystem::report() {
     report.deepPoints = int(bits[1]);
     report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = int(colorCount_.size()), report.capacity = capacity_;
     report.broken = broken[0], report.reused = reused[0], report.overflowFrames = reused[1], report.peakPairs = reused[2], report.colorSizes = colorCount_;
+    std::vector<int> pairs, active;
+    b.pairs.download(pairs), b.active.download(active);
+    report.islandPairs = islandsOf(pairs, active, std::min(report.pairs, capacity_), dynamic_);
     double speed = 0;
     for (int i = 0; i < dynamic_; ++i) {
         const float* v = &state[size_t(kStateFloats * i)]; // скорость — первые три числа записи

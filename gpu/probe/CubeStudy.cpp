@@ -162,6 +162,16 @@ void printColors(const CubeSystem::Report& r, int substeps) {
     if (sizes.empty()) return;
     std::printf("  цвета: %zu, пар в цвете — наименьшее %d, медиана %d, наибольшее %d; запусков решателя за кадр %d\n", sizes.size(), sizes.front(),
                 sizes[sizes.size() / 2], sizes.back(), int(sizes.size()) * 3 * substeps);
+    std::vector<int> islands = r.islandPairs;
+    std::sort(islands.begin(), islands.end());
+    if (islands.empty()) return;
+    long long all = 0, upTo[4] = {}; // пар в островах до 32, 256, 4 096 пар и всех
+    const int limits[4] = {32, 256, 4096, 1 << 30};
+    for (int n : islands)
+        for (int k = 0; k < 4; ++k) upTo[k] += n <= limits[k] ? n : 0;
+    all = upTo[3];
+    std::printf("  острова: %zu, пар в острове — медиана %d, наибольшее %d; доля пар в островах до 32 пар %.3f, до 256 %.3f, до 4096 %.3f\n",
+                islands.size(), islands[islands.size() / 2], islands.back(), double(upTo[0]) / all, double(upTo[1]) / all, double(upTo[2]) / all);
 }
 
 int simulate(const Scene& scene, const char* name, int frames) {
