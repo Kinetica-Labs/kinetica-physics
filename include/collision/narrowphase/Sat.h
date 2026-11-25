@@ -16,21 +16,7 @@
 
 namespace kp {
 
-// Ось грани тела B или пары рёбер принимается, только если она лучше оси грани тела A больше чем
-// на этот запас. У параллельных граней оси совпадают с точностью до округления, и без запаса
-// выбор прыгал бы между ними от шага к шагу — а с ним и номера точек контакта.
-constexpr Real kFacePreference = Real(1e-9); // м
-
-struct SeparatingAxis {
-    enum class Kind { FaceA, FaceB, EdgePair };
-    Kind kind = Kind::FaceA;
-    // Положительное — зазор вдоль оси (тела разделены, но это не расстояние между ними:
-    // расстояние даёт Gjk.h). Отрицательное — глубина перекрытия.
-    Real separation = 0;
-    Vector3 normal;      // единичная, от A к B, мир
-    int featureA = 0; // грань A; для пары рёбер — ребро A
-    int featureB = 0; // грань B; для пары рёбер — ребро B
-};
+// SeparatingAxis и запас kFacePreference — в HullCore.h: их делят CPU и видеокарта.
 
 SeparatingAxis findSeparatingAxis(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real preference = kFacePreference);
 // То же для оболочек, уже переведённых в общие оси; ось — в этих же осях. Отсечение граней строит

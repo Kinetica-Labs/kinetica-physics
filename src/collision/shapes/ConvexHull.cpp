@@ -34,6 +34,10 @@ ConvexHull::ConvexHull(std::vector<Vector3> vertices, const std::vector<std::vec
     for (const auto& [directed, face] : faceOfDirectedEdge)
         if (directed.first < directed.second)
             edges_.push_back({directed.first, directed.second, face, faceOfDirectedEdge.at({directed.second, directed.first})});
+    for (const Face& face : faces_) {
+        flatFaces_.push_back({face.normal, face.offset, int(flatLoops_.size()), int(face.loop.size()), face.internal});
+        flatLoops_.insert(flatLoops_.end(), face.loop.begin(), face.loop.end());
+    }
 }
 
 ConvexHull ConvexHull::box(Vector3 h) {

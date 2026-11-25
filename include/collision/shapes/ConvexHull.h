@@ -4,6 +4,7 @@
 // пар рёбер, а не из одной лишь опорной функции.
 
 #include <collision/shapes/ConvexShape.h>
+#include <collision/shapes/HullView.h>
 
 #include <vector>
 
@@ -17,10 +18,7 @@ public:
         std::vector<int> loop; // вершины против часовой стрелки, если смотреть снаружи
         bool internal = false; // вся грань закрыта соседней частью того же составного тела
     };
-    struct Edge {
-        int tail = 0, head = 0; // вершины; направление — как в обходе грани left
-        int left = 0, right = 0; // две грани, которым принадлежит ребро
-    };
+    using Edge = HullEdge; // вершины tail -> head (направление — как в обходе грани left), грани left и right
 
     // Грани задаются обходами вершин; плоскости и рёбра выводятся из них.
     ConvexHull(std::vector<Vector3> vertices, const std::vector<std::vector<int>>& loops);
@@ -52,14 +50,25 @@ public:
     const std::vector<Edge>& edges() const { return edges_; }
 
 private:
-    friend class CompoundBodyBuilder; // отмечает стыки до передачи частей составному телу
+    friend class CompoundBodyBuilder; // отмечает стыки до передачи частей составному телу (markInternal)
+    friend HullView viewOf(const ConvexHull& hull);
+    void markInternal(int face) { faces_[size_t(face)].internal = flatFaces_[size_t(face)].internal = true; }
     Vector3 coreExtents() const override { return coreExtents_; }
     Vector3 coreExtents_;
     std::vector<Vector3> vertices_;
     std::vector<Face> faces_;
     std::vector<Edge> edges_;
+    // Те же грани одним куском — обходы подряд в flatLoops_ (HullView, collision/shapes/HullView.h).
+    std::vector<HullFace> flatFaces_;
+    std::vector<int> flatLoops_;
     Real extent_ = 0;
 };
+
+// Многогранник простыми данными (HullCore.h): указатели на массивы самого hull.
+inline HullView viewOf(const ConvexHull& hull) {
+    return {hull.vertices_.data(), int(hull.vertices_.size()), hull.flatFaces_.data(), int(hull.flatFaces_.size()), hull.flatLoops_.data(),
+            hull.edges_.data(), int(hull.edges_.size()), hull.outerFace, hull.extent_};
+}
 
 // Грань face многогранника hull в позе pose как плоский элемент.
 Flat faceFlatOf(const ConvexHull& hull, const Transform& pose, int face);

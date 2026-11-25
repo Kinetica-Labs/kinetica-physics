@@ -88,8 +88,8 @@ void CompoundBodyBuilder::markSectorEnds(std::vector<Body>& pieces, size_t first
         if (ends[i].begin < 0 && ends[i].end < 0) continue;
         Body& piece = pieces[first + i];
         auto hull = std::make_shared<ConvexHull>(*piece.shape->hull());
-        if (ends[i].begin >= 0) hull->faces_[size_t(ends[i].begin)].internal = true;
-        if (ends[i].end >= 0) hull->faces_[size_t(ends[i].end)].internal = true;
+        if (ends[i].begin >= 0) hull->markInternal(ends[i].begin);
+        if (ends[i].end >= 0) hull->markInternal(ends[i].end);
         piece.shape = std::move(hull);
     }
 }
