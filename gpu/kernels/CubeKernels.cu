@@ -418,18 +418,21 @@ extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeCo
 
 // Точки контакта пары k и её подготовка. Запас — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
 // Прошлый кадр, нужный этому: площадки пар по номерам (patches), решённые пары по цветам (solved — их перезапишет только
-// раскраска этого кадра, после точек), места пар среди них (slotOf), номера пар каждого тела (first, count).
+// раскраска этого кадра, после точек), места пар среди них (slotOf), номера пар каждого тела (first, count), цвета пар.
 struct PreviousFrame {
     const LocalPatch* patches;
     const SolverPair* solved;
     const int *slotOf, *first, *count;
+    const int* color; // цвет пары по номеру — постоянная раскраска
 };
 
-// Пара этого кадра: где лежит она сама, её площадка в осях тел и признаки (found, patches, active, slotOf — по номеру пары).
+// Пара этого кадра: где лежит она сама, её площадка в осях тел и признаки (found, patches, active, slotOf, inherited — по
+// номеру пары).
 struct PairOutput {
     SolverPair* found;
     LocalPatch* patches;
     int *active, *slotOf;
+    int* inherited; // цвет пары в прошлом кадре; −1 — пара новая
     unsigned* deepest;
 };
 
@@ -439,7 +442,7 @@ __device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeCon
     SolverPair& pair = out.found[at];
     preparePair(b, i, j, patch, k, pair, out.deepest);
     if (m >= 0 && k.carry) carryImpulses(pair, previous.solved[previous.slotOf[m]]);
-    out.active[at] = pair.count > 0;
+    out.active[at] = pair.count > 0, out.inherited[at] = m >= 0 ? previous.color[m] : -1;
 }
 
 // Поиск площадки (hullContactOf, тот же код, что у CPU) и четыре точки из найденных; площадка в осях тел — в local. Запас
@@ -515,10 +518,19 @@ extern "C" __global__ void cubeCompact(const int* flag, const int* start, int ca
     if (k == capacity - 1) *total = start[k] + flag[k];
 }
 
-// Цвета пар — ещё не назначены (−1).
-extern "C" __global__ void cubeUncolor(int* color, int count) {
+// Постоянная раскраска (Box3D constraint_graph.c: пара остаётся в своём цвете, пока касание длится): пара, касавшаяся и
+// в прошлом кадре, берёт прошлый цвет и занимает его у своих тел. Прошлая раскраска была верной, поэтому у двух таких пар
+// одного тела цвета разные; новые пары (−1) красятся раундами вокруг занятых цветов.
+extern "C" __global__ void cubeInheritColors(const int* list, int count, const int* inherited, const void* solverPairs, int dynamic, int* color,
+                                             unsigned long long* used) {
     const int p = threadNumber();
-    if (p < count) color[p] = -1;
+    if (p >= count) return;
+    const int c = inherited[list[p]];
+    color[p] = c;
+    if (c < 0) return;
+    const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
+    __atomic_fetch_or(&used[pair.a], 1ull << c, __ATOMIC_RELAXED);
+    if (pair.b < dynamic) __atomic_fetch_or(&used[pair.b], 1ull << c, __ATOMIC_RELAXED);
 }
 
 // Заявки и занятые цвета тел — с начала кадра: ключи прошлого кадра с большими раундами иначе перебивали бы новые.
@@ -572,10 +584,11 @@ extern "C" __global__ void cubeColorCount(int count, const int* color, int* colo
 
 // Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
 // списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
-// не зависит. slotOf[номер] — место пары, по нему её найдёт и тёплый старт следующего кадра.
-extern "C" __global__ void cubeColorScatter(const int* list, int count, const int* color, const int* colorStart, int* colorFill, int* slotOf) {
+// не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
+extern "C" __global__ void cubeColorScatter(const int* list, int count, const int* color, const int* colorStart, int* colorFill, int* slotOf, int* pairColor) {
     const int p = threadNumber();
-    if (p < count) slotOf[list[p]] = colorStart[color[p]] + __atomic_fetch_add(&colorFill[color[p]], 1, __ATOMIC_RELAXED);
+    if (p >= count) return;
+    slotOf[list[p]] = colorStart[color[p]] + __atomic_fetch_add(&colorFill[color[p]], 1, __ATOMIC_RELAXED), pairColor[list[p]] = color[p];
 }
 
 // Пары — на свои места, нить на четырёхбайтовое слово: соседние нити пишут соседние слова одной пары. Нить на пару писала

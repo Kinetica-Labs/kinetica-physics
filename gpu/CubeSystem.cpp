@@ -112,14 +112,14 @@ ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
 
 struct CubeSystem::Kernels {
     Function frameStart, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
-        integrateVelocities, integratePositions, frameEnd, compact, uncolor, clearClaims, claim, takeColor, colorCount, colorScatter, copyPairs, solvePairs, broken;
+        integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, copyPairs, solvePairs, broken;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
           scanBlocks(d.function("gridScanBlocks")), scanSums(d.function("gridScanSums")), addOffsets(d.function("gridAddOffsets")),
           gridScatter(d.function("gridScatter")), gridSortRanges(d.function("gridSortRanges")), pairCount(d.function("cubePairCount")),
           pairWrite(d.function("cubePairWrite")), manifolds(d.function("cubeManifolds")),
           integrateVelocities(d.function("cubeIntegrateVelocities")),
-          integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), uncolor(d.function("cubeUncolor")), clearClaims(d.function("cubeClearClaims")),
+          integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), inherit(d.function("cubeInheritColors")), clearClaims(d.function("cubeClearClaims")),
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
           colorScatter(d.function("cubeColorScatter")), copyPairs(d.function("cubeCopyPairs")), solvePairs(d.function("cubeSolvePairs")), broken(d.function("cubeBroken")) {}
 };
@@ -140,6 +140,7 @@ struct CubeSystem::Buffers {
     DeviceArray<std::uint8_t> patches[2];         // площадки пар в осях их тел по номерам пар — этого и прошлого кадра
     DeviceArray<int> slotOf[2];                   // место пары по номеру в colored этого и прошлого кадра; −1 — пара без точек
     DeviceArray<int> firstPair[2], pairCount[2];  // номера пар каждого тела
+    DeviceArray<int> pairColor[2], inherited;     // цвет пары по номеру этого и прошлого кадра; прошлый цвет пары этого кадра
     int current = 0;
     DeviceArray<int> active, activeStart, list, color, chosen, total, uncolored, reused, colorCount, colorStart, colorFill;
     DeviceArray<unsigned long long> claim, used; // заявки тел в раунде раскраски и маски их занятых цветов
@@ -161,7 +162,8 @@ struct CubeSystem::Buffers {
           found(d, size_t(capacity) * size_t(pairBytes)), colored(d, size_t(capacity) * size_t(pairBytes)),
           patches{{d, size_t(capacity) * size_t(patchBytes)}, {d, size_t(capacity) * size_t(patchBytes)}},
           slotOf{{d, size_t(capacity)}, {d, size_t(capacity)}}, firstPair{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}},
-          pairCount{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}}, active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
+          pairCount{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
+          active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), total(d, 1), uncolored(d, 1), reused(d, 1),
           colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)), deepest(d, 1), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
@@ -248,15 +250,16 @@ int CubeSystem::compact() {
     return total[0];
 }
 
-// Раскраска пар с точками раундами (cubeClaim, cubeTakeColor), пачками по kRoundBatch, пока не окрашены все.
+// Раскраска пар с точками: прошлые цвета касавшихся пар (cubeInheritColors), новые пары — раундами (cubeClaim,
+// cubeTakeColor) пачками по kRoundBatch, пока не окрашены все.
 void CubeSystem::color(int active) {
     Buffers& b = *buffers_;
     colorCount_.clear();
     if (active == 0) return;
     void* clear[] = {b.claim.argument(), b.used.argument(), &dynamic_};
     device_.launch(kernels_->clearClaims, dynamic_, clear);
-    void* uncolor[] = {b.color.argument(), &active};
-    device_.launch(kernels_->uncolor, active, uncolor);
+    void* inherit[] = {b.list.argument(), &active, b.inherited.argument(), b.found.argument(), &dynamic_, b.color.argument(), b.used.argument()};
+    device_.launch(kernels_->inherit, active, inherit);
     int rounds = 0;
     for (int remaining = active; remaining > 0;) {
         if (rounds + kRoundBatch > kMaxRounds) throw std::runtime_error("CubeSystem: пары не окрашены за 255 раундов");
@@ -287,7 +290,8 @@ void CubeSystem::groupByColor(int active) {
     colorStart_.assign(size_t(kMaxColors), 0);
     for (size_t c = 1; c < colorCount_.size(); ++c) colorStart_[c] = colorStart_[c - 1] + colorCount_[c - 1];
     b.colorStart.upload(colorStart_);
-    void* scatter[] = {b.list.argument(), &active, b.color.argument(), b.colorStart.argument(), b.colorFill.argument(), b.slotOf[b.current].argument()};
+    void* scatter[] = {b.list.argument(), &active, b.color.argument(), b.colorStart.argument(), b.colorFill.argument(), b.slotOf[b.current].argument(),
+                       b.pairColor[b.current].argument()};
     device_.launch(kernels_->colorScatter, active, scatter);
     int words = pairWords_;
     void* copy[] = {b.list.argument(), &active, b.slotOf[b.current].argument(), b.found.argument(), b.colored.argument(), &words};
@@ -330,12 +334,12 @@ void CubeSystem::substeps(float dt) {
 void CubeSystem::findPatches(float dt, int previous) {
     Buffers& b = *buffers_;
     struct {
-        Address patches, solved, slotOf, first, count;
+        Address patches, solved, slotOf, first, count, color;
     } before{b.patches[previous].address(), b.colored.address(), b.slotOf[previous].address(), b.firstPair[previous].address(),
-             b.pairCount[previous].address()};
+             b.pairCount[previous].address(), b.pairColor[previous].address()};
     struct {
-        Address found, patches, active, slotOf, deepest;
-    } out{b.found.address(), b.patches[b.current].address(), b.active.address(), b.slotOf[b.current].address(), b.deepest.address()};
+        Address found, patches, active, slotOf, inherited, deepest;
+    } out{b.found.address(), b.patches[b.current].address(), b.active.address(), b.slotOf[b.current].address(), b.inherited.address(), b.deepest.address()};
     void* args[] = {&b.rigid, &b.hullArrays, &b.constants, b.pairs.argument(), b.pairStart.argument(), b.pairsOf.argument(), &capacity_, &dt, &before, &out,
                     b.reused.argument()};
     device_.launch(kernels_->manifolds, capacity_, args);
