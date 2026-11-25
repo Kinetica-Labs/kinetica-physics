@@ -5,7 +5,8 @@ if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 set(KP_GPU_ARCH sm_86 CACHE STRING "Архитектура карты для PTX (RTX 30xx — sm_86)")
 
-file(GLOB_RECURSE shared_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/*.h ${PROJECT_SOURCE_DIR}/src/dynamics/time_stepping/*.h)
+file(GLOB_RECURSE shared_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/*.h ${PROJECT_SOURCE_DIR}/src/dynamics/time_stepping/*.h
+     ${CMAKE_CURRENT_SOURCE_DIR}/kernels/*.h ${CMAKE_CURRENT_SOURCE_DIR}/kernels/*.cu)
 # Два модуля ядер из одного исходника: Kernels — в double, как движок (ответ бит в бит); KernelsFloat — Real = float
 # (на RTX 30xx float в 64 раза быстрее double; ответ сверяется с CPU по ошибке, а не побитово).
 function(kp_ptx name define)
@@ -23,7 +24,7 @@ endfunction()
 kp_ptx(Kernels "")
 kp_ptx(KernelsFloat -DKP_REAL=float)
 
-add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
+add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
             ${CMAKE_CURRENT_BINARY_DIR}/KernelsFloatPtx.cpp)
 target_include_directories(kinetica-gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(kinetica-gpu PUBLIC kinetica-physics ${CMAKE_DL_LIBS})
@@ -37,3 +38,7 @@ target_link_libraries(gpu-probe PRIVATE kinetica-gpu kinetica-scenes)
 # Массовый режим M1: миллион шаров на карте во float — мс на кадр, перекрытие, нечисла.
 add_executable(gpu-spheres probe/SphereStudy.cpp)
 target_link_libraries(gpu-spheres PRIVATE kinetica-gpu)
+
+# Массовый режим M2: бруски на карте во float, весь кадр там же — мс на кадр, перекрытие, пары, нечисла.
+add_executable(gpu-cubes probe/CubeStudy.cpp)
+target_link_libraries(gpu-cubes PRIVATE kinetica-gpu)

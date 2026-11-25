@@ -49,8 +49,9 @@ public:
     void download(std::vector<T>& to) const { to.resize(count_), cuda_.check(cuda_.memcpyDtoH(to.data(), address_, bytes()), "cuMemcpyDtoH"); }
     // Аргумент ядра: адрес поля, в котором лежит адрес массива.
     void* argument() { return &address_; }
-    // Адрес массива на карте указателем — для полей структуры-аргумента ядра (HullArrays); на CPU по нему не читать.
-    template <class As = T> const As* pointer() const { return reinterpret_cast<const As*>(address_); }
+    // Адрес массива на карте указателем — для полей структуры-аргумента ядра (HullArrays, RigidArrays); на CPU по нему не
+    // читать. As — тип элемента так, как его видит модуль ядер (у модуля float он другой, а адрес тот же).
+    template <class As = T> As* pointer() const { return reinterpret_cast<As*>(address_); }
     size_t bytes() const { return count_ * sizeof(T); }
 
 private:

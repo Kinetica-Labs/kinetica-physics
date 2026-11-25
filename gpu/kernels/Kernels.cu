@@ -22,6 +22,7 @@
 #include <collision/narrowphase/HullClip.h>
 #include <collision/shapes/Support.h>
 #include <dynamics/time_stepping/StepKinematics.h>
+#include "Cubes.h"
 #include "Hulls.h"
 #pragma clang force_cuda_host_device end
 
@@ -155,12 +156,12 @@ extern "C" __global__ void spherePredict(kp::Vector3* x, kp::Vector3* previous, 
     previous[i] = x[i], v[i] += h * gravity, x[i] += h * v[i];
 }
 
-extern "C" __global__ void sphereClear(int* count, int* fill, int cells) {
+extern "C" __global__ void gridClear(int* count, int* fill, int cells) {
     const int c = threadNumber();
     if (c < cells) count[c] = 0, fill[c] = 0;
 }
 
-extern "C" __global__ void sphereCount(const kp::Vector3* x, int n, kp::Vector3 lower, kp::Real cell, int nx, int ny, int nz, int* count, int* cellOf) {
+extern "C" __global__ void gridCount(const kp::Vector3* x, int n, kp::Vector3 lower, kp::Real cell, int nx, int ny, int nz, int* count, int* cellOf) {
     const int i = threadNumber();
     if (i >= n) return;
     const GridCell g = cellAt(x[i], lower, cell, nx, ny, nz);
@@ -170,7 +171,7 @@ extern "C" __global__ void sphereCount(const kp::Vector3* x, int n, kp::Vector3 
 
 // Префиксная сумма счёта ячеек: блок из kScanBlock нитей (Хиллис — Стил в общей памяти), затем суммы блоков одной нитью,
 // затем прибавка суммы предыдущих блоков. Целые — ответ от порядка не зависит.
-extern "C" __global__ void sphereScanBlocks(const int* count, int* start, int* blockSums, int cells) {
+extern "C" __global__ void gridScanBlocks(const int* count, int* start, int* blockSums, int cells) {
     __attribute__((shared)) int buffer[kScanBlock];
     const int t = int(threadIdx.x), i = int(blockIdx.x) * kScanBlock + t;
     const int value = i < cells ? count[i] : 0;
@@ -186,7 +187,7 @@ extern "C" __global__ void sphereScanBlocks(const int* count, int* start, int* b
     if (t == kScanBlock - 1) blockSums[blockIdx.x] = buffer[t];
 }
 
-extern "C" __global__ void sphereScanSums(int* blockSums, int blocks) {
+extern "C" __global__ void gridScanSums(int* blockSums, int blocks) {
     if (threadNumber() != 0) return;
     int sum = 0;
     for (int b = 0; b < blocks; ++b) {
@@ -195,18 +196,18 @@ extern "C" __global__ void sphereScanSums(int* blockSums, int blocks) {
     }
 }
 
-extern "C" __global__ void sphereAddOffsets(int* start, const int* blockSums, int cells) {
+extern "C" __global__ void gridAddOffsets(int* start, const int* blockSums, int cells) {
     const int c = threadNumber();
     if (c < cells) start[c] += blockSums[c / kScanBlock];
 }
 
-extern "C" __global__ void sphereScatter(const int* cellOf, const int* start, int* fill, int* order, int n) {
+extern "C" __global__ void gridScatter(const int* cellOf, const int* start, int* fill, int* order, int n) {
     const int i = threadNumber();
     if (i < n) order[start[cellOf[i]] + __atomic_fetch_add(&fill[cellOf[i]], 1, __ATOMIC_RELAXED)] = i;
 }
 
 // Порядок в ячейке — по прежнему номеру: атомарная раздача мест его не задаёт.
-extern "C" __global__ void sphereSortRanges(const int* start, const int* count, int* order, int cells) {
+extern "C" __global__ void gridSortRanges(const int* start, const int* count, int* order, int cells) {
     const int c = threadNumber();
     if (c >= cells) return;
     int* s = order + start[c];
@@ -295,3 +296,5 @@ extern "C" __global__ void sphereDeepest(const kp::Vector3* x, int n, kp::Vector
     __builtin_memcpy(&bits, &most, sizeof(bits));
     __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
 }
+
+#include "CubeKernels.cu"

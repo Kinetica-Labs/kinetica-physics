@@ -1,7 +1,7 @@
 #pragma once
 // Данные для модуля KernelsFloat (Real = float): те же структуры с полями float и перевод в них с CPU (double).
 
-#include "../kernels/Hulls.h"
+#include "kernels/Hulls.h"
 
 #include <body/Body.h>
 

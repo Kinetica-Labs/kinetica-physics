@@ -31,25 +31,25 @@ SphereSystem::SphereSystem(const std::vector<float>& positions, const Settings& 
 // Начало каждой ячейки в переставленном массиве — префиксная сумма её счёта.
 void SphereSystem::scan() {
     void* blocks[] = {cellCount_->argument(), start_->argument(), blockSums_->argument(), &cells_};
-    device_.launch(device_.function("sphereScanBlocks"), cells_, blocks, kScanBlock);
+    device_.launch(device_.function("gridScanBlocks"), cells_, blocks, kScanBlock);
     void* sums[] = {blockSums_->argument(), &blocks_};
-    device_.launch(device_.function("sphereScanSums"), 1, sums, 1);
+    device_.launch(device_.function("gridScanSums"), 1, sums, 1);
     void* offsets[] = {start_->argument(), blockSums_->argument(), &cells_};
-    device_.launch(device_.function("sphereAddOffsets"), cells_, offsets, 256);
+    device_.launch(device_.function("gridAddOffsets"), cells_, offsets, 256);
 }
 
 // Шары — в память по ячейкам: счёт, начала, раздача мест, порядок в ячейке, перестановка позиций и скоростей.
 void SphereSystem::sortByCell() {
     Float3 lower{settings_.boxLow[0], settings_.boxLow[1], settings_.boxLow[2]};
     void* clear[] = {cellCount_->argument(), fill_->argument(), &cells_};
-    device_.launch(device_.function("sphereClear"), cells_, clear, 256);
+    device_.launch(device_.function("gridClear"), cells_, clear, 256);
     void* count[] = {x_->argument(), &count_, &lower, &cell_, &nx_, &ny_, &nz_, cellCount_->argument(), cellOf_->argument()};
-    device_.launch(device_.function("sphereCount"), count_, count, 256);
+    device_.launch(device_.function("gridCount"), count_, count, 256);
     scan();
     void* scatter[] = {cellOf_->argument(), start_->argument(), fill_->argument(), order_->argument(), &count_};
-    device_.launch(device_.function("sphereScatter"), count_, scatter, 256);
+    device_.launch(device_.function("gridScatter"), count_, scatter, 256);
     void* sort[] = {start_->argument(), cellCount_->argument(), order_->argument(), &cells_};
-    device_.launch(device_.function("sphereSortRanges"), cells_, sort, 256);
+    device_.launch(device_.function("gridSortRanges"), cells_, sort, 256);
     void* gather[] = {order_->argument(), x_->argument(), previous_->argument(), velocity_->argument(), x2_->argument(), previous2_->argument(),
                       velocity2_->argument(), &count_};
     device_.launch(device_.function("sphereGather"), count_, gather, 256);
