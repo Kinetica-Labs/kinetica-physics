@@ -23,7 +23,7 @@ endfunction()
 kp_ptx(Kernels "")
 kp_ptx(KernelsFloat -DKP_REAL=float)
 
-add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
+add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
             ${CMAKE_CURRENT_BINARY_DIR}/KernelsFloatPtx.cpp)
 target_include_directories(kinetica-gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(kinetica-gpu PUBLIC kinetica-physics ${CMAKE_DL_LIBS})
@@ -32,3 +32,7 @@ target_link_libraries(kinetica-gpu PUBLIC kinetica-physics ${CMAKE_DL_LIBS})
 add_executable(gpu-probe probe/GpuProbe.cpp probe/BoundsProbe.cpp probe/GjkProbe.cpp probe/FloatProbe.cpp)
 target_include_directories(gpu-probe PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(gpu-probe PRIVATE kinetica-gpu kinetica-scenes)
+
+# Массовый режим M1: миллион шаров на карте во float — мс на кадр, перекрытие, нечисла.
+add_executable(gpu-spheres probe/SphereStudy.cpp)
+target_link_libraries(gpu-spheres PRIVATE kinetica-gpu)

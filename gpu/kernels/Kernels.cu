@@ -77,3 +77,172 @@ template <class T> __device__ void multiplyAdd(T* out, int rounds, T a, T b) {
 }
 extern "C" __global__ void multiplyAdd64(double* out, int rounds, double a, double b) { multiplyAdd(out, rounds, a, b); }
 extern "C" __global__ void multiplyAdd32(float* out, int rounds, float a, float b) { multiplyAdd(out, rounds, a, b); }
+
+// --- Массовый режим M1 (research/gpu.md): шары одного радиуса во float, данные живут на карте ---
+// Сетка: ячейка — диаметр шара. Каждый подшаг шары переставляются в памяти по ячейкам (сортировка подсчётом: счёт,
+// префиксная сумма, раздача мест, порядок внутри ячейки — по прежнему номеру), поэтому соседи из одной ячейки лежат подряд
+// (Green, «Particle Simulation using CUDA», 2010). Решатель — позиционный, Гаусс — Зейдель по ячейкам 27 цветов: ячейки
+// одного цвета отстоят на три и общих соседей не имеют, их шары считаются одновременно; внутри ячейки одна нить идёт
+// по её шарам по порядку (как «dual grid» в Bullet 3, Coumans, GDC 2013, с. 44).
+
+namespace {
+
+struct GridCell {
+    int x, y, z;
+};
+
+__device__ GridCell cellAt(kp::Vector3 p, kp::Vector3 lower, kp::Real cell, int nx, int ny, int nz) {
+    const auto clampTo = [](int v, int n) { return v < 0 ? 0 : v >= n ? n - 1 : v; };
+    return {clampTo(int((p.x - lower.x) / cell), nx), clampTo(int((p.y - lower.y) / cell), ny), clampTo(int((p.z - lower.z) / cell), nz)};
+}
+
+constexpr int kScanBlock = 1024;
+
+} // namespace
+
+extern "C" __global__ void spherePredict(kp::Vector3* x, kp::Vector3* previous, kp::Vector3* v, int n, kp::Vector3 gravity, kp::Real h) {
+    const int i = threadNumber();
+    if (i >= n) return;
+    previous[i] = x[i], v[i] += h * gravity, x[i] += h * v[i];
+}
+
+extern "C" __global__ void sphereClear(int* count, int* fill, int cells) {
+    const int c = threadNumber();
+    if (c < cells) count[c] = 0, fill[c] = 0;
+}
+
+extern "C" __global__ void sphereCount(const kp::Vector3* x, int n, kp::Vector3 lower, kp::Real cell, int nx, int ny, int nz, int* count, int* cellOf) {
+    const int i = threadNumber();
+    if (i >= n) return;
+    const GridCell g = cellAt(x[i], lower, cell, nx, ny, nz);
+    cellOf[i] = (g.z * ny + g.y) * nx + g.x;
+    __atomic_fetch_add(&count[cellOf[i]], 1, __ATOMIC_RELAXED);
+}
+
+// Префиксная сумма счёта ячеек: блок из kScanBlock нитей (Хиллис — Стил в общей памяти), затем суммы блоков одной нитью,
+// затем прибавка суммы предыдущих блоков. Целые — ответ от порядка не зависит.
+extern "C" __global__ void sphereScanBlocks(const int* count, int* start, int* blockSums, int cells) {
+    __attribute__((shared)) int buffer[kScanBlock];
+    const int t = int(threadIdx.x), i = int(blockIdx.x) * kScanBlock + t;
+    const int value = i < cells ? count[i] : 0;
+    buffer[t] = value;
+    __nvvm_bar_sync(0);
+    for (int offset = 1; offset < kScanBlock; offset *= 2) {
+        const int add = t >= offset ? buffer[t - offset] : 0;
+        __nvvm_bar_sync(0);
+        buffer[t] += add;
+        __nvvm_bar_sync(0);
+    }
+    if (i < cells) start[i] = buffer[t] - value;
+    if (t == kScanBlock - 1) blockSums[blockIdx.x] = buffer[t];
+}
+
+extern "C" __global__ void sphereScanSums(int* blockSums, int blocks) {
+    if (threadNumber() != 0) return;
+    int sum = 0;
+    for (int b = 0; b < blocks; ++b) {
+        const int value = blockSums[b];
+        blockSums[b] = sum, sum += value;
+    }
+}
+
+extern "C" __global__ void sphereAddOffsets(int* start, const int* blockSums, int cells) {
+    const int c = threadNumber();
+    if (c < cells) start[c] += blockSums[c / kScanBlock];
+}
+
+extern "C" __global__ void sphereScatter(const int* cellOf, const int* start, int* fill, int* order, int n) {
+    const int i = threadNumber();
+    if (i < n) order[start[cellOf[i]] + __atomic_fetch_add(&fill[cellOf[i]], 1, __ATOMIC_RELAXED)] = i;
+}
+
+// Порядок в ячейке — по прежнему номеру: атомарная раздача мест его не задаёт.
+extern "C" __global__ void sphereSortRanges(const int* start, const int* count, int* order, int cells) {
+    const int c = threadNumber();
+    if (c >= cells) return;
+    int* s = order + start[c];
+    for (int a = 1; a < count[c]; ++a)
+        for (int b = a; b > 0 && s[b - 1] > s[b]; --b) {
+            const int value = s[b];
+            s[b] = s[b - 1], s[b - 1] = value;
+        }
+}
+
+extern "C" __global__ void sphereGather(const int* order, const kp::Vector3* x, const kp::Vector3* previous, const kp::Vector3* v, kp::Vector3* x2,
+                                        kp::Vector3* previous2, kp::Vector3* v2, int n) {
+    const int k = threadNumber();
+    if (k < n) x2[k] = x[order[k]], previous2[k] = previous[order[k]], v2[k] = v[order[k]];
+}
+
+// Ячейки цвета color (0…26): по одной нити на ячейку. Шар берёт на себя долю перекрытия с каждым соседом (их позиции —
+// уже обновлённые ячейками прежних цветов): у верхнего шара пары доля больше — масштаб масс по высоте (Macklin и др.,
+// 2014): опора проходит по куче снизу вверх за один проход. Доля 0,5 + 0,5 s / (1 + |s|), s = stacking · Δy / диаметр.
+// average = 1 — поправки усредняются по контактам, 0 — складываются; ω — множитель. Шар выталкивается из стенок ящика.
+extern "C" __global__ void sphereSolveCells(kp::Vector3* x, kp::Vector3 lower, kp::Real cell, int nx, int ny, int nz, const int* start, const int* count,
+                                            int color, kp::Real radius, kp::Vector3 boxLow, kp::Vector3 boxHigh, kp::Real omega, kp::Real stacking, int average) {
+    const int t = threadNumber(), sx = (nx + 2) / 3, sy = (ny + 2) / 3, sz = (nz + 2) / 3;
+    if (t >= sx * sy * sz) return;
+    const int cx = 3 * (t % sx) + color % 3, cy = 3 * (t / sx % sy) + color / 3 % 3, cz = 3 * (t / (sx * sy)) + color / 9;
+    if (cx >= nx || cy >= ny || cz >= nz) return;
+    const int own = (cz * ny + cy) * nx + cx;
+    const kp::Real reach = 2 * radius;
+    for (int i = start[own]; i < start[own] + count[own]; ++i) {
+        const kp::Vector3 p = x[i];
+        kp::Vector3 correction;
+        int contacts = 0;
+        for (int z = cz - 1; z <= cz + 1; ++z)
+            for (int y = cy - 1; y <= cy + 1; ++y)
+                for (int xx = cx - 1; xx <= cx + 1; ++xx) {
+                    if (xx < 0 || y < 0 || z < 0 || xx >= nx || y >= ny || z >= nz) continue;
+                    const int c = (z * ny + y) * nx + xx;
+                    for (int j = start[c]; j < start[c] + count[c]; ++j) {
+                        const kp::Vector3 d = p - x[j];
+                        const kp::Real squared = d.dot(d);
+                        if (j == i || squared >= reach * reach) continue;
+                        if (squared <= 0) {
+                            correction.x += (i < j ? kp::Real(-0.5) : kp::Real(0.5)) * reach, ++contacts;
+                            continue;
+                        }
+                        const kp::Real distance = kp::sqrt(squared), s = stacking * d.y / reach;
+                        const kp::Real share = kp::Real(0.5) + kp::Real(0.5) * s / (1 + (s < 0 ? -s : s));
+                        correction += (share * (reach - distance) / distance) * d, ++contacts;
+                    }
+                }
+        kp::Vector3 q = contacts ? p + (omega / kp::Real(average ? contacts : 1)) * correction : p;
+        q.x = q.x < boxLow.x + radius ? boxLow.x + radius : q.x > boxHigh.x - radius ? boxHigh.x - radius : q.x;
+        q.y = q.y < boxLow.y + radius ? boxLow.y + radius : q.y > boxHigh.y - radius ? boxHigh.y - radius : q.y;
+        q.z = q.z < boxLow.z + radius ? boxLow.z + radius : q.z > boxHigh.z - radius ? boxHigh.z - radius : q.z;
+        x[i] = q;
+    }
+}
+
+extern "C" __global__ void sphereUpdate(const kp::Vector3* x, const kp::Vector3* previous, kp::Vector3* v, int n, kp::Real h, kp::Real damping) {
+    const int i = threadNumber();
+    if (i < n) v[i] = (1 / (h * (1 + h * damping))) * (x[i] - previous[i]);
+}
+
+// Наибольшее перекрытие двух шаров (м) и число шаров с перекрытием больше tolerance; нечисла в позициях.
+extern "C" __global__ void sphereDeepest(const kp::Vector3* x, int n, kp::Vector3 lower, kp::Real cell, int nx, int ny, int nz, const int* start,
+                                         const int* count, kp::Real radius, kp::Real tolerance, unsigned* deepest, int* deep, int* broken) {
+    const int i = threadNumber();
+    if (i >= n) return;
+    const kp::Vector3 p = x[i];
+    if (!kp::isFinite(p.x) || !kp::isFinite(p.y) || !kp::isFinite(p.z)) return void(__atomic_fetch_add(broken, 1, __ATOMIC_RELAXED));
+    const GridCell g = cellAt(p, lower, cell, nx, ny, nz);
+    kp::Real most = 0;
+    for (int z = g.z - 1; z <= g.z + 1; ++z)
+        for (int y = g.y - 1; y <= g.y + 1; ++y)
+            for (int xx = g.x - 1; xx <= g.x + 1; ++xx) {
+                if (xx < 0 || y < 0 || z < 0 || xx >= nx || y >= ny || z >= nz) continue;
+                const int c = (z * ny + y) * nx + xx;
+                for (int j = start[c]; j < start[c] + count[c]; ++j)
+                    if (j != i) {
+                        const kp::Real depth = 2 * radius - (p - x[j]).length();
+                        most = depth > most ? depth : most;
+                    }
+            }
+    if (most > tolerance) __atomic_fetch_add(deep, 1, __ATOMIC_RELAXED);
+    unsigned bits;
+    __builtin_memcpy(&bits, &most, sizeof(bits));
+    __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
+}
