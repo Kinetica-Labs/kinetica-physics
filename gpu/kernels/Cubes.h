@@ -14,6 +14,20 @@ struct WorldInertia {
     Vector3 times(Vector3 v) const { return {xx * v.x + xy * v.y + xz * v.z, xy * v.x + yy * v.y + yz * v.z, xz * v.x + yz * v.y + zz * v.z}; }
 };
 
+// R diag(d) Rᵀ при повороте q: d — диагональ в осях тела (инерция или обратная инерция).
+inline WorldInertia worldInertiaOf(Quaternion q, Vector3 d) {
+    const Vector3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    const Real weights[3] = {d.x, d.y, d.z};
+    WorldInertia m;
+    for (int k = 0; k < 3; ++k) {
+        const Vector3 c = q.rotate(axes[k]);
+        const Real weight = weights[k];
+        m.xx += weight * c.x * c.x, m.yy += weight * c.y * c.y, m.zz += weight * c.z * c.z;
+        m.xy += weight * c.x * c.y, m.xz += weight * c.x * c.z, m.yz += weight * c.y * c.z;
+    }
+    return m;
+}
+
 // Тело для решателя одной записью (Box3D b3BodyState): скорости, сдвиг и поворот с начала кадра, обратные масса и инерция в
 // мировых осях кадра. Решатель читает её целиком; поза тела меняется один раз — в конце кадра (cubeFrameEnd).
 struct SolverState {

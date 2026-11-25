@@ -42,3 +42,7 @@ target_link_libraries(gpu-spheres PRIVATE kinetica-gpu)
 # Массовый режим M2: бруски на карте во float, весь кадр там же — мс на кадр, перекрытие, пары, нечисла.
 add_executable(gpu-cubes probe/CubeStudy.cpp)
 target_link_libraries(gpu-cubes PRIVATE kinetica-gpu)
+
+# A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU на сценах с точным ответом.
+add_executable(gpu-block probe/BlockStudy.cpp)
+target_link_libraries(gpu-block PRIVATE kinetica-gpu)

@@ -69,20 +69,6 @@ struct SolverStep {
     Softness contact, fixed;
 };
 
-// Обратный тензор инерции в мировых осях при повороте q и диагонали d в осях тела (WorldInertia).
-__device__ kp::gpu::WorldInertia worldInertiaOf(kp::Quaternion q, kp::Vector3 d) {
-    const kp::Vector3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    const kp::Real weights[3] = {d.x, d.y, d.z};
-    kp::gpu::WorldInertia m;
-    for (int k = 0; k < 3; ++k) {
-        const kp::Vector3 c = q.rotate(axes[k]);
-        const kp::Real weight = weights[k];
-        m.xx += weight * c.x * c.x, m.yy += weight * c.y * c.y, m.zz += weight * c.z * c.z;
-        m.xy += weight * c.x * c.y, m.xz += weight * c.x * c.z, m.yz += weight * c.y * c.z;
-    }
-    return m;
-}
-
 // Близко ли точка p к неподвижному бруску s: расстояние до него меньше reach.
 __device__ bool nearBox(const kp::gpu::RigidArrays& b, int s, kp::Vector3 p, kp::Real reach) {
     const kp::Vector3 local = b.orientation[s].rotateInverse(p - b.position[s]), half = b.halfExtent[s];
@@ -387,7 +373,7 @@ extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b, kp::gpu::CubeC
     if (i >= b.count) return;
     const kp::Quaternion q = b.orientation[i];
     kp::gpu::SolverState& s = b.state[i];
-    s.shift = {}, s.turn = {}, s.inverseMass = b.inverseMass[i], s.inverseInertia = worldInertiaOf(q, b.inverseInertia[i]);
+    s.shift = {}, s.turn = {}, s.inverseMass = b.inverseMass[i], s.inverseInertia = kp::gpu::worldInertiaOf(q, b.inverseInertia[i]);
     const kp::Vector3 h = b.halfExtent[i], x = q.rotate({h.x, 0, 0}), y = q.rotate({0, h.y, 0}), z = q.rotate({0, 0, h.z});
     const kp::Real path = k.speculative + dt * (s.velocity.length() + s.spin.length() * h.length());
     const kp::Real margin = path < k.maxMargin ? path : k.maxMargin;
