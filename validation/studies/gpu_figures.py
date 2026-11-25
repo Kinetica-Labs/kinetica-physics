@@ -148,6 +148,30 @@ def stability():
     save(fig, "gpu-m2-stability")
 
 
+# Запуски решателя: время каждого (Nsight Compute, gpu__time_duration) против числа нитей, 400 запусков подряд, дождь из 100 000
+# кубов на 50-м кадре и дальше; сценарий — validation/studies/gpu_launches.ps1, 2026-11-25. Nsight держит базовую частоту.
+LAUNCHES = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-m2-solver-launches-2026-11-25.jsonl"
+
+
+def launches():
+    points = [json.loads(line) for line in LAUNCHES.read_text(encoding="utf-8").splitlines() if line.strip()]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10.4, 3.8), gridspec_kw={"wspace": 0.3, "width_ratios": [1.4, 1]})
+    left.plot([p["threads"] for p in points], [p["us"] for p in points], "o", color=BETTER, markersize=5, markeredgecolor=SURFACE, markeredgewidth=1, alpha=0.8)
+    left.set_xscale("log"), left.set_yscale("log"), left.set_xlabel("нитей в запуске (пар в цвете)"), left.set_ylabel("мкс на запуск")
+    left.set_title("время запуска решателя от его размера", loc="left", fontsize=9), left.grid(color=GRID, linewidth=0.8), frame(left)
+    bands = [("до 256", 0, 256), ("257–4 096", 257, 4096), ("4 097–20 000", 4097, 20000), ("больше 20 000", 20001, 10**9)]
+    total = sum(p["us"] for p in points)
+    shares = [sum(p["us"] for p in points if lo <= p["threads"] <= hi) / total * 100 for _, lo, hi in bands]
+    counts = [sum(1 for p in points if lo <= p["threads"] <= hi) for _, lo, hi in bands]
+    right.barh(range(len(bands)), shares, color=BETTER, height=0.6, edgecolor=SURFACE, linewidth=2)
+    for y, (share, count) in enumerate(zip(shares, counts)):
+        right.annotate(f"{ru(share, 0)} % — {count} запусков", (share, y), xytext=(4, 0), textcoords="offset points", va="center", color=MUTED, fontsize=8)
+    right.set_yticks(range(len(bands))), right.set_yticklabels([b[0] for b in bands]), right.set_xlim(0, 110), right.invert_yaxis()
+    right.set_xlabel("доля времени решателя, %"), right.set_title("где время: по размеру запуска", loc="left", fontsize=9), frame(right)
+    fig.suptitle("Решатель упирается в большие цвета, а не в число запусков", x=0.02, ha="left", fontweight="bold")
+    save(fig, "gpu-m2-launches")
+
+
 def overlap():
     fig, ax = plt.subplots(figsize=(8.4, 2.6))
     for y, (name, was, now) in enumerate(OVERLAP):
@@ -167,4 +191,4 @@ if __name__ == "__main__":
     stages(STEPS, "gpu-m2-stages", "Дождь из 100 000 кубов по стадиям после каждого шага (поиск пар и раскраска — меньше 2 мс)", 215,
            "мс на кадр: 8 подшагов, 60 Гц")
     stages(PYRAMID_STEPS, "gpu-m2-pyramid", "Пирамида из 73 810 кубов по стадиям: шаги 1–2", 190, "мс на кадр: 4 подшага, 30 Гц")
-    versus(), overlap(), ablation(), scoreboard(), stability()
+    versus(), overlap(), ablation(), scoreboard(), stability(), launches()

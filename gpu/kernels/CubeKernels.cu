@@ -466,9 +466,14 @@ __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullA
 // позы без поиска, иначе — поиск с осью прошлого кадра (есть и у пар без точек). Перенос и поиск — в одном ядре: отдельные проходы (перенос по всем парам, поиск по собранным подряд)
 // вышли в 1,5–3 раза дольше — каждый заново читает разбросанные данные прошлого кадра (замер шага 2 M2).
 extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullArrays hulls, kp::gpu::CubeConstants k, const int* pairs, const int* pairStart,
-                                         const int* pairsOf, int capacity, kp::Real dt, PreviousFrame previous, PairOutput out, int* reused) {
+                                         const int* pairsOf, int capacity, kp::Real dt, PreviousFrame previous, PairOutput out, int* counters) {
     const int at = threadNumber();
     if (at >= capacity) return;
+    if (at == 0) { // переполнение мест под пары: counters[1] — кадров, counters[2] — наибольшее число пар, просивших места
+        const int wanted = pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1];
+        if (wanted > capacity) __atomic_fetch_add(counters + 1, 1, __ATOMIC_RELAXED);
+        __atomic_fetch_max(counters + 2, wanted, __ATOMIC_RELAXED);
+    }
     out.active[at] = 0, out.slotOf[at] = -1;
     if (at >= pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1]) return;
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
@@ -477,7 +482,7 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     LocalPatch& local = out.patches[at];
     Patch patch;
     if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) {
-        __atomic_fetch_add(reused, 1, __ATOMIC_RELAXED);
+        __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
         local = previous.patches[m], patch = worldOf(local, A, B);
     } else
         patch = searchPatch(b, hulls, k, i, j, dt, A, B, m >= 0 ? previous.patches[m].axis : AxisCache{}, local);
