@@ -320,12 +320,13 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, int s
 }
 
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
-// BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark).
-inline void compare(const std::string& engine, const Simulate& simulate) {
+// BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark). supported — какие сцены движок умеет
+// (пусто — все): у кубов на карте пока нет сочленений.
+inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
     if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, std::atoi(side));
     const char* only = std::getenv("SCENE");
     for (const SceneSpec& scene : scenes()) {
-        if (only && std::strcmp(only, scene.key) != 0) continue;
+        if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene))) continue;
         std::vector<Outcome> runs;
         std::uint64_t hash = 14695981039346656037ull;
         for (int k = 0; k < kVariants; ++k) {

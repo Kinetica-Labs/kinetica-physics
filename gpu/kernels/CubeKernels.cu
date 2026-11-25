@@ -1,27 +1,36 @@
 // --- Массовый режим M2 (research/gpu.md): бруски во float, весь кадр на карте. Включается в конец Kernels.cu ---
-// Кадр: тела по ячейкам сетки (ядра grid*, общие с шарами) → пары соседних ячеек и пары с неподвижными телами → точки
-// контакта пары (hullContactOf — тот же код, что у CPU) и из них не больше четырёх → подшаги мягкого шага Box3D (Catto,
-// «Solver2D», 2024; box3d/src/contact_solver.c): скорости, тёплый старт, решение со сдвигом, позиции, расслабление.
-// Пары с точками раскрашиваются (Jones, Plassmann, 1993): у пар одного цвета нет общих подвижных тел, поэтому нить на
-// пару решает их одновременно, а от порядка внутри цвета ответ не зависит; цвета идут друг за другом — Гаусс — Зейдель.
+// Кадр: тела по ячейкам сетки (ядра grid*, общие с шарами) → пары соседних ячеек и пары с неподвижными телами → площадка
+// пары (постоянная из прошлого кадра или поиск hullContactOf — тот же код, что у CPU) → раскраска пар → подшаги мягкого
+// шага Box3D (Catto, «Solver2D», 2024; box3d/src/contact_solver.c, solver.c): скорости, тёплый старт, толкание, позиции,
+// расслабление; после подшагов — отскок. Пары одного цвета общих подвижных тел не имеют: нить на пару решает их
+// одновременно, а от порядка внутри цвета ответ не зависит; цвета идут друг за другом — Гаусс — Зейдель.
 
 namespace {
 
 constexpr int kSolverPoints = 4;
 
-// Точка решателя (Box3D b3ContactConstraintPoint).
+// Точка решателя (Box3D b3ManifoldConstraintPoint).
 struct SolverPoint {
-    kp::Vector3 anchorA, anchorB; // от центров тел к точке в начале кадра, мир
-    kp::Real adjustedSeparation;  // зазор − n · (anchorB − anchorA): зазор на подшаге — n · d + это число
-    kp::Real normalMass, tangentMass[2];
-    kp::Real normalImpulse, tangentImpulse[2]; // импульсы подшага; переходят в следующий кадр по номеру точки (тёплый старт)
-    std::uint32_t id;                          // номер точки (HullContact::id): тот же у того же касания на соседних кадрах
+    kp::Vector3 anchorA, anchorB;  // от центров тел к точке в начале кадра, мир
+    kp::Real baseSeparation;       // зазор − n · (anchorB − anchorA): зазор на подшаге — n · d + это число
+    kp::Real normalMass;
+    kp::Real normalImpulse;        // импульс подшага; переходит в следующий кадр по номеру точки (тёплый старт)
+    kp::Real totalNormalImpulse;   // сумма импульсов расслабления за кадр — сжатие, по нему меряется отскок
+    kp::Real restitutionImpulse;   // импульс отскока за кадр
+    kp::Real relativeVelocity;     // скорость сближения в начале кадра — от неё отскок
+    kp::Real leverArm;             // плечо до центра трения — предел трения кручения
+    std::uint32_t id;              // номер точки (HullContact::id): тот же у того же касания на соседних кадрах
 };
 
+// Пара решателя (Box3D b3ManifoldConstraint): нормальные импульсы — по точкам, трение — в центре площадки (две касательные
+// блоком 2×2) и кручением вокруг нормали.
 struct SolverPair {
-    int a, b, count; // a — подвижное тело; b — подвижное с большим номером или неподвижное
-    kp::Vector3 normal, tangent[2];
-    kp::Real friction;
+    int a, b, count;               // a — подвижное тело; b — подвижное с большим номером или неподвижное
+    kp::Vector3 normal, tangent;   // вторая касательная — tangent × normal
+    kp::Vector3 centerA, centerB;  // центр трения: плечи точек, взвешенные по зазору
+    kp::Real tangentMass[3];       // обратная матрица касательных 2×2: xx, xy, yy
+    kp::Real frictionImpulse[2], twistMass, twistImpulse;
+    kp::Real friction, restitution;
     SolverPoint points[kSolverPoints];
 };
 
@@ -50,6 +59,13 @@ struct LocalPatch {
 // Мягкость контакта (Box3D b3Softness): доля сдвига, масштаб массы и импульса.
 struct Softness {
     kp::Real biasRate, massScale, impulseScale;
+};
+
+// Постоянные подшага: 1/h, наибольшая скорость выталкивания, порог скорости отскока, мягкость контакта двух подвижных тел
+// и подвижного с неподвижным (у Box3D вдвое жёстче: тело не продавливается сквозь пол).
+struct SolverStep {
+    kp::Real inverseH, contactSpeed, restitutionThreshold;
+    Softness contact, fixed;
 };
 
 // Обратный тензор инерции в мировых осях при повороте q и диагонали d в осях тела (WorldInertia).
@@ -95,7 +111,7 @@ __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
                     if (const int j = order[m]; j > i && overlaps(j)) visit(j);
             }
     for (int s = b.dynamic; s < b.count; ++s)
-        if (nearBox(b, s, p, k.radius + k.maxMargin)) visit(s);
+        if (nearBox(b, s, p, b.halfExtent[i].length() + k.maxMargin)) visit(s);
 }
 
 // Четыре точки площадки из многих: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе стороны —
@@ -156,37 +172,80 @@ __device__ bool stillValid(const LocalPatch& l, const kp::Transform& A, const kp
     return true;
 }
 
-// Масса пары вдоль направления d в точке с плечами rA, rB: 1 / (mA + mB + (rA × d) · IA (rA × d) + (rB × d) · IB (rB × d)).
-__device__ kp::Real massAlong(const kp::gpu::RigidArrays& b, int i, int j, kp::Vector3 rA, kp::Vector3 rB, kp::Vector3 d) {
+// Два тела пары на время её решения — их записи решателя, прочитанные из памяти карты один раз. У неподвижного тела нули:
+// бесконечная масса.
+struct PairBodies {
+    kp::gpu::SolverState a, b;
+};
+
+// Импульс P в точках с плечами rA, rB: телу B — он, телу A — противоположный.
+__device__ void apply(PairBodies& s, kp::Vector3 rA, kp::Vector3 rB, kp::Vector3 P) {
+    s.a.velocity -= s.a.inverseMass * P, s.a.spin -= s.a.inverseInertia.times(rA.cross(P));
+    s.b.velocity += s.b.inverseMass * P, s.b.spin += s.b.inverseInertia.times(rB.cross(P));
+}
+
+// Скорость точки B относительно точки A.
+__device__ kp::Vector3 velocityAt(const PairBodies& s, kp::Vector3 rA, kp::Vector3 rB) {
+    return s.b.velocity + s.b.spin.cross(rB) - s.a.velocity - s.a.spin.cross(rA);
+}
+
+// Масса вдоль d при плечах rA, rB: 1 / (mA + mB + (rA × d) · IA (rA × d) + (rB × d) · IB (rB × d)).
+__device__ kp::Real massAlong(const PairBodies& s, kp::Vector3 rA, kp::Vector3 rB, kp::Vector3 d) {
     const kp::Vector3 ra = rA.cross(d), rb = rB.cross(d);
-    const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
-    const kp::Real k = a.inverseMass + c.inverseMass + ra.dot(a.inverseInertia.times(ra)) + rb.dot(c.inverseInertia.times(rb));
+    const kp::Real k = s.a.inverseMass + s.b.inverseMass + ra.dot(s.a.inverseInertia.times(ra)) + rb.dot(s.b.inverseInertia.times(rb));
     return k > 0 ? 1 / k : 0;
 }
 
-// Пара решателя из площадки c: плечи, массы, нулевые импульсы; наибольшее перекрытие кадра — в deepest.
-__device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const Patch& c, kp::Real friction, SolverPair& p, unsigned* deepest) {
-    p.a = i, p.b = j, p.count = 0, p.friction = friction;
-    if (c.count <= 0) return;
-    const kp::Vector3 n = c.normal;
-    const kp::Vector3 t = (n.x > kp::Real(0.57) || n.x < kp::Real(-0.57)) ? kp::Vector3{n.y, -n.x, 0} : kp::Vector3{0, n.z, -n.y};
-    p.normal = n, p.tangent[0] = (1 / t.length()) * t, p.tangent[1] = n.cross(p.tangent[0]);
-    p.count = c.count;
+// Точки пары из площадки c: плечи, масса вдоль нормали, скорость сближения в начале кадра. Центр трения — среднее плеч с
+// весом clamp(2 − s / τ, 1e-10, 1): точки дальше двух запасов почти не сдвигают его (Box3D, «C0 friction center decay»).
+__device__ void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 xA, kp::Vector3 xB, kp::Real tau, SolverPair& p, unsigned* deepest) {
+    kp::Real total = 0;
+    p.centerA = p.centerB = {};
     for (int q = 0; q < p.count; ++q) {
-        const int k = q;
-        SolverPoint& s = p.points[q];
-        s.anchorA = c.onA[k] - b.position[i], s.anchorB = c.onB[k] - b.position[j];
-        s.adjustedSeparation = c.separation[k] - n.dot(s.anchorB - s.anchorA);
-        s.normalMass = massAlong(b, i, j, s.anchorA, s.anchorB, n);
-        s.tangentMass[0] = massAlong(b, i, j, s.anchorA, s.anchorB, p.tangent[0]);
-        s.tangentMass[1] = massAlong(b, i, j, s.anchorA, s.anchorB, p.tangent[1]);
-        s.normalImpulse = s.tangentImpulse[0] = s.tangentImpulse[1] = 0, s.id = c.id[k];
-        if (const kp::Real depth = -c.separation[k]; depth > 0) {
+        SolverPoint& point = p.points[q];
+        point.anchorA = c.onA[q] - xA, point.anchorB = c.onB[q] - xB;
+        point.baseSeparation = c.separation[q] - p.normal.dot(point.anchorB - point.anchorA);
+        point.normalMass = massAlong(s, point.anchorA, point.anchorB, p.normal);
+        point.relativeVelocity = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal);
+        point.normalImpulse = point.totalNormalImpulse = point.restitutionImpulse = 0, point.id = c.id[q];
+        const kp::Real raw = 2 - c.separation[q] / tau, weight = raw > 1 ? kp::Real(1) : raw < kp::Real(1e-10) ? kp::Real(1e-10) : raw;
+        p.centerA += weight * point.anchorA, p.centerB += weight * point.anchorB, total += weight;
+        if (const kp::Real depth = -c.separation[q]; depth > 0) {
             unsigned bits;
             __builtin_memcpy(&bits, &depth, sizeof(bits));
             __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
         }
     }
+    p.centerA = (1 / total) * p.centerA, p.centerB = (1 / total) * p.centerB;
+    for (int q = 0; q < p.count; ++q) p.points[q].leverArm = (p.points[q].anchorA - p.centerA).length();
+}
+
+// Трение площадки: обратная матрица 2×2 касательных в центре трения и масса кручения 1 / (n · (IA + IB) n).
+__device__ void prepareFriction(const PairBodies& s, SolverPair& p) {
+    const kp::Vector3 t2 = p.tangent.cross(p.normal);
+    const kp::Vector3 a1 = p.centerA.cross(p.tangent), a2 = p.centerA.cross(t2), b1 = p.centerB.cross(p.tangent), b2 = p.centerB.cross(t2);
+    const kp::Real m = s.a.inverseMass + s.b.inverseMass;
+    const kp::Real k11 = m + a1.dot(s.a.inverseInertia.times(a1)) + b1.dot(s.b.inverseInertia.times(b1));
+    const kp::Real k22 = m + a2.dot(s.a.inverseInertia.times(a2)) + b2.dot(s.b.inverseInertia.times(b2));
+    const kp::Real k12 = a1.dot(s.a.inverseInertia.times(a2)) + b1.dot(s.b.inverseInertia.times(b2));
+    const kp::Real det = k11 * k22 - k12 * k12, inverse = det != 0 ? 1 / det : kp::Real(0);
+    p.tangentMass[0] = inverse * k22, p.tangentMass[1] = -inverse * k12, p.tangentMass[2] = inverse * k11;
+    const kp::Real twist = p.normal.dot(s.a.inverseInertia.times(p.normal)) + p.normal.dot(s.b.inverseInertia.times(p.normal));
+    p.twistMass = twist > 0 ? 1 / twist : 0;
+}
+
+// Пара решателя из площадки c; материал пары — как у Box3D: трение — среднее геометрическое, отскок — наибольший.
+__device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const Patch& c, const kp::gpu::CubeConstants& k, SolverPair& p, unsigned* deepest) {
+    p.a = i, p.b = j, p.count = c.count > 0 ? c.count : 0;
+    p.friction = kp::sqrt(b.friction[i] * b.friction[j]), p.restitution = b.restitution[i] > b.restitution[j] ? b.restitution[i] : b.restitution[j];
+    p.frictionImpulse[0] = p.frictionImpulse[1] = p.twistImpulse = 0;
+    if (p.count == 0) return;
+    const kp::Vector3 n = c.normal;
+    const kp::Vector3 t = (n.x > kp::Real(0.5) || n.x < kp::Real(-0.5)) ? kp::Vector3{n.y, -n.x, 0} : kp::Vector3{0, n.z, -n.y}; // Box3D b3Perp
+    p.normal = n, p.tangent = (1 / t.length()) * t;
+    const PairBodies s{b.state[i], b.state[j]};
+    preparePoints(s, c, b.position[i], b.position[j], k.speculative, p, deepest);
+    prepareFriction(s, p);
 }
 
 // Пара (i, j) прошлого кадра: пары тела i в нём — номера first … first + count (пара принадлежит телу с меньшим номером в
@@ -197,83 +256,120 @@ __device__ int previousOf(const LocalPatch* patches, const int* slotOf, int firs
     return -1;
 }
 
-// Тёплый старт между кадрами (Box3D b3PrepareContactsTask): точке достаются импульсы точки прошлого кадра с тем же номером.
+// Тёплый старт между кадрами (Box3D b3PrepareContactsTask): точке — нормальный импульс точки прошлого кадра с тем же
+// номером; паре — её импульс трения (вектором в мире — на новые касательные) и кручения.
 __device__ void carryImpulses(SolverPair& p, const SolverPair& old) {
     for (int q = 0; q < p.count; ++q)
         for (int r = 0; r < old.count; ++r)
-            if (old.points[r].id == p.points[q].id) {
-                SolverPoint& point = p.points[q];
-                point.normalImpulse = old.points[r].normalImpulse;
-                point.tangentImpulse[0] = old.points[r].tangentImpulse[0], point.tangentImpulse[1] = old.points[r].tangentImpulse[1];
-            }
+            if (old.points[r].id == p.points[q].id) p.points[q].normalImpulse = old.points[r].normalImpulse;
+    const kp::Vector3 f = old.frictionImpulse[0] * old.tangent + old.frictionImpulse[1] * old.tangent.cross(old.normal);
+    p.frictionImpulse[0] = f.dot(p.tangent), p.frictionImpulse[1] = f.dot(p.tangent.cross(p.normal)), p.twistImpulse = old.twistImpulse;
 }
 
-// Два тела пары на время её решения — их записи решателя, прочитанные из памяти карты один раз. У неподвижного тела нули:
-// бесконечная масса.
-struct PairBodies {
-    kp::gpu::SolverState a, b;
-};
-
-// Импульс impulse в точке с плечами anchorA, anchorB: телу B — он, телу A — противоположный.
-__device__ void push(PairBodies& s, const SolverPoint& point, kp::Vector3 impulse) {
-    s.a.velocity -= s.a.inverseMass * impulse, s.a.spin -= s.a.inverseInertia.times(point.anchorA.cross(impulse));
-    s.b.velocity += s.b.inverseMass * impulse, s.b.spin += s.b.inverseInertia.times(point.anchorB.cross(impulse));
+// Зазор точки на подшаге — по сдвигам тел с начала кадра.
+__device__ kp::Real separationOf(const PairBodies& s, const SolverPair& p, const SolverPoint& q) {
+    const kp::Vector3 d = (s.b.shift - s.a.shift) + (s.b.turn.rotate(q.anchorB) - s.a.turn.rotate(q.anchorA));
+    return p.normal.dot(d) + q.baseSeparation;
 }
 
-__device__ kp::Vector3 relativeVelocity(const PairBodies& s, const SolverPoint& point) {
-    return s.b.velocity + s.b.spin.cross(point.anchorB) - s.a.velocity - s.a.spin.cross(point.anchorA);
+// Тёплый старт (Box3D b3WarmStartContacts): накопленные импульсы пары — нормальные по точкам, трение в центре, кручение.
+__device__ void warmStart(PairBodies& s, const SolverPair& p) {
+    kp::Real total = 0;
+    kp::Vector3 momentA, momentB;
+    for (int q = 0; q < p.count; ++q) {
+        const SolverPoint& point = p.points[q];
+        total += point.normalImpulse, momentA += point.normalImpulse * point.anchorA, momentB += point.normalImpulse * point.anchorB;
+    }
+    const kp::Vector3 f = p.frictionImpulse[0] * p.tangent + p.frictionImpulse[1] * p.tangent.cross(p.normal), twist = p.twistImpulse * p.normal;
+    const kp::Vector3 linear = f + total * p.normal;
+    s.a.velocity -= s.a.inverseMass * linear, s.a.spin -= s.a.inverseInertia.times(momentA.cross(p.normal) + p.centerA.cross(f) + twist);
+    s.b.velocity += s.b.inverseMass * linear, s.b.spin += s.b.inverseInertia.times(momentB.cross(p.normal) + p.centerB.cross(f) + twist);
 }
 
-// Нормальные импульсы точек пары (Box3D b3SolveContact): зазор подшага — по сдвигам тел с начала кадра; у зазора больше
-// нуля сдвиг s / h разрешает сближение ровно до касания; у перекрытия — мягкий сдвиг не быстрее maxPush; при
-// расслаблении (useBias = false) сдвига у перекрытия нет.
-__device__ void solveNormal(const kp::gpu::RigidArrays& b, SolverPair& p, PairBodies& s, bool useBias, kp::Real inverseH, Softness soft, kp::Real maxPush) {
+// Толкание (Box3D b3PushContacts): только нормали, со сдвигом. Зазор больше нуля — сдвиг s / h разрешает сближение ровно до
+// касания; перекрытие — мягкий сдвиг max(μ_m β s, −contactSpeed) с масштабами массы и импульса.
+__device__ void push(PairBodies& s, SolverPair& p, Softness soft, kp::Real inverseH, kp::Real contactSpeed) {
     for (int q = 0; q < p.count; ++q) {
         SolverPoint& point = p.points[q];
-        const kp::Vector3 d = (s.b.shift - s.a.shift) + (s.b.turn.rotate(point.anchorB) - s.a.turn.rotate(point.anchorA));
-        const kp::Real separation = p.normal.dot(d) + point.adjustedSeparation;
-        kp::Real bias = 0, massScale = 1, impulseScale = 0;
-        if (separation > 0) bias = separation * inverseH;
-        else if (useBias) {
-            const kp::Real softBias = soft.biasRate * separation;
-            bias = softBias > -maxPush ? softBias : -maxPush, massScale = soft.massScale, impulseScale = soft.impulseScale;
+        const kp::Real separation = separationOf(s, p, point);
+        kp::Real bias = separation * inverseH, massScale = 1, impulseScale = 0;
+        if (separation <= 0) {
+            const kp::Real softBias = soft.massScale * soft.biasRate * separation;
+            bias = softBias > -contactSpeed ? softBias : -contactSpeed, massScale = soft.massScale, impulseScale = soft.impulseScale;
         }
-        const kp::Real vn = relativeVelocity(s, point).dot(p.normal);
-        const kp::Real impulse = -point.normalMass * massScale * (vn + bias) - impulseScale * point.normalImpulse;
+        const kp::Real vn = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal);
+        const kp::Real impulse = -point.normalMass * (massScale * vn + bias) - impulseScale * point.normalImpulse;
         const kp::Real total = point.normalImpulse + impulse > 0 ? point.normalImpulse + impulse : kp::Real(0);
-        push(s, point, (total - point.normalImpulse) * p.normal);
+        apply(s, point.anchorA, point.anchorB, (total - point.normalImpulse) * p.normal);
         point.normalImpulse = total;
     }
 }
 
-// Трение Кулона в точках пары: импульс вдоль каждой касательной не больше friction · нормальный.
-__device__ void solveFriction(const kp::gpu::RigidArrays& b, SolverPair& p, PairBodies& s) {
+// Трение в центре площадки: импульс по двум касательным блоком 2×2, длиной не больше friction · сумма нормальных.
+__device__ void centralFriction(PairBodies& s, SolverPair& p, kp::Real totalNormal) {
+    const kp::Vector3 t2 = p.tangent.cross(p.normal), vr = velocityAt(s, p.centerA, p.centerB);
+    const kp::Real v1 = vr.dot(p.tangent), v2 = vr.dot(t2);
+    kp::Real f1 = p.frictionImpulse[0] - (p.tangentMass[0] * v1 + p.tangentMass[1] * v2), f2 = p.frictionImpulse[1] - (p.tangentMass[1] * v1 + p.tangentMass[2] * v2);
+    const kp::Real limit = p.friction * totalNormal, squared = f1 * f1 + f2 * f2;
+    if (squared > limit * limit) {
+        const kp::Real scale = limit / kp::sqrt(squared);
+        f1 *= scale, f2 *= scale;
+    }
+    apply(s, p.centerA, p.centerB, (f1 - p.frictionImpulse[0]) * p.tangent + (f2 - p.frictionImpulse[1]) * t2);
+    p.frictionImpulse[0] = f1, p.frictionImpulse[1] = f2;
+}
+
+// Расслабление (Box3D b3SolveContacts): нормали без мягкого сдвига (только сближение до касания), затем кручение — не
+// больше friction · Σ плечо · импульс, — и трение в центре площадки.
+__device__ void relax(PairBodies& s, SolverPair& p, kp::Real inverseH) {
+    kp::Real totalNormal = 0, twistLimit = 0;
     for (int q = 0; q < p.count; ++q) {
         SolverPoint& point = p.points[q];
-        const kp::Real limit = p.friction * point.normalImpulse;
-        for (int t = 0; t < 2; ++t) {
-            const kp::Real vt = relativeVelocity(s, point).dot(p.tangent[t]);
-            kp::Real total = point.tangentImpulse[t] - point.tangentMass[t] * vt;
-            total = total > limit ? limit : total < -limit ? -limit : total;
-            push(s, point, (total - point.tangentImpulse[t]) * p.tangent[t]);
-            point.tangentImpulse[t] = total;
+        const kp::Real separation = separationOf(s, p, point), bias = separation > 0 ? separation * inverseH : kp::Real(0);
+        const kp::Real vn = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal);
+        const kp::Real raw = point.normalImpulse - point.normalMass * (vn + bias), total = raw > 0 ? raw : kp::Real(0);
+        apply(s, point.anchorA, point.anchorB, (total - point.normalImpulse) * p.normal);
+        point.normalImpulse = total, point.totalNormalImpulse += total, totalNormal += total, twistLimit += point.leverArm * total;
+    }
+    const kp::Real limit = p.friction * twistLimit, wanted = p.twistImpulse - p.twistMass * p.normal.dot(s.b.spin - s.a.spin);
+    const kp::Real twist = wanted > limit ? limit : wanted < -limit ? -limit : wanted;
+    s.a.spin -= s.a.inverseInertia.times((twist - p.twistImpulse) * p.normal), s.b.spin += s.b.inverseInertia.times((twist - p.twistImpulse) * p.normal);
+    p.twistImpulse = twist;
+    centralFriction(s, p, totalNormal);
+}
+
+// Отскок (Box3D b3ApplyRestitution) после подшагов: точка, сближавшаяся в начале кадра быстрее порога и сжатая, получает
+// скорость −e · v₀; ограничение Пуассона (импульс отскока не больше e · импульса сжатия) не даёт телу набрать энергию.
+__device__ void restitute(PairBodies& s, SolverPair& p, kp::Real inverseH, kp::Real threshold) {
+    for (int q = 0; q < p.count; ++q) {
+        SolverPoint& point = p.points[q];
+        const kp::Real compression = point.totalNormalImpulse - point.restitutionImpulse;
+        const bool armed = point.relativeVelocity < -threshold && compression > 0;
+        const kp::Real separation = separationOf(s, p, point);
+        const kp::Real bias = armed ? p.restitution * point.relativeVelocity : separation > 0 ? separation * inverseH : kp::Real(0);
+        const kp::Real vn = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal);
+        const kp::Real raw = point.normalImpulse - point.normalMass * (vn + bias);
+        kp::Real impulse = (raw > 0 ? raw : kp::Real(0)) - point.normalImpulse;
+        // Импульс сближения — часть импульса, гасящая скорость сближения; остальное — отскок.
+        const kp::Real stop = -point.normalMass * vn > 0 ? -point.normalMass * vn : kp::Real(0), positive = impulse > 0 ? impulse : kp::Real(0);
+        const kp::Real approach = stop < positive ? stop : positive;
+        if (armed) {
+            const kp::Real allowance = p.restitution * (compression + approach) - point.restitutionImpulse;
+            impulse = impulse < approach + (allowance > 0 ? allowance : 0) ? impulse : approach + (allowance > 0 ? allowance : 0);
         }
+        point.normalImpulse += impulse, point.restitutionImpulse += impulse - approach, point.totalNormalImpulse += impulse;
+        apply(s, point.anchorA, point.anchorB, impulse * p.normal);
     }
 }
 
-// Фаза подшага для одной пары: 0 — тёплый старт (накопленные импульсы ещё раз), 1 — решение со сдвигом, 2 — расслабление.
-__device__ void solvePair(const kp::gpu::RigidArrays& b, SolverPair& p, int phase, kp::Real inverseH, Softness soft, kp::Real maxPush) {
-    if (p.count == 0) return;
+// Фаза для одной пары: 0 — тёплый старт, 1 — толкание, 2 — расслабление, 3 — отскок (только пары с отскоком).
+__device__ void solvePair(const kp::gpu::RigidArrays& b, SolverPair& p, int phase, const SolverStep& step) {
+    if (p.count == 0 || (phase == 3 && p.restitution == 0)) return;
     PairBodies s{b.state[p.a], b.state[p.b]};
-    if (phase == 0) {
-        for (int q = 0; q < p.count; ++q) {
-            const SolverPoint& point = p.points[q];
-            push(s, point, point.normalImpulse * p.normal + point.tangentImpulse[0] * p.tangent[0] + point.tangentImpulse[1] * p.tangent[1]);
-        }
-    } else {
-        solveNormal(b, p, s, phase == 1, inverseH, soft, maxPush);
-        solveFriction(b, p, s);
-    }
+    if (phase == 0) warmStart(s, p);
+    else if (phase == 1) push(s, p, p.b < b.dynamic ? step.contact : step.fixed, step.inverseH, step.contactSpeed);
+    else if (phase == 2) relax(s, p, step.inverseH);
+    else restitute(s, p, step.inverseH, step.restitutionThreshold);
     b.state[p.a].velocity = s.a.velocity, b.state[p.a].spin = s.a.spin;
     if (p.b < b.dynamic) b.state[p.b].velocity = s.b.velocity, b.state[p.b].spin = s.b.spin;
 }
@@ -341,7 +437,7 @@ struct PairOutput {
 __device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const PreviousFrame& previous, const PairOutput& out, int at,
                            int i, int j, int m, const Patch& patch) {
     SolverPair& pair = out.found[at];
-    preparePair(b, i, j, patch, k.friction, pair, out.deepest);
+    preparePair(b, i, j, patch, k, pair, out.deepest);
     if (m >= 0 && k.carry) carryImpulses(pair, previous.solved[previous.slotOf[m]]);
     out.active[at] = pair.count > 0;
 }
@@ -351,7 +447,7 @@ __device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeCon
 __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullArrays& hulls, const kp::gpu::CubeConstants& k, int i, int j, kp::Real dt,
                              const kp::Transform& A, const kp::Transform& B, LocalPatch& local) {
     const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
-    const kp::Real closing = (c.velocity - a.velocity).length() + (a.spin.length() + c.spin.length()) * k.radius;
+    const kp::Real closing = (c.velocity - a.velocity).length() + a.spin.length() * b.halfExtent[i].length() + c.spin.length() * b.halfExtent[j].length();
     const kp::Real margin = k.speculative + dt * closing < k.maxMargin ? k.speculative + dt * closing : k.maxMargin;
     kp::gpu::HullContact contact;
     hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, contact);
@@ -382,13 +478,14 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     finishPair(b, k, previous, out, at, i, j, m, patch);
 }
 
-// Скорости подшага: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), как в Box3D.
-extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, kp::Vector3 gravity, kp::Real h, kp::Real damping) {
+// Скорости подшага: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), скорость не больше maxSpeed — как в Box3D.
+extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, kp::Vector3 gravity, kp::Real h, kp::Real damping, kp::Real maxSpeed) {
     const int i = threadNumber();
     if (i >= b.dynamic) return;
     const kp::Real keep = 1 / (1 + h * damping);
     kp::gpu::SolverState& s = b.state[i];
     s.velocity = keep * (s.velocity + h * gravity), s.spin = keep * s.spin;
+    if (const kp::Real squared = s.velocity.lengthSquare(); squared > maxSpeed * maxSpeed) s.velocity = (maxSpeed / kp::sqrt(squared)) * s.velocity;
 }
 
 // Позиции подшага — сдвиг и поворот с начала кадра: Δx ← Δx + h v, Δq ← норм(Δq + h/2 (0, ω) Δq) (Box3D b3IntegrateRotation).
@@ -490,11 +587,10 @@ extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* 
     colored[static_cast<long long>(slotOf[k]) * words + word] = found[static_cast<long long>(k) * words + word];
 }
 
-// Одна фаза подшага (solvePair) для пар одного цвета — с first, count штук: нить на пару.
-extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, int first, int count, int phase, kp::Real inverseH, Softness soft,
-                                          kp::Real maxPush) {
+// Одна фаза (solvePair) для пар одного цвета — с first, count штук: нить на пару.
+extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, int first, int count, int phase, SolverStep step) {
     const int t = threadNumber();
-    if (t < count) solvePair(b, static_cast<SolverPair*>(colored)[first + t], phase, inverseH, soft, maxPush);
+    if (t < count) solvePair(b, static_cast<SolverPair*>(colored)[first + t], phase, step);
 }
 
 // Нечисла в позициях подвижных тел.
@@ -505,8 +601,8 @@ extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
     if (!kp::isFinite(p.x) || !kp::isFinite(p.y) || !kp::isFinite(p.z)) __atomic_fetch_add(broken, 1, __ATOMIC_RELAXED);
 }
 
-// Раскладка M2: размеры пары решателя, постоянных кадра, записи тела и площадки в осях тел в этом модуле.
+// Раскладка M2: размеры пары решателя, постоянных кадра, записи тела, площадки в осях тел и постоянных подшага в этом модуле.
 extern "C" __global__ void cubeLayout(int* sizes) {
     sizes[0] = int(sizeof(SolverPair)), sizes[1] = int(sizeof(kp::gpu::CubeConstants)), sizes[2] = int(sizeof(kp::gpu::SolverState));
-    sizes[3] = int(sizeof(LocalPatch));
+    sizes[3] = int(sizeof(LocalPatch)), sizes[4] = int(sizeof(SolverStep));
 }

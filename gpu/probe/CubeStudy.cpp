@@ -26,25 +26,36 @@ using kp::gpu::CubeSystem;
 namespace {
 
 struct Scene {
-    std::vector<float> positions;
+    std::vector<CubeSystem::Box> boxes;
     CubeSystem::Settings settings;
+    size_t cubes = 0;
 };
 
+CubeSystem::Box boxOf(float hx, float hy, float hz, float x, float y, float z, float density) {
+    CubeSystem::Box box;
+    box.half[0] = hx, box.half[1] = hy, box.half[2] = hz, box.position[0] = x, box.position[1] = y, box.position[2] = z, box.density = density;
+    return box;
+}
+
+// Дождь: кубы с ребром 10 см решёткой падают в ящик — пол и четыре стенки толщиной 0,5 м.
 Scene rain(int count, int layers) {
     Scene scene;
     const int side = int(std::ceil(std::sqrt(double(count) / layers)));
-    const float pitch = 0.13f, half = pitch * float(side) / 2 + 0.5f;
+    const float pitch = 0.13f, half = pitch * float(side) / 2 + 0.5f, height = 0.2f + pitch * float(count / (side * side) + 2), wall = 0.25f;
     for (int i = 0; i < count; ++i) {
         const int x = i % side, z = i / side % side, y = i / (side * side);
         const float jitter = 0.001f * float((i * 7919) % 11 - 5);
-        scene.positions.insert(scene.positions.end(), {pitch * float(x - side / 2) + jitter, 0.06f + pitch * float(y), pitch * float(z - side / 2) - jitter});
+        scene.boxes.push_back(boxOf(0.05f, 0.05f, 0.05f, pitch * float(x - side / 2) + jitter, 0.06f + pitch * float(y), pitch * float(z - side / 2) - jitter, 1000));
     }
-    CubeSystem::Settings& s = scene.settings;
-    s.boxLow[0] = s.boxLow[2] = -half, s.boxHigh[0] = s.boxHigh[2] = half, s.boxHigh[1] = 0.2f + pitch * float(count / (side * side) + 2);
+    scene.cubes = scene.boxes.size();
+    scene.boxes.push_back(boxOf(half + 2 * wall, wall, half + 2 * wall, 0, -wall, 0, 0));
+    for (const float sign : {-1.0f, 1.0f})
+        scene.boxes.push_back(boxOf(wall, height / 2, half, sign * (half + wall), height / 2, 0, 0)), scene.boxes.push_back(boxOf(half, height / 2, wall, 0, height / 2, sign * (half + wall), 0));
     return scene;
 }
 
-// Пирамида pyramid3d: каждый куб лежит на четырёх нижних, в основании side × side.
+// Пирамида pyramid3d сравнения с Box3D (validation/engines/common.h): кубы с ребром 40 см, каждый лежит на четырёх нижних,
+// трение 0,5 — как у Box3D в сравнении.
 Scene pyramid(int side) {
     Scene scene;
     const float edge = 0.4f, reach = std::max(5.0f, edge * float(side) / 2 + 1);
@@ -52,10 +63,11 @@ Scene pyramid(int side) {
         for (int i = 0; i < side - level; ++i)
             for (int k = 0; k < side - level; ++k) {
                 const float middle = float(side - level - 1) / 2;
-                scene.positions.insert(scene.positions.end(), {edge * (float(i) - middle), edge / 2 + edge * float(level), edge * (float(k) - middle)});
+                scene.boxes.push_back(boxOf(edge / 2, edge / 2, edge / 2, edge * (float(i) - middle), edge / 2 + edge * float(level), edge * (float(k) - middle), 1000));
             }
-    CubeSystem::Settings& s = scene.settings;
-    s.halfExtent = edge / 2, s.boxLow[0] = s.boxLow[2] = -reach, s.boxHigh[0] = s.boxHigh[2] = reach, s.boxHigh[1] = edge * float(side) + 1;
+    scene.cubes = scene.boxes.size();
+    scene.boxes.push_back(boxOf(reach, 0.5f, reach, 0, -0.5f, 0, 0));
+    for (CubeSystem::Box& box : scene.boxes) box.friction = 0.5f;
     return scene;
 }
 
@@ -75,11 +87,12 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* mm = std::getenv("KP_SPECULATIVE_MM")) s.speculative = float(std::atof(mm)) / 1000;
 }
 
-// Наибольший уход куба от начальной позиции, м.
-double driftOf(const std::vector<float>& from, const std::vector<float>& now) {
+// Наибольший уход подвижного бруска от начальной позиции, м.
+double driftOf(const std::vector<CubeSystem::Box>& boxes, const std::vector<CubeSystem::State>& now) {
     double most = 0;
-    for (size_t k = 0; k + 2 < from.size(); k += 3) {
-        const double x = now[k] - from[k], y = now[k + 1] - from[k + 1], z = now[k + 2] - from[k + 2];
+    for (size_t k = 0; k < boxes.size(); ++k) {
+        if (boxes[k].density == 0) continue;
+        const double x = now[k].position[0] - boxes[k].position[0], y = now[k].position[1] - boxes[k].position[1], z = now[k].position[2] - boxes[k].position[2];
         most = std::max(most, std::sqrt(x * x + y * y + z * z));
     }
     return most;
@@ -111,7 +124,7 @@ void printJson(const char* scene, size_t cubes, const CubeSystem::Settings& s, i
 }
 
 int simulate(const Scene& scene, int frames, bool bench) {
-    CubeSystem cubes(scene.positions, scene.settings);
+    CubeSystem cubes(scene.boxes, scene.settings);
     Run run;
     const bool staged = std::getenv("KP_STAGES") != nullptr;
     if (staged) printResources();
@@ -129,10 +142,10 @@ int simulate(const Scene& scene, int frames, bool bench) {
         run.total += ms, run.worst = std::max(run.worst, ms);
         if (frame % 60 != 0) continue;
         run.last = cubes.report();
-        if (bench) run.drift = driftOf(scene.positions, cubes.positions());
-        printLine(bench ? "пирамида," : "дождь,", scene.positions.size() / 3, scene.settings.substeps, frame, ms, run, staged);
+        if (bench) run.drift = driftOf(scene.boxes, cubes.states());
+        printLine(bench ? "пирамида," : "дождь,", scene.cubes, scene.settings.substeps, frame, ms, run, staged);
     }
-    printJson(bench ? "pyramid" : "rain", scene.positions.size() / 3, scene.settings, frames, run);
+    printJson(bench ? "pyramid" : "rain", scene.cubes, scene.settings, frames, run);
     return 0;
 }
 

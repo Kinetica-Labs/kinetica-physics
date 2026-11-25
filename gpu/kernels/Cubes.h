@@ -32,6 +32,7 @@ struct RigidArrays {
     const Real* inverseMass;        // у неподвижных — 0
     const Vector3* inverseInertia;  // диагональ в осях тела; у неподвижных — 0
     const Vector3* halfExtent;      // полуразмеры бруска
+    const Real *friction, *restitution; // материал тела: у пары — как у Box3D, √(μA μB) и max(eA, eB)
     Vector3* extent;                // полуразмеры мирового бруска тела (AABB) с половиной запаса, кадр
     const int* shapeOf;             // номер формы в HullArrays
     int dynamic, count;
@@ -40,12 +41,10 @@ struct RigidArrays {
 // Постоянные кадра: сетка по центрам тел и запасы контакта.
 struct CubeConstants {
     Vector3 lower;      // нижний угол сетки, м
-    Real cell;          // ребро ячейки: два охватывающих радиуса и наибольший запас — пары только в соседних ячейках
+    Real cell;          // ребро ячейки: два наибольших охватывающих радиуса и запас — пары только в соседних ячейках
     int nx, ny, nz;
-    Real radius;        // охватывающий радиус тела, м
     Real maxMargin;     // наибольший запас поиска точек, м
-    Real speculative;   // запас поиска точек у неподвижной пары, м; к нему — путь сближения за кадр
-    Real friction;
+    Real speculative;   // запас поиска точек у неподвижной пары, м; к нему — путь сближения за кадр. Он же τ центра трения
     Real touching;      // полоса касания (kContactDistance)
     Real boundary;      // допуск границы грани (kOnBoundary)
     Real recycle;       // площадка пары переносится без поиска, пока точки сдвинулись меньше этого (soft.recycleDistance на CPU)

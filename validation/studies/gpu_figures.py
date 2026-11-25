@@ -100,6 +100,32 @@ def ablation():
     save(fig, "gpu-m2-ablation")
 
 
+# Табло сравнения (validation/engines, сцены без сочленений, 16 вариантов): строки printRow приборов compare-box3d 4,
+# compare-gpu 4 30 и compare-ours realtime 8 на свободной машине, 2026-11-25.
+SCOREBOARD = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-m2-scoreboard-2026-11-25.jsonl"
+ENGINES = [("box3d 4", "Box3D, 4 подшага", WORSE), ("gpu 4 30 Гц", "карта, 4 подшага, 30 Гц", BETTER), ("kinetica realtime 8", "наш CPU, быстрый шаг", AQUA)]
+
+
+def scoreboard():
+    rows = [json.loads(line) for line in SCOREBOARD.read_text(encoding="utf-8").splitlines() if line.strip()]
+    scenes = list(dict.fromkeys(r["scene"] for r in rows))
+    titles = {r["scene"]: r["title"] for r in rows}
+    median = lambda values: sorted(values)[len(values) // 2]
+    fig, axes = plt.subplots(1, 3, figsize=(10.4, 4.4), gridspec_kw={"wspace": 0.12})
+    for ax, (key, unit) in zip(axes, (("overlap_mm", "перекрытие, мм"), ("drift_mm", "уход вбок, мм"), ("jitter_mm_s", "дрожь, мм/с"))):
+        for offset, (engine, name, color) in zip((-0.2, 0, 0.2), ENGINES):
+            for y, scene in enumerate(scenes):
+                found = [r for r in rows if r["scene"] == scene and r["engine"] == engine]
+                if found:
+                    ax.plot(max(median(found[0]["numbers"][key]), 1e-3), y + offset, "o", color=color, markersize=7, markeredgecolor=SURFACE,
+                            markeredgewidth=1.5, label=name if y == 0 else None)
+        ax.set_xscale("log"), ax.set_yticks(range(len(scenes))), ax.set_yticklabels([titles[sc] for sc in scenes] if key == "overlap_mm" else [])
+        ax.invert_yaxis(), ax.set_title(unit, loc="left", fontsize=9), ax.set_xlabel("ноль — у левого края", fontsize=8), frame(ax)
+    axes[0].legend(frameon=False, loc="upper center", bbox_to_anchor=(1.6, -0.18), ncol=3, fontsize=8)
+    fig.suptitle("Табло сравнения с Box3D: сцены без сочленений, медиана 16 вариантов, шкалы логарифмические", x=0.02, ha="left", fontweight="bold")
+    save(fig, "gpu-m2-scoreboard")
+
+
 def overlap():
     fig, ax = plt.subplots(figsize=(8.4, 2.6))
     for y, (name, was, now) in enumerate(OVERLAP):
@@ -119,4 +145,4 @@ if __name__ == "__main__":
     stages(STEPS, "gpu-m2-stages", "Дождь из 100 000 кубов по стадиям после каждого шага (поиск пар и раскраска — меньше 2 мс)", 215,
            "мс на кадр: 8 подшагов, 60 Гц")
     stages(PYRAMID_STEPS, "gpu-m2-pyramid", "Пирамида из 73 810 кубов по стадиям: шаги 1–2", 190, "мс на кадр: 4 подшага, 30 Гц")
-    versus(), overlap(), ablation()
+    versus(), overlap(), ablation(), scoreboard()

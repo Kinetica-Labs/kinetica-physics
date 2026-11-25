@@ -1,6 +1,6 @@
 #pragma once
 // Массовый режим M2 (research/gpu.md): бруски на карте во float (модуль KernelsFloat), весь кадр там же — сетка, пары,
-// точки контакта, раскраска пар, мягкий шаг Box3D на подшагах (kernels/CubeKernels.cu). Процессор ставит ядра в очередь
+// площадки, раскраска пар, мягкий шаг Box3D на подшагах и отскок (kernels/CubeKernels.cu). Процессор ставит ядра в очередь
 // и читает с карты только числа: пар с точками, неокрашенных и пар каждого цвета.
 
 #include "Device.h"
@@ -13,17 +13,25 @@ namespace kp::gpu {
 
 class CubeSystem {
 public:
+    // Брусок сцены: полуразмеры, поза, скорости (м/с, рад/с, мир), плотность (0 — неподвижный), материал.
+    struct Box {
+        float half[3] = {0.5f, 0.5f, 0.5f}, position[3] = {}, orientation[4] = {1, 0, 0, 0}, velocity[3] = {}, spin[3] = {};
+        float density = 1000; // кг/м³
+        float friction = 0.6f, restitution = 0;
+    };
+    // Настройки шага; по умолчанию — как у Box3D (box3d/src/types.c, b3DefaultWorldDef), кроме числа подшагов.
     struct Settings {
-        float halfExtent = 0.05f;                               // ребро куба 10 см
-        float density = 1000;                                   // кг/м³
-        float boxLow[3] = {-6, 0, -6}, boxHigh[3] = {6, 14, 6}; // ящик: пол и четыре стенки, м
         float gravity[3] = {0, -9.81f, 0};
         int substeps = 4;
-        float contactHertz = 30, dampingRatio = 10, maxPush = 3; // мягкость контакта и скорость выталкивания, м/с, — как у Box3D
-        float friction = 0.6f, damping = 0;                     // damping — 1/с
-        float speculative = 0.01f;                              // запас точек у неподвижной пары, м
-        float recycleDistance = 0.001f;                         // площадка переносится без поиска до этого сдвига, м (H118)
-        int pairsPerBody = 12;                                  // ёмкость списка пар на тело: у пирамиды их 7,7
+        float contactHertz = 30, dampingRatio = 10; // мягкость контакта; с неподвижным телом — 2 f и ζ / 2
+        float contactSpeed = 3;                     // наибольшая скорость выталкивания, м/с
+        float restitutionThreshold = 1;             // отскок — только при сближении быстрее, м/с
+        int restitutionIterations = 2;
+        float maxSpeed = 400;                       // м/с
+        float damping = 0;                          // 1/с
+        float speculative = 0.01f;                  // запас точек у неподвижной пары, м
+        float recycleDistance = 0.001f;             // площадка переносится без поиска до этого сдвига, м (H118)
+        int pairsPerBody = 12;                      // ёмкость списка пар на тело: у пирамиды их 7,7
         // Режимы для сравнения (абляции): без тёплого старта между кадрами, без него на подшагах, без расслабления.
         bool carryImpulses = true, warmStart = true, relax = true;
     };
@@ -35,17 +43,20 @@ public:
         int reused;      // площадок, перенесённых без поиска, с прошлого отчёта
         int capacity;    // ёмкость списка пар
         int broken;      // нечисел в позициях
-        float meanSpeed; // средняя скорость тел, м/с
+        float meanSpeed; // средняя скорость подвижных тел, м/с
     };
-    // positions — по три числа на куб, м; кубы без поворота и в покое.
-    CubeSystem(const std::vector<float>& positions, const Settings& settings);
+    // Состояние тела: центр, поворот (w, x, y, z), скорости, мир.
+    struct State {
+        float position[3], orientation[4], velocity[3], spin[3];
+    };
+    CubeSystem(const std::vector<Box>& boxes, const Settings& settings);
     ~CubeSystem();
     // Стадии кадра — для наблюдателя снаружи шага (замер времени по стадиям: ему достаточно finish()).
     enum class Stage { Pairs, Manifolds, Coloring, Solve };
     void step(float dt, const std::function<void(Stage)>& after = nullptr);
     void finish() const { device_.synchronize(); }
     Report report();
-    std::vector<float> positions() const; // по три числа на куб, м
+    std::vector<State> states() const; // в порядке брусков сцены
 
 private:
     struct Buffers;
@@ -57,11 +68,14 @@ private:
     int compact();
     void color(int active);
     void groupByColor(int active);
-    void solve(int phase, float h);
+    void solve(int phase, const void* step);
+    void substeps(float dt);
 
     Device device_;
     Settings settings_;
     int dynamic_, count_, capacity_, cells_, touching_ = 0, pairWords_ = 0; // pairWords_ — слов по четыре байта в паре решателя
+    bool restitution_ = false;                 // есть ли в сцене отскок: без него его стадия не запускается
+    std::vector<int> order_;                   // место бруска сцены среди тел на карте (подвижные — впереди)
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;

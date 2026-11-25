@@ -7,9 +7,11 @@
 #include <collision/ContactPair.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 
 extern const char kKernelsFloatPtx[];
@@ -27,56 +29,82 @@ constexpr int kStateFloats = 20;  // SolverState модуля float (kernels/Cub
 struct Float3 {
     float x, y, z;
 };
-// Зеркала структур модуля float: CubeConstants (kernels/Cubes.h) и Softness (CubeKernels.cu); раскладку сверяет cubeLayout.
+// Зеркала структур модуля float: CubeConstants (kernels/Cubes.h), Softness и SolverStep (CubeKernels.cu); раскладку сверяет
+// cubeLayout.
 struct ConstantsF {
     Float3 lower;
     float cell;
     int nx, ny, nz;
-    float radius, maxMargin, speculative, friction, touching, boundary, recycle;
+    float maxMargin, speculative, touching, boundary, recycle;
     int carry;
 };
 struct SoftnessF {
     float biasRate, massScale, impulseScale;
 };
+struct StepF {
+    float inverseH, contactSpeed, restitutionThreshold;
+    SoftnessF contact, fixed;
+};
 
-// Сцена на CPU простыми массивами во float — то, что уходит на карту: кубы, затем пол и четыре стенки ящика —
-// неподвижные бруски толщиной 0,5 м.
+// Мягкость пружины с частотой hertz и затуханием zeta на шаге h (Box3D b3MakeSoft).
+SoftnessF softness(float hertz, float zeta, float h) {
+    if (hertz == 0) return {0, 1, 0};
+    const float omega = kTwoPi * hertz, a1 = 2 * zeta + h * omega, a2 = h * omega * a1, a3 = 1 / (1 + a2);
+    return {omega / a1, a2 * a3, a3};
+}
+
+// Сцена на CPU простыми массивами во float в порядке тел на карте: подвижные, затем неподвижные. Бруски одного размера
+// делят одну форму: таблица форм не растёт с числом тел.
 struct HostScene {
-    std::vector<float> position, orientation, inverseMass, inverseInertia, halfExtent;
+    std::vector<float> position, orientation, state, inverseMass, inverseInertia, halfExtent, friction, restitution;
+    std::vector<int> order; // место бруска сцены среди тел на карте
     ShapeTable table;
     int dynamic = 0;
 
-    void add(const Body& body, Vector3 half) {
-        for (Real v : {body.position.x, body.position.y, body.position.z}) position.push_back(float(v));
-        orientation.insert(orientation.end(), {1, 0, 0, 0});
+    void add(const CubeSystem::Box& box, const Body& body) {
+        position.insert(position.end(), box.position, box.position + 3), orientation.insert(orientation.end(), box.orientation, box.orientation + 4);
+        std::vector<float> record(kStateFloats, 0.0f); // SolverState: скорость, вращение — остальное заполнит начало кадра
+        std::copy(box.velocity, box.velocity + 3, record.begin()), std::copy(box.spin, box.spin + 3, record.begin() + 3);
+        state.insert(state.end(), record.begin(), record.end());
         inverseMass.push_back(float(body.mass.inverseMass));
         for (Real v : {body.mass.inverseInertia.x, body.mass.inverseInertia.y, body.mass.inverseInertia.z}) inverseInertia.push_back(float(v));
-        for (Real v : {half.x, half.y, half.z}) halfExtent.push_back(float(v));
+        halfExtent.insert(halfExtent.end(), box.half, box.half + 3), friction.push_back(box.friction), restitution.push_back(box.restitution);
     }
 };
 
-HostScene hostScene(const std::vector<float>& positions, const CubeSystem::Settings& s) {
+HostScene hostScene(const std::vector<CubeSystem::Box>& boxes) {
     HostScene scene;
+    std::vector<int> sequence;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < int(boxes.size()); ++i)
+            if ((boxes[size_t(i)].density > 0) == (pass == 0)) sequence.push_back(i);
+    std::map<std::array<float, 3>, std::shared_ptr<const ConvexShape>> shapes;
     std::vector<Body> bodies;
-    const auto add = [&](const Body& body, Vector3 half) { scene.add(body, half), bodies.push_back(body); };
-    const Real h = s.halfExtent, wall = Real(0.25);
-    for (size_t i = 0; i + 2 < positions.size(); i += 3) add(Body::box({h, h, h}, s.density, {positions[i], positions[i + 1], positions[i + 2]}), {h, h, h});
-    scene.dynamic = int(bodies.size());
-    const Vector3 low{s.boxLow[0], s.boxLow[1], s.boxLow[2]}, high{s.boxHigh[0], s.boxHigh[1], s.boxHigh[2]};
-    const Vector3 half = Real(0.5) * (high - low), centre = Real(0.5) * (high + low);
-    const auto fixed = [&](Vector3 extent, Vector3 at) { add(Body::box(extent, 0, at), extent); };
-    fixed({half.x + 2 * wall, wall, half.z + 2 * wall}, {centre.x, low.y - wall, centre.z});
-    fixed({wall, half.y, half.z}, {high.x + wall, centre.y, centre.z}), fixed({wall, half.y, half.z}, {low.x - wall, centre.y, centre.z});
-    fixed({half.x, half.y, wall}, {centre.x, centre.y, high.z + wall}), fixed({half.x, half.y, wall}, {centre.x, centre.y, low.z - wall});
+    scene.order.resize(boxes.size());
+    for (int at = 0; at < int(sequence.size()); ++at) {
+        const CubeSystem::Box& box = boxes[size_t(sequence[size_t(at)])];
+        Body body = Body::box({box.half[0], box.half[1], box.half[2]}, box.density);
+        const auto [known, fresh] = shapes.emplace(std::array<float, 3>{box.half[0], box.half[1], box.half[2]}, body.shape);
+        body.shape = known->second;
+        scene.order[size_t(sequence[size_t(at)])] = at, scene.add(box, body), bodies.push_back(body);
+        scene.dynamic += box.density > 0;
+    }
     scene.table = ShapeTable::of(bodies);
     return scene;
 }
 
-// Постоянные кадра: ячейка — два охватывающих радиуса и наибольший запас (половина ребра), тогда пары — только соседние ячейки.
-ConstantsF constantsOf(const CubeSystem::Settings& s) {
-    const float radius = s.halfExtent * std::sqrt(3.0f), maxMargin = s.halfExtent, cell = 2 * radius + maxMargin;
-    const auto cellsAlong = [&](int a) { return int(std::ceil((s.boxHigh[a] - s.boxLow[a]) / cell)); };
-    return {{s.boxLow[0], s.boxLow[1], s.boxLow[2]}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), radius, maxMargin, s.speculative, s.friction,
+// Постоянные кадра. Ячейка сетки — два наибольших охватывающих радиуса и наибольший запас (половина радиуса): пары — только
+// в соседних ячейках. Сетка охватывает подвижные тела с запасом в метр и две ячейки; вышедшие тела ложатся в крайние ячейки.
+ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
+    float radius = 0, low[3] = {1e30f, 1e30f, 1e30f}, high[3] = {-1e30f, -1e30f, -1e30f};
+    for (int i = 0; i < scene.dynamic; ++i) {
+        const float* h = &scene.halfExtent[size_t(3 * i)];
+        radius = std::max(radius, std::sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]));
+        for (int a = 0; a < 3; ++a) low[a] = std::min(low[a], scene.position[size_t(3 * i + a)]), high[a] = std::max(high[a], scene.position[size_t(3 * i + a)]);
+    }
+    const float maxMargin = radius / 2, cell = 2 * radius + maxMargin, pad = 1 + 2 * cell;
+    const auto cellsAlong = [&](int a) { return int(std::ceil((high[a] - low[a] + 2 * pad) / cell)); };
+    return {{low[0] - pad, low[1] - pad, low[2] - pad}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), maxMargin, s.speculative,
             float(kContactDistance), float(kOnBoundary), s.recycleDistance, s.carryImpulses ? 1 : 0};
 }
 
@@ -98,7 +126,7 @@ struct CubeSystem::Kernels {
 
 // Массивы на карте. Тела и формы — из сцены; сетка — по ячейкам; пары — по ёмкости capacity, пара решателя — pairBytes.
 struct CubeSystem::Buffers {
-    DeviceArray<float> position, orientation, state, inverseMass, inverseInertia, halfExtent, extent;
+    DeviceArray<float> position, orientation, state, inverseMass, inverseInertia, halfExtent, extent, friction, restitution;
     DeviceArray<int> shapeOf;
     DeviceArray<ShapeDataF> shapes;
     DeviceArray<HullRecord> hulls;
@@ -122,8 +150,9 @@ struct CubeSystem::Buffers {
     ConstantsF constants;
 
     Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes)
-        : position(d, s.position.size()), orientation(d, s.orientation.size()), state(d, kStateFloats * s.inverseMass.size()), inverseMass(d, s.inverseMass.size()),
-          inverseInertia(d, s.inverseInertia.size()), halfExtent(d, s.halfExtent.size()), extent(d, s.halfExtent.size()), shapeOf(d, s.table.shapeOf.size()), shapes(d, s.table.shapes.size()),
+        : position(d, s.position.size()), orientation(d, s.orientation.size()), state(d, s.state.size()), inverseMass(d, s.inverseMass.size()),
+          inverseInertia(d, s.inverseInertia.size()), halfExtent(d, s.halfExtent.size()), extent(d, s.halfExtent.size()), friction(d, s.friction.size()),
+          restitution(d, s.restitution.size()), shapeOf(d, s.table.shapeOf.size()), shapes(d, s.table.shapes.size()),
           hulls(d, s.table.hulls.size()), vertices(d, 3 * s.table.vertices.size()), faces(d, s.table.faces.size()), loops(d, s.table.loops.size()),
           edges(d, s.table.edges.size()), cellCount(d, size_t(k.nx * k.ny * k.nz)), fill(d, cellCount.bytes() / sizeof(int)), start(d, fill.bytes() / sizeof(int)),
           cellOf(d, size_t(s.dynamic)), order(d, size_t(s.dynamic)), pairsOf(d, size_t(s.dynamic)), pairStart(d, size_t(s.dynamic)),
@@ -136,34 +165,36 @@ struct CubeSystem::Buffers {
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), total(d, 1), uncolored(d, 1), reused(d, 1),
           colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)), deepest(d, 1), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
-                inverseInertia.pointer<Vector3>(), halfExtent.pointer<Vector3>(), extent.pointer<Vector3>(), shapeOf.pointer(),
+                inverseInertia.pointer<Vector3>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(), restitution.pointer<Real>(), extent.pointer<Vector3>(),
+                shapeOf.pointer(),
                 s.dynamic, int(s.inverseMass.size())},
           hullArrays{shapes.pointer<ShapeData>(), hulls.pointer(), vertices.pointer<Vector3>(), faces.pointer<HullFace>(), loops.pointer(), edges.pointer()},
           constants(k) {
         position.upload(s.position), orientation.upload(s.orientation), inverseMass.upload(s.inverseMass), inverseInertia.upload(s.inverseInertia);
         halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
         vertices.upload(narrow(s.table.vertices, 3)), faces.upload(narrowFaces(s.table.faces)), loops.upload(s.table.loops), edges.upload(s.table.edges);
-        state.upload(std::vector<float>(kStateFloats * s.inverseMass.size(), 0.0f));
+        state.upload(s.state), friction.upload(s.friction), restitution.upload(s.restitution);
         deepest.upload({0u}), reused.upload({0});
         for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamic), 0));
     }
 
 };
 
-CubeSystem::CubeSystem(const std::vector<float>& positions, const Settings& settings)
+CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
     : device_(kKernelsFloatPtx), settings_(settings), kernels_(std::make_unique<Kernels>(device_)) {
-    const HostScene scene = hostScene(positions, settings);
-    if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: кубов нет");
-    const ConstantsF constants = constantsOf(settings);
-    DeviceArray<int> sizes(device_, 4);
+    const HostScene scene = hostScene(boxes);
+    if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных брусков нет");
+    const ConstantsF constants = constantsOf(scene, settings);
+    DeviceArray<int> sizes(device_, 5);
     void* layout[] = {sizes.argument()};
     device_.launch(device_.function("cubeLayout"), 1, layout), device_.synchronize();
     std::vector<int> got;
     sizes.download(got);
-    if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float))) throw std::runtime_error("CubeSystem: раскладка модуля float не та");
-    dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), capacity_ = settings.pairsPerBody * dynamic_;
-    cells_ = constants.nx * constants.ny * constants.nz;
-    pairWords_ = got[0] / int(sizeof(unsigned));
+    if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float)) || got[4] != int(sizeof(StepF)))
+        throw std::runtime_error("CubeSystem: раскладка модуля float не та");
+    dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), capacity_ = settings.pairsPerBody * dynamic_, order_ = scene.order;
+    cells_ = constants.nx * constants.ny * constants.nz, pairWords_ = got[0] / int(sizeof(unsigned));
+    restitution_ = std::any_of(boxes.begin(), boxes.end(), [](const Box& box) { return box.restitution > 0; });
     buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3]);
 }
 
@@ -263,19 +294,36 @@ void CubeSystem::groupByColor(int active) {
     device_.launch(kernels_->copyPairs, active * words, copy, 256);
 }
 
-// Фаза подшага по цветам, цвет за цветом. Мягкость контакта — Box3D b3MakeSoft, частота не выше четверти частоты подшагов.
-void CubeSystem::solve(int phase, float h) {
+// Фаза по цветам, цвет за цветом (cubeSolvePairs); step — постоянные подшага (StepF).
+void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *buffers_;
-    const float hertz = std::min(settings_.contactHertz, 0.25f / h), omega = kTwoPi * hertz;
-    const float a1 = 2 * settings_.dampingRatio + h * omega, a2 = h * omega * a1, a3 = 1 / (1 + a2);
-    SoftnessF soft{omega / a1, a2 * a3, a3};
-    float inverseH = 1 / h;
     for (size_t c = 0; c < colorCount_.size(); ++c) {
         int first = colorStart_[c], count = colorCount_[c];
         if (count == 0) continue;
-        void* args[] = {&b.rigid, b.colored.argument(), &first, &count, &phase, &inverseH, &soft, &settings_.maxPush};
+        void* args[] = {&b.rigid, b.colored.argument(), &first, &count, &phase, const_cast<void*>(step)};
         device_.launch(kernels_->solvePairs, count, args);
     }
+}
+
+// Подшаги мягкого шага Box3D: скорости, тёплый старт, толкание, позиции, расслабление; после них — отскок. Частота контакта
+// не выше восьмой доли частоты подшагов; с неподвижным телом — вдвое жёстче при половинном затухании (physics_world.c).
+void CubeSystem::substeps(float dt) {
+    Buffers& b = *buffers_;
+    float h = dt / float(settings_.substeps);
+    const float hertz = std::min(settings_.contactHertz, 0.125f / h);
+    const StepF step{1 / h, settings_.contactSpeed, settings_.restitutionThreshold, softness(hertz, settings_.dampingRatio, h),
+                     softness(2 * hertz, settings_.dampingRatio / 2, h)};
+    Float3 gravity{settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]};
+    void* velocities[] = {&b.rigid, &gravity, &h, &settings_.damping, &settings_.maxSpeed};
+    void* positions[] = {&b.rigid, &h};
+    for (int s = 0; s < settings_.substeps; ++s) {
+        device_.launch(kernels_->integrateVelocities, dynamic_, velocities);
+        if (settings_.warmStart) solve(0, &step);
+        solve(1, &step);
+        device_.launch(kernels_->integratePositions, dynamic_, positions);
+        if (settings_.relax) solve(2, &step);
+    }
+    for (int k = 0; restitution_ && k < settings_.restitutionIterations; ++k) solve(3, &step);
 }
 
 // Площадки пар (cubeManifolds). Ядру — адреса прошлого кадра (PreviousFrame) и выходов этого (PairOutput), как в CubeKernels.cu.
@@ -293,8 +341,7 @@ void CubeSystem::findPatches(float dt, int previous) {
     device_.launch(kernels_->manifolds, capacity_, args);
 }
 
-// Кадр (Box3D, мягкий шаг): поза начала кадра, сетка, пары, точки, раскраска; на каждом подшаге — скорости, тёплый
-// старт, решение со сдвигом, позиции, расслабление.
+// Кадр: поза начала кадра, сетка, пары, площадки, раскраска, подшаги, поза конца кадра.
 void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     const auto mark = [&](Stage stage) { if (after) after(stage); };
     Buffers& b = *buffers_;
@@ -307,26 +354,22 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     mark(Stage::Manifolds);
     touching_ = compact();
     color(touching_), mark(Stage::Coloring);
-    float h = dt / float(settings_.substeps);
-    Float3 gravity{settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]};
-    void* velocities[] = {&b.rigid, &gravity, &h, &settings_.damping};
-    void* positions[] = {&b.rigid, &h};
-    for (int s = 0; s < settings_.substeps; ++s) {
-        device_.launch(kernels_->integrateVelocities, dynamic_, velocities);
-        if (settings_.warmStart) solve(0, h);
-        solve(1, h);
-        device_.launch(kernels_->integratePositions, dynamic_, positions);
-        if (settings_.relax) solve(2, h);
-    }
+    substeps(dt);
     device_.launch(kernels_->frameEnd, dynamic_, frame);
     mark(Stage::Solve);
 }
 
-std::vector<float> CubeSystem::positions() const {
-    std::vector<float> all;
-    buffers_->position.download(all);
-    all.resize(size_t(3 * dynamic_));
-    return all;
+std::vector<CubeSystem::State> CubeSystem::states() const {
+    std::vector<float> position, orientation, state;
+    buffers_->position.download(position), buffers_->orientation.download(orientation), buffers_->state.download(state);
+    std::vector<State> out(order_.size());
+    for (size_t k = 0; k < order_.size(); ++k) {
+        const size_t i = size_t(order_[k]);
+        State& o = out[k];
+        std::copy_n(&position[3 * i], 3, o.position), std::copy_n(&orientation[4 * i], 4, o.orientation);
+        std::copy_n(&state[kStateFloats * i], 3, o.velocity), std::copy_n(&state[kStateFloats * i + 3], 3, o.spin); // скорость и вращение — начало записи
+    }
+    return out;
 }
 
 CubeSystem::Report CubeSystem::report() {
