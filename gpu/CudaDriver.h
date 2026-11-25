@@ -35,6 +35,7 @@ struct CudaDriver {
     Result (*launchKernel)(Function function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
                            unsigned blockZ, unsigned sharedBytes, Stream stream, void** arguments, void** extra);
     Result (*getErrorName)(Result result, const char** name);
+    Result (*funcGetAttribute)(int* value, int attribute, Function function);
 
     // Драйвер, загруженный один раз на процесс; без драйвера — исключение с причиной.
     static const CudaDriver& shared();

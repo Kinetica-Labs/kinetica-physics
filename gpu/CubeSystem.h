@@ -28,6 +28,7 @@ public:
         float deepest;   // наибольшее перекрытие в начале кадров с прошлого отчёта, м
         int pairs;       // пар в последнем кадре; больше ёмкости — лишние отброшены
         int touching;    // из них пар с точками
+        int colors;      // цветов раскраски
         int capacity;    // ёмкость списка пар
         int broken;      // нечисел в позициях
         float meanSpeed; // средняя скорость тел, м/с
@@ -49,7 +50,7 @@ private:
     void scan(void* counts, void* starts, int n);
     int compact();
     void color(int active);
-    void groupByColor(int active, int colors);
+    void groupByColor(int active);
     void solve(int phase, float h);
 
     Device device_;

@@ -19,8 +19,10 @@ namespace {
 
 constexpr int kScanBlock = 1024; // как в Kernels.cu
 constexpr int kMaxRounds = 255;  // раундов раскраски: на номер раунда в ключе заявки восемь бит
+constexpr int kMaxColors = 64;   // цветов: маска занятых цветов тела — 64 бита
 constexpr int kRoundBatch = 8;   // раундов между проверками, все ли пары окрашены
 constexpr float kTwoPi = 6.28318530717958647f;
+constexpr int kStateFloats = 20;  // SolverState модуля float (kernels/Cubes.h): три вектора, кватернион, масса, шесть чисел инерции
 
 struct Float3 {
     float x, y, z;
@@ -81,20 +83,20 @@ ConstantsF constantsOf(const CubeSystem::Settings& s) {
 
 struct CubeSystem::Kernels {
     Function frameStart, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
-        integrateVelocities, integratePositions, compact, clearClaims, claim, takeColor, colorCount, colorScatter, solvePairs, broken;
+        integrateVelocities, integratePositions, frameEnd, compact, clearClaims, claim, takeColor, colorCount, colorScatter, solvePairs, broken;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
           scanBlocks(d.function("gridScanBlocks")), scanSums(d.function("gridScanSums")), addOffsets(d.function("gridAddOffsets")),
           gridScatter(d.function("gridScatter")), gridSortRanges(d.function("gridSortRanges")), pairCount(d.function("cubePairCount")),
           pairWrite(d.function("cubePairWrite")), manifolds(d.function("cubeManifolds")), integrateVelocities(d.function("cubeIntegrateVelocities")),
-          integratePositions(d.function("cubeIntegratePositions")), compact(d.function("cubeCompact")), clearClaims(d.function("cubeClearClaims")),
+          integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")), compact(d.function("cubeCompact")), clearClaims(d.function("cubeClearClaims")),
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
           colorScatter(d.function("cubeColorScatter")), solvePairs(d.function("cubeSolvePairs")), broken(d.function("cubeBroken")) {}
 };
 
 // Массивы на карте. Тела и формы — из сцены; сетка — по ячейкам; пары — по ёмкости capacity, пара решателя — pairBytes.
 struct CubeSystem::Buffers {
-    DeviceArray<float> position, orientation, velocity, spin, framePosition, frameOrientation, inverseMass, inverseInertia, halfExtent, extent;
+    DeviceArray<float> position, orientation, state, inverseMass, inverseInertia, halfExtent, extent;
     DeviceArray<int> shapeOf;
     DeviceArray<ShapeDataF> shapes;
     DeviceArray<HullRecord> hulls;
@@ -106,8 +108,8 @@ struct CubeSystem::Buffers {
     DeviceArray<std::uint8_t> solverPairs[2];     // пары решателя этого и прошлого кадра (тёплый старт)
     DeviceArray<int> firstPair[2], pairCount[2];  // где пары каждого тела в них
     int current = 0;
-    DeviceArray<int> active, activeStart, list, color, ordered, total, uncolored, colorCount, colorStart, colorFill;
-    DeviceArray<unsigned long long> claim;
+    DeviceArray<int> active, activeStart, list, color, chosen, ordered, total, uncolored, colorCount, colorStart, colorFill;
+    DeviceArray<unsigned long long> claim, used; // заявки тел в раунде раскраски и маски их занятых цветов
     DeviceArray<unsigned> deepest;
     DeviceArray<int> broken;
     RigidArrays rigid;
@@ -115,8 +117,7 @@ struct CubeSystem::Buffers {
     ConstantsF constants;
 
     Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes)
-        : position(d, s.position.size()), orientation(d, s.orientation.size()), velocity(d, s.position.size()), spin(d, s.position.size()),
-          framePosition(d, s.position.size()), frameOrientation(d, s.orientation.size()), inverseMass(d, s.inverseMass.size()),
+        : position(d, s.position.size()), orientation(d, s.orientation.size()), state(d, kStateFloats * s.inverseMass.size()), inverseMass(d, s.inverseMass.size()),
           inverseInertia(d, s.inverseInertia.size()), halfExtent(d, s.halfExtent.size()), extent(d, s.halfExtent.size()), shapeOf(d, s.table.shapeOf.size()), shapes(d, s.table.shapes.size()),
           hulls(d, s.table.hulls.size()), vertices(d, 3 * s.table.vertices.size()), faces(d, s.table.faces.size()), loops(d, s.table.loops.size()),
           edges(d, s.table.edges.size()), cellCount(d, size_t(k.nx * k.ny * k.nz)), fill(d, cellCount.bytes() / sizeof(int)), start(d, fill.bytes() / sizeof(int)),
@@ -125,17 +126,17 @@ struct CubeSystem::Buffers {
           pairs(d, 2 * size_t(capacity)),
           solverPairs{{d, size_t(capacity) * size_t(pairBytes)}, {d, size_t(capacity) * size_t(pairBytes)}}, firstPair{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}},
           pairCount{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}}, active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
-          list(d, size_t(capacity)), color(d, size_t(capacity)), ordered(d, size_t(capacity)), total(d, 1), uncolored(d, 1), colorCount(d, kMaxRounds),
-          colorStart(d, kMaxRounds), colorFill(d, kMaxRounds), claim(d, size_t(s.dynamic)), deepest(d, 1), broken(d, 1),
-          rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), velocity.pointer<Vector3>(), spin.pointer<Vector3>(), framePosition.pointer<Vector3>(),
-                frameOrientation.pointer<Quaternion>(), inverseMass.pointer<Real>(), inverseInertia.pointer<Vector3>(), halfExtent.pointer<Vector3>(), extent.pointer<Vector3>(), shapeOf.pointer(),
+          list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), ordered(d, size_t(capacity)), total(d, 1), uncolored(d, 1),
+          colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)), deepest(d, 1), broken(d, 1),
+          rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
+                inverseInertia.pointer<Vector3>(), halfExtent.pointer<Vector3>(), extent.pointer<Vector3>(), shapeOf.pointer(),
                 s.dynamic, int(s.inverseMass.size())},
           hullArrays{shapes.pointer<ShapeData>(), hulls.pointer(), vertices.pointer<Vector3>(), faces.pointer<HullFace>(), loops.pointer(), edges.pointer()},
           constants(k) {
         position.upload(s.position), orientation.upload(s.orientation), inverseMass.upload(s.inverseMass), inverseInertia.upload(s.inverseInertia);
         halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
         vertices.upload(narrow(s.table.vertices, 3)), faces.upload(narrowFaces(s.table.faces)), loops.upload(s.table.loops), edges.upload(s.table.edges);
-        velocity.upload(std::vector<float>(s.position.size(), 0.0f)), spin.upload(std::vector<float>(s.position.size(), 0.0f));
+        state.upload(std::vector<float>(kStateFloats * s.inverseMass.size(), 0.0f));
         deepest.upload({0u});
         for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamic), 0));
     }
@@ -147,12 +148,12 @@ CubeSystem::CubeSystem(const std::vector<float>& positions, const Settings& sett
     const HostScene scene = hostScene(positions, settings);
     if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: кубов нет");
     const ConstantsF constants = constantsOf(settings);
-    DeviceArray<int> sizes(device_, 2);
+    DeviceArray<int> sizes(device_, 3);
     void* layout[] = {sizes.argument()};
     device_.launch(device_.function("cubeLayout"), 1, layout), device_.synchronize();
     std::vector<int> got;
     sizes.download(got);
-    if (got[1] != int(sizeof(ConstantsF))) throw std::runtime_error("CubeSystem: раскладка CubeConstants модуля float не та");
+    if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float))) throw std::runtime_error("CubeSystem: раскладка модуля float не та");
     dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), capacity_ = settings.pairsPerBody * dynamic_;
     cells_ = constants.nx * constants.ny * constants.nz;
     buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0]);
@@ -213,34 +214,37 @@ void CubeSystem::color(int active) {
     Buffers& b = *buffers_;
     colorCount_.clear();
     if (active == 0) return;
-    void* clear[] = {b.claim.argument(), &dynamic_};
+    void* clear[] = {b.claim.argument(), b.used.argument(), &dynamic_};
     device_.launch(kernels_->clearClaims, dynamic_, clear);
     int rounds = 0;
     for (int remaining = active; remaining > 0;) {
         if (rounds + kRoundBatch > kMaxRounds) throw std::runtime_error("CubeSystem: пары не окрашены за 255 раундов");
         for (int r = 0; r < kRoundBatch; ++r, ++rounds) {
             if (r == kRoundBatch - 1) b.uncolored.upload({0});
-            void* claim[] = {b.list.argument(), &active, b.color.argument(), b.pairsNow().argument(), &dynamic_, &rounds, b.claim.argument()};
+            void* claim[] = {b.list.argument(), &active, b.color.argument(), b.pairsNow().argument(), &dynamic_, &rounds, b.claim.argument(), b.used.argument(),
+                             b.chosen.argument()};
             device_.launch(kernels_->claim, active, claim);
-            void* take[] = {b.list.argument(), &active, b.color.argument(), b.pairsNow().argument(), &dynamic_, &rounds, b.claim.argument(), b.uncolored.argument()};
+            void* take[] = {b.list.argument(), &active, b.color.argument(), b.pairsNow().argument(), &dynamic_, &rounds, b.claim.argument(), b.used.argument(),
+                            b.chosen.argument(), b.uncolored.argument()};
             device_.launch(kernels_->takeColor, active, take);
         }
         std::vector<int> left;
         b.uncolored.download(left);
         remaining = left[0];
     }
-    groupByColor(active, rounds);
+    groupByColor(active);
 }
 
 // Пары по цветам подряд: счёт каждого цвета читается процессором — по нему запускается решение цвета.
-void CubeSystem::groupByColor(int active, int colors) {
+void CubeSystem::groupByColor(int active) {
     Buffers& b = *buffers_;
-    b.colorCount.upload(std::vector<int>(kMaxRounds, 0)), b.colorFill.upload(std::vector<int>(kMaxRounds, 0));
+    b.colorCount.upload(std::vector<int>(kMaxColors, 0)), b.colorFill.upload(std::vector<int>(kMaxColors, 0));
     void* count[] = {&active, b.color.argument(), b.colorCount.argument()};
     device_.launch(kernels_->colorCount, active, count);
     b.colorCount.download(colorCount_);
-    colorCount_.resize(size_t(colors)), colorStart_.assign(size_t(kMaxRounds), 0);
-    for (int c = 1; c < colors; ++c) colorStart_[size_t(c)] = colorStart_[size_t(c - 1)] + colorCount_[size_t(c - 1)];
+    while (!colorCount_.empty() && colorCount_.back() == 0) colorCount_.pop_back();
+    colorStart_.assign(size_t(kMaxColors), 0);
+    for (size_t c = 1; c < colorCount_.size(); ++c) colorStart_[c] = colorStart_[c - 1] + colorCount_[c - 1];
     b.colorStart.upload(colorStart_);
     void* scatter[] = {b.list.argument(), &active, b.color.argument(), b.colorStart.argument(), b.colorFill.argument(), b.ordered.argument()};
     device_.launch(kernels_->colorScatter, active, scatter);
@@ -288,6 +292,7 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
         device_.launch(kernels_->integratePositions, dynamic_, positions);
         solve(2, h);
     }
+    device_.launch(kernels_->frameEnd, dynamic_, frame);
     mark(Stage::Solve);
 }
 
@@ -298,15 +303,18 @@ CubeSystem::Report CubeSystem::report() {
     device_.launch(kernels_->broken, dynamic_, args);
     std::vector<unsigned> bits;
     std::vector<int> broken, starts, counts;
-    std::vector<float> velocity;
-    b.deepest.download(bits), b.broken.download(broken), b.pairStart.download(starts), b.pairsOf.download(counts), b.velocity.download(velocity);
+    std::vector<float> state;
+    b.deepest.download(bits), b.broken.download(broken), b.pairStart.download(starts), b.pairsOf.download(counts), b.state.download(state);
     b.deepest.upload({0u});
     Report report{};
     std::memcpy(&report.deepest, bits.data(), sizeof(float));
-    report.pairs = starts.back() + counts.back(), report.touching = touching_, report.capacity = capacity_, report.broken = broken[0];
+    report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = int(colorCount_.size()), report.capacity = capacity_;
+    report.broken = broken[0];
     double speed = 0;
-    for (int i = 0; i < dynamic_; ++i) speed += std::sqrt(double(velocity[3 * i]) * velocity[3 * i] + double(velocity[3 * i + 1]) * velocity[3 * i + 1] +
-                                                          double(velocity[3 * i + 2]) * velocity[3 * i + 2]);
+    for (int i = 0; i < dynamic_; ++i) {
+        const float* v = &state[size_t(kStateFloats * i)]; // скорость — первые три числа записи
+        speed += std::sqrt(double(v[0]) * v[0] + double(v[1]) * v[1] + double(v[2]) * v[2]);
+    }
     report.meanSpeed = float(speed / dynamic_);
     return report;
 }

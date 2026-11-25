@@ -20,6 +20,9 @@ public:
     std::string name() const;
     int multiprocessors() const;
     Function function(const char* name) const;
+    // Ресурсы ядра на нить после перевода PTX драйвером: регистров и байт локальной памяти (она — в памяти карты).
+    int registers(Function kernel) const;
+    int localBytes(Function kernel) const;
     // Ядро на count нитей группами по threads; arguments — адреса аргументов, как ждёт cuLaunchKernel.
     void launch(Function kernel, int count, void** arguments, int threads = 128) const;
     void synchronize() const;

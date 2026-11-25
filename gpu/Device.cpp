@@ -40,6 +40,18 @@ int Device::multiprocessors() const {
     return count;
 }
 
+int Device::registers(Function kernel) const {
+    int value = 0;
+    cuda_.check(cuda_.funcGetAttribute(&value, 4, kernel), "cuFuncGetAttribute"); // CU_FUNC_ATTRIBUTE_NUM_REGS
+    return value;
+}
+
+int Device::localBytes(Function kernel) const {
+    int value = 0;
+    cuda_.check(cuda_.funcGetAttribute(&value, 3, kernel), "cuFuncGetAttribute"); // CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES
+    return value;
+}
+
 Function Device::function(const char* name) const {
     Function kernel = nullptr;
     cuda_.check(cuda_.moduleGetFunction(&kernel, module_, name), name);

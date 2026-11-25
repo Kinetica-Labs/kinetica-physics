@@ -30,19 +30,11 @@ struct Softness {
     kp::Real biasRate, massScale, impulseScale;
 };
 
-// Обратный тензор инерции в мировых осях кадра: R diag(d) Rᵀ = Σ d_k c_k c_kᵀ, c_k — столбцы R; шесть чисел симметричной
-// матрицы. Считается один раз на пару: решатель прикладывает его к каждому импульсу.
-struct WorldInertia {
-    kp::Real xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
-    __device__ kp::Vector3 times(kp::Vector3 v) const { return {xx * v.x + xy * v.y + xz * v.z, xy * v.x + yy * v.y + yz * v.z, xz * v.x + yz * v.y + zz * v.z}; }
-};
-
-__device__ WorldInertia worldInertia(const kp::gpu::RigidArrays& b, int i) {
-    const kp::Quaternion q = b.frameOrientation[i];
-    const kp::Vector3 d = b.inverseInertia[i];
+// Обратный тензор инерции в мировых осях при повороте q и диагонали d в осях тела (WorldInertia).
+__device__ kp::gpu::WorldInertia worldInertiaOf(kp::Quaternion q, kp::Vector3 d) {
     const kp::Vector3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     const kp::Real weights[3] = {d.x, d.y, d.z};
-    WorldInertia m;
+    kp::gpu::WorldInertia m;
     for (int k = 0; k < 3; ++k) {
         const kp::Vector3 c = q.rotate(axes[k]);
         const kp::Real weight = weights[k];
@@ -111,7 +103,8 @@ __device__ int pickPoints(const kp::gpu::HullContact& c, int* chosen) {
 // Масса пары вдоль направления d в точке с плечами rA, rB: 1 / (mA + mB + (rA × d) · IA (rA × d) + (rB × d) · IB (rB × d)).
 __device__ kp::Real massAlong(const kp::gpu::RigidArrays& b, int i, int j, kp::Vector3 rA, kp::Vector3 rB, kp::Vector3 d) {
     const kp::Vector3 ra = rA.cross(d), rb = rB.cross(d);
-    const kp::Real k = b.inverseMass[i] + b.inverseMass[j] + ra.dot(worldInertia(b, i).times(ra)) + rb.dot(worldInertia(b, j).times(rb));
+    const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
+    const kp::Real k = a.inverseMass + c.inverseMass + ra.dot(a.inverseInertia.times(ra)) + rb.dot(c.inverseInertia.times(rb));
     return k > 0 ? 1 / k : 0;
 }
 
@@ -158,35 +151,20 @@ __device__ void carryImpulses(SolverPair& p, const SolverPair* previous, int fir
     }
 }
 
-// Два тела пары на время её решения — читаются из памяти карты один раз: скорости, сдвиг и поворот с начала кадра,
-// обратные масса и инерция. У неподвижного тела нули: бесконечная масса.
+// Два тела пары на время её решения — их записи решателя, прочитанные из памяти карты один раз. У неподвижного тела нули:
+// бесконечная масса.
 struct PairBodies {
-    kp::Vector3 vA, wA, vB, wB;
-    kp::Vector3 dpA, dpB;
-    kp::Quaternion dqA, dqB;
-    kp::Real mA = 0, mB = 0;
-    WorldInertia iA, iB;
+    kp::gpu::SolverState a, b;
 };
 
-__device__ PairBodies bodiesOf(const kp::gpu::RigidArrays& b, const SolverPair& p) {
-    PairBodies s;
-    s.vA = b.velocity[p.a], s.wA = b.spin[p.a], s.mA = b.inverseMass[p.a], s.iA = worldInertia(b, p.a);
-    s.dpA = b.position[p.a] - b.framePosition[p.a], s.dqA = b.orientation[p.a] * b.frameOrientation[p.a].conjugate();
-    if (p.b < b.dynamic) {
-        s.vB = b.velocity[p.b], s.wB = b.spin[p.b], s.mB = b.inverseMass[p.b], s.iB = worldInertia(b, p.b);
-        s.dpB = b.position[p.b] - b.framePosition[p.b], s.dqB = b.orientation[p.b] * b.frameOrientation[p.b].conjugate();
-    }
-    return s;
-}
-
-// Импульс impulse в точке с плечами rA, rB: телу B — он, телу A — противоположный.
+// Импульс impulse в точке с плечами anchorA, anchorB: телу B — он, телу A — противоположный.
 __device__ void push(PairBodies& s, const SolverPoint& point, kp::Vector3 impulse) {
-    s.vA -= s.mA * impulse, s.wA -= s.iA.times(point.anchorA.cross(impulse));
-    s.vB += s.mB * impulse, s.wB += s.iB.times(point.anchorB.cross(impulse));
+    s.a.velocity -= s.a.inverseMass * impulse, s.a.spin -= s.a.inverseInertia.times(point.anchorA.cross(impulse));
+    s.b.velocity += s.b.inverseMass * impulse, s.b.spin += s.b.inverseInertia.times(point.anchorB.cross(impulse));
 }
 
 __device__ kp::Vector3 relativeVelocity(const PairBodies& s, const SolverPoint& point) {
-    return s.vB + s.wB.cross(point.anchorB) - s.vA - s.wA.cross(point.anchorA);
+    return s.b.velocity + s.b.spin.cross(point.anchorB) - s.a.velocity - s.a.spin.cross(point.anchorA);
 }
 
 // Нормальные импульсы точек пары (Box3D b3SolveContact): зазор подшага — по сдвигам тел с начала кадра; у зазора больше
@@ -195,7 +173,7 @@ __device__ kp::Vector3 relativeVelocity(const PairBodies& s, const SolverPoint& 
 __device__ void solveNormal(const kp::gpu::RigidArrays& b, SolverPair& p, PairBodies& s, bool useBias, kp::Real inverseH, Softness soft, kp::Real maxPush) {
     for (int q = 0; q < p.count; ++q) {
         SolverPoint& point = p.points[q];
-        const kp::Vector3 d = (s.dpB - s.dpA) + (s.dqB.rotate(point.anchorB) - s.dqA.rotate(point.anchorA));
+        const kp::Vector3 d = (s.b.shift - s.a.shift) + (s.b.turn.rotate(point.anchorB) - s.a.turn.rotate(point.anchorA));
         const kp::Real separation = p.normal.dot(d) + point.adjustedSeparation;
         kp::Real bias = 0, massScale = 1, impulseScale = 0;
         if (separation > 0) bias = separation * inverseH;
@@ -229,7 +207,7 @@ __device__ void solveFriction(const kp::gpu::RigidArrays& b, SolverPair& p, Pair
 // Фаза подшага для одной пары: 0 — тёплый старт (накопленные импульсы ещё раз), 1 — решение со сдвигом, 2 — расслабление.
 __device__ void solvePair(const kp::gpu::RigidArrays& b, SolverPair& p, int phase, kp::Real inverseH, Softness soft, kp::Real maxPush) {
     if (p.count == 0) return;
-    PairBodies s = bodiesOf(b, p);
+    PairBodies s{b.state[p.a], b.state[p.b]};
     if (phase == 0) {
         for (int q = 0; q < p.count; ++q) {
             const SolverPoint& point = p.points[q];
@@ -239,21 +217,23 @@ __device__ void solvePair(const kp::gpu::RigidArrays& b, SolverPair& p, int phas
         solveNormal(b, p, s, phase == 1, inverseH, soft, maxPush);
         solveFriction(b, p, s);
     }
-    b.velocity[p.a] = s.vA, b.spin[p.a] = s.wA;
-    if (p.b < b.dynamic) b.velocity[p.b] = s.vB, b.spin[p.b] = s.wB;
+    b.state[p.a].velocity = s.a.velocity, b.state[p.a].spin = s.a.spin;
+    if (p.b < b.dynamic) b.state[p.b].velocity = s.b.velocity, b.state[p.b].spin = s.b.spin;
 }
 
 } // namespace
 
-// Поза начала кадра и мировой брусок тела: полуразмер вдоль оси мира — сумма |R_ak| h_k, и половина запаса тела —
-// speculative и путь его точек за кадр dt (не больше maxMargin): у пары запас — сумма половин, как в cubeManifolds.
+// Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях; мировой брусок тела: полуразмер
+// вдоль оси мира — сумма |R_ak| h_k, и половина запаса тела — speculative и путь его точек за кадр dt (не больше
+// maxMargin): у пары запас — сумма половин, как в cubeManifolds.
 extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, kp::Real dt) {
     const int i = threadNumber();
     if (i >= b.count) return;
     const kp::Quaternion q = b.orientation[i];
-    b.framePosition[i] = b.position[i], b.frameOrientation[i] = q;
+    kp::gpu::SolverState& s = b.state[i];
+    s.shift = {}, s.turn = {}, s.inverseMass = b.inverseMass[i], s.inverseInertia = worldInertiaOf(q, b.inverseInertia[i]);
     const kp::Vector3 h = b.halfExtent[i], x = q.rotate({h.x, 0, 0}), y = q.rotate({0, h.y, 0}), z = q.rotate({0, 0, h.z});
-    const kp::Real path = k.speculative + dt * (b.velocity[i].length() + b.spin[i].length() * h.length());
+    const kp::Real path = k.speculative + dt * (s.velocity.length() + s.spin.length() * h.length());
     const kp::Real margin = path < k.maxMargin ? path : k.maxMargin;
     const auto along = [&](kp::Real a, kp::Real c, kp::Real d) { return (a < 0 ? -a : a) + (c < 0 ? -c : c) + (d < 0 ? -d : d) + margin / 2; };
     b.extent[i] = {along(x.x, y.x, z.x), along(x.y, y.y, z.y), along(x.z, y.z, z.z)};
@@ -293,7 +273,8 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     active[at] = 0;
     if (at >= pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1]) return;
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
-    const kp::Real closing = (b.velocity[j] - b.velocity[i]).length() + (b.spin[i].length() + b.spin[j].length()) * k.radius;
+    const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
+    const kp::Real closing = (c.velocity - a.velocity).length() + (a.spin.length() + c.spin.length()) * k.radius;
     const kp::Real margin = k.speculative + dt * closing < k.maxMargin ? k.speculative + dt * closing : k.maxMargin;
     kp::gpu::HullContact contact;
     hullContactOf(hullOf(hulls, b.shapeOf[i]), {b.position[i], b.orientation[i]}, hullOf(hulls, b.shapeOf[j]), {b.position[j], b.orientation[j]}, margin,
@@ -309,17 +290,27 @@ extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, kp::V
     const int i = threadNumber();
     if (i >= b.dynamic) return;
     const kp::Real keep = 1 / (1 + h * damping);
-    b.velocity[i] = keep * (b.velocity[i] + h * gravity), b.spin[i] = keep * b.spin[i];
+    kp::gpu::SolverState& s = b.state[i];
+    s.velocity = keep * (s.velocity + h * gravity), s.spin = keep * s.spin;
 }
 
-// Позиции подшага: x ← x + h v, q ← норм(q + h/2 (0, ω) q) (Box3D b3IntegrateRotation).
+// Позиции подшага — сдвиг и поворот с начала кадра: Δx ← Δx + h v, Δq ← норм(Δq + h/2 (0, ω) Δq) (Box3D b3IntegrateRotation).
 extern "C" __global__ void cubeIntegratePositions(kp::gpu::RigidArrays b, kp::Real h) {
     const int i = threadNumber();
     if (i >= b.dynamic) return;
-    b.position[i] += h * b.velocity[i];
-    const kp::Quaternion q = b.orientation[i], turn = kp::Quaternion{0, b.spin[i].x, b.spin[i].y, b.spin[i].z} * q;
+    kp::gpu::SolverState& s = b.state[i];
+    s.shift += h * s.velocity;
+    const kp::Quaternion q = s.turn, turn = kp::Quaternion{0, s.spin.x, s.spin.y, s.spin.z} * q;
     const kp::Real half = h / 2;
-    b.orientation[i] = kp::Quaternion{q.w + half * turn.w, q.x + half * turn.x, q.y + half * turn.y, q.z + half * turn.z}.unit();
+    s.turn = kp::Quaternion{q.w + half * turn.w, q.x + half * turn.x, q.y + half * turn.y, q.z + half * turn.z}.unit();
+}
+
+// Конец кадра: поза тела — поза начала кадра со сдвигом и поворотом за кадр.
+extern "C" __global__ void cubeFrameEnd(kp::gpu::RigidArrays b) {
+    const int i = threadNumber();
+    if (i >= b.dynamic) return;
+    const kp::gpu::SolverState& s = b.state[i];
+    b.position[i] += s.shift, b.orientation[i] = (s.turn * b.orientation[i]).unit();
 }
 
 // Пары с точками — подряд в list (по префиксной сумме признаков), их число — в total; цвет ещё не назначен (−1).
@@ -330,10 +321,10 @@ extern "C" __global__ void cubeCompact(const int* active, const int* activeStart
     if (k == capacity - 1) *total = activeStart[k] + active[k];
 }
 
-// Заявки тел — с начала: ключи прошлого кадра с большими раундами иначе перебивали бы новые.
-extern "C" __global__ void cubeClearClaims(unsigned long long* claim, int dynamic) {
+// Заявки и занятые цвета тел — с начала кадра: ключи прошлого кадра с большими раундами иначе перебивали бы новые.
+extern "C" __global__ void cubeClearClaims(unsigned long long* claim, unsigned long long* used, int dynamic) {
     const int i = threadNumber();
-    if (i < dynamic) claim[i] = 0;
+    if (i < dynamic) claim[i] = 0, used[i] = 0;
 }
 
 // Ключ заявки пары p в раунде round: раунд, приоритет — хэш тел пары (Luby, 1986: случайный порядок даёт мало раундов),
@@ -344,25 +335,34 @@ __device__ unsigned long long claimKey(int round, int a, int b, int p) {
     return static_cast<unsigned long long>(round + 1) << 56 | static_cast<unsigned long long>(h) << 24 | static_cast<unsigned long long>(p);
 }
 
-// Раунд раскраски, ход 1: каждая неокрашенная пара заявляет свои подвижные тела.
-extern "C" __global__ void cubeClaim(const int* list, int count, const int* color, const void* solverPairs, int dynamic, int round, unsigned long long* claim) {
+// Раунд раскраски, ход 1: неокрашенная пара выбирает наименьший цвет, свободный у обоих её подвижных тел (used — маски
+// занятых цветов), и заявляет тела. Раунды решают только, кто из соседей ходит; цвет — жадный, поэтому цветов не больше
+// наибольшего числа пар у тела плюс один, а не столько, сколько раундов (Gebremedhin, Manne, 2000).
+extern "C" __global__ void cubeClaim(const int* list, int count, const int* color, const void* solverPairs, int dynamic, int round, unsigned long long* claim,
+                                     const unsigned long long* used, int* chosen) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
+    const unsigned long long taken = used[pair.a] | (pair.b < dynamic ? used[pair.b] : 0ull);
+    chosen[p] = ~taken == 0 ? 64 : __builtin_ctzll(~taken);
     const unsigned long long key = claimKey(round, pair.a, pair.b, p);
     __atomic_fetch_max(&claim[pair.a], key, __ATOMIC_RELAXED);
     if (pair.b < dynamic) __atomic_fetch_max(&claim[pair.b], key, __ATOMIC_RELAXED);
 }
 
-// Ход 2: пара, чей ключ остался у обоих тел, получает цвет раунда; остальные считаются в uncolored.
+// Ход 2: пара, чей ключ остался у обоих тел, получает выбранный цвет и занимает его у тел; остальные — в uncolored. Два
+// победителя раунда общих тел не имеют, поэтому их цвета не спорят. Шестьдесят четыре занятых цвета — пара не окрашивается.
 extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color, const void* solverPairs, int dynamic, int round, const unsigned long long* claim,
-                                         int* uncolored) {
+                                         unsigned long long* used, const int* chosen, int* uncolored) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
     const unsigned long long key = claimKey(round, pair.a, pair.b, p);
-    if (claim[pair.a] == key && (pair.b >= dynamic || claim[pair.b] == key)) color[p] = round;
-    else __atomic_fetch_add(uncolored, 1, __ATOMIC_RELAXED);
+    if (chosen[p] < 64 && claim[pair.a] == key && (pair.b >= dynamic || claim[pair.b] == key)) {
+        color[p] = chosen[p];
+        __atomic_fetch_or(&used[pair.a], 1ull << chosen[p], __ATOMIC_RELAXED);
+        if (pair.b < dynamic) __atomic_fetch_or(&used[pair.b], 1ull << chosen[p], __ATOMIC_RELAXED);
+    } else __atomic_fetch_add(uncolored, 1, __ATOMIC_RELAXED);
 }
 
 extern "C" __global__ void cubeColorCount(int count, const int* color, int* colorCount) {
@@ -392,5 +392,7 @@ extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
     if (!kp::isFinite(p.x) || !kp::isFinite(p.y) || !kp::isFinite(p.z)) __atomic_fetch_add(broken, 1, __ATOMIC_RELAXED);
 }
 
-// Раскладка M2: размеры пары решателя и постоянных кадра в этом модуле.
-extern "C" __global__ void cubeLayout(int* sizes) { sizes[0] = int(sizeof(SolverPair)), sizes[1] = int(sizeof(kp::gpu::CubeConstants)); }
+// Раскладка M2: размеры пары решателя, постоянных кадра и записи тела в этом модуле.
+extern "C" __global__ void cubeLayout(int* sizes) {
+    sizes[0] = int(sizeof(SolverPair)), sizes[1] = int(sizeof(kp::gpu::CubeConstants)), sizes[2] = int(sizeof(kp::gpu::SolverState));
+}

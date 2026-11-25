@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+extern const char kKernelsFloatPtx[];
+
 using kp::gpu::CubeSystem;
 
 namespace {
@@ -54,6 +56,15 @@ Scene pyramid(int side) {
     return scene;
 }
 
+// Регистры и локальная память на нить у главных ядер: от них зависит, сколько варпов прячут задержки памяти.
+void printResources() {
+    const kp::gpu::Device device(kKernelsFloatPtx);
+    for (const char* name : {"cubeSolvePairs", "cubeManifolds", "cubePairWrite", "cubeClaim"}) {
+        const kp::gpu::Function kernel = device.function(name);
+        std::printf("  %-15s регистров %3d, локальной памяти %5d байт на нить\n", name, device.registers(kernel), device.localBytes(kernel));
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -68,6 +79,7 @@ int main(int argc, char** argv) {
         CubeSystem cubes(positions, s);
         double total = 0, worst = 0, stages[4] = {};
         const bool staged = std::getenv("KP_STAGES") != nullptr;
+        if (staged) printResources();
         auto last = std::chrono::steady_clock::now();
         const auto after = [&](CubeSystem::Stage stage) {
             cubes.finish();
@@ -82,9 +94,9 @@ int main(int argc, char** argv) {
             total += ms, worst = std::max(worst, ms);
             if (frame % 60 != 0) continue;
             const CubeSystem::Report r = cubes.report();
-            std::printf("%s кубов %zu, подшагов %d, кадр %d: %.2f мс, среднее %.2f мс (%.1f кадров/с), худший %.2f; перекрытие наибольшее %.2f мм, пар %d (с точками %d)%s, "
+            std::printf("%s кубов %zu, подшагов %d, кадр %d: %.2f мс, среднее %.2f мс (%.1f кадров/с), худший %.2f; перекрытие наибольшее %.2f мм, пар %d (с точками %d, цветов %d)%s, "
                         "нечисел %d, средняя скорость %.3f м/с\n", bench ? "пирамида," : "дождь,", positions.size() / 3, s.substeps, frame, ms, total / frame, 1000 * frame / total, worst, 1000 * r.deepest,
-                        r.pairs, r.touching, r.pairs > r.capacity ? " (БОЛЬШЕ ЁМКОСТИ)" : "", r.broken, r.meanSpeed);
+                        r.pairs, r.touching, r.colors, r.pairs > r.capacity ? " (БОЛЬШЕ ЁМКОСТИ)" : "", r.broken, r.meanSpeed);
             if (staged)
                 std::printf("  стадии, мс на кадр: пары %.2f, точки %.2f, раскраска %.2f, решатель %.2f\n", stages[0] / frame, stages[1] / frame, stages[2] / frame,
                             stages[3] / frame);
