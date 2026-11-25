@@ -15,6 +15,11 @@ description: Run kinetica-physics on the free Windows stand to observe a change 
   `build/remote/last-build.txt`. Отказ без строки `error` бывал от пересоздания проекта — повторить сборку цели.
 - Ответ физики: `.\build\validation\studies\study-state-hash.exe 60` против сборки до правки на той же машине (эталон
   `docs/reports/data/state-hash.txt` отстал с `c7e3445`).
+- Ворота `gate.py --remote` в этом каталоге до итога не доходят: эталон хэша отстал, программ `ref` нет, мерки падают
+  (`KeyError: 'scene'`). Вместо них — хэш против сборки до правки (clang при 1 и 12 потоках, `KP_STEP_MEMORY=check`, g++ —
+  каталог `build-gcc`, компилятор `..\kinetica-physics\tools\gcc\mingw64\bin`), `case_table.py --check`,
+  `code_metrics.py --check` в копии с `git init` (здесь нет git), скорость — попеременно с `..\kinetica-head` (сборка
+  `git archive HEAD`), `BENCH=14 compare-ours realtime 8` одним потоком на закреплённом ядре.
 - Карта: `.\build\gpu\gpu-probe.exe` (Э1, G1, G2 бит в бит с CPU; float), `gpu-spheres.exe N кадров подшагов проходов ω
   масштаб усреднять слоёв` (массовый режим), время — наименьшее из прогонов, одним потоком на ядре — `start /affinity 0x100`.
 - Окно: виден только процесс, запущенный в сеансе пользователя — задача планировщика `kp-viewer` (`schtasks /Run`),
