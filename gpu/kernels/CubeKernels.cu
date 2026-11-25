@@ -53,6 +53,7 @@ struct LocalPatch {
     int count;
     kp::Vector3 shift;                                  // поза тела B в осях A, когда площадку нашёл поиск
     kp::Quaternion turn;
+    AxisCache axis;                                     // ось, по которой площадку нашёл поиск (Box3D b3SATCache)
 };
 
 
@@ -249,10 +250,10 @@ __device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const P
 }
 
 // Пара (i, j) прошлого кадра: пары тела i в нём — номера first … first + count (пара принадлежит телу с меньшим номером в
-// обоих кадрах); у пары с точками есть место среди решённых пар (slotOf ≥ 0). Ответ — её номер, −1 — такой не было.
-__device__ int previousOf(const LocalPatch* patches, const int* slotOf, int first, int count, int j) {
+// обоих кадрах). Ответ — её номер, −1 — такой не было. Касалась ли она (была ли среди решённых) — slotOf[номер] ≥ 0.
+__device__ int previousOf(const LocalPatch* patches, int first, int count, int j) {
     for (int m = first; m < first + count; ++m)
-        if (slotOf[m] >= 0 && patches[m].b == j) return m;
+        if (patches[m].b == j) return m;
     return -1;
 }
 
@@ -436,7 +437,7 @@ struct PairOutput {
     unsigned* deepest;
 };
 
-// Пара решателя из площадки и импульсы прошлого кадра пары m (−1 — её не было).
+// Пара решателя из площадки; у пары, касавшейся в прошлом кадре (m — её номер в нём, −1 — нет), — её импульсы и цвет.
 __device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const PreviousFrame& previous, const PairOutput& out, int at,
                            int i, int j, int m, const Patch& patch) {
     SolverPair& pair = out.found[at];
@@ -445,22 +446,22 @@ __device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeCon
     out.active[at] = pair.count > 0, out.inherited[at] = m >= 0 ? previous.color[m] : -1;
 }
 
-// Поиск площадки (hullContactOf, тот же код, что у CPU) и четыре точки из найденных; площадка в осях тел — в local. Запас
-// поиска — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
+// Поиск площадки (hullContactOf, тот же код, что у CPU, с осью прошлого кадра axis) и четыре точки из найденных; площадка в
+// осях тел и ось этого кадра — в local. Запас поиска — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
 __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullArrays& hulls, const kp::gpu::CubeConstants& k, int i, int j, kp::Real dt,
-                             const kp::Transform& A, const kp::Transform& B, LocalPatch& local) {
+                             const kp::Transform& A, const kp::Transform& B, AxisCache axis, LocalPatch& local) {
     const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
     const kp::Real closing = (c.velocity - a.velocity).length() + a.spin.length() * b.halfExtent[i].length() + c.spin.length() * b.halfExtent[j].length();
     const kp::Real margin = k.speculative + dt * closing < k.maxMargin ? k.speculative + dt * closing : k.maxMargin;
     kp::gpu::HullContact contact;
-    hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, contact);
+    hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, k.recycle, contact, axis);
     const Patch patch = patchOf(contact);
-    local = localOf(patch, A, B), local.b = j;
+    local = localOf(patch, A, B), local.b = j, local.axis = axis;
     return patch;
 }
 
-// Площадка пары и пара решателя: площадка прошлого кадра, пока годится (stillValid), переносится в новые позы без поиска,
-// иначе — поиск. Перенос и поиск — в одном ядре: отдельные проходы (перенос по всем парам, поиск по собранным подряд)
+// Площадка пары и пара решателя: площадка пары, касавшейся в прошлом кадре, пока годится (stillValid), переносится в новые
+// позы без поиска, иначе — поиск с осью прошлого кадра (есть и у пар без точек). Перенос и поиск — в одном ядре: отдельные проходы (перенос по всем парам, поиск по собранным подряд)
 // вышли в 1,5–3 раза дольше — каждый заново читает разбросанные данные прошлого кадра (замер шага 2 M2).
 extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullArrays hulls, kp::gpu::CubeConstants k, const int* pairs, const int* pairStart,
                                          const int* pairsOf, int capacity, kp::Real dt, PreviousFrame previous, PairOutput out, int* reused) {
@@ -469,16 +470,16 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     out.active[at] = 0, out.slotOf[at] = -1;
     if (at >= pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1]) return;
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
-    const int m = previousOf(previous.patches, previous.slotOf, previous.first[i], previous.count[i], j);
+    const int m = previousOf(previous.patches, previous.first[i], previous.count[i], j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
     const kp::Transform A{b.position[i], b.orientation[i]}, B{b.position[j], b.orientation[j]};
     LocalPatch& local = out.patches[at];
     Patch patch;
-    if (m >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) {
+    if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) {
         __atomic_fetch_add(reused, 1, __ATOMIC_RELAXED);
         local = previous.patches[m], patch = worldOf(local, A, B);
     } else
-        patch = searchPatch(b, hulls, k, i, j, dt, A, B, local);
-    finishPair(b, k, previous, out, at, i, j, m, patch);
+        patch = searchPatch(b, hulls, k, i, j, dt, A, B, m >= 0 ? previous.patches[m].axis : AxisCache{}, local);
+    finishPair(b, k, previous, out, at, i, j, touched, patch);
 }
 
 // Скорости подшага: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), скорость не больше maxSpeed — как в Box3D.

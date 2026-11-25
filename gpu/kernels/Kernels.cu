@@ -38,10 +38,53 @@ __device__ kp::HullView hullOf(const kp::gpu::HullArrays& in, int shape) {
             h.outerFace, s.boundingRadius};
 }
 
+// Ось пары прошлого кадра (Box3D b3SATCache): вид оси (SeparatingAxis::Kind; −1 — оси нет), грани или рёбра, зазор вдоль неё.
+struct AxisCache {
+    int kind = -1, featureA = 0, featureB = 0;
+    kp::Real separation = 0;
+};
+
+// Ось кэша при нынешних позах — нормаль от A к B и зазор вдоль неё; false — оси нет (пустой кэш, параллельные рёбра).
+// Формулы осей — как в HullCore.h: faceAxis, bestFaceInA, bestEdgePair.
+__device__ bool cachedAxis(const kp::TransformedView& A, const kp::TransformedView& B, const AxisCache& cache, kp::SeparatingAxis& axis) {
+    using Kind = kp::SeparatingAxis::Kind;
+    if (cache.kind == int(Kind::FaceA)) {
+        const kp::Vector3 n = A.normals[cache.featureA];
+        return axis = {Kind::FaceA, n.dot(B.support(-1 * n) - A.pointOnFace(cache.featureA)), n, cache.featureA, 0}, true;
+    }
+    if (cache.kind == int(Kind::FaceB)) {
+        const kp::Vector3 n = B.normals[cache.featureB];
+        return axis = {Kind::FaceB, n.dot(A.support(-1 * n) - B.pointOnFace(cache.featureB)), -1 * n, 0, cache.featureB}, true;
+    }
+    if (cache.kind != int(Kind::EdgePair)) return false;
+    const kp::HullEdge &ea = A.shape.edges[cache.featureA], &eb = B.shape.edges[cache.featureB];
+    const kp::Vector3 tailA = A.vertices[ea.tail], tailB = B.vertices[eb.tail], d = (A.vertices[ea.head] - tailA).cross(B.vertices[eb.head] - tailB);
+    const kp::Real length = d.length();
+    if (!(length > 0)) return false;
+    const kp::Vector3 n = (d.dot(tailA - A.centre) < 0 ? -1 / length : 1 / length) * d;
+    return axis = {Kind::EdgePair, n.dot(tailB - tailA), n, cache.featureA, cache.featureB}, true;
+}
+
+// Ось контакта с кэшем: ось прошлого кадра ещё разделяет тела дальше запаса — пары нет; грань прошлого кадра, зазор вдоль
+// которой сменился меньше tolerance, — ось контакта без полного поиска (Box3D b3CollideHulls). Иначе — полный поиск. false —
+// тела дальше запаса. Пустой кэш (kind = −1) — путь CPU (HullVsHullAlgorithm::clipFaces) без отличий.
+__device__ bool contactAxis(const kp::TransformedView& A, const kp::TransformedView& B, kp::Real margin, kp::Real boundary, kp::Real tolerance,
+                            AxisCache& cache, kp::SeparatingAxis& axis) {
+    const bool known = cachedAxis(A, B, cache, axis);
+    if (known && axis.separation > margin) return false;
+    const kp::Real change = axis.separation - cache.separation;
+    if (known && axis.kind != kp::SeparatingAxis::Kind::EdgePair && change < tolerance && change > -tolerance) return true;
+    kp::Real maximum;
+    axis = kp::sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, nullptr}, {&B, &A, 1, nullptr});
+    cache.kind = -1;
+    return maximum <= margin;
+}
+
 // Точки контакта двух многогранников в contact — как HullVsHullAlgorithm::clipFaces на CPU: разделяющая ось (HullCore.h),
 // её уточнение и отсечение граней (HullClip.h). Смешанные произведения рёбер с гранями считаются на месте, без таблиц.
+// cache — ось пары прошлого кадра (contactAxis); на выходе — ось этого кадра, у тел дальше запаса — пусто.
 __device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA, const kp::HullView& b, const kp::Transform& poseB, kp::Real margin,
-                              kp::Real touching, kp::Real boundary, kp::gpu::HullContact& contact) {
+                              kp::Real touching, kp::Real boundary, kp::Real tolerance, kp::gpu::HullContact& contact, AxisCache& cache) {
     using namespace kp;
     contact.count = 0;
     if (a.vertexCount > gpu::kHullVertices || b.vertexCount > gpu::kHullVertices || a.faceCount > gpu::kHullFaces || b.faceCount > gpu::kHullFaces) {
@@ -50,13 +93,13 @@ __device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA,
     }
     Vector3 vertices[2][gpu::kHullVertices], normals[2][gpu::kHullFaces];
     const TransformedView A = transformedView(a, Transform{}, vertices[0], normals[0]), B = transformedView(b, poseA.relative(poseB), vertices[1], normals[1]);
-    Real maximum;
-    SeparatingAxis axis = sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, nullptr}, {&B, &A, 1, nullptr});
-    if (!(maximum <= margin)) return;
+    SeparatingAxis axis;
+    if (!contactAxis(A, B, margin, boundary, tolerance, cache, axis)) return;
     ContactCandidate points[2][3 * gpu::kHullVertices];
     int vertexOf[2][3 * gpu::kHullVertices];
     const ClipScratch scratch{{points[0], points[1]}, {vertexOf[0], vertexOf[1]}, clipCapacity(a, b)};
     if (!clip::settleAxis(axis, A, B, margin, touching, boundary, scratch)) return;
+    cache = {int(axis.kind), axis.featureA, axis.featureB, axis.separation};
     contact.normal = poseA.direction(axis.normal);
     contact.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
     clip::contactPoints(A, B, axis, margin, touching, boundary, scratch, [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
@@ -101,7 +144,8 @@ extern "C" __global__ void hullContacts(const int* pairs, int count, const kp::M
     if (k >= count) return;
     const int i = pairs[2 * k], j = pairs[2 * k + 1];
     const kp::Transform poseA{bodies[i].position, bodies[i].orientation}, poseB{bodies[j].position, bodies[j].orientation};
-    hullContactOf(hullOf(hulls, shapeOf[i]), poseA, hullOf(hulls, shapeOf[j]), poseB, margin, touching, boundary, out[k]);
+    AxisCache none; // без кэша — тот же путь, что HullVsHullAlgorithm::clipFaces: ответ бит в бит с CPU (G3)
+    hullContactOf(hullOf(hulls, shapeOf[i]), poseA, hullOf(hulls, shapeOf[j]), poseB, margin, touching, boundary, 0, out[k], none);
 }
 
 // Раскладка структур на карте: размеры сверяются с CPU перед копированием байт в байт.
