@@ -22,7 +22,7 @@ public:
         float contactHertz = 30, dampingRatio = 10, maxPush = 3; // мягкость контакта и скорость выталкивания, м/с, — как у Box3D
         float friction = 0.6f, damping = 0;                     // damping — 1/с
         float speculative = 0.01f;                              // запас точек у неподвижной пары, м
-        int pairsPerBody = 16;                                  // ёмкость списка пар на тело
+        int pairsPerBody = 12;                                  // ёмкость списка пар на тело: у пирамиды их 7,7
     };
     struct Report {
         float deepest;   // наибольшее перекрытие в начале кадров с прошлого отчёта, м
@@ -55,7 +55,7 @@ private:
 
     Device device_;
     Settings settings_;
-    int dynamic_, count_, capacity_, cells_, touching_ = 0;
+    int dynamic_, count_, capacity_, cells_, touching_ = 0, pairWords_ = 0; // pairWords_ — слов по четыре байта в паре решателя
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;

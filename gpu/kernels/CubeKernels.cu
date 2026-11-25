@@ -25,6 +25,13 @@ struct SolverPair {
     SolverPoint points[kSolverPoints];
 };
 
+// Что тёплому старту следующего кадра нужно от решённой пары: второе тело, номера точек и их импульсы.
+struct KeptImpulses {
+    int b, count;
+    std::uint32_t id[kSolverPoints];
+    kp::Real normal[kSolverPoints], tangent[kSolverPoints][2];
+};
+
 // Мягкость контакта (Box3D b3Softness): доля сдвига, масштаб массы и импульса.
 struct Softness {
     kp::Real biasRate, massScale, impulseScale;
@@ -135,17 +142,18 @@ __device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const k
 }
 
 // Тёплый старт между кадрами (Box3D b3PrepareContactsTask): точке достаются импульсы точки прошлого кадра с тем же
-// номером у той же пары. Пары тела — подряд, с first, count штук: пара принадлежит телу с меньшим номером в обоих кадрах.
-__device__ void carryImpulses(SolverPair& p, const SolverPair* previous, int first, int count) {
+// номером у той же пары. Пары тела в прошлом кадре — номера first … first + count (пара принадлежит телу с меньшим номером в
+// обоих кадрах); импульсы решённой пары лежат в kept на месте slotOf[номер], у пары без точек оно −1.
+__device__ void carryImpulses(SolverPair& p, const KeptImpulses* kept, const int* slotOf, int first, int count) {
     for (int m = first; m < first + count; ++m) {
-        const SolverPair& old = previous[m];
+        if (slotOf[m] < 0) continue;
+        const KeptImpulses& old = kept[slotOf[m]];
         if (old.b != p.b) continue;
         for (int q = 0; q < p.count; ++q)
             for (int r = 0; r < old.count; ++r)
-                if (old.points[r].id == p.points[q].id) {
+                if (old.id[r] == p.points[q].id) {
                     SolverPoint& point = p.points[q];
-                    point.normalImpulse = old.points[r].normalImpulse;
-                    point.tangentImpulse[0] = old.points[r].tangentImpulse[0], point.tangentImpulse[1] = old.points[r].tangentImpulse[1];
+                    point.normalImpulse = old.normal[r], point.tangentImpulse[0] = old.tangent[r][0], point.tangentImpulse[1] = old.tangent[r][1];
                 }
         return;
     }
@@ -264,13 +272,14 @@ extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeCo
 }
 
 // Точки контакта пары k и её подготовка. Запас — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
-// active[k] — есть ли у пары точки. previous, previousFirst, previousCount — пары прошлого кадра (cubePairWrite).
+// Пара k — в found[k]; active[k] — есть ли у неё точки; место среди пар по цветам (slotOf) пока −1. kept и previousSlot —
+// импульсы решённых пар прошлого кадра и их места, previousFirst и previousCount — номера пар тел в нём (cubePairWrite).
 extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullArrays hulls, kp::gpu::CubeConstants k, const int* pairs, const int* pairStart,
-                                         const int* pairsOf, int capacity, kp::Real dt, void* solverPairs, int* active, unsigned* deepest, const void* previous,
-                                         const int* previousFirst, const int* previousCount) {
+                                         const int* pairsOf, int capacity, kp::Real dt, void* found, int* active, int* slotOf, unsigned* deepest,
+                                         const void* kept, const int* previousSlot, const int* previousFirst, const int* previousCount) {
     const int at = threadNumber();
     if (at >= capacity) return;
-    active[at] = 0;
+    active[at] = 0, slotOf[at] = -1;
     if (at >= pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1]) return;
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
     const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
@@ -279,9 +288,9 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     kp::gpu::HullContact contact;
     hullContactOf(hullOf(hulls, b.shapeOf[i]), {b.position[i], b.orientation[i]}, hullOf(hulls, b.shapeOf[j]), {b.position[j], b.orientation[j]}, margin,
                   k.touching, k.boundary, contact);
-    SolverPair& pair = static_cast<SolverPair*>(solverPairs)[at];
+    SolverPair& pair = static_cast<SolverPair*>(found)[at];
     preparePair(b, i, j, contact, k.friction, pair, deepest);
-    carryImpulses(pair, static_cast<const SolverPair*>(previous), previousFirst[i], previousCount[i]);
+    carryImpulses(pair, static_cast<const KeptImpulses*>(kept), previousSlot, previousFirst[i], previousCount[i]);
     active[at] = pair.count > 0;
 }
 
@@ -370,18 +379,41 @@ extern "C" __global__ void cubeColorCount(int count, const int* color, int* colo
     if (p < count) __atomic_fetch_add(&colorCount[color[p]], 1, __ATOMIC_RELAXED);
 }
 
-// Пары по цветам подряд. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от
-// порядка их решения ответ не зависит.
-extern "C" __global__ void cubeColorScatter(const int* list, int count, const int* color, const int* colorStart, int* colorFill, int* ordered) {
+// Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
+// списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
+// не зависит. slotOf[номер] — место пары, по нему её найдёт и тёплый старт следующего кадра.
+extern "C" __global__ void cubeColorScatter(const int* list, int count, const int* color, const int* colorStart, int* colorFill, int* slotOf) {
     const int p = threadNumber();
-    if (p < count) ordered[colorStart[color[p]] + __atomic_fetch_add(&colorFill[color[p]], 1, __ATOMIC_RELAXED)] = list[p];
+    if (p < count) slotOf[list[p]] = colorStart[color[p]] + __atomic_fetch_add(&colorFill[color[p]], 1, __ATOMIC_RELAXED);
 }
 
-// Одна фаза подшага (solvePair) для пар одного цвета: нить на пару.
-extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* solverPairs, const int* ordered, int first, int count, int phase, kp::Real inverseH,
-                                          Softness soft, kp::Real maxPush) {
+// Пары — на свои места, нить на четырёхбайтовое слово: соседние нити пишут соседние слова одной пары. Нить на пару писала
+// бы 32 разбросанных куска на варп мелкими порциями — так копирование стоило 27 мс на 100 000 пар.
+extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* slotOf, const unsigned* found, unsigned* colored, int words) {
+    const long long t = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (t >= static_cast<long long>(count) * words) return;
+    const int p = int(t / words), word = int(t % words), k = list[p];
+    colored[static_cast<long long>(slotOf[k]) * words + word] = found[static_cast<long long>(k) * words + word];
+}
+
+// Одна фаза подшага (solvePair) для пар одного цвета — с first, count штук: нить на пару.
+extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, int first, int count, int phase, kp::Real inverseH, Softness soft,
+                                          kp::Real maxPush) {
     const int t = threadNumber();
-    if (t < count) solvePair(b, static_cast<SolverPair*>(solverPairs)[ordered[first + t]], phase, inverseH, soft, maxPush);
+    if (t < count) solvePair(b, static_cast<SolverPair*>(colored)[first + t], phase, inverseH, soft, maxPush);
+}
+
+// Конец кадра: импульсы решённых пар — тёплому старту следующего кадра, на те же места.
+extern "C" __global__ void cubeKeepImpulses(const void* colored, int count, void* kept) {
+    const int slot = threadNumber();
+    if (slot >= count) return;
+    const SolverPair& p = static_cast<const SolverPair*>(colored)[slot];
+    KeptImpulses& k = static_cast<KeptImpulses*>(kept)[slot];
+    k.b = p.b, k.count = p.count;
+    for (int q = 0; q < p.count; ++q) {
+        const SolverPoint& point = p.points[q];
+        k.id[q] = point.id, k.normal[q] = point.normalImpulse, k.tangent[q][0] = point.tangentImpulse[0], k.tangent[q][1] = point.tangentImpulse[1];
+    }
 }
 
 // Нечисла в позициях подвижных тел.
@@ -392,7 +424,8 @@ extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
     if (!kp::isFinite(p.x) || !kp::isFinite(p.y) || !kp::isFinite(p.z)) __atomic_fetch_add(broken, 1, __ATOMIC_RELAXED);
 }
 
-// Раскладка M2: размеры пары решателя, постоянных кадра и записи тела в этом модуле.
+// Раскладка M2: размеры пары решателя, постоянных кадра, записи тела и импульсов пары в этом модуле.
 extern "C" __global__ void cubeLayout(int* sizes) {
     sizes[0] = int(sizeof(SolverPair)), sizes[1] = int(sizeof(kp::gpu::CubeConstants)), sizes[2] = int(sizeof(kp::gpu::SolverState));
+    sizes[3] = int(sizeof(KeptImpulses));
 }
