@@ -49,6 +49,7 @@ struct CubeConstants {
     Real touching;      // полоса касания (kContactDistance)
     Real boundary;      // допуск границы грани (kOnBoundary)
     Real recycle;       // площадка пары переносится без поиска, пока точки сдвинулись меньше этого (soft.recycleDistance на CPU)
+    int carry;          // 1 — импульсы прошлого кадра в тёплый старт; 0 — без них (режим для сравнения)
 };
 
 } // namespace kp::gpu

@@ -24,6 +24,8 @@ public:
         float speculative = 0.01f;                              // запас точек у неподвижной пары, м
         float recycleDistance = 0.001f;                         // площадка переносится без поиска до этого сдвига, м (H118)
         int pairsPerBody = 12;                                  // ёмкость списка пар на тело: у пирамиды их 7,7
+        // Режимы для сравнения (абляции): без тёплого старта между кадрами, без него на подшагах, без расслабления.
+        bool carryImpulses = true, warmStart = true, relax = true;
     };
     struct Report {
         float deepest;   // наибольшее перекрытие в начале кадров с прошлого отчёта, м
@@ -43,6 +45,7 @@ public:
     void step(float dt, const std::function<void(Stage)>& after = nullptr);
     void finish() const { device_.synchronize(); }
     Report report();
+    std::vector<float> positions() const; // по три числа на куб, м
 
 private:
     struct Buffers;

@@ -33,6 +33,7 @@ struct ConstantsF {
     float cell;
     int nx, ny, nz;
     float radius, maxMargin, speculative, friction, touching, boundary, recycle;
+    int carry;
 };
 struct SoftnessF {
     float biasRate, massScale, impulseScale;
@@ -76,7 +77,7 @@ ConstantsF constantsOf(const CubeSystem::Settings& s) {
     const float radius = s.halfExtent * std::sqrt(3.0f), maxMargin = s.halfExtent, cell = 2 * radius + maxMargin;
     const auto cellsAlong = [&](int a) { return int(std::ceil((s.boxHigh[a] - s.boxLow[a]) / cell)); };
     return {{s.boxLow[0], s.boxLow[1], s.boxLow[2]}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), radius, maxMargin, s.speculative, s.friction,
-            float(kContactDistance), float(kOnBoundary), s.recycleDistance};
+            float(kContactDistance), float(kOnBoundary), s.recycleDistance, s.carryImpulses ? 1 : 0};
 }
 
 } // namespace
@@ -312,12 +313,20 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     void* positions[] = {&b.rigid, &h};
     for (int s = 0; s < settings_.substeps; ++s) {
         device_.launch(kernels_->integrateVelocities, dynamic_, velocities);
-        solve(0, h), solve(1, h);
+        if (settings_.warmStart) solve(0, h);
+        solve(1, h);
         device_.launch(kernels_->integratePositions, dynamic_, positions);
-        solve(2, h);
+        if (settings_.relax) solve(2, h);
     }
     device_.launch(kernels_->frameEnd, dynamic_, frame);
     mark(Stage::Solve);
+}
+
+std::vector<float> CubeSystem::positions() const {
+    std::vector<float> all;
+    buffers_->position.download(all);
+    all.resize(size_t(3 * dynamic_));
+    return all;
 }
 
 CubeSystem::Report CubeSystem::report() {

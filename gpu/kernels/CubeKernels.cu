@@ -342,7 +342,7 @@ __device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeCon
                            int i, int j, int m, const Patch& patch) {
     SolverPair& pair = out.found[at];
     preparePair(b, i, j, patch, k.friction, pair, out.deepest);
-    if (m >= 0) carryImpulses(pair, previous.solved[previous.slotOf[m]]);
+    if (m >= 0 && k.carry) carryImpulses(pair, previous.solved[previous.slotOf[m]]);
     out.active[at] = pair.count > 0;
 }
 

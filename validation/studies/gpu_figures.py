@@ -5,6 +5,7 @@
 без ключей переписывает docs/reports/figures/gpu-m2-*.svg; --png кладёт рядом png. Оформление — status_figures.py; цвета
 стадий проверены validate_palette.js на подложке отчёта (у жёлтого и бирюзового контраст ниже 3:1 — у них подписи).
 """
+import json
 import sys
 from pathlib import Path
 
@@ -71,6 +72,34 @@ def versus():
     frame(ax), save(fig, "gpu-m2-box3d")
 
 
+# Абляции: строки JSON прибора gpu-cubes (ablate.ps1 на свободной карте, 2026-11-25) — у полной сборки выключено по одному.
+ABLATION = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-m2-ablation-2026-11-25.jsonl"
+SCENE_TITLES = {"pyramid": "пирамида из 9 455 кубов, 4 подшага, 30 Гц", "rain": "дождь из 100 000 кубов, 8 подшагов, 60 Гц"}
+
+
+def ablation():
+    rows = [json.loads(line) for line in ABLATION.read_text(encoding="utf-8").splitlines() if line.strip()]
+    fig, axes = plt.subplots(2, 2, figsize=(9.6, 6.4), gridspec_kw={"hspace": 0.55, "wspace": 0.08})
+    for line, scene in zip(axes, ("pyramid", "rain")):
+        runs = [r for r in rows if r["scene"] == scene]
+        names = [r["label"] for r in runs][::-1]
+        for ax, key, unit in ((line[0], "frame_ms", "мс на кадр"), (line[1], "overlap_mm", "наибольшее перекрытие, мм (шкала логарифмическая)")):
+            values = [r[key] for r in runs][::-1]
+            colors = [BETTER if name == "полная сборка" else WAS for name in names]
+            ax.barh(range(len(values)), values, color=colors, height=0.62, edgecolor=SURFACE, linewidth=2)
+            for y, value in enumerate(values):
+                ax.annotate(ru(value, 1), (value, y), xytext=(4, 0), textcoords="offset points", va="center", color=MUTED, fontsize=8)
+            if key == "overlap_mm":
+                ax.set_xscale("log"), ax.set_xlim(0.8, 5000)
+            else:
+                ax.set_xlim(0, max(values) * 1.18)
+            ax.set_yticks(range(len(names))), ax.set_yticklabels(names if key == "frame_ms" else [])
+            ax.set_xlabel(unit), frame(ax)
+        line[0].set_title(SCENE_TITLES[scene], loc="left")
+    fig.suptitle("Абляции M2: у полной сборки (синяя) выключено по одному", x=0.02, ha="left", fontweight="bold")
+    save(fig, "gpu-m2-ablation")
+
+
 def overlap():
     fig, ax = plt.subplots(figsize=(8.4, 2.6))
     for y, (name, was, now) in enumerate(OVERLAP):
@@ -90,4 +119,4 @@ if __name__ == "__main__":
     stages(STEPS, "gpu-m2-stages", "Дождь из 100 000 кубов по стадиям после каждого шага (поиск пар и раскраска — меньше 2 мс)", 215,
            "мс на кадр: 8 подшагов, 60 Гц")
     stages(PYRAMID_STEPS, "gpu-m2-pyramid", "Пирамида из 73 810 кубов по стадиям: шаги 1–2", 190, "мс на кадр: 4 подшага, 30 Гц")
-    versus(), overlap()
+    versus(), overlap(), ablation()
