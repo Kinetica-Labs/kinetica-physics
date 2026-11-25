@@ -72,7 +72,7 @@ def versus():
     frame(ax), save(fig, "gpu-m2-box3d")
 
 
-# Абляции: строки JSON прибора gpu-cubes (ablate.ps1 на свободной карте, 2026-11-25) — у полной сборки выключено по одному.
+# Абляции: строки JSON прибора gpu-cubes (validation/studies/gpu_ablation.ps1 на свободной карте, 2026-11-25) — у полной сборки выключено по одному.
 ABLATION = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-m2-ablation-2026-11-25.jsonl"
 SCENE_TITLES = {"pyramid": "пирамида из 9 455 кубов, 4 подшага, 30 Гц", "rain": "дождь из 100 000 кубов, 8 подшагов, 60 Гц"}
 
