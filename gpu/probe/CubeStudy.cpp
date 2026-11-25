@@ -61,7 +61,7 @@ void printResources() {
     const kp::gpu::Device device(kKernelsFloatPtx);
     for (const char* name : {"cubeSolvePairs", "cubeManifolds", "cubePairWrite", "cubeClaim"}) {
         const kp::gpu::Function kernel = device.function(name);
-        std::printf("  %-15s регистров %3d, локальной памяти %5d байт на нить\n", name, device.registers(kernel), device.localBytes(kernel));
+        std::printf("  %-17s регистров %3d, локальной памяти %5d байт на нить\n", name, device.registers(kernel), device.localBytes(kernel));
     }
 }
 
@@ -94,9 +94,9 @@ int main(int argc, char** argv) {
             total += ms, worst = std::max(worst, ms);
             if (frame % 60 != 0) continue;
             const CubeSystem::Report r = cubes.report();
-            std::printf("%s кубов %zu, подшагов %d, кадр %d: %.2f мс, среднее %.2f мс (%.1f кадров/с), худший %.2f; перекрытие наибольшее %.2f мм, пар %d (с точками %d, цветов %d)%s, "
+            std::printf("%s кубов %zu, подшагов %d, кадр %d: %.2f мс, среднее %.2f мс (%.1f кадров/с), худший %.2f; перекрытие наибольшее %.2f мм, пар %d (с точками %d, цветов %d, без поиска %.0f %%)%s, "
                         "нечисел %d, средняя скорость %.3f м/с\n", bench ? "пирамида," : "дождь,", positions.size() / 3, s.substeps, frame, ms, total / frame, 1000 * frame / total, worst, 1000 * r.deepest,
-                        r.pairs, r.touching, r.colors, r.pairs > r.capacity ? " (БОЛЬШЕ ЁМКОСТИ)" : "", r.broken, r.meanSpeed);
+                        r.pairs, r.touching, r.colors, 100.0 * r.reused / (60.0 * std::max(r.pairs, 1)), r.pairs > r.capacity ? " (БОЛЬШЕ ЁМКОСТИ)" : "", r.broken, r.meanSpeed);
             if (staged)
                 std::printf("  стадии, мс на кадр: пары %.2f, точки %.2f, раскраска %.2f, решатель %.2f\n", stages[0] / frame, stages[1] / frame, stages[2] / frame,
                             stages[3] / frame);

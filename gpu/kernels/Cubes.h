@@ -48,6 +48,7 @@ struct CubeConstants {
     Real friction;
     Real touching;      // полоса касания (kContactDistance)
     Real boundary;      // допуск границы грани (kOnBoundary)
+    Real recycle;       // площадка пары переносится без поиска, пока точки сдвинулись меньше этого (soft.recycleDistance на CPU)
 };
 
 } // namespace kp::gpu

@@ -55,6 +55,7 @@ public:
     // Адрес массива на карте указателем — для полей структуры-аргумента ядра (HullArrays, RigidArrays); на CPU по нему не
     // читать. As — тип элемента так, как его видит модуль ядер (у модуля float он другой, а адрес тот же).
     template <class As = T> As* pointer() const { return reinterpret_cast<As*>(address_); }
+    Address address() const { return address_; }
     size_t bytes() const { return count_ * sizeof(T); }
 
 private:

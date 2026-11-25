@@ -22,6 +22,7 @@ public:
         float contactHertz = 30, dampingRatio = 10, maxPush = 3; // мягкость контакта и скорость выталкивания, м/с, — как у Box3D
         float friction = 0.6f, damping = 0;                     // damping — 1/с
         float speculative = 0.01f;                              // запас точек у неподвижной пары, м
+        float recycleDistance = 0.001f;                         // площадка переносится без поиска до этого сдвига, м (H118)
         int pairsPerBody = 12;                                  // ёмкость списка пар на тело: у пирамиды их 7,7
     };
     struct Report {
@@ -29,6 +30,7 @@ public:
         int pairs;       // пар в последнем кадре; больше ёмкости — лишние отброшены
         int touching;    // из них пар с точками
         int colors;      // цветов раскраски
+        int reused;      // площадок, перенесённых без поиска, с прошлого отчёта
         int capacity;    // ёмкость списка пар
         int broken;      // нечисел в позициях
         float meanSpeed; // средняя скорость тел, м/с
@@ -47,6 +49,7 @@ private:
     struct Kernels;
     void sortByCell();
     void findPairs();
+    void findPatches(float dt, int previous);
     void scan(void* counts, void* starts, int n);
     int compact();
     void color(int active);

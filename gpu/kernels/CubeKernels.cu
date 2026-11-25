@@ -25,12 +25,27 @@ struct SolverPair {
     SolverPoint points[kSolverPoints];
 };
 
-// Что тёплому старту следующего кадра нужно от решённой пары: второе тело, номера точек и их импульсы.
-struct KeptImpulses {
-    int b, count;
+// Площадка пары: до четырёх точек в мире — ответ поиска или перенесённая постоянная площадка.
+struct Patch {
+    kp::Vector3 normal;
+    int count = 0;
+    kp::Vector3 onA[kSolverPoints], onB[kSolverPoints];
+    kp::Real separation[kSolverPoints];
     std::uint32_t id[kSolverPoints];
-    kp::Real normal[kSolverPoints], tangent[kSolverPoints][2];
 };
+
+// Площадка в осях тел пары — постоянная площадка (PhysX PCM; Bullet btPersistentManifold; на CPU — ManifoldMemory, H118):
+// следующий кадр переносит её в новые позы без поиска, пока точки тела B сдвинулись в осях A меньше допуска.
+struct LocalPatch {
+    int b;                                              // второе тело пары
+    kp::Vector3 normal;                                 // в осях тела A
+    kp::Vector3 onA[kSolverPoints], onB[kSolverPoints]; // в осях своих тел
+    std::uint32_t id[kSolverPoints];
+    int count;
+    kp::Vector3 shift;                                  // поза тела B в осях A, когда площадку нашёл поиск
+    kp::Quaternion turn;
+};
+
 
 // Мягкость контакта (Box3D b3Softness): доля сдвига, масштаб массы и импульса.
 struct Softness {
@@ -84,27 +99,61 @@ __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
 }
 
 // Четыре точки площадки из многих: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе стороны —
-// наибольшая площадь, как у манифольда Bullet (btPersistentManifold) и PhysX (contactReduction.cuh). Ответ — число точек.
-__device__ int pickPoints(const kp::gpu::HullContact& c, int* chosen) {
+// наибольшая площадь, как у манифольда Bullet (btPersistentManifold) и PhysX (contactReduction.cuh).
+__device__ Patch patchOf(const kp::gpu::HullContact& c) {
+    Patch patch;
     const int n = c.count < kp::gpu::HullContact::kPoints ? c.count : kp::gpu::HullContact::kPoints;
-    if (n <= kSolverPoints) {
-        for (int k = 0; k < n; ++k) chosen[k] = k;
-        return n;
+    int chosen[kSolverPoints];
+    if (n <= kSolverPoints)
+        for (int k = 0; k < n; ++k) chosen[patch.count++] = k;
+    else {
+        int deepest = 0, far = 0, left = -1, right = -1;
+        for (int k = 1; k < n; ++k) deepest = c.separation[k] < c.separation[deepest] ? k : deepest;
+        const kp::Vector3 origin = c.onA[deepest];
+        for (int k = 1; k < n; ++k) far = (c.onA[k] - origin).lengthSquare() > (c.onA[far] - origin).lengthSquare() ? k : far;
+        kp::Real most = 0, least = 0;
+        for (int k = 0; k < n; ++k) {
+            const kp::Real area = (c.onA[k] - origin).cross(c.onA[far] - origin).dot(c.normal);
+            if (area > most) most = area, left = k;
+            if (area < least) least = area, right = k;
+        }
+        for (int k : {deepest, far, left, right})
+            if (k >= 0 && (patch.count == 0 || chosen[patch.count - 1] != k)) chosen[patch.count++] = k;
     }
-    int deepest = 0, far = 0, left = -1, right = -1;
-    for (int k = 1; k < n; ++k) deepest = c.separation[k] < c.separation[deepest] ? k : deepest;
-    const kp::Vector3 origin = c.onA[deepest];
-    for (int k = 1; k < n; ++k) far = (c.onA[k] - origin).lengthSquare() > (c.onA[far] - origin).lengthSquare() ? k : far;
-    kp::Real most = 0, least = 0;
-    for (int k = 0; k < n; ++k) {
-        const kp::Real area = (c.onA[k] - origin).cross(c.onA[far] - origin).dot(c.normal);
-        if (area > most) most = area, left = k;
-        if (area < least) least = area, right = k;
+    patch.normal = c.normal;
+    for (int q = 0; q < patch.count; ++q)
+        patch.onA[q] = c.onA[chosen[q]], patch.onB[q] = c.onB[chosen[q]], patch.separation[q] = c.separation[chosen[q]], patch.id[q] = c.id[chosen[q]];
+    return patch;
+}
+
+// Площадка в осях тел пары при позах A и B; поза B в осях A — опора проверки stillValid.
+__device__ LocalPatch localOf(const Patch& p, const kp::Transform& A, const kp::Transform& B) {
+    LocalPatch l;
+    l.normal = A.orientation.rotateInverse(p.normal), l.count = p.count;
+    for (int q = 0; q < p.count; ++q)
+        l.onA[q] = A.orientation.rotateInverse(p.onA[q] - A.position), l.onB[q] = B.orientation.rotateInverse(p.onB[q] - B.position), l.id[q] = p.id[q];
+    l.shift = A.orientation.rotateInverse(B.position - A.position), l.turn = A.orientation.conjugate() * B.orientation;
+    return l;
+}
+
+// Постоянная площадка в нынешних позах: точки — вместе со своими телами, нормаль — с телом A, зазор — вдоль неё.
+__device__ Patch worldOf(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B) {
+    Patch p;
+    p.normal = A.orientation.rotate(l.normal), p.count = l.count;
+    for (int q = 0; q < l.count; ++q) {
+        p.onA[q] = A.position + A.orientation.rotate(l.onA[q]), p.onB[q] = B.position + B.orientation.rotate(l.onB[q]);
+        p.separation[q] = p.normal.dot(p.onB[q] - p.onA[q]), p.id[q] = l.id[q];
     }
-    int count = 0;
-    for (int k : {deepest, far, left, right})
-        if (k >= 0 && (count == 0 || chosen[count - 1] != k)) chosen[count++] = k;
-    return count;
+    return p;
+}
+
+// Годится ли площадка: каждая её точка тела B сдвинулась в осях A меньше tolerance с тех пор, как площадку нашёл поиск.
+__device__ bool stillValid(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B, kp::Real tolerance) {
+    const kp::Vector3 shift = A.orientation.rotateInverse(B.position - A.position);
+    const kp::Quaternion turn = A.orientation.conjugate() * B.orientation;
+    for (int q = 0; q < l.count; ++q)
+        if (((shift + turn.rotate(l.onB[q])) - (l.shift + l.turn.rotate(l.onB[q]))).lengthSquare() >= tolerance * tolerance) return false;
+    return true;
 }
 
 // Масса пары вдоль направления d в точке с плечами rA, rB: 1 / (mA + mB + (rA × d) · IA (rA × d) + (rB × d) · IB (rB × d)).
@@ -115,17 +164,16 @@ __device__ kp::Real massAlong(const kp::gpu::RigidArrays& b, int i, int j, kp::V
     return k > 0 ? 1 / k : 0;
 }
 
-// Пара решателя из точек контакта c: плечи, массы, нулевые импульсы; наибольшее перекрытие кадра — в deepest.
-__device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const kp::gpu::HullContact& c, kp::Real friction, SolverPair& p, unsigned* deepest) {
+// Пара решателя из площадки c: плечи, массы, нулевые импульсы; наибольшее перекрытие кадра — в deepest.
+__device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const Patch& c, kp::Real friction, SolverPair& p, unsigned* deepest) {
     p.a = i, p.b = j, p.count = 0, p.friction = friction;
     if (c.count <= 0) return;
     const kp::Vector3 n = c.normal;
     const kp::Vector3 t = (n.x > kp::Real(0.57) || n.x < kp::Real(-0.57)) ? kp::Vector3{n.y, -n.x, 0} : kp::Vector3{0, n.z, -n.y};
     p.normal = n, p.tangent[0] = (1 / t.length()) * t, p.tangent[1] = n.cross(p.tangent[0]);
-    int chosen[kSolverPoints];
-    p.count = pickPoints(c, chosen);
+    p.count = c.count;
     for (int q = 0; q < p.count; ++q) {
-        const int k = chosen[q];
+        const int k = q;
         SolverPoint& s = p.points[q];
         s.anchorA = c.onA[k] - b.position[i], s.anchorB = c.onB[k] - b.position[j];
         s.adjustedSeparation = c.separation[k] - n.dot(s.anchorB - s.anchorA);
@@ -141,22 +189,23 @@ __device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const k
     }
 }
 
-// Тёплый старт между кадрами (Box3D b3PrepareContactsTask): точке достаются импульсы точки прошлого кадра с тем же
-// номером у той же пары. Пары тела в прошлом кадре — номера first … first + count (пара принадлежит телу с меньшим номером в
-// обоих кадрах); импульсы решённой пары лежат в kept на месте slotOf[номер], у пары без точек оно −1.
-__device__ void carryImpulses(SolverPair& p, const KeptImpulses* kept, const int* slotOf, int first, int count) {
-    for (int m = first; m < first + count; ++m) {
-        if (slotOf[m] < 0) continue;
-        const KeptImpulses& old = kept[slotOf[m]];
-        if (old.b != p.b) continue;
-        for (int q = 0; q < p.count; ++q)
-            for (int r = 0; r < old.count; ++r)
-                if (old.id[r] == p.points[q].id) {
-                    SolverPoint& point = p.points[q];
-                    point.normalImpulse = old.normal[r], point.tangentImpulse[0] = old.tangent[r][0], point.tangentImpulse[1] = old.tangent[r][1];
-                }
-        return;
-    }
+// Пара (i, j) прошлого кадра: пары тела i в нём — номера first … first + count (пара принадлежит телу с меньшим номером в
+// обоих кадрах); у пары с точками есть место среди решённых пар (slotOf ≥ 0). Ответ — её номер, −1 — такой не было.
+__device__ int previousOf(const LocalPatch* patches, const int* slotOf, int first, int count, int j) {
+    for (int m = first; m < first + count; ++m)
+        if (slotOf[m] >= 0 && patches[m].b == j) return m;
+    return -1;
+}
+
+// Тёплый старт между кадрами (Box3D b3PrepareContactsTask): точке достаются импульсы точки прошлого кадра с тем же номером.
+__device__ void carryImpulses(SolverPair& p, const SolverPair& old) {
+    for (int q = 0; q < p.count; ++q)
+        for (int r = 0; r < old.count; ++r)
+            if (old.points[r].id == p.points[q].id) {
+                SolverPoint& point = p.points[q];
+                point.normalImpulse = old.points[r].normalImpulse;
+                point.tangentImpulse[0] = old.points[r].tangentImpulse[0], point.tangentImpulse[1] = old.points[r].tangentImpulse[1];
+            }
 }
 
 // Два тела пары на время её решения — их записи решателя, прочитанные из памяти карты один раз. У неподвижного тела нули:
@@ -233,7 +282,7 @@ __device__ void solvePair(const kp::gpu::RigidArrays& b, SolverPair& p, int phas
 
 // Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях; мировой брусок тела: полуразмер
 // вдоль оси мира — сумма |R_ak| h_k, и половина запаса тела — speculative и путь его точек за кадр dt (не больше
-// maxMargin): у пары запас — сумма половин, как в cubeManifolds.
+// maxMargin): у пары запас — сумма половин, как в searchPatch.
 extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, kp::Real dt) {
     const int i = threadNumber();
     if (i >= b.count) return;
@@ -272,26 +321,65 @@ extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeCo
 }
 
 // Точки контакта пары k и её подготовка. Запас — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
-// Пара k — в found[k]; active[k] — есть ли у неё точки; место среди пар по цветам (slotOf) пока −1. kept и previousSlot —
-// импульсы решённых пар прошлого кадра и их места, previousFirst и previousCount — номера пар тел в нём (cubePairWrite).
-extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullArrays hulls, kp::gpu::CubeConstants k, const int* pairs, const int* pairStart,
-                                         const int* pairsOf, int capacity, kp::Real dt, void* found, int* active, int* slotOf, unsigned* deepest,
-                                         const void* kept, const int* previousSlot, const int* previousFirst, const int* previousCount) {
-    const int at = threadNumber();
-    if (at >= capacity) return;
-    active[at] = 0, slotOf[at] = -1;
-    if (at >= pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1]) return;
-    const int i = pairs[2 * at], j = pairs[2 * at + 1];
+// Прошлый кадр, нужный этому: площадки пар по номерам (patches), решённые пары по цветам (solved — их перезапишет только
+// раскраска этого кадра, после точек), места пар среди них (slotOf), номера пар каждого тела (first, count).
+struct PreviousFrame {
+    const LocalPatch* patches;
+    const SolverPair* solved;
+    const int *slotOf, *first, *count;
+};
+
+// Пара этого кадра: где лежит она сама, её площадка в осях тел и признаки (found, patches, active, slotOf — по номеру пары).
+struct PairOutput {
+    SolverPair* found;
+    LocalPatch* patches;
+    int *active, *slotOf;
+    unsigned* deepest;
+};
+
+// Пара решателя из площадки и импульсы прошлого кадра пары m (−1 — её не было).
+__device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const PreviousFrame& previous, const PairOutput& out, int at,
+                           int i, int j, int m, const Patch& patch) {
+    SolverPair& pair = out.found[at];
+    preparePair(b, i, j, patch, k.friction, pair, out.deepest);
+    if (m >= 0) carryImpulses(pair, previous.solved[previous.slotOf[m]]);
+    out.active[at] = pair.count > 0;
+}
+
+// Поиск площадки (hullContactOf, тот же код, что у CPU) и четыре точки из найденных; площадка в осях тел — в local. Запас
+// поиска — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
+__device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullArrays& hulls, const kp::gpu::CubeConstants& k, int i, int j, kp::Real dt,
+                             const kp::Transform& A, const kp::Transform& B, LocalPatch& local) {
     const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
     const kp::Real closing = (c.velocity - a.velocity).length() + (a.spin.length() + c.spin.length()) * k.radius;
     const kp::Real margin = k.speculative + dt * closing < k.maxMargin ? k.speculative + dt * closing : k.maxMargin;
     kp::gpu::HullContact contact;
-    hullContactOf(hullOf(hulls, b.shapeOf[i]), {b.position[i], b.orientation[i]}, hullOf(hulls, b.shapeOf[j]), {b.position[j], b.orientation[j]}, margin,
-                  k.touching, k.boundary, contact);
-    SolverPair& pair = static_cast<SolverPair*>(found)[at];
-    preparePair(b, i, j, contact, k.friction, pair, deepest);
-    carryImpulses(pair, static_cast<const KeptImpulses*>(kept), previousSlot, previousFirst[i], previousCount[i]);
-    active[at] = pair.count > 0;
+    hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, contact);
+    const Patch patch = patchOf(contact);
+    local = localOf(patch, A, B), local.b = j;
+    return patch;
+}
+
+// Площадка пары и пара решателя: площадка прошлого кадра, пока годится (stillValid), переносится в новые позы без поиска,
+// иначе — поиск. Перенос и поиск — в одном ядре: отдельные проходы (перенос по всем парам, поиск по собранным подряд)
+// вышли в 1,5–3 раза дольше — каждый заново читает разбросанные данные прошлого кадра (замер шага 2 M2).
+extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullArrays hulls, kp::gpu::CubeConstants k, const int* pairs, const int* pairStart,
+                                         const int* pairsOf, int capacity, kp::Real dt, PreviousFrame previous, PairOutput out, int* reused) {
+    const int at = threadNumber();
+    if (at >= capacity) return;
+    out.active[at] = 0, out.slotOf[at] = -1;
+    if (at >= pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1]) return;
+    const int i = pairs[2 * at], j = pairs[2 * at + 1];
+    const int m = previousOf(previous.patches, previous.slotOf, previous.first[i], previous.count[i], j);
+    const kp::Transform A{b.position[i], b.orientation[i]}, B{b.position[j], b.orientation[j]};
+    LocalPatch& local = out.patches[at];
+    Patch patch;
+    if (m >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) {
+        __atomic_fetch_add(reused, 1, __ATOMIC_RELAXED);
+        local = previous.patches[m], patch = worldOf(local, A, B);
+    } else
+        patch = searchPatch(b, hulls, k, i, j, dt, A, B, local);
+    finishPair(b, k, previous, out, at, i, j, m, patch);
 }
 
 // Скорости подшага: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), как в Box3D.
@@ -322,12 +410,18 @@ extern "C" __global__ void cubeFrameEnd(kp::gpu::RigidArrays b) {
     b.position[i] += s.shift, b.orientation[i] = (s.turn * b.orientation[i]).unit();
 }
 
-// Пары с точками — подряд в list (по префиксной сумме признаков), их число — в total; цвет ещё не назначен (−1).
-extern "C" __global__ void cubeCompact(const int* active, const int* activeStart, int capacity, int* list, int* color, int* total) {
+// Отмеченные номера — подряд в list (по префиксной сумме признаков flag), их число — в total.
+extern "C" __global__ void cubeCompact(const int* flag, const int* start, int capacity, int* list, int* total) {
     const int k = threadNumber();
     if (k >= capacity) return;
-    if (active[k]) list[activeStart[k]] = k, color[activeStart[k]] = -1;
-    if (k == capacity - 1) *total = activeStart[k] + active[k];
+    if (flag[k]) list[start[k]] = k;
+    if (k == capacity - 1) *total = start[k] + flag[k];
+}
+
+// Цвета пар — ещё не назначены (−1).
+extern "C" __global__ void cubeUncolor(int* color, int count) {
+    const int p = threadNumber();
+    if (p < count) color[p] = -1;
 }
 
 // Заявки и занятые цвета тел — с начала кадра: ключи прошлого кадра с большими раундами иначе перебивали бы новые.
@@ -403,19 +497,6 @@ extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored,
     if (t < count) solvePair(b, static_cast<SolverPair*>(colored)[first + t], phase, inverseH, soft, maxPush);
 }
 
-// Конец кадра: импульсы решённых пар — тёплому старту следующего кадра, на те же места.
-extern "C" __global__ void cubeKeepImpulses(const void* colored, int count, void* kept) {
-    const int slot = threadNumber();
-    if (slot >= count) return;
-    const SolverPair& p = static_cast<const SolverPair*>(colored)[slot];
-    KeptImpulses& k = static_cast<KeptImpulses*>(kept)[slot];
-    k.b = p.b, k.count = p.count;
-    for (int q = 0; q < p.count; ++q) {
-        const SolverPoint& point = p.points[q];
-        k.id[q] = point.id, k.normal[q] = point.normalImpulse, k.tangent[q][0] = point.tangentImpulse[0], k.tangent[q][1] = point.tangentImpulse[1];
-    }
-}
-
 // Нечисла в позициях подвижных тел.
 extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
     const int i = threadNumber();
@@ -424,8 +505,8 @@ extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
     if (!kp::isFinite(p.x) || !kp::isFinite(p.y) || !kp::isFinite(p.z)) __atomic_fetch_add(broken, 1, __ATOMIC_RELAXED);
 }
 
-// Раскладка M2: размеры пары решателя, постоянных кадра, записи тела и импульсов пары в этом модуле.
+// Раскладка M2: размеры пары решателя, постоянных кадра, записи тела и площадки в осях тел в этом модуле.
 extern "C" __global__ void cubeLayout(int* sizes) {
     sizes[0] = int(sizeof(SolverPair)), sizes[1] = int(sizeof(kp::gpu::CubeConstants)), sizes[2] = int(sizeof(kp::gpu::SolverState));
-    sizes[3] = int(sizeof(KeptImpulses));
+    sizes[3] = int(sizeof(LocalPatch));
 }
