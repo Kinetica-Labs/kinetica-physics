@@ -21,40 +21,45 @@ STAGE_COLORS = [BETTER, WORSE, AQUA, YELLOW]
 # Codex); на свободной карте решатель этого шага — 24,9 мс.
 STEPS = [("пары по шарам", [0.92, 73.42, 1.71, 108.88]), ("пары по брускам", [0.67, 14.00, 1.45, 45.58]),
          ("тело одной записью", [0.71, 13.69, 1.27, 38.47]), ("жадная раскраска", [0.70, 13.34, 1.38, 36.75]),
-         ("пары подряд по цветам", [0.75, 13.55, 1.83, 27.70])]
-# Пирамида Box3D (BENCH, ребро 40 см, 4 подшага, 30 Гц), мс на кадр, среднее 60 кадров. Box3D — один поток на ядре.
-PYRAMID = [(1015, 4.93, 9.78), (9455, 78.96, 23.11), (73810, 731.64, 216.51)]
+         ("пары подряд по цветам", [0.75, 13.55, 1.83, 27.70]), ("постоянная площадка", [0.74, 5.73, 1.86, 25.27])]
+# Пирамида из 73 810 кубов (BENCH=60, 4 подшага, 30 Гц), стадии, мс на кадр, свободная карта: до шагов 1–2 и после.
+PYRAMID_STEPS = [("до шагов 1–2", [1.01, 68.16, 22.79, 72.86]), ("постоянная площадка", [1.01, 48.41, 23.09, 67.96])]
+# Пирамида Box3D (BENCH, ребро 40 см, 4 подшага, 30 Гц), мс на кадр, среднее 60 кадров: (кубов, Box3D одним потоком на
+# ядре, карта в начале M2, карта после шагов 1–2 на свободной карте).
+PYRAMID = [(1015, 4.93, 9.78, 4.91), (9455, 78.96, 23.11, 13.43), (73810, 731.64, 216.51, 140.48)]
 # Наибольшее перекрытие за кадры 180–240, мм: (сцена, без тёплого старта между кадрами, с ним). Дождь, 4 подшага, 30 Гц.
 OVERLAP = [("колонка из 10 кубов", 5.19, 1.09), ("400 кубов в 4 слоя", 26.82, 2.09), ("1 000 кубов в 10 слоёв", 58.05, 20.45)]
 
 
-def stages():
-    fig, ax = plt.subplots(figsize=(8.4, 3.8))
-    for y, (name, values) in enumerate(reversed(STEPS)):
+def stages(rows, name, title, limit, label):
+    fig, ax = plt.subplots(figsize=(8.4, 1.2 + 0.55 * len(rows)))
+    for y, (row, values) in enumerate(reversed(rows)):
         left = 0.0
         for value, color in zip(values, STAGE_COLORS):
             ax.barh(y, value, left=left, height=0.56, color=color, edgecolor=SURFACE, linewidth=2)
             if value >= 6:
                 ax.text(left + value / 2, y, ru(value, 0), ha="center", va="center", color=SURFACE if color == BETTER or color == WORSE else INK, fontsize=8)
             left += value
-        ax.text(left + 2, y, f"{ru(left, 1)} мс", va="center", color=INK, fontsize=9, fontweight="bold")
-    ax.set_yticks(range(len(STEPS))), ax.set_yticklabels([name for name, _ in reversed(STEPS)])
-    ax.set_xlim(0, 215), ax.set_xlabel("мс на кадр: дождь из 100 000 кубов, 8 подшагов")
+        ax.text(left + limit / 100, y, f"{ru(left, 1)} мс", va="center", color=INK, fontsize=9, fontweight="bold")
+    ax.set_yticks(range(len(rows))), ax.set_yticklabels([row for row, _ in reversed(rows)])
+    ax.set_xlim(0, limit), ax.set_xlabel(label)
     ax.legend(handles=[Patch(color=color, label=name) for name, color in zip(STAGE_NAMES, STAGE_COLORS)], frameon=False, loc="upper center",
-              bbox_to_anchor=(0.5, -0.3), ncol=4, fontsize=8)
-    ax.set_title("Кадр по стадиям после каждого шага M2 (поиск пар и раскраска — меньше 2 мс)")
-    frame(ax), save(fig, "gpu-m2-stages")
+              bbox_to_anchor=(0.5, -0.18 - 0.35 / len(rows)), ncol=4, fontsize=8)
+    ax.set_title(title)
+    frame(ax), save(fig, name)
 
 
 def versus():
     fig, ax = plt.subplots(figsize=(8.4, 3.6))
     cubes = [row[0] for row in PYRAMID]
-    for column, name, color in ((1, "Box3D, один поток", WORSE), (2, "наша карта, весь кадр", BETTER)):
+    for column, name, color in ((1, "Box3D, один поток", WORSE), (2, "карта в начале M2", WAS), (3, "карта после шагов 1–2", BETTER)):
         values = [row[column] for row in PYRAMID]
         ax.plot(cubes, values, "-", color=color, linewidth=2, zorder=2)
         ax.plot(cubes, values, "o", color=color, markersize=8, markeredgecolor=SURFACE, markeredgewidth=2, zorder=3, label=name)
+        if column == 2:
+            continue  # прежнюю карту подписывать не нужно: она для сравнения
         for row in PYRAMID:
-            higher = row[column] >= row[3 - column]  # подпись большего значения — над точкой, меньшего — под ней
+            higher = row[column] >= row[4 - column]  # подпись большего из двух подписанных значений — над точкой, меньшего — под ней
             ax.annotate(f"{ru(row[column], 1)} мс", (row[0], row[column]), xytext=(8, 6 if higher else -13), textcoords="offset points", color=MUTED,
                         fontsize=8)
     ax.set_xscale("log"), ax.set_yscale("log"), ax.set_xlim(700, 150000), ax.set_ylim(2, 2000)
@@ -82,4 +87,7 @@ def overlap():
 
 
 if __name__ == "__main__":
-    stages(), versus(), overlap()
+    stages(STEPS, "gpu-m2-stages", "Дождь из 100 000 кубов по стадиям после каждого шага (поиск пар и раскраска — меньше 2 мс)", 215,
+           "мс на кадр: 8 подшагов, 60 Гц")
+    stages(PYRAMID_STEPS, "gpu-m2-pyramid", "Пирамида из 73 810 кубов по стадиям: шаги 1–2", 190, "мс на кадр: 4 подшага, 30 Гц")
+    versus(), overlap()
