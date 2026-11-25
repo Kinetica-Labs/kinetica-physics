@@ -1,6 +1,6 @@
 #include <collision/narrowphase/RoundVsRoundAlgorithm.h>
 
-#include <collision/narrowphase/ContactCandidate.h>
+#include <collision/narrowphase/ContactManifold.h>
 #include <collision/narrowphase/ContactPatch.h>
 #include <collision/shapes/Tube.h>
 
@@ -48,7 +48,7 @@ ContactManifold tubeContacts(const ContactManifold& single, const ContactPoint& 
     ContactManifold manifold;
     manifold.normal = single.normal;
     manifold.roundA = single.roundA, manifold.roundB = single.roundB;
-    for (const ContactCandidate& kept : ContactCandidate::ordered(candidates, touching)) manifold.add(found[kept.id]);
+    for (const ContactCandidate& kept : orderedCandidates(candidates, touching)) manifold.add(found[kept.id]);
     return manifold;
 }
 

@@ -10,6 +10,7 @@
 // Стандартная библиотека — до #pragma: внутри неё заголовки libc++ стали бы функциями карты и переопределили бы new.
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <initializer_list>
 #include <limits>
 
@@ -18,13 +19,50 @@
 #pragma clang force_cuda_host_device begin
 #include <collision/broadphase/ReachBounds.h>
 #include <collision/narrowphase/GjkCore.h>
+#include <collision/narrowphase/HullClip.h>
 #include <collision/shapes/Support.h>
 #include <dynamics/time_stepping/StepKinematics.h>
+#include "Hulls.h"
 #pragma clang force_cuda_host_device end
 
 namespace {
 
 __device__ int threadNumber() { return int(blockIdx.x * blockDim.x + threadIdx.x); }
+
+// Многогранник формы shape из общих массивов.
+__device__ kp::HullView hullOf(const kp::gpu::HullArrays& in, int shape) {
+    const kp::ShapeData& s = in.shapes[shape];
+    const kp::gpu::HullRecord& h = in.hulls[shape];
+    return {in.vertices + s.firstVertex, s.vertexCount, in.faces + h.firstFace, h.faceCount, in.loops + h.firstLoop, in.edges + h.firstEdge, h.edgeCount,
+            h.outerFace, s.boundingRadius};
+}
+
+// Точки контакта двух многогранников в contact — как HullVsHullAlgorithm::clipFaces на CPU: разделяющая ось (HullCore.h),
+// её уточнение и отсечение граней (HullClip.h). Смешанные произведения рёбер с гранями считаются на месте, без таблиц.
+__device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA, const kp::HullView& b, const kp::Transform& poseB, kp::Real margin,
+                              kp::Real touching, kp::Real boundary, kp::gpu::HullContact& contact) {
+    using namespace kp;
+    contact.count = 0;
+    if (a.vertexCount > gpu::kHullVertices || b.vertexCount > gpu::kHullVertices || a.faceCount > gpu::kHullFaces || b.faceCount > gpu::kHullFaces) {
+        contact.count = -1;
+        return;
+    }
+    Vector3 vertices[2][gpu::kHullVertices], normals[2][gpu::kHullFaces];
+    const TransformedView A = transformedView(a, Transform{}, vertices[0], normals[0]), B = transformedView(b, poseA.relative(poseB), vertices[1], normals[1]);
+    Real maximum;
+    SeparatingAxis axis = sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, nullptr}, {&B, &A, 1, nullptr});
+    if (!(maximum <= margin)) return;
+    ContactCandidate points[2][3 * gpu::kHullVertices];
+    int vertexOf[2][3 * gpu::kHullVertices];
+    const ClipScratch scratch{{points[0], points[1]}, {vertexOf[0], vertexOf[1]}, clipCapacity(a, b)};
+    if (!clip::settleAxis(axis, A, B, margin, touching, boundary, scratch)) return;
+    contact.normal = poseA.direction(axis.normal);
+    contact.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
+    clip::contactPoints(A, B, axis, margin, touching, boundary, scratch, [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
+        if (const int k = contact.count++; k < gpu::HullContact::kPoints)
+            contact.onA[k] = poseA.point(onA), contact.onB[k] = poseA.point(onB), contact.separation[k] = separation, contact.id[k] = id;
+    });
+}
 
 } // namespace
 
@@ -55,10 +93,21 @@ extern "C" __global__ void closestPairs(const int* pairs, int count, const kp::M
     out[k] = kp::closestPointsOf(shapes[shapeOf[i]], vertices, poseA, shapes[shapeOf[j]], vertices, poseB, farther[k]);
 }
 
+// Точки контакта пар многогранников (pairs — по два номера на пару): то же построение, что у HullVsHullAlgorithm::clipFaces на CPU.
+extern "C" __global__ void hullContacts(const int* pairs, int count, const kp::MotionState* bodies, const int* shapeOf, kp::gpu::HullArrays hulls, kp::Real margin,
+                                        kp::Real touching, kp::Real boundary, kp::gpu::HullContact* out) {
+    const int k = threadNumber();
+    if (k >= count) return;
+    const int i = pairs[2 * k], j = pairs[2 * k + 1];
+    const kp::Transform poseA{bodies[i].position, bodies[i].orientation}, poseB{bodies[j].position, bodies[j].orientation};
+    hullContactOf(hullOf(hulls, shapeOf[i]), poseA, hullOf(hulls, shapeOf[j]), poseB, margin, touching, boundary, out[k]);
+}
+
 // Раскладка структур на карте: размеры сверяются с CPU перед копированием байт в байт.
 extern "C" __global__ void layout(int* sizes) {
     sizes[0] = int(sizeof(kp::MotionState)), sizes[1] = int(sizeof(kp::SolverBody)), sizes[2] = int(sizeof(kp::step_motion::Pose));
     sizes[3] = int(sizeof(kp::ShapeData)), sizes[4] = int(sizeof(kp::Bounds)), sizes[5] = int(sizeof(kp::ClosestPoints));
+    sizes[6] = int(sizeof(kp::HullFace)), sizes[7] = int(sizeof(kp::gpu::HullContact));
 }
 
 // Пустое ядро: цена одного запуска.

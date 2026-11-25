@@ -5,67 +5,34 @@
 #include "ShapeTable.h"
 #include "PairInputs.h"
 #include "Timing.h"
+#include "FloatData.h"
 
 #include <collision/narrowphase/Gjk.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 
 extern const char kKernelsFloatPtx[];
 
 namespace kp::gpu {
 namespace {
 
-// Раскладка структур модуля KernelsFloat: те же поля, Real = float.
-struct ShapeDataF {
-    int kind;
-    float radius, halfLength, coreRadius, boundingRadius;
-    int firstVertex, vertexCount;
-};
 struct ClosestPointsF {
     float distance, onA[3], onB[3], normal[3];
     bool coresOverlap;
     int iterations;
     bool beyond;
 };
-constexpr int kMotionReals = 23; // MotionState — 23 числа Real подряд
-
-std::vector<float> narrowMotion(const std::vector<Body>& bodies) {
-    static_assert(sizeof(MotionState) == kMotionReals * sizeof(Real), "MotionState — только числа Real");
-    std::vector<float> out;
-    for (const MotionState& body : bodies) {
-        Real values[kMotionReals];
-        std::memcpy(values, &body, sizeof(values));
-        for (Real value : values) out.push_back(float(value));
-    }
-    return out;
-}
-
-std::vector<ShapeDataF> narrowShapes(const std::vector<ShapeData>& shapes) {
-    std::vector<ShapeDataF> out;
-    for (const ShapeData& s : shapes)
-        out.push_back({int(s.kind), float(s.radius), float(s.halfLength), float(s.coreRadius), float(s.boundingRadius), s.firstVertex, s.vertexCount});
-    return out;
-}
-
-template <class From> std::vector<float> narrow(const std::vector<From>& values, int width) {
-    std::vector<float> out;
-    for (const From& value : values) {
-        const Real* parts = reinterpret_cast<const Real*>(&value);
-        for (int k = 0; k < width; ++k) out.push_back(float(parts[k]));
-    }
-    return out;
-}
 
 bool sameLayout(const Device& device) {
-    DeviceArray<int> sizes(device, 6);
+    DeviceArray<int> sizes(device, 8);
     void* arguments[] = {sizes.argument()};
     device.launch(device.function("layout"), 1, arguments), device.synchronize();
     std::vector<int> got;
     sizes.download(got);
-    return got[0] == kMotionReals * 4 && got[3] == int(sizeof(ShapeDataF)) && got[5] == int(sizeof(ClosestPointsF));
+    return got[0] == kMotionReals * 4 && got[3] == int(sizeof(ShapeDataF)) && got[5] == int(sizeof(ClosestPointsF)) && got[6] == int(sizeof(HullFaceF)) &&
+           got[7] == int(sizeof(HullContactF));
 }
 
 // Ошибка расстояния там, где оба ответа — обычное расстояние; иначе — расхождение признаков.

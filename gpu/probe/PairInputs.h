@@ -44,13 +44,15 @@ inline Body shapeNumber(int kind, Vector3 at) {
          : kind == 2 ? Body::cylinder(Real(0.3), Real(0.25), 1, at) : Body::box({Real(0.5), Real(0.3), Real(0.2)}, 1, at);
 }
 
-// Пары по очереди всех 16 сочетаний форм; второе тело — рядом с первым: от глубокого перекрытия до зазора.
-inline PairInput randomInput(int count) {
+// Пары по очереди всех 16 сочетаний форм; второе тело — рядом с первым: от глубокого перекрытия до зазора. firstKind —
+// первая форма по shapeNumber: 3 — только бруски.
+inline PairInput randomInput(int count, int firstKind = 0) {
+    const int kinds = 4 - firstKind;
     PairInput input;
     for (int k = 0; k < count; ++k) {
         const Real a = Real((k * 7919) % 1000) / 1000, b = Real((k * 104729) % 997) / 997, c = Real((k * 1299709) % 991) / 991;
         const Vector3 at{40 * a, 40 * b, 40 * c}, offset{Real(1.6) * (b - Real(0.5)), Real(1.6) * (c - Real(0.5)), Real(1.6) * (a - Real(0.5))};
-        Body first = shapeNumber(k % 4, at), second = shapeNumber(k / 4 % 4, at + offset);
+        Body first = shapeNumber(firstKind + k % kinds, at), second = shapeNumber(firstKind + k / kinds % kinds, at + offset);
         first.orientation = Quaternion{a - Real(0.5), b - Real(0.5), c - Real(0.5), Real(0.3)}.unit();
         second.orientation = Quaternion{c - Real(0.5), Real(0.2), a - Real(0.5), b - Real(0.5)}.unit();
         input.bodies.push_back(first), input.bodies.push_back(second);

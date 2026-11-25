@@ -6,6 +6,7 @@
 
 #include "Device.h"
 #include "Timing.h"
+#include "kernels/Hulls.h"
 
 #include <collision/broadphase/Bounds.h>
 #include <collision/narrowphase/GjkCore.h>
@@ -24,6 +25,7 @@ namespace kp::gpu {
 int probeBounds(const Device& device);
 int probeGjk(const Device& device);
 int probeFloat();
+int probeHulls(const Device& device);
 }
 
 using namespace kp;
@@ -74,14 +76,16 @@ void probeArithmetic(const gpu::Device& device) {
 
 // Раскладка структур на карте и на CPU обязана совпасть: копирование идёт байт в байт.
 bool sameLayout(const gpu::Device& device) {
-    gpu::DeviceArray<int> sizes(device, 6);
+    gpu::DeviceArray<int> sizes(device, 8);
     void* arguments[] = {sizes.argument()};
     device.launch(device.function("layout"), 1, arguments), device.synchronize();
     std::vector<int> got;
     sizes.download(got);
-    const int expected[] = {int(sizeof(MotionState)), int(sizeof(SolverBody)), int(sizeof(Pose)), int(sizeof(ShapeData)), int(sizeof(Bounds)), int(sizeof(ClosestPoints))};
-    std::printf("раскладка MotionState %d/%d, SolverBody %d/%d, Pose %d/%d, ShapeData %d/%d, Bounds %d/%d, ClosestPoints %d/%d байт (карта/CPU)\n", got[0], expected[0],
-                got[1], expected[1], got[2], expected[2], got[3], expected[3], got[4], expected[4], got[5], expected[5]);
+    const int expected[] = {int(sizeof(MotionState)), int(sizeof(SolverBody)), int(sizeof(Pose)), int(sizeof(ShapeData)), int(sizeof(Bounds)), int(sizeof(ClosestPoints)),
+                            int(sizeof(HullFace)), int(sizeof(gpu::HullContact))};
+    std::printf("раскладка MotionState %d/%d, SolverBody %d/%d, Pose %d/%d, ShapeData %d/%d, Bounds %d/%d, ClosestPoints %d/%d, HullFace %d/%d, HullContact %d/%d байт "
+                "(карта/CPU)\n", got[0], expected[0], got[1], expected[1], got[2], expected[2], got[3], expected[3], got[4], expected[4], got[5], expected[5], got[6],
+                expected[6], got[7], expected[7]);
     return std::equal(got.begin(), got.end(), expected);
 }
 
@@ -201,6 +205,7 @@ int main() {
         differing += gpu::probeBounds(device);
         differing += gpu::probeGjk(device);
         differing += gpu::probeFloat();
+        differing += gpu::probeHulls(device);
         return differing != 0;
     } catch (const std::exception& error) {
         std::printf("отказ: %s\n", error.what());

@@ -1,7 +1,7 @@
 #pragma once
-// Точка — кандидат в контакт, и порядок, в каком точки получает решатель.
+// Точка — кандидат в контакт, и порядок, в каком точки получает решатель. Простые данные: заголовок общий для CPU и
+// видеокарты (HullClip.h); массивы кандидатов на CPU — ContactCandidates (ContactManifold.h).
 
-#include <math/SmallVector.h>
 #include <math/Vector3.h>
 
 #include <algorithm>
@@ -15,13 +15,7 @@ struct ContactCandidate {
     Vector3 point;       // на грани, которую обрезают
     Real separation;  // расстояние до плоскости опорной грани
     std::uint32_t id;
-
-    // Те же точки в порядке orderCandidates.
-    static SmallVector<ContactCandidate, 16> ordered(const SmallVector<ContactCandidate, 16>& points, Real touching);
 };
-
-// Вершины обрезаемой грани и точки-кандидаты одной пары тел.
-using ContactCandidates = SmallVector<ContactCandidate, 16>;
 
 // Точки, чьи глубины отличаются меньше чем на это, считаются одинаково глубокими. У плоского
 // контакта все глубины равны с точностью до округления, и без запаса «самую глубокую» выбирал

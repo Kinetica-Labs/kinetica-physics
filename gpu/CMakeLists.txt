@@ -28,8 +28,9 @@ add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp SphereS
 target_include_directories(kinetica-gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(kinetica-gpu PUBLIC kinetica-physics ${CMAKE_DL_LIBS})
 
-# Э0, Э1, G1 и G2 плана research/gpu.md: цена запуска, арифметика, обмен; сдвиг тел, бруски досягаемости и GJK бит в бит с CPU.
-add_executable(gpu-probe probe/GpuProbe.cpp probe/BoundsProbe.cpp probe/GjkProbe.cpp probe/FloatProbe.cpp)
+# Э0, Э1, G1–G3 плана research/gpu.md: цена запуска, арифметика, обмен; сдвиг тел, бруски досягаемости, GJK и точки контакта
+# многогранников бит в бит с CPU.
+add_executable(gpu-probe probe/GpuProbe.cpp probe/BoundsProbe.cpp probe/GjkProbe.cpp probe/FloatProbe.cpp probe/HullProbe.cpp)
 target_include_directories(gpu-probe PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(gpu-probe PRIVATE kinetica-gpu kinetica-scenes)
 

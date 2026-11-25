@@ -6,6 +6,7 @@
 // оставляются самая глубокая точка и те, что вместе с ней охватывают наибольшую площадь.
 // Контакт скрещённых рёбер — одна точка.
 
+#include <collision/narrowphase/ContactCandidate.h>
 #include <collision/shapes/Flat.h> // kOnBoundary — допуск границы грани
 #include <math/SmallVector.h>
 #include <math/Vector3.h>
@@ -47,5 +48,9 @@ struct ContactManifold {
         count = int(points.size());
     }
 };
+
+// Точки-кандидаты одной пары тел на CPU и они же в порядке orderCandidates.
+using ContactCandidates = SmallVector<ContactCandidate, 16>;
+ContactCandidates orderedCandidates(const ContactCandidates& points, Real touching);
 
 } // namespace kp

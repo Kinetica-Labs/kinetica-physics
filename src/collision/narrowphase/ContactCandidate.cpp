@@ -1,8 +1,8 @@
-#include <collision/narrowphase/ContactCandidate.h>
+#include <collision/narrowphase/ContactManifold.h>
 
 namespace kp {
 
-ContactCandidates ContactCandidate::ordered(const ContactCandidates& points, Real touching) {
+ContactCandidates orderedCandidates(const ContactCandidates& points, Real touching) {
     ContactCandidates out;
     out.resize(points.size());
     orderCandidates(points.data(), int(points.size()), touching, out.data());

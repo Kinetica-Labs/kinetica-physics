@@ -2,7 +2,7 @@
 #include <math/SmallVector.h>
 #include <collision/narrowphase/ContactPatch.h>
 
-#include <collision/narrowphase/ContactCandidate.h>
+#include <collision/narrowphase/ContactManifold.h>
 
 #include <algorithm>
 #include <array>
@@ -221,7 +221,7 @@ ContactManifold ContactPatch::manifold(bool onReferenceB, Real margin, Real touc
         candidates.push_back({onReference, separation, std::uint32_t(found.size())});
         found.push_back({onReferenceB ? onOther : onReference, onReferenceB ? onReference : onOther, separation, p.id | (onReferenceB ? 0x1000u : 0u)});
     }
-    for (const ContactCandidate& kept : ContactCandidate::ordered(candidates, touching)) manifold.add(found[kept.id]);
+    for (const ContactCandidate& kept : orderedCandidates(candidates, touching)) manifold.add(found[kept.id]);
     return manifold;
 }
 
