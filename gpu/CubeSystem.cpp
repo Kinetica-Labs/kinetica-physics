@@ -48,11 +48,17 @@ struct StepF {
     SoftnessF contact, fixed;
 };
 // Зеркало IslandStep (CubeKernels.cu): подшаги малого острова.
+struct DescentSettingsF {
+    float beta, gamma, stiffnessStart, stiffnessMax, loadSlack;
+};
 struct IslandStepF {
     StepF step;
     Float3 gravity;
     float h, damping, maxSpeed;
     int substeps, restitutionIterations, warmStart, relax, recolor;
+    DescentSettingsF descent;
+    float frame;
+    int iterations;
 };
 
 // Мягкость пружины с частотой hertz и затуханием zeta на шаге h (Box3D b3MakeSoft).
@@ -143,7 +149,7 @@ std::vector<int> islandsOf(const std::vector<int>& pairs, const std::vector<int>
 struct CubeSystem::Kernels {
     Function frameStart, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
         integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, copyPairs, solvePairs, broken,
-        islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
+        islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands, descendIslands;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
           scanBlocks(d.function("gridScanBlocks")), scanSums(d.function("gridScanSums")), addOffsets(d.function("gridAddOffsets")),
@@ -156,7 +162,7 @@ struct CubeSystem::Kernels {
           islandReset(d.function("cubeIslandReset")), islandUnite(d.function("cubeIslandUnite")), islandBodies(d.function("cubeIslandBodies")),
           islandPairs(d.function("cubeIslandPairs")), islandSmall(d.function("cubeIslandSmall")), islandSizes(d.function("cubeIslandSizes")),
           islandScatterBodies(d.function("cubeIslandScatterBodies")), islandScatterPairs(d.function("cubeIslandScatterPairs")),
-          solveIslands(d.function("cubeSolveIslands")) {}
+          solveIslands(d.function("cubeSolveIslands")), descendIslands(d.function("cubeDescendIslands")) {}
 };
 
 // Массивы на карте. Тела и формы — из сцены; сетка — по ячейкам; пары — по ёмкости capacity, пара решателя — pairBytes.
@@ -391,18 +397,20 @@ void CubeSystem::packIslands() {
     b.batches.upload(packed, packed.size());
 }
 
-// Малые острова — все подшаги и отскок разом, блок из одного варпа на пачку островов (cubeSolveIslands).
+// Малые острова — все подшаги и отскок разом, блок на пачку островов: мягкий шаг (cubeSolveIslands) или AVBD
+// (cubeDescendIslands, Settings::descent) с шагом кадра h · substeps.
 void CubeSystem::solveIslands(const void* step, float h) {
     Buffers& b = *buffers_;
-    IslandStepF k{*static_cast<const StepF*>(step), {settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]}, h, settings_.damping, settings_.maxSpeed,
-                  settings_.substeps, restitution_ ? settings_.restitutionIterations : 0, settings_.warmStart ? 1 : 0, settings_.relax ? 1 : 0,
-                  settings_.islandColors ? 1 : 0};
+    const Settings& s = settings_;
+    IslandStepF k{*static_cast<const StepF*>(step), {s.gravity[0], s.gravity[1], s.gravity[2]}, h, s.damping, s.maxSpeed, s.substeps,
+                  restitution_ ? s.restitutionIterations : 0, s.warmStart ? 1 : 0, s.relax ? 1 : 0, s.islandColors ? 1 : 0,
+                  {s.descentBeta, s.descentGamma, s.descentStiffnessStart, s.descentStiffnessMax, s.descentLoadSlack}, h * float(s.substeps), s.descentIterations};
     struct {
         Address bodies, bodyStart, bodyCount, pairs, pairStart, pairCount, slotColor;
     } lists{b.islandBodies.address(), b.batches.address(), b.batches.address() + Address(batches_) * sizeof(int), b.islandPairs.address(),
             b.batches.address() + 2 * Address(batches_) * sizeof(int), b.batches.address() + 3 * Address(batches_) * sizeof(int), b.slotColor.address()};
     void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &lists, &k};
-    device_.launch(kernels_->solveIslands, batches_ * 32, args, 32);
+    device_.launch(s.descent ? kernels_->descendIslands : kernels_->solveIslands, batches_ * 32, args, 32);
 }
 
 // Пары по цветам подряд: счёт каждого цвета читается процессором — по нему запускается решение цвета.

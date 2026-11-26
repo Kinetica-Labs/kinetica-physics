@@ -36,6 +36,12 @@ public:
                                                     // не больше 32); 0 — весь решатель проходами по карте (режим для сравнения)
         bool islandColors = true;                   // пачка островов красится заново (H129); false — цвета общей раскраски:
                                                     // ответ бит в бит с проходами по карте (режим для сравнения)
+        // AVBD в малых островах (H134; режим для сравнения): итераций за кадр (и ещё проход послестабилизации), жёсткость в долях
+        // m/Δt² (kernels/BlockDescent.h); loadSlack, м — жёсткость по нагрузке (по умолчанию выключена: при шаге по телам она
+        // ломала колонны, H124).
+        bool descent = false;
+        int descentIterations = 4;
+        float descentBeta = 100, descentGamma = 0.99f, descentStiffnessStart = 1, descentStiffnessMax = 1e6f, descentLoadSlack = 1e9f;
         // Режимы для сравнения (абляции): без тёплого старта между кадрами, без него на подшагах, без расслабления.
         bool carryImpulses = true, warmStart = true, relax = true;
     };
