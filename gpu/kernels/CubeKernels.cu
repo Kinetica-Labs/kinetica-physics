@@ -363,6 +363,120 @@ __device__ void solvePair(const kp::gpu::RigidArrays& b, SolverPair& p, int phas
     if (p.b < b.dynamic) b.state[p.b].velocity = s.b.velocity, b.state[p.b].spin = s.b.spin;
 }
 
+// Скорость тела на подшаге: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), скорость не больше maxSpeed — как в Box3D.
+__device__ void integrateVelocity(kp::gpu::SolverState& s, kp::Vector3 gravity, kp::Real h, kp::Real damping, kp::Real maxSpeed) {
+    const kp::Real keep = 1 / (1 + h * damping);
+    s.velocity = keep * (s.velocity + h * gravity), s.spin = keep * s.spin;
+    if (const kp::Real squared = s.velocity.lengthSquare(); squared > maxSpeed * maxSpeed) s.velocity = (maxSpeed / kp::sqrt(squared)) * s.velocity;
+}
+
+// Позиции подшага — сдвиг и поворот с начала кадра: Δx ← Δx + h v, Δq ← норм(Δq + h/2 (0, ω) Δq) (Box3D b3IntegrateRotation).
+__device__ void integratePosition(kp::gpu::SolverState& s, kp::Real h) {
+    s.shift += h * s.velocity;
+    const kp::Quaternion q = s.turn, turn = kp::Quaternion{0, s.spin.x, s.spin.y, s.spin.z} * q;
+    const kp::Real half = h / 2;
+    s.turn = kp::Quaternion{q.w + half * turn.w, q.x + half * turn.x, q.y + half * turn.y, q.z + half * turn.z}.unit();
+}
+
+// --- Острова (A2a, docs/reports/gpu-avbd-roadmap-2026-11-26.md): тела, связанные парами с точками (неподвижное тело острова не
+// связывает). Малый остров — не больше kIslandPairs пар — решается целиком в общей памяти блоком из одного варпа: тела и пары
+// читаются из памяти карты раз за кадр, а не на каждом из 24 проходов (граница Хонга — Кунга). Пары острова идут по цветам
+// той же раскраски, что у прохода по всей карте, — у пар одного цвета нет общих тел, поэтому ответ тот же бит в бит. ---
+
+constexpr int kIslandPairs = 32;                    // пар малого острова — по нити на пару
+constexpr int kIslandBodies = 2 * kIslandPairs + 1; // подвижных тел не больше пар + 1, неподвижных — не больше пар
+
+// Корень острова — наименьший номер его тела: объединение вешает больший корень на меньший, поэтому ответ не зависит от
+// порядка нитей.
+__device__ int rootOf(const int* parent, int x) {
+    const volatile int* p = parent;
+    for (int up = p[x]; up != x; up = p[x]) x = up;
+    return x;
+}
+
+__device__ void unite(int* parent, int a, int b) {
+    for (;;) {
+        a = rootOf(parent, a), b = rootOf(parent, b);
+        if (a == b) return;
+        const int low = a < b ? a : b, high = a < b ? b : a;
+        int expected = high;
+        if (__atomic_compare_exchange_n(&parent[high], &expected, low, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
+    }
+}
+
+// Списки малых островов по номерам островов: тела и места пар в colored подряд, их начала и числа; цвет каждого места.
+struct IslandLists {
+    const int *bodies, *bodyStart, *bodyCount, *pairs, *pairStart, *pairCount, *slotColor;
+};
+
+// Остров в общей памяти: тела (подвижные, за ними неподвижные из его пар), пары по возрастанию места — это порядок цветов.
+struct IslandShared {
+    kp::gpu::SolverState body[kIslandBodies];
+    SolverPair pair[kIslandPairs];
+    int global[kIslandBodies], slot[kIslandPairs], color[kIslandPairs];
+    int bodies, pairs;
+};
+
+// Номера тел пар — местные; неподвижные тела дописываются за подвижными по мере встречи: solvePair узнаёт их по номеру не
+// меньше числа подвижных и только читает. Одна нить: пар не больше 32.
+__device__ void localize(const kp::gpu::RigidArrays& b, IslandShared& isle) {
+    int count = isle.bodies;
+    const auto local = [&](int body) {
+        for (int m = 0; m < count; ++m)
+            if (isle.global[m] == body) return m;
+        isle.global[count] = body, isle.body[count] = b.state[body];
+        return count++;
+    };
+    for (int q = 0; q < isle.pairs; ++q) isle.pair[q].a = local(isle.pair[q].a), isle.pair[q].b = local(isle.pair[q].b);
+}
+
+__device__ void loadIsland(const kp::gpu::RigidArrays& b, const SolverPair* colored, const IslandLists& lists, int island, IslandShared& isle) {
+    const int lane = int(threadIdx.x);
+    if (lane == 0) isle.bodies = lists.bodyCount[island], isle.pairs = lists.pairCount[island];
+    __nvvm_bar_sync(0);
+    for (int i = lane; i < isle.bodies; i += 32) isle.global[i] = lists.bodies[lists.bodyStart[island] + i], isle.body[i] = b.state[isle.global[i]];
+    const int mine = lane < isle.pairs ? lists.pairs[lists.pairStart[island] + lane] : 0;
+    if (lane < isle.pairs) isle.slot[lane] = mine;
+    __nvvm_bar_sync(0);
+    int rank = 0; // место пары среди пар острова по возрастанию места в colored
+    for (int m = 0; m < isle.pairs; ++m) rank += isle.slot[m] < mine;
+    __nvvm_bar_sync(0);
+    if (lane < isle.pairs) isle.slot[rank] = mine, isle.pair[rank] = colored[mine], isle.color[rank] = lists.slotColor[mine];
+    __nvvm_bar_sync(0);
+    if (lane == 0) localize(b, isle);
+    __nvvm_bar_sync(0);
+}
+
+// Одна фаза по цветам острова: пары одного цвета — разом (нить на пару), цвета — друг за другом.
+__device__ void islandPhase(const kp::gpu::RigidArrays& local, IslandShared& isle, int phase, const SolverStep& step) {
+    const int lane = int(threadIdx.x);
+    for (int first = 0; first < isle.pairs;) {
+        int last = first;
+        while (last < isle.pairs && isle.color[last] == isle.color[first]) ++last;
+        if (lane >= first && lane < last) solvePair(local, isle.pair[lane], phase, step);
+        __nvvm_bar_sync(0);
+        first = last;
+    }
+}
+
+__device__ void storeIsland(const kp::gpu::RigidArrays& b, SolverPair* colored, IslandShared& isle) {
+    const int lane = int(threadIdx.x);
+    for (int i = lane; i < isle.bodies; i += 32) b.state[isle.global[i]] = isle.body[i];
+    if (lane < isle.pairs) {
+        SolverPair& q = isle.pair[lane];
+        q.a = isle.global[q.a], q.b = isle.global[q.b];
+        colored[isle.slot[lane]] = q;
+    }
+}
+
+// Подшаги для острова: то же, что получают проход по всей карте и ядра скоростей и позиций.
+struct IslandStep {
+    SolverStep step;
+    kp::Vector3 gravity;
+    kp::Real h, damping, maxSpeed;
+    int substeps, restitutionIterations, warmStart, relax;
+};
+
 } // namespace
 
 // Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях; мировой брусок тела: полуразмер
@@ -475,25 +589,16 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     finishPair(b, k, previous, out, at, i, j, touched, patch);
 }
 
-// Скорости подшага: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), скорость не больше maxSpeed — как в Box3D.
-extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, kp::Vector3 gravity, kp::Real h, kp::Real damping, kp::Real maxSpeed) {
+// Скорости подшага (integrateVelocity) — тела вне малых островов: те считает cubeSolveIslands (islandOf ≥ 0).
+extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, const int* islandOf, kp::Vector3 gravity, kp::Real h, kp::Real damping, kp::Real maxSpeed) {
     const int i = threadNumber();
-    if (i >= b.dynamic) return;
-    const kp::Real keep = 1 / (1 + h * damping);
-    kp::gpu::SolverState& s = b.state[i];
-    s.velocity = keep * (s.velocity + h * gravity), s.spin = keep * s.spin;
-    if (const kp::Real squared = s.velocity.lengthSquare(); squared > maxSpeed * maxSpeed) s.velocity = (maxSpeed / kp::sqrt(squared)) * s.velocity;
+    if (i < b.dynamic && islandOf[i] < 0) integrateVelocity(b.state[i], gravity, h, damping, maxSpeed);
 }
 
-// Позиции подшага — сдвиг и поворот с начала кадра: Δx ← Δx + h v, Δq ← норм(Δq + h/2 (0, ω) Δq) (Box3D b3IntegrateRotation).
-extern "C" __global__ void cubeIntegratePositions(kp::gpu::RigidArrays b, kp::Real h) {
+// Позиции подшага (integratePosition) — тела вне малых островов.
+extern "C" __global__ void cubeIntegratePositions(kp::gpu::RigidArrays b, const int* islandOf, kp::Real h) {
     const int i = threadNumber();
-    if (i >= b.dynamic) return;
-    kp::gpu::SolverState& s = b.state[i];
-    s.shift += h * s.velocity;
-    const kp::Quaternion q = s.turn, turn = kp::Quaternion{0, s.spin.x, s.spin.y, s.spin.z} * q;
-    const kp::Real half = h / 2;
-    s.turn = kp::Quaternion{q.w + half * turn.w, q.x + half * turn.x, q.y + half * turn.y, q.z + half * turn.z}.unit();
+    if (i < b.dynamic && islandOf[i] < 0) integratePosition(b.state[i], h);
 }
 
 // Конец кадра: поза тела — поза начала кадра со сдвигом и поворотом за кадр.
@@ -594,10 +699,95 @@ extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* 
     colored[static_cast<long long>(slotOf[k]) * words + word] = found[static_cast<long long>(k) * words + word];
 }
 
-// Одна фаза (solvePair) для пар одного цвета — с first, count штук: нить на пару.
-extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, int first, int count, int phase, SolverStep step) {
+// Одна фаза (solvePair) для пар одного цвета — с first, count штук: нить на пару; пары малых островов (inIsland) — пропуск.
+extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, const int* inIsland, int first, int count, int phase, SolverStep step) {
     const int t = threadNumber();
-    if (t < count) solvePair(b, static_cast<SolverPair*>(colored)[first + t], phase, step);
+    if (t < count && !inIsland[first + t]) solvePair(b, static_cast<SolverPair*>(colored)[first + t], phase, step);
+}
+
+// Острова кадра, шаг 1: каждое тело — свой корень; счётчики — с нуля.
+extern "C" __global__ void cubeIslandReset(int* parent, int* touched, int* bodiesIn, int* pairsIn, int* islandOf, int* bodyFill, int* pairFill, int dynamic) {
+    const int i = threadNumber();
+    if (i < dynamic) parent[i] = i, touched[i] = 0, bodiesIn[i] = 0, pairsIn[i] = 0, islandOf[i] = -1, bodyFill[i] = 0, pairFill[i] = 0;
+}
+
+// Шаг 2: пары с точками связывают свои подвижные тела.
+extern "C" __global__ void cubeIslandUnite(const SolverPair* colored, int count, int dynamic, int* parent, int* touched) {
+    const int k = threadNumber();
+    if (k >= count) return;
+    const int a = colored[k].a, b = colored[k].b;
+    touched[a] = 1;
+    if (b < dynamic) touched[b] = 1, unite(parent, a, b);
+}
+
+// Шаг 3: корень тела — сразу в parent (он и так предок: гонки безвредны); тела каждого корня.
+extern "C" __global__ void cubeIslandBodies(int* parent, const int* touched, int* bodiesIn, int dynamic) {
+    const int i = threadNumber();
+    if (i >= dynamic || !touched[i]) return;
+    const int r = rootOf(parent, i);
+    parent[i] = r;
+    __atomic_fetch_add(&bodiesIn[r], 1, __ATOMIC_RELAXED);
+}
+
+// Шаг 4: пары каждого корня и признак малого острова у корней (для нумерации островов подряд — cubeCompact).
+extern "C" __global__ void cubeIslandPairs(const SolverPair* colored, int count, const int* parent, int* pairsIn) {
+    const int k = threadNumber();
+    if (k < count) __atomic_fetch_add(&pairsIn[parent[colored[k].a]], 1, __ATOMIC_RELAXED);
+}
+
+extern "C" __global__ void cubeIslandSmall(const int* bodiesIn, const int* pairsIn, int dynamic, int limit, int* small) {
+    const int i = threadNumber();
+    if (i < dynamic) small[i] = bodiesIn[i] > 0 && pairsIn[i] <= limit;
+}
+
+// Шаг 5: размеры островов по их номерам (для префиксных сумм начал).
+extern "C" __global__ void cubeIslandSizes(const int* islandRoot, const int* total, const int* bodiesIn, const int* pairsIn, int dynamic, int* bodyCount, int* pairCount) {
+    const int j = threadNumber();
+    if (j >= dynamic) return;
+    const bool in = j < *total;
+    bodyCount[j] = in ? bodiesIn[islandRoot[j]] : 0, pairCount[j] = in ? pairsIn[islandRoot[j]] : 0;
+}
+
+// Шаг 6: тела малых островов — подряд по островам, номер острова тела.
+extern "C" __global__ void cubeIslandScatterBodies(const int* parent, const int* touched, const int* small, const int* smallStart, const int* bodyStart, int* bodyFill,
+                                                   int dynamic, int* islandOf, int* bodies) {
+    const int i = threadNumber();
+    if (i >= dynamic || !touched[i] || !small[parent[i]]) return;
+    const int j = smallStart[parent[i]];
+    islandOf[i] = j, bodies[bodyStart[j] + __atomic_fetch_add(&bodyFill[j], 1, __ATOMIC_RELAXED)] = i;
+}
+
+// Шаг 7: места пар малых островов — подряд по островам (порядок внутри — в loadIsland), признак «решается островом», цвет места;
+// пар больших островов — счёт по цветам: по нему запускается проход по всей карте.
+extern "C" __global__ void cubeIslandScatterPairs(const int* list, int count, const int* color, const int* slotOf, const SolverPair* colored, const int* islandOf,
+                                                  const int* pairStart, int* pairFill, int* pairs, int* inIsland, int* slotColor, int* bigCount) {
+    const int t = threadNumber();
+    if (t >= count) return;
+    const int k = slotOf[list[t]], c = color[t], j = islandOf[colored[k].a];
+    slotColor[k] = c, inIsland[k] = j >= 0;
+    if (j >= 0) pairs[pairStart[j] + __atomic_fetch_add(&pairFill[j], 1, __ATOMIC_RELAXED)] = k;
+    else __atomic_fetch_add(&bigCount[c], 1, __ATOMIC_RELAXED);
+}
+
+// Все подшаги и отскок малого острова — блок из одного варпа на остров, данные — в общей памяти.
+extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* colored, IslandLists lists, IslandStep k) {
+    __attribute__((shared)) alignas(16) unsigned char raw[sizeof(IslandShared)];
+    IslandShared& isle = *reinterpret_cast<IslandShared*>(raw);
+    loadIsland(b, colored, lists, int(blockIdx.x), isle);
+    kp::gpu::RigidArrays local = b;
+    local.state = isle.body, local.dynamic = isle.bodies;
+    const int lane = int(threadIdx.x);
+    for (int s = 0; s < k.substeps; ++s) {
+        for (int i = lane; i < isle.bodies; i += 32) integrateVelocity(isle.body[i], k.gravity, k.h, k.damping, k.maxSpeed);
+        __nvvm_bar_sync(0);
+        if (k.warmStart) islandPhase(local, isle, 0, k.step);
+        islandPhase(local, isle, 1, k.step);
+        for (int i = lane; i < isle.bodies; i += 32) integratePosition(isle.body[i], k.h);
+        __nvvm_bar_sync(0);
+        if (k.relax) islandPhase(local, isle, 2, k.step);
+    }
+    for (int r = 0; r < k.restitutionIterations; ++r) islandPhase(local, isle, 3, k.step);
+    storeIsland(b, colored, isle);
 }
 
 // Нечисла в позициях подвижных тел.
@@ -608,8 +798,8 @@ extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
     if (!kp::isFinite(p.x) || !kp::isFinite(p.y) || !kp::isFinite(p.z)) __atomic_fetch_add(broken, 1, __ATOMIC_RELAXED);
 }
 
-// Раскладка M2: размеры пары решателя, постоянных кадра, записи тела, площадки в осях тел и постоянных подшага в этом модуле.
+// Раскладка M2: размеры пары решателя, постоянных кадра, записи тела, площадки в осях тел, постоянных подшага и подшагов острова.
 extern "C" __global__ void cubeLayout(int* sizes) {
     sizes[0] = int(sizeof(SolverPair)), sizes[1] = int(sizeof(kp::gpu::CubeConstants)), sizes[2] = int(sizeof(kp::gpu::SolverState));
-    sizes[3] = int(sizeof(LocalPatch)), sizes[4] = int(sizeof(SolverStep));
+    sizes[3] = int(sizeof(LocalPatch)), sizes[4] = int(sizeof(SolverStep)), sizes[5] = int(sizeof(IslandStep));
 }

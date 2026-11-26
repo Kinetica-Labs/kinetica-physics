@@ -30,8 +30,8 @@ constexpr int kStateFloats = 20;  // SolverState модуля float (kernels/Cub
 struct Float3 {
     float x, y, z;
 };
-// Зеркала структур модуля float: CubeConstants (kernels/Cubes.h), Softness и SolverStep (CubeKernels.cu); раскладку сверяет
-// cubeLayout.
+// Зеркала структур модуля float: CubeConstants (kernels/Cubes.h), Softness, SolverStep и IslandStep (CubeKernels.cu); раскладку
+// сверяет cubeLayout.
 struct ConstantsF {
     Float3 lower;
     float cell;
@@ -45,6 +45,13 @@ struct SoftnessF {
 struct StepF {
     float inverseH, contactSpeed, restitutionThreshold;
     SoftnessF contact, fixed;
+};
+// Зеркало IslandStep (CubeKernels.cu): подшаги малого острова.
+struct IslandStepF {
+    StepF step;
+    Float3 gravity;
+    float h, damping, maxSpeed;
+    int substeps, restitutionIterations, warmStart, relax;
 };
 
 // Мягкость пружины с частотой hertz и затуханием zeta на шаге h (Box3D b3MakeSoft).
@@ -134,7 +141,8 @@ std::vector<int> islandsOf(const std::vector<int>& pairs, const std::vector<int>
 
 struct CubeSystem::Kernels {
     Function frameStart, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
-        integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, copyPairs, solvePairs, broken;
+        integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, copyPairs, solvePairs, broken,
+        islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
           scanBlocks(d.function("gridScanBlocks")), scanSums(d.function("gridScanSums")), addOffsets(d.function("gridAddOffsets")),
@@ -143,7 +151,11 @@ struct CubeSystem::Kernels {
           integrateVelocities(d.function("cubeIntegrateVelocities")),
           integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), inherit(d.function("cubeInheritColors")), clearClaims(d.function("cubeClearClaims")),
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
-          colorScatter(d.function("cubeColorScatter")), copyPairs(d.function("cubeCopyPairs")), solvePairs(d.function("cubeSolvePairs")), broken(d.function("cubeBroken")) {}
+          colorScatter(d.function("cubeColorScatter")), copyPairs(d.function("cubeCopyPairs")), solvePairs(d.function("cubeSolvePairs")), broken(d.function("cubeBroken")),
+          islandReset(d.function("cubeIslandReset")), islandUnite(d.function("cubeIslandUnite")), islandBodies(d.function("cubeIslandBodies")),
+          islandPairs(d.function("cubeIslandPairs")), islandSmall(d.function("cubeIslandSmall")), islandSizes(d.function("cubeIslandSizes")),
+          islandScatterBodies(d.function("cubeIslandScatterBodies")), islandScatterPairs(d.function("cubeIslandScatterPairs")),
+          solveIslands(d.function("cubeSolveIslands")) {}
 };
 
 // Массивы на карте. Тела и формы — из сцены; сетка — по ячейкам; пары — по ёмкости capacity, пара решателя — pairBytes.
@@ -166,6 +178,10 @@ struct CubeSystem::Buffers {
     int current = 0;
     DeviceArray<int> active, activeStart, list, color, chosen, total, uncolored, reused, colorCount, colorStart, colorFill;
     DeviceArray<unsigned long long> claim, used; // заявки тел в раунде раскраски и маски их занятых цветов
+    // Острова (A2a): корни и признаки тел, тела и пары каждого корня; малые острова подряд — корни, размеры, начала, заполнение;
+    // тела и места пар островов подряд; по местам пар — решается ли островом и цвет; пар больших островов по цветам.
+    DeviceArray<int> parent, touched, bodiesIn, pairsIn, small, smallStart, islandRoot, islandTotal, bodyCount, pairCountIsland, bodyStart, pairStartIsland,
+        bodyFill, pairFill, islandOf, islandBodies, islandPairs, inIsland, slotColor, bigCount;
     DeviceArray<unsigned> deepest;
     DeviceArray<int> broken;
     RigidArrays rigid;
@@ -187,7 +203,12 @@ struct CubeSystem::Buffers {
           pairCount{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
           active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), total(d, 1), uncolored(d, 1), reused(d, 3),
-          colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)), deepest(d, 2), broken(d, 1),
+          colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
+          parent(d, size_t(s.dynamic)), touched(d, size_t(s.dynamic)), bodiesIn(d, size_t(s.dynamic)), pairsIn(d, size_t(s.dynamic)), small(d, size_t(s.dynamic)),
+          smallStart(d, size_t(s.dynamic)), islandRoot(d, size_t(s.dynamic)), islandTotal(d, 1), bodyCount(d, size_t(s.dynamic)), pairCountIsland(d, size_t(s.dynamic)),
+          bodyStart(d, size_t(s.dynamic)), pairStartIsland(d, size_t(s.dynamic)), bodyFill(d, size_t(s.dynamic)), pairFill(d, size_t(s.dynamic)),
+          islandOf(d, size_t(s.dynamic)), islandBodies(d, size_t(s.dynamic)), islandPairs(d, size_t(capacity)), inIsland(d, size_t(capacity)),
+          slotColor(d, size_t(capacity)), bigCount(d, kMaxColors), deepest(d, 2), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
                 inverseInertia.pointer<Vector3>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(), restitution.pointer<Real>(), extent.pointer<Vector3>(),
                 shapeOf.pointer(),
@@ -200,6 +221,7 @@ struct CubeSystem::Buffers {
         state.upload(s.state), friction.upload(s.friction), restitution.upload(s.restitution);
         deepest.upload({0u, 0u}), reused.upload({0, 0, 0});
         for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamic), 0));
+        islandOf.upload(std::vector<int>(size_t(s.dynamic), -1)), inIsland.upload(std::vector<int>(size_t(capacity), 0)); // без островов — всё по карте
     }
 
 };
@@ -209,12 +231,12 @@ CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
     const HostScene scene = hostScene(boxes);
     if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных брусков нет");
     const ConstantsF constants = constantsOf(scene, settings);
-    DeviceArray<int> sizes(device_, 5);
+    DeviceArray<int> sizes(device_, 6);
     void* layout[] = {sizes.argument()};
     device_.launch(device_.function("cubeLayout"), 1, layout), device_.synchronize();
     std::vector<int> got;
     sizes.download(got);
-    if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float)) || got[4] != int(sizeof(StepF)))
+    if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float)) || got[4] != int(sizeof(StepF)) || got[5] != int(sizeof(IslandStepF)))
         throw std::runtime_error("CubeSystem: раскладка модуля float не та");
     dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), capacity_ = settings.pairsPerBody * dynamic_, order_ = scene.order;
     cells_ = constants.nx * constants.ny * constants.nz, pairWords_ = got[0] / int(sizeof(unsigned));
@@ -276,7 +298,7 @@ int CubeSystem::compact() {
 // cubeTakeColor) пачками по kRoundBatch, пока не окрашены все.
 void CubeSystem::color(int active) {
     Buffers& b = *buffers_;
-    colorCount_.clear();
+    colorCount_.clear(), bigCount_.clear(), islands_ = 0;
     if (active == 0) return;
     void* clear[] = {b.claim.argument(), b.used.argument(), &dynamic_};
     device_.launch(kernels_->clearClaims, dynamic_, clear);
@@ -299,6 +321,61 @@ void CubeSystem::color(int active) {
         remaining = left[0];
     }
     groupByColor(active);
+    if (settings_.islandPairs <= 0) bigCount_ = colorCount_;
+    else uniteIslands(active), listIslands(active);
+}
+
+// Острова кадра (A2a): корни тел — объединением по парам с точками, тела и пары каждого корня, признак малого острова.
+void CubeSystem::uniteIslands(int active) {
+    Buffers& b = *buffers_;
+    void* reset[] = {b.parent.argument(), b.touched.argument(), b.bodiesIn.argument(), b.pairsIn.argument(), b.islandOf.argument(), b.bodyFill.argument(),
+                     b.pairFill.argument(), &dynamic_};
+    device_.launch(kernels_->islandReset, dynamic_, reset);
+    void* unite[] = {b.colored.argument(), &active, &dynamic_, b.parent.argument(), b.touched.argument()};
+    device_.launch(kernels_->islandUnite, active, unite);
+    void* bodies[] = {b.parent.argument(), b.touched.argument(), b.bodiesIn.argument(), &dynamic_};
+    device_.launch(kernels_->islandBodies, dynamic_, bodies);
+    void* pairs[] = {b.colored.argument(), &active, b.parent.argument(), b.pairsIn.argument()};
+    device_.launch(kernels_->islandPairs, active, pairs);
+    int limit = std::min(settings_.islandPairs, 32);
+    void* small[] = {b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, &limit, b.small.argument()};
+    device_.launch(kernels_->islandSmall, dynamic_, small);
+}
+
+// Малые острова подряд: номера по корням, размеры и начала, тела и места пар по островам. Процессор читает число островов и
+// пары больших островов по цветам — по ним запускаются cubeSolveIslands и проходы по карте.
+void CubeSystem::listIslands(int active) {
+    Buffers& b = *buffers_;
+    scan(b.small.argument(), b.smallStart.argument(), dynamic_);
+    void* compact[] = {b.small.argument(), b.smallStart.argument(), &dynamic_, b.islandRoot.argument(), b.islandTotal.argument()};
+    device_.launch(kernels_->compact, dynamic_, compact);
+    void* sizes[] = {b.islandRoot.argument(), b.islandTotal.argument(), b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, b.bodyCount.argument(),
+                     b.pairCountIsland.argument()};
+    device_.launch(kernels_->islandSizes, dynamic_, sizes);
+    scan(b.bodyCount.argument(), b.bodyStart.argument(), dynamic_), scan(b.pairCountIsland.argument(), b.pairStartIsland.argument(), dynamic_);
+    void* bodies[] = {b.parent.argument(), b.touched.argument(), b.small.argument(), b.smallStart.argument(), b.bodyStart.argument(), b.bodyFill.argument(),
+                      &dynamic_, b.islandOf.argument(), b.islandBodies.argument()};
+    device_.launch(kernels_->islandScatterBodies, dynamic_, bodies);
+    b.bigCount.upload(std::vector<int>(kMaxColors, 0));
+    void* pairs[] = {b.list.argument(), &active, b.color.argument(), b.slotOf[b.current].argument(), b.colored.argument(), b.islandOf.argument(),
+                     b.pairStartIsland.argument(), b.pairFill.argument(), b.islandPairs.argument(), b.inIsland.argument(), b.slotColor.argument(), b.bigCount.argument()};
+    device_.launch(kernels_->islandScatterPairs, active, pairs);
+    std::vector<int> total;
+    b.islandTotal.download(total), b.bigCount.download(bigCount_);
+    islands_ = total[0];
+}
+
+// Малые острова — все подшаги и отскок разом, блок из одного варпа на остров (cubeSolveIslands).
+void CubeSystem::solveIslands(const void* step, float h) {
+    Buffers& b = *buffers_;
+    IslandStepF k{*static_cast<const StepF*>(step), {settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]}, h, settings_.damping, settings_.maxSpeed,
+                  settings_.substeps, restitution_ ? settings_.restitutionIterations : 0, settings_.warmStart ? 1 : 0, settings_.relax ? 1 : 0};
+    struct {
+        Address bodies, bodyStart, bodyCount, pairs, pairStart, pairCount, slotColor;
+    } lists{b.islandBodies.address(), b.bodyStart.address(), b.bodyCount.address(), b.islandPairs.address(), b.pairStartIsland.address(),
+            b.pairCountIsland.address(), b.slotColor.address()};
+    void* args[] = {&b.rigid, b.colored.argument(), &lists, &k};
+    device_.launch(kernels_->solveIslands, islands_ * 32, args, 32);
 }
 
 // Пары по цветам подряд: счёт каждого цвета читается процессором — по нему запускается решение цвета.
@@ -320,18 +397,19 @@ void CubeSystem::groupByColor(int active) {
     device_.launch(kernels_->copyPairs, active * words, copy, 256);
 }
 
-// Фаза по цветам, цвет за цветом (cubeSolvePairs); step — постоянные подшага (StepF).
+// Фаза по цветам, цвет за цветом (cubeSolvePairs), — только цвета с парами больших островов; step — постоянные подшага (StepF).
 void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *buffers_;
     for (size_t c = 0; c < colorCount_.size(); ++c) {
         int first = colorStart_[c], count = colorCount_[c];
-        if (count == 0) continue;
-        void* args[] = {&b.rigid, b.colored.argument(), &first, &count, &phase, const_cast<void*>(step)};
+        if (bigCount_[c] == 0) continue;
+        void* args[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
         device_.launch(kernels_->solvePairs, count, args);
     }
 }
 
-// Подшаги мягкого шага Box3D: скорости, тёплый старт, толкание, позиции, расслабление; после них — отскок. Частота контакта
+// Подшаги мягкого шага Box3D: скорости, тёплый старт, толкание, позиции, расслабление; после них — отскок. Малые острова решаются
+// своим ядром целиком (solveIslands), проходы по карте — только для больших. Частота контакта
 // не выше восьмой доли частоты подшагов; с неподвижным телом — вдвое жёстче при половинном затухании (physics_world.c).
 void CubeSystem::substeps(float dt) {
     Buffers& b = *buffers_;
@@ -340,8 +418,9 @@ void CubeSystem::substeps(float dt) {
     const StepF step{1 / h, settings_.contactSpeed, settings_.restitutionThreshold, softness(hertz, settings_.dampingRatio, h),
                      softness(2 * hertz, settings_.dampingRatio / 2, h)};
     Float3 gravity{settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]};
-    void* velocities[] = {&b.rigid, &gravity, &h, &settings_.damping, &settings_.maxSpeed};
-    void* positions[] = {&b.rigid, &h};
+    void* velocities[] = {&b.rigid, b.islandOf.argument(), &gravity, &h, &settings_.damping, &settings_.maxSpeed};
+    void* positions[] = {&b.rigid, b.islandOf.argument(), &h};
+    if (islands_ > 0) solveIslands(&step, h);
     for (int s = 0; s < settings_.substeps; ++s) {
         device_.launch(kernels_->integrateVelocities, dynamic_, velocities);
         if (settings_.warmStart) solve(0, &step);
@@ -416,7 +495,7 @@ CubeSystem::Report CubeSystem::report() {
     report.broken = broken[0], report.reused = reused[0], report.overflowFrames = reused[1], report.peakPairs = reused[2], report.colorSizes = colorCount_;
     std::vector<int> pairs, active;
     b.pairs.download(pairs), b.active.download(active);
-    report.islandPairs = islandsOf(pairs, active, std::min(report.pairs, capacity_), dynamic_);
+    report.islandPairs = islandsOf(pairs, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;
     double speed = 0;
     for (int i = 0; i < dynamic_; ++i) {
         const float* v = &state[size_t(kStateFloats * i)]; // скорость — первые три числа записи

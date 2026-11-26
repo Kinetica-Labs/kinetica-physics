@@ -32,6 +32,8 @@ public:
         float speculative = 0.01f;                  // запас точек у неподвижной пары, м
         float recycleDistance = 0.001f;             // площадка переносится без поиска до этого сдвига, м (H118)
         int pairsPerBody = 12;                      // ёмкость списка пар на тело: у пирамиды их 7,7
+        int islandPairs = 32;                       // остров не больше стольких пар решается целиком в общей памяти (A2a,
+                                                    // не больше 32); 0 — весь решатель проходами по карте (режим для сравнения)
         // Режимы для сравнения (абляции): без тёплого старта между кадрами, без него на подшагах, без расслабления.
         bool carryImpulses = true, warmStart = true, relax = true;
     };
@@ -48,6 +50,7 @@ public:
         float meanSpeed; // средняя скорость подвижных тел, м/с
         std::vector<int> colorSizes; // пар в каждом цвете последнего кадра: столько нитей у запуска решателя
         std::vector<int> islandPairs; // пар с точками в каждом острове последнего кадра (тела, связанные касанием)
+        int smallIslands;             // из них решено в общей памяти (Settings::islandPairs)
     };
     // Состояние тела: центр, поворот (w, x, y, z), скорости, мир.
     struct State {
@@ -72,6 +75,9 @@ private:
     int compact();
     void color(int active);
     void groupByColor(int active);
+    void uniteIslands(int active);
+    void listIslands(int active);
+    void solveIslands(const void* step, float h);
     void solve(int phase, const void* step);
     void substeps(float dt);
 
@@ -81,6 +87,8 @@ private:
     bool restitution_ = false;                 // есть ли в сцене отскок: без него его стадия не запускается
     std::vector<int> order_;                   // место бруска сцены среди тел на карте (подвижные — впереди)
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
+    std::vector<int> bigCount_;                // из них пар больших островов — их решают проходы по карте
+    int islands_ = 0;                          // малых островов последнего кадра
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;
 };

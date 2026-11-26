@@ -9,6 +9,8 @@
 // Абляции — что выключить у полной сборки: KP_NO_CARRY=1 (тёплый старт между кадрами), KP_NO_WARM=1 (тёплый старт на
 // подшагах), KP_NO_RELAX=1 (расслабление), KP_RECYCLE_MM (0 — площадка всегда ищется), KP_SPECULATIVE_MM (запас точек).
 // KP_PAIRS_PER_BODY — ёмкость списка пар на тело (память карты: у миллиона кубов в покое пар около одной на куб).
+// KP_ISLANDS — пар в малом острове, решаемом в общей памяти (по умолчанию 32; 0 — весь решатель проходами по карте).
+// KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // В конце — строка JSON со всеми числами; KP_LABEL — её подпись. У пирамиды ещё наибольший уход куба от начальной позиции.
 // Аргументы: число кубов [кадров [подшагов [слоёв решётки [частота контакта, Гц]]]]; без числа слоёв решётка — куб.
 
@@ -106,6 +108,7 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* mm = std::getenv("KP_RECYCLE_MM")) s.recycleDistance = float(std::atof(mm)) / 1000;
     if (const char* mm = std::getenv("KP_SPECULATIVE_MM")) s.speculative = float(std::atof(mm)) / 1000;
     if (const char* pairs = std::getenv("KP_PAIRS_PER_BODY")) s.pairsPerBody = std::atoi(pairs);
+    if (const char* islands = std::getenv("KP_ISLANDS")) s.islandPairs = std::atoi(islands);
 }
 
 // Уход подвижных брусков вбок от начальной позиции, как у табло сравнения (common.h): наибольший, м, и сколько брусков ушло
@@ -174,6 +177,14 @@ void printColors(const CubeSystem::Report& r, int substeps) {
                 islands.size(), islands[islands.size() / 2], islands.back(), double(upTo[0]) / all, double(upTo[1]) / all, double(upTo[2]) / all);
 }
 
+// FNV-1a по байтам состояния всех тел.
+unsigned long long stateHash(const std::vector<CubeSystem::State>& states) {
+    unsigned long long hash = 1469598103934665603ull;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(states.data());
+    for (size_t k = 0; k < states.size() * sizeof(CubeSystem::State); ++k) hash = (hash ^ bytes[k]) * 1099511628211ull;
+    return hash;
+}
+
 int simulate(const Scene& scene, const char* name, int frames) {
     CubeSystem cubes(scene.boxes, scene.settings);
     Run run;
@@ -199,6 +210,7 @@ int simulate(const Scene& scene, const char* name, int frames) {
         if (staged) printColors(run.last, scene.settings.substeps);
     }
     if (!series) printJson(name, scene.cubes, scene.settings, frames, run);
+    if (std::getenv("KP_HASH")) std::printf("хэш состояния: %016llx (малых островов %d)\n", stateHash(cubes.states()), run.last.smallIslands);
     return 0;
 }
 
