@@ -49,6 +49,7 @@ struct RigidArrays {
     const Vector3* inverseInertia;  // диагональ в осях тела; у неподвижных — 0
     // Куски: [0, dynamicPieces) — куски подвижных тел по возрастанию номера тела, дальше — неподвижных.
     const int* bodyOf;              // тело куска
+    const int* firstPiece;          // первый кусок тела; куски тела — подряд с него
     const Vector3* placement;       // поза куска в осях тела (Body::Part::placement): сдвиг и поворот
     const Quaternion* placementTurn;
     Vector3* piecePosition;         // поза куска в мире: тело, затем placement; ставит cubePlacePieces

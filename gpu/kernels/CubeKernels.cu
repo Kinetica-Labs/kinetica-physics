@@ -11,6 +11,7 @@ constexpr int kSolverPoints = 4;
 // Цвет переполнения: у тела заняты все 64 цвета (составные тела — десятки пар кусков с одним соседом). Его пары решает одна
 // нить по очереди, в порядке номеров (Box3D: overflow constraints, solver.c).
 constexpr int kOverflow = 64;
+constexpr int kColorSlots = kOverflow + 1; // счётчики по цветам: 64 цвета и переполнение
 
 // Пара решателя (Box3D b3ManifoldConstraint) — две записи, как кадр видео: горячая — то, что нужно каждому проходу и нельзя
 // вывести; холодная — то, что нужно лишь началу кадра и отскоку. Выводимое (касательная, массы нормалей, касательных и
@@ -59,7 +60,7 @@ struct Patch {
 // Площадка в осях кусков пары — постоянная площадка (PhysX PCM; Bullet btPersistentManifold; на CPU — ManifoldMemory, H118):
 // следующий кадр переносит её в новые позы без поиска, пока точки тела B сдвинулись в осях A меньше допуска.
 struct LocalPatch {
-    int b;                                              // второй кусок пары
+    int a, b;                                           // куски пары
     kp::Vector3 normal;                                 // в осях куска A
     kp::Vector3 onA[kSolverPoints], onB[kSolverPoints]; // в осях своих кусков
     std::uint32_t id[kSolverPoints];
@@ -147,7 +148,7 @@ __device__ Patch patchOf(const kp::gpu::HullContact& c) {
     return patch;
 }
 
-// Площадка в осях тел пары при позах A и B; поза B в осях A — опора проверки stillValid.
+// Площадка в осях кусков пары при позах A и B; поза B в осях A — опора проверки stillValid.
 __device__ LocalPatch localOf(const Patch& p, const kp::Transform& A, const kp::Transform& B) {
     LocalPatch l;
     l.normal = A.orientation.rotateInverse(p.normal), l.count = p.count;
@@ -276,11 +277,11 @@ __device__ __attribute__((always_inline)) void preparePair(const kp::gpu::RigidA
     preparePoints(s, c, b.position[bodyA], b.position[bodyB], k.speculative, p, extra, deepest);
 }
 
-// Пара кусков (i, j) прошлого кадра: пары куска i в нём — номера first … first + count (пара принадлежит куску с меньшим
+// Пара кусков (i, j) прошлого кадра: пары тела куска i в нём — номера first … first + count (пары пишет тело с меньшим
 // номером в обоих кадрах). Ответ — её номер, −1 — такой не было. Касалась ли она (была ли среди решённых) — slotOf[номер] ≥ 0.
-__device__ int previousOf(const LocalPatch* patches, int first, int count, int j) {
+__device__ int previousOf(const LocalPatch* patches, int first, int count, int i, int j) {
     for (int m = first; m < first + count; ++m)
-        if (patches[m].b == j) return m;
+        if (patches[m].b == j && patches[m].a == i) return m;
     return -1;
 }
 
@@ -610,27 +611,63 @@ extern "C" __global__ void cubePieceExtent(kp::gpu::RigidArrays b, kp::gpu::Cube
     b.extent[p] = {along(x.x, y.x, z.x), along(x.y, y.y, z.y), along(x.z, y.z, z.z)};
 }
 
-// Число пар каждого подвижного куска — по слотам порядка по ячейкам: префиксная сумма даёт место его пар.
+// Куски тела body по порядку: с firstPiece, пока кусок того же тела.
+template <class Visit>
+__device__ void piecesOf(const kp::gpu::RigidArrays& b, int body, Visit&& visit) {
+    for (int q = b.firstPiece[body]; q < b.dynamicPieces && b.bodyOf[q] == body; ++q) visit(q);
+}
+
+// Число пар каждого подвижного тела — у слота его первого куска (у остальных кусков 0); слоты — порядок по ячейкам: префиксная
+// сумма даёт место пар тела.
 extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, int* pairsOf) {
     const int slot = threadNumber();
     if (slot >= b.dynamicPieces) return;
+    const int i = order[slot], body = b.bodyOf[i];
     int n = 0;
-    neighboursOf(b, k, start, count, order, order[slot], [&](int) { ++n; });
+    if (b.firstPiece[body] == i) piecesOf(b, body, [&](int q) { neighboursOf(b, k, start, count, order, q, [&](int) { ++n; }); });
     pairsOf[slot] = n;
 }
 
-// Пары куска i — с firstPair[i], pairCount[i] штук: по ним следующий кадр находит прежние импульсы.
+// Пар тела, собираемых для группировки; сверх — пишутся как найдены (группа пары тел тогда делится — ответ верен, цветов больше).
+constexpr int kGroupedPairs = 128;
+
+// Пары тела body, сгруппированные по телу соседа: пары кусков одной пары тел — подряд, их решает одна нить (cubeSolvePairs);
+// группы — в порядке первой встречи.
+template <class Write>
+__device__ void writeGrouped(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const int* order, int body,
+                             Write&& write) {
+    int mine[kGroupedPairs], other[kGroupedPairs], n = 0;
+    unsigned done[kGroupedPairs / 32] = {};
+    piecesOf(b, body, [&](int q) {
+        neighboursOf(b, k, start, count, order, q, [&](int j) {
+            if (n < kGroupedPairs) mine[n] = q, other[n] = j, ++n;
+            else write(q, j);
+        });
+    });
+    for (int s = 0; s < n; ++s) {
+        if (done[s / 32] >> (s % 32) & 1u) continue;
+        const int partner = b.bodyOf[other[s]];
+        for (int t = s; t < n; ++t)
+            if (!(done[t / 32] >> (t % 32) & 1u) && b.bodyOf[other[t]] == partner) write(mine[t], other[t]), done[t / 32] |= 1u << (t % 32);
+    }
+}
+
+// Пары тела — с firstPair[f], pairCount[f] штук, f — его первый кусок: по ним следующий кадр находит прежние импульсы. Без
+// составных тел (кусков столько же, сколько тел) пары пишутся как найдены — группы и так из одной пары.
 extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, const int* pairStart,
                                          int capacity, int* pairs, int* firstPair, int* pairCount) {
     const int slot = threadNumber();
     if (slot >= b.dynamicPieces) return;
-    const int i = order[slot];
+    const int i = order[slot], body = b.bodyOf[i];
     int at = pairStart[slot];
     firstPair[i] = at;
-    neighboursOf(b, k, start, count, order, i, [&](int j) {
-        if (at < capacity) pairs[2 * at] = i, pairs[2 * at + 1] = j;
+    const auto write = [&](int q, int j) {
+        if (at < capacity) pairs[2 * at] = q, pairs[2 * at + 1] = j;
         ++at;
-    });
+    };
+    if (b.firstPiece[body] != i) {
+    } else if (b.pieces == b.count) neighboursOf(b, k, start, count, order, i, [&](int j) { write(i, j); });
+    else writeGrouped(b, k, start, count, order, body, write);
     pairCount[i] = (at < capacity ? at : capacity) - firstPair[i];
 }
 
@@ -675,7 +712,7 @@ __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullA
     kp::gpu::HullContact contact;
     hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, k.recycle, contact, axis);
     const Patch patch = patchOf(contact);
-    local = localOf(patch, A, B), local.b = j, local.axis = axis;
+    local = localOf(patch, A, B), local.a = i, local.b = j, local.axis = axis;
     return patch;
 }
 
@@ -694,7 +731,8 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     out.active[at] = 0, out.slotOf[at] = -1;
     if (at >= pairStart[b.dynamicPieces - 1] + pairsOf[b.dynamicPieces - 1]) return;
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
-    const int m = previousOf(previous.patches, previous.first[i], previous.count[i], j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
+    const int first = b.firstPiece[b.bodyOf[i]]; // пары тела — у его первого куска
+    const int m = previousOf(previous.patches, previous.first[first], previous.count[first], i, j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
     const kp::Transform A{b.piecePosition[i], b.pieceOrientation[i]}, B{b.piecePosition[j], b.pieceOrientation[j]}; // i, j — куски
     LocalPatch& local = out.patches[at];
     if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) { // у каждой ветки своя площадка: перенос — в регистрах
@@ -794,27 +832,57 @@ extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color,
     } else __atomic_fetch_add(uncolored, 1, __ATOMIC_RELAXED);
 }
 
-extern "C" __global__ void cubeColorCount(int count, const int* color, int* colorCount) {
+// Группа пар — пары одной пары тел, подряд в списке пар с точками (cubePairWrite): начало — где пара тел (a, b) сменилась.
+// Красится и решается группа целиком: её пары решает одна нить по очереди. У простых тел группа — одна пара.
+extern "C" __global__ void cubeGroupStarts(const int* list, int count, const void* solverPairs, int* flag) {
     const int p = threadNumber();
-    if (p < count) __atomic_fetch_add(&colorCount[color[p]], 1, __ATOMIC_RELAXED);
+    if (p >= count) return;
+    const SolverPair* pairs = static_cast<const SolverPair*>(solverPairs);
+    const SolverPair& here = pairs[list[p]];
+    flag[p] = p == 0 || here.a != pairs[list[p - 1]].a || here.b != pairs[list[p - 1]].b;
+}
+
+// Номер первой пары каждой группы (head — места начал групп в списке, cubeCompact): по нему группа красится.
+extern "C" __global__ void cubeGroupLeaders(const int* list, const int* head, int groups, int* leader) {
+    const int g = threadNumber();
+    if (g < groups) leader[g] = list[head[g]];
+}
+
+__device__ int groupSize(const int* head, int g, int groups, int active) {
+    return (g + 1 < groups ? head[g + 1] : active) - head[g];
+}
+
+// Пар и групп каждого цвета: colorCount[c] — пар, colorCount[kColorSlots + c] — групп.
+extern "C" __global__ void cubeColorCount(int groups, int active, const int* head, const int* color, int* colorCount) {
+    const int g = threadNumber();
+    if (g >= groups) return;
+    __atomic_fetch_add(&colorCount[color[g]], groupSize(head, g, groups, active), __ATOMIC_RELAXED);
+    __atomic_fetch_add(&colorCount[kColorSlots + color[g]], 1, __ATOMIC_RELAXED);
 }
 
 // Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
 // списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
 // не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
-// Пары переполнения решаются по очереди — их места по порядку номеров: overflowRank — префиксная сумма признаков переполнения.
-extern "C" __global__ void cubeColorScatter(const int* list, int count, const int* color, const int* colorStart, int* colorFill, const int* overflowRank,
-                                            int* slotOf, int* pairColor) {
-    const int p = threadNumber();
-    if (p >= count) return;
-    const int c = color[p], rank = c == kOverflow ? overflowRank[p] : __atomic_fetch_add(&colorFill[c], 1, __ATOMIC_RELAXED);
-    slotOf[list[p]] = colorStart[c] + rank, pairColor[list[p]] = c;
+// Группа — кусок мест подряд длиной в её пары; groupSlots — начало и число пар групп, по цветам (colorStart[kColorSlots + c] —
+// первая группа цвета c), — по ним нить решателя берёт группу. Группы переполнения решаются по очереди — их места по порядку
+// номеров: overflowRank — префиксная сумма их пар.
+extern "C" __global__ void cubeColorScatter(const int* list, int groups, int active, const int* head, const int* color, const int* colorStart, int* colorFill,
+                                            const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots) {
+    const int g = threadNumber();
+    if (g >= groups) return;
+    const int c = color[g], size = groupSize(head, g, groups, active);
+    const int first = colorStart[c] + (c == kOverflow ? overflowRank[g] : __atomic_fetch_add(&colorFill[c], size, __ATOMIC_RELAXED));
+    if (c != kOverflow) {
+        const int at = colorStart[kColorSlots + c] + __atomic_fetch_add(&colorFill[kColorSlots + c], 1, __ATOMIC_RELAXED);
+        groupSlots[2 * at] = first, groupSlots[2 * at + 1] = size;
+    }
+    for (int k = 0; k < size; ++k) slotOf[list[head[g] + k]] = first + k, pairColor[list[head[g] + k]] = c;
 }
 
-// Признак переполнения пары — для мест по порядку (cubeColorScatter).
-extern "C" __global__ void cubeOverflowFlags(int count, const int* color, int* flag) {
-    const int p = threadNumber();
-    if (p < count) flag[p] = color[p] == kOverflow;
+// Пар группы в переполнении (иначе 0) — для мест по порядку (cubeColorScatter).
+extern "C" __global__ void cubeOverflowFlags(int groups, int active, const int* head, const int* color, int* flag) {
+    const int g = threadNumber();
+    if (g < groups) flag[g] = color[g] == kOverflow ? groupSize(head, g, groups, active) : 0;
 }
 
 // Пары — на свои места, нить на четырёхбайтовое слово: соседние нити пишут соседние слова одной пары. Нить на пару писала
@@ -833,12 +901,16 @@ extern "C" __global__ void cubeSolveOverflow(kp::gpu::RigidArrays b, void* color
         solvePair(MapBodies{b.state, b.dynamic}, static_cast<SolverPair*>(colored)[first + t], static_cast<PairExtra*>(coloredExtra) + first + t, phase, step);
 }
 
-// Одна фаза (solvePair) для пар одного цвета — с first, count штук: нить на пару; пары малых островов (inIsland) — пропуск.
-extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, int first, int count, int phase,
-                                          SolverStep step) {
+// Одна фаза (solvePair) для групп одного цвета — с first, count штук: нить на группу, её пары — по очереди (у них одни тела);
+// группы малых островов (inIsland) — пропуск.
+extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* groupSlots, int first,
+                                          int count, int phase, SolverStep step) {
     const int t = threadNumber();
-    if (t < count && !inIsland[first + t])
-        solvePair(MapBodies{b.state, b.dynamic}, static_cast<SolverPair*>(colored)[first + t], static_cast<PairExtra*>(coloredExtra) + first + t, phase, step);
+    if (t >= count) return;
+    const int start = groupSlots[2 * (first + t)], size = groupSlots[2 * (first + t) + 1];
+    if (inIsland[start]) return;
+    for (int k = 0; k < size; ++k)
+        solvePair(MapBodies{b.state, b.dynamic}, static_cast<SolverPair*>(colored)[start + k], static_cast<PairExtra*>(coloredExtra) + start + k, phase, step);
 }
 
 // Острова кадра, шаг 1: каждое тело — свой корень; счётчики — с нуля.
@@ -895,11 +967,11 @@ extern "C" __global__ void cubeIslandScatterBodies(const int* parent, const int*
 
 // Шаг 7: места пар малых островов — подряд по островам (порядок внутри — в loadIsland), признак «решается островом», цвет места;
 // пар больших островов — счёт по цветам: по нему запускается проход по всей карте.
-extern "C" __global__ void cubeIslandScatterPairs(const int* list, int count, const int* color, const int* slotOf, const SolverPair* colored, const int* islandOf,
+extern "C" __global__ void cubeIslandScatterPairs(const int* list, int count, const int* pairColor, const int* slotOf, const SolverPair* colored, const int* islandOf,
                                                   const int* pairStart, int* pairFill, int* pairs, int* inIsland, int* slotColor, int* bigCount) {
     const int t = threadNumber();
     if (t >= count) return;
-    const int k = slotOf[list[t]], c = color[t], j = islandOf[colored[k].a];
+    const int k = slotOf[list[t]], c = pairColor[list[t]], j = islandOf[colored[k].a];
     slotColor[k] = c, inIsland[k] = j >= 0;
     if (j >= 0) pairs[pairStart[j] + __atomic_fetch_add(&pairFill[j], 1, __ATOMIC_RELAXED)] = k;
     else __atomic_fetch_add(&bigCount[c], 1, __ATOMIC_RELAXED);
