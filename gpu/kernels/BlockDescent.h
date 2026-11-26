@@ -23,6 +23,8 @@ struct DescentSettings {
     Real gamma = Real(0.99);        // тёплый старт k, (19)
     Real stiffnessStart = 1;        // k₀ = это · m/Δt², (10)
     Real stiffnessMax = Real(1e6);  // предел k в тех же долях
+    Real loadSlack = Real(0.0005);  // м: k ≥ |λ| / это — жёсткость по нагрузке (H126): за итерацию сила меняется на долю C / это.
+                                    // Держит груз только при шаге сразу по всем телам; при шаге по телам ломает колонны (H124)
 };
 
 // Перемещение тела: сдвиг (м) и поворот вектором «ось × угол» (рад).
@@ -161,6 +163,8 @@ inline void updateDual(PointConstraint& p, const ContactBasis& basis, const Moti
         p.lambda[r] = f[r];
         const Real grown = p.stiffness[r] + s.beta * scale * (c[r] < 0 ? -c[r] : c[r]), most = s.stiffnessMax * scale;
         if (inside[r]) p.stiffness[r] = grown < most ? grown : most;
+        const Real load = (f[r] < 0 ? -f[r] : f[r]) / s.loadSlack;
+        if (load > p.stiffness[r]) p.stiffness[r] = load < most ? load : most;
     }
 }
 

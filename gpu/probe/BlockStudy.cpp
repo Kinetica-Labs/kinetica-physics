@@ -1,8 +1,10 @@
 // A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU в double на сценах с
 // точным ответом — куб на полу, брусок на наклоне, тяжёлый куб на лёгких, колонны. Допуски записаны до прогона (H123,
-// validation/attempts.jsonl); код выхода — число проваленных проверок. Тела решаются по порядку номеров — Гаусс — Зейдель
-// без раскраски; точки — все точки площадки (clipFaces), без сокращения до четырёх.
-// Ключи: KP_ITERATIONS (4, и ещё проход послестабилизации), KP_BETA (1/м), KP_STIFFNESS_START (доля m/Δt²).
+// validation/attempts.jsonl); код выхода — число проваленных проверок. Шаг Ньютона — сразу по всем телам сопряжёнными
+// градиентами (H126); KP_GLOBAL=0 — по телам по порядку номеров, Гаусс — Зейдель, как в статье. Точки — все точки
+// площадки (clipFaces), без сокращения до четырёх.
+// Ключи: KP_ITERATIONS (4, и ещё проход послестабилизации), KP_BETA (1/м), KP_STIFFNESS_START (доля m/Δt²);
+// KP_GLOBAL (1), KP_CG_ITERATIONS (30) — предел итераций сопряжённых градиентов на шаг, KP_LOAD_SLACK (м).
 
 #include "kernels/BlockDescent.h"
 
@@ -50,6 +52,9 @@ struct World {
     DescentSettings settings;
     int iterations = 4;
     Real deepest = 0; // наибольшее перекрытие в начале кадров с последнего сброса, м
+    bool global = true;        // KP_GLOBAL
+    int cgLimit = 30;          // KP_CG_ITERATIONS
+    long cgUsed = 0, steps = 0; // итераций сопряжённых градиентов и шагов Ньютона — для средней цены шага
 };
 
 Real setting(const char* key, Real fallback) {
@@ -156,7 +161,123 @@ void endFrame(World& w) {
         }
 }
 
+// --- H126: шаг Ньютона сразу по всем телам. H = блоки тел (система AVBD тела: M/Δt² и k̃ Jᵀ J своих строк) + связи двух
+// подвижных тел строки (k̃ J_aᵀ J_b); g — градиенты блоков. ---
+
+Real dot(const Motion& a, const Motion& b) { return a.linear.dot(b.linear) + a.angular.dot(b.angular); }
+Motion plus(const Motion& a, Real s, const Motion& b) { return {a.linear + s * b.linear, a.angular + s * b.angular}; }
+
+// Связь двух подвижных тел строкой: вне диагонали H — k̃ J_aᵀ J_b.
+struct Coupling {
+    int a, b;
+    Row onA, onB;
+    Real stiffness;
+};
+
+struct GlobalSystem {
+    std::vector<BodySystem> blocks; // по телам; у неподвижных пустые
+    std::vector<Coupling> couplings;
+};
+
+GlobalSystem assemble(const World& w, Real keep) {
+    GlobalSystem g;
+    g.blocks.resize(w.solids.size());
+    for (size_t i = 0; i < w.solids.size(); ++i) {
+        const Solid& s = w.solids[i];
+        if (s.fixed()) continue;
+        const Vector3 inertia{1 / s.body.mass.inverseInertia.x, 1 / s.body.mass.inverseInertia.y, 1 / s.body.mass.inverseInertia.z};
+        g.blocks[i].begin(s.mass(), worldInertiaOf(s.startOrientation, inertia), 1 / (kStep * kStep),
+                          motionBetween(s.position, s.orientation, s.inertialPosition, s.inertialOrientation));
+    }
+    for (const Pair& pair : w.pairs) {
+        const Solid &A = w.solids[size_t(pair.a)], &B = w.solids[size_t(pair.b)];
+        const Motion a = A.moved(), b = B.moved();
+        for (const PointConstraint& p : pair.points) {
+            Real c[3], f[3], hessian[3];
+            bool inside[3];
+            constraintOf(p, pair.basis, a, b, keep, c), forcesOf(p, c, pair.friction, f, inside, hessian);
+            for (int r = 0; r < 3; ++r) {
+                const Row onA = Row::of(-pair.basis.axis[r], p.armA), onB = Row::of(pair.basis.axis[r], p.armB);
+                if (!A.fixed()) g.blocks[size_t(pair.a)].add(onA, hessian[r], f[r]);
+                if (!B.fixed()) g.blocks[size_t(pair.b)].add(onB, hessian[r], f[r]);
+                if (!A.fixed() && !B.fixed() && hessian[r] > 0) g.couplings.push_back({pair.a, pair.b, onA, onB, hessian[r]});
+            }
+        }
+    }
+    return g;
+}
+
+// H v блока тела (нижний треугольник 6×6).
+Motion blockTimes(const BodySystem& s, const Motion& v) {
+    const Real x[6] = {v.linear.x, v.linear.y, v.linear.z, v.angular.x, v.angular.y, v.angular.z};
+    Real y[6] = {};
+    for (int r = 0; r < 6; ++r)
+        for (int c = 0; c <= r; ++c) {
+            const Real h = s.h[BodySystem::at(r, c)];
+            y[r] += h * x[c];
+            if (r != c) y[c] += h * x[r];
+        }
+    return {{y[0], y[1], y[2]}, {y[3], y[4], y[5]}};
+}
+
+// Блок тела⁻¹ · r — предобусловливание (BodySystem::step отвечает −H⁻¹ g).
+Motion blockSolve(BodySystem s, const Motion& r) {
+    const Real g[6] = {-r.linear.x, -r.linear.y, -r.linear.z, -r.angular.x, -r.angular.y, -r.angular.z};
+    std::copy(g, g + 6, s.g);
+    return s.step();
+}
+
+std::vector<Motion> times(const World& w, const GlobalSystem& g, const std::vector<Motion>& v) {
+    std::vector<Motion> out(v.size());
+    for (size_t i = 0; i < v.size(); ++i)
+        if (!w.solids[i].fixed()) out[i] = blockTimes(g.blocks[i], v[i]);
+    for (const Coupling& c : g.couplings) {
+        out[size_t(c.a)] = plus(out[size_t(c.a)], c.stiffness * c.onB.times(v[size_t(c.b)]), {c.onA.linear, c.onA.angular});
+        out[size_t(c.b)] = plus(out[size_t(c.b)], c.stiffness * c.onA.times(v[size_t(c.a)]), {c.onB.linear, c.onB.angular});
+    }
+    return out;
+}
+
+Real dotAll(const std::vector<Motion>& a, const std::vector<Motion>& b) {
+    Real sum = 0;
+    for (size_t i = 0; i < a.size(); ++i) sum += dot(a[i], b[i]);
+    return sum;
+}
+
+// H Δx = −g сопряжёнными градиентами с блочным предобусловливанием; до cgLimit итераций или невязки 10⁻⁶ начальной.
+std::vector<Motion> conjugateGradients(World& w, const GlobalSystem& g) {
+    const size_t n = w.solids.size();
+    std::vector<Motion> x(n), r(n), z(n), p(n);
+    for (size_t i = 0; i < n; ++i)
+        if (!w.solids[i].fixed()) {
+            r[i] = {{-g.blocks[i].g[0], -g.blocks[i].g[1], -g.blocks[i].g[2]}, {-g.blocks[i].g[3], -g.blocks[i].g[4], -g.blocks[i].g[5]}};
+            z[i] = blockSolve(g.blocks[i], r[i]);
+        }
+    p = z;
+    Real rz = dotAll(r, z);
+    const Real enough = rz * Real(1e-12);
+    for (int k = 0; k < w.cgLimit && rz > enough && rz > 0; ++k, ++w.cgUsed) {
+        const std::vector<Motion> hp = times(w, g, p);
+        const Real alpha = rz / dotAll(p, hp);
+        for (size_t i = 0; i < n; ++i) x[i] = plus(x[i], alpha, p[i]), r[i] = plus(r[i], -alpha, hp[i]);
+        for (size_t i = 0; i < n; ++i)
+            if (!w.solids[i].fixed()) z[i] = blockSolve(g.blocks[i], r[i]);
+        const Real next = dotAll(r, z);
+        for (size_t i = 0; i < n; ++i) p[i] = plus(z[i], next / rz, p[i]);
+        rz = next;
+    }
+    ++w.steps;
+    return x;
+}
+
+void solveGlobal(World& w, Real keep) {
+    const std::vector<Motion> step = conjugateGradients(w, assemble(w, keep));
+    for (size_t i = 0; i < w.solids.size(); ++i)
+        if (!w.solids[i].fixed()) advance(w.solids[i].position, w.solids[i].orientation, step[i]);
+}
+
 void solveBodies(World& w, Real keep) {
+    if (w.global) return solveGlobal(w, keep);
     for (int i = 0; i < int(w.solids.size()); ++i)
         if (!w.solids[size_t(i)].fixed()) solveBody(w, i, keep);
 }
@@ -179,6 +300,8 @@ World world() {
     w.iterations = int(setting("KP_ITERATIONS", 4));
     w.settings.beta = setting("KP_BETA", w.settings.beta);
     w.settings.stiffnessStart = setting("KP_STIFFNESS_START", w.settings.stiffnessStart);
+    w.global = setting("KP_GLOBAL", 1) != 0, w.cgLimit = int(setting("KP_CG_ITERATIONS", 30));
+    w.settings.loadSlack = setting("KP_LOAD_SLACK", w.settings.loadSlack);
     return w;
 }
 
@@ -214,7 +337,7 @@ void column(int count, Real seconds, bool strict) {
     floorOf(w);
     for (int k = 0; k < count; ++k) add(w, {Real(0.05), Real(0.05), Real(0.05)}, 1000, {0, Real(0.05) + Real(0.1) * k, 0});
     const Outcome o = run(w, int(seconds * 30), int(seconds * 60));
-    std::printf("колонна из %d кубов по 1 кг, %.0f с:\n", count, double(seconds));
+    std::printf("колонна из %d кубов по 1 кг, %.0f с (сопряжённых градиентов на шаг — %.1f):\n", count, double(seconds), double(w.cgUsed) / double(std::max(w.steps, 1L)));
     check("перекрытие во второй половине, мм", 1000 * o.deepest, 0, strict ? Real(0.5) : Real(1e9), "мм");
     check("уход вбок, мм", 1000 * o.drift, 0, strict ? Real(0.01) : Real(1e9), "мм");
 }
@@ -225,7 +348,7 @@ void heavy() {
     for (int k = 0; k < 5; ++k) add(w, {Real(0.05), Real(0.05), Real(0.05)}, 1000, {0, Real(0.05) + Real(0.1) * k, 0});
     add(w, {Real(0.05), Real(0.05), Real(0.05)}, Real(1e6), {0, Real(0.55), 0});
     const Outcome o = run(w, 1, 120);
-    std::printf("куб в 1000 кг на пяти кубах по 1 кг, 2 с:\n");
+    std::printf("куб в 1000 кг на пяти кубах по 1 кг, 2 с (сопряжённых градиентов на шаг — %.1f):\n", double(w.cgUsed) / double(std::max(w.steps, 1L)));
     check("перекрытие за всё время, мм", 1000 * o.deepest, 0, 1, "мм");
     check("высота центра тяжёлого куба, м", w.solids.back().position.y, Real(0.54), Real(0.56), "м");
 }
