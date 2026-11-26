@@ -34,6 +34,8 @@ public:
         int pairsPerBody = 12;                      // ёмкость списка пар на тело: у пирамиды их 7,7
         int islandPairs = 32;                       // остров не больше стольких пар решается целиком в общей памяти (A2a,
                                                     // не больше 32); 0 — весь решатель проходами по карте (режим для сравнения)
+        bool islandColors = true;                   // пачка островов красится заново (H129); false — цвета общей раскраски:
+                                                    // ответ бит в бит с проходами по карте (режим для сравнения)
         // Режимы для сравнения (абляции): без тёплого старта между кадрами, без него на подшагах, без расслабления.
         bool carryImpulses = true, warmStart = true, relax = true;
     };
@@ -77,6 +79,7 @@ private:
     void groupByColor(int active);
     void uniteIslands(int active);
     void listIslands(int active);
+    void packIslands();
     void solveIslands(const void* step, float h);
     void solve(int phase, const void* step);
     void substeps(float dt);
@@ -88,7 +91,7 @@ private:
     std::vector<int> order_;                   // место бруска сцены среди тел на карте (подвижные — впереди)
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
     std::vector<int> bigCount_;                // из них пар больших островов — их решают проходы по карте
-    int islands_ = 0;                          // малых островов последнего кадра
+    int islands_ = 0, batches_ = 0;            // малых островов последнего кадра и их пачек на варп
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;
 };
