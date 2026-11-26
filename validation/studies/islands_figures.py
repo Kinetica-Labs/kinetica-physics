@@ -2,7 +2,8 @@
 """Рисунки отчёта docs/reports/gpu-islands-2026-11-26.md: малые острова в общей памяти карты (A2a, H127–H129).
 
 Числа — строки docs/reports/data/gpu-islands-timing-2026-11-26.jsonl (прибор gpu-cubes, стадии кадра, попеременно на чистой
-карте) и gpu-islands-nsight-2026-11-26.jsonl (Nsight Compute по ядру островов). Запуск без ключей переписывает
+карте), gpu-islands-nsight-2026-11-26.jsonl (Nsight Compute по ядру островов) и gpu-timeline-2026-11-26.jsonl (Nsight Systems:
+операции одного кадра на ленте времени). Запуск без ключей переписывает
 docs/reports/figures/gpu-islands-*.svg; --png кладёт рядом png. Оформление и цвета — status_figures.py и gpu_figures.py.
 """
 import json
@@ -77,5 +78,33 @@ def nsight():
     save(fig, "gpu-islands-nsight")
 
 
+# Группы операций на ленте: подпись и цвет (категориальные слоты по порядку); остальное — серым.
+GROUPS = [("решатель", ("cubeSolvePairs", "cubeSolveIslands", "cubeIntegrate")), ("точки контакта", ("cubeManifolds",)),
+          ("раскраска и острова", ("cubeInherit", "cubeClaim", "cubeTakeColor", "cubeColor", "cubeCopy", "cubeIsland", "cubeCompact", "cubeClear")),
+          ("чтения и записи карта ↔ процессор", ("[CUDA memcpy",))]
+
+
+def timeline():
+    """Лента времени одного кадра (Nsight Systems): операции карты по времени; белое между ними — карта стоит."""
+    data = rows("gpu-timeline-2026-11-26.jsonl")
+    modes = ["проходы по карте", "острова"]
+    fig, axes = plt.subplots(2, 1, figsize=(10.4, 3.6), sharex=True, gridspec_kw={"hspace": 0.6})
+    for ax, mode in zip(axes, modes):
+        ops = [r for r in data if r["mode"] == mode and "name" in r]
+        end = next(r["frame_end_ms"] for r in data if r["mode"] == mode and "frame_end_ms" in r)
+        for r in ops:
+            color = next((c for (name, keys), c in zip(GROUPS, STAGE_COLORS) if r["name"].startswith(keys)), WAS)
+            ax.broken_barh([(r["start_ms"], max(r["duration_ms"], 0.004))], (0, 1), facecolors=color, linewidth=0)
+        busy = sum(r["duration_ms"] for r in ops)
+        ax.set_xlim(0, end), ax.set_ylim(0, 1), ax.set_yticks([])
+        ax.set_title(f"{mode}: кадр {ru(end, 1)} мс, операций {len(ops)}, сумма их времени {ru(busy, 1)} мс", loc="left", fontsize=9)
+        frame(ax)
+    axes[1].set_xlabel("время от начала кадра, мс (под профилировщиком)", fontsize=8)
+    axes[1].legend(handles=[Patch(color=c, label=n) for (n, _), c in zip(GROUPS, STAGE_COLORS)] + [Patch(color=WAS, label="прочее")], frameon=False,
+                   fontsize=7.5, ncol=5, loc="upper center", bbox_to_anchor=(0.5, -0.55))
+    fig.suptitle("Лента времени карты, один кадр: белые щели — карта ждёт", x=0.02, ha="left", fontweight="bold")
+    save(fig, "gpu-islands-timeline")
+
+
 if __name__ == "__main__":
-    solver(), nsight()
+    solver(), nsight(), timeline()

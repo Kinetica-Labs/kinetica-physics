@@ -86,7 +86,8 @@ private:
 
     Device device_;
     Settings settings_;
-    int dynamic_, count_, capacity_, cells_, touching_ = 0, pairWords_ = 0; // pairWords_ — слов по четыре байта в паре решателя
+    int dynamic_, count_, capacity_, cells_, touching_ = 0, pairWords_ = 0, extraWords_ = 0; // слов по четыре байта в горячей и холодной
+                                                                                             // записях пары решателя
     bool restitution_ = false;                 // есть ли в сцене отскок: без него его стадия не запускается
     std::vector<int> order_;                   // место бруска сцены среди тел на карте (подвижные — впереди)
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам

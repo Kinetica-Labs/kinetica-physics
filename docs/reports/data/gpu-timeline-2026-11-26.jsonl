@@ -1,0 +1,779 @@
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.0, "duration_ms": 0.1433, "name": "cubeFrameStart"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.144, "duration_ms": 0.0037, "name": "gridClear"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.1487, "duration_ms": 0.0143, "name": "gridCount"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.1636, "duration_ms": 0.0155, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.1798, "duration_ms": 0.0025, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.1829, "duration_ms": 0.0025, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.1865, "duration_ms": 0.0077, "name": "gridScatter"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.1948, "duration_ms": 0.01, "name": "gridSortRanges"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.2054, "duration_ms": 0.7927, "name": "cubePairCount"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 0.9996, "duration_ms": 0.0148, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 1.0154, "duration_ms": 0.0023, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 1.0184, "duration_ms": 0.0024, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 1.0215, "duration_ms": 0.4907, "name": "cubePairWrite"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 1.5139, "duration_ms": 12.0758, "name": "cubeManifolds"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 13.5913, "duration_ms": 0.1548, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 13.8956, "duration_ms": 0.02, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 13.9162, "duration_ms": 0.062, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 13.9921, "duration_ms": 0.0428, "name": "cubeCompact"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.0355, "duration_ms": 0.0021, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.2419, "duration_ms": 0.0059, "name": "cubeClearClaims"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.2484, "duration_ms": 0.0621, "name": "cubeInheritColors"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3112, "duration_ms": 0.005, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3175, "duration_ms": 0.0031, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3212, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3241, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.327, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3299, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3329, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3358, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3387, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3416, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3446, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3476, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3505, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.3534, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.4231, "duration_ms": 0.0007, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.425, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.428, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.4309, "duration_ms": 0.0018, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.4859, "duration_ms": 0.0008, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.5502, "duration_ms": 0.0007, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.5522, "duration_ms": 0.0452, "name": "cubeColorCount"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.598, "duration_ms": 0.0016, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.719, "duration_ms": 0.0008, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.721, "duration_ms": 0.0477, "name": "cubeColorScatter"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 14.7693, "duration_ms": 0.3258, "name": "cubeCopyPairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 15.0962, "duration_ms": 0.102, "name": "cubeCopyPairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 15.1989, "duration_ms": 0.0721, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 15.2717, "duration_ms": 0.1711, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 15.4434, "duration_ms": 0.4244, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 15.8692, "duration_ms": 0.0656, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 15.9354, "duration_ms": 0.2402, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.1776, "duration_ms": 0.0203, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.1984, "duration_ms": 0.0104, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.2098, "duration_ms": 0.0071, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.2177, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.3904, "duration_ms": 0.0046, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.3956, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.4002, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.404, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.4075, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.4109, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.4144, "duration_ms": 0.2322, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.6504, "duration_ms": 0.2075, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.8585, "duration_ms": 0.0704, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.9296, "duration_ms": 0.0412, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.9718, "duration_ms": 0.0222, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 16.9947, "duration_ms": 0.0123, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.0077, "duration_ms": 0.0084, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.0168, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.0236, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.04, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.0449, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.0494, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.0536, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.0578, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.062, "duration_ms": 0.1, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 17.1626, "duration_ms": 0.8545, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.0186, "duration_ms": 0.508, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.6806, "duration_ms": 0.0921, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.7735, "duration_ms": 0.0476, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.8218, "duration_ms": 0.0247, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.8474, "duration_ms": 0.0141, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.8622, "duration_ms": 0.0099, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.8727, "duration_ms": 0.0074, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.8807, "duration_ms": 0.0068, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.9013, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.9069, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.912, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.9169, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.9218, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.9269, "duration_ms": 0.0707, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 18.9983, "duration_ms": 0.17, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.169, "duration_ms": 0.1544, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.3276, "duration_ms": 0.0537, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.382, "duration_ms": 0.0364, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4191, "duration_ms": 0.0201, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4399, "duration_ms": 0.0103, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4512, "duration_ms": 0.0072, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4591, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4648, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4807, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4848, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4885, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.492, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4955, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.4989, "duration_ms": 0.2302, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.7297, "duration_ms": 0.2064, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 19.9367, "duration_ms": 0.0711, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.0085, "duration_ms": 0.0413, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.0508, "duration_ms": 0.0225, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.0739, "duration_ms": 0.0121, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.0865, "duration_ms": 0.0084, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.0956, "duration_ms": 0.0064, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.103, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.1093, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.1249, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.1295, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.1335, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.1377, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.142, "duration_ms": 0.1005, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.2431, "duration_ms": 0.3022, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 20.5464, "duration_ms": 0.5152, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 21.0629, "duration_ms": 1.5427, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.6077, "duration_ms": 0.0473, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.6555, "duration_ms": 0.0252, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.6816, "duration_ms": 0.014, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.6962, "duration_ms": 0.0102, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.7071, "duration_ms": 0.0074, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.7151, "duration_ms": 0.0067, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.7225, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.9179, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.9234, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.9283, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.9338, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 22.939, "duration_ms": 0.0731, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.0126, "duration_ms": 0.3348, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.3492, "duration_ms": 0.3961, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.7476, "duration_ms": 0.0548, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.8032, "duration_ms": 0.037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.8408, "duration_ms": 0.02, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.8614, "duration_ms": 0.0103, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.8727, "duration_ms": 0.0072, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.8805, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.8861, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 23.8913, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 24.1555, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 24.1596, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 24.1631, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 24.1666, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 24.1705, "duration_ms": 0.232, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 24.4032, "duration_ms": 0.4566, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.0005, "duration_ms": 0.0705, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.0717, "duration_ms": 0.0419, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.1146, "duration_ms": 0.0226, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.1379, "duration_ms": 0.0122, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.1508, "duration_ms": 0.0084, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.1599, "duration_ms": 0.0063, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.1671, "duration_ms": 0.0059, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.1736, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.1785, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.8055, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.8106, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.815, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.8192, "duration_ms": 0.1003, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 25.9201, "duration_ms": 0.6045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 26.5258, "duration_ms": 0.5861, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.1132, "duration_ms": 0.3811, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.4961, "duration_ms": 0.0476, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.5443, "duration_ms": 0.0244, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.5698, "duration_ms": 0.014, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.5844, "duration_ms": 0.01, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.595, "duration_ms": 0.0075, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.6031, "duration_ms": 0.0068, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.6108, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.6164, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.7791, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.7843, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.7896, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.7946, "duration_ms": 0.071, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 27.8662, "duration_ms": 0.1716, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.1861, "duration_ms": 0.1569, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.344, "duration_ms": 0.0534, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.3981, "duration_ms": 0.0366, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.4354, "duration_ms": 0.0201, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.6744, "duration_ms": 0.0109, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.6862, "duration_ms": 0.0074, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.6944, "duration_ms": 0.005, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.7, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.7051, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.7092, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.909, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.9131, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.9166, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 28.9206, "duration_ms": 0.2337, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 29.155, "duration_ms": 0.4604, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 29.6162, "duration_ms": 0.3808, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 29.9988, "duration_ms": 0.043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.0428, "duration_ms": 0.0222, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.0656, "duration_ms": 0.0123, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.0786, "duration_ms": 0.0084, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.0876, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.0949, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.1013, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.1062, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.1107, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.1303, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.1345, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.1389, "duration_ms": 0.0984, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.2379, "duration_ms": 0.3006, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.5396, "duration_ms": 0.2675, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.8077, "duration_ms": 0.0907, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.899, "duration_ms": 0.0479, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.9476, "duration_ms": 0.0255, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.974, "duration_ms": 0.0139, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.9885, "duration_ms": 0.0101, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 30.9994, "duration_ms": 0.0074, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.0075, "duration_ms": 0.0068, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.0152, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.0208, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.026, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.0423, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.0472, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.0521, "duration_ms": 0.0732, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.1259, "duration_ms": 0.1723, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.2988, "duration_ms": 0.1565, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.4564, "duration_ms": 0.0531, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.5102, "duration_ms": 0.0362, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.5472, "duration_ms": 0.0198, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.5676, "duration_ms": 0.0104, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.579, "duration_ms": 0.0072, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.5869, "duration_ms": 0.005, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.5925, "duration_ms": 0.0046, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.5978, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.6021, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.6058, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.6216, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.6251, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.6286, "duration_ms": 0.2315, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 31.8607, "duration_ms": 0.2059, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.0672, "duration_ms": 0.0705, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.1383, "duration_ms": 0.0422, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.1815, "duration_ms": 0.0228, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2051, "duration_ms": 0.0126, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2183, "duration_ms": 0.0082, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2271, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2343, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2407, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2456, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2501, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.2543, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.4178, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.4223, "duration_ms": 0.1364, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 32.5593, "duration_ms": 0.5814, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.1419, "duration_ms": 0.2694, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.4119, "duration_ms": 0.0924, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.5051, "duration_ms": 0.0483, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.554, "duration_ms": 0.025, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.58, "duration_ms": 0.014, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.5947, "duration_ms": 0.0098, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.6051, "duration_ms": 0.0074, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.6133, "duration_ms": 0.0067, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.621, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.6265, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.6317, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.6366, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.6526, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.6575, "duration_ms": 0.0714, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.7295, "duration_ms": 0.1702, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 33.9004, "duration_ms": 0.1555, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.057, "duration_ms": 0.0537, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.1114, "duration_ms": 0.0364, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.1485, "duration_ms": 0.0206, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6328, "duration_ms": 0.0112, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6449, "duration_ms": 0.0073, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6529, "duration_ms": 0.0075, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6611, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6675, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6721, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6759, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.6794, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.8411, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 34.8452, "duration_ms": 0.2332, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.0791, "duration_ms": 0.4891, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.5689, "duration_ms": 0.3162, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.8863, "duration_ms": 0.0426, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.93, "duration_ms": 0.022, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.9527, "duration_ms": 0.0121, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.9653, "duration_ms": 0.0084, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.9744, "duration_ms": 0.0063, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.9816, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.988, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.9928, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 35.9972, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 36.0013, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 36.0055, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 36.0253, "duration_ms": 0.1001, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 36.1261, "duration_ms": 1.6787, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 37.8059, "duration_ms": 0.62, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.4267, "duration_ms": 0.347, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.7747, "duration_ms": 0.0471, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8225, "duration_ms": 0.0246, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8481, "duration_ms": 0.014, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8628, "duration_ms": 0.0099, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8733, "duration_ms": 0.0073, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8813, "duration_ms": 0.0068, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8892, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8947, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.8999, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.9046, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 38.9095, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 39.3137, "duration_ms": 0.0728, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 39.3872, "duration_ms": 0.1695, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 39.5574, "duration_ms": 1.0754, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 40.634, "duration_ms": 0.0539, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 40.6886, "duration_ms": 0.0364, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3237, "duration_ms": 0.0206, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.345, "duration_ms": 0.0104, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3564, "duration_ms": 0.0073, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3643, "duration_ms": 0.005, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3699, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.375, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3791, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3828, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3863, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.3897, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.5403, "duration_ms": 0.2321, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 41.7731, "duration_ms": 0.509, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.2829, "duration_ms": 0.2566, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.5407, "duration_ms": 0.043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.5848, "duration_ms": 0.0224, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6079, "duration_ms": 0.0122, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6208, "duration_ms": 0.0084, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6298, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.637, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6434, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6483, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6527, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6568, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.661, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.6653, "duration_ms": 0.0992, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 42.9507, "duration_ms": 0.5393, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 43.4914, "duration_ms": 0.5137, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.0058, "duration_ms": 0.0919, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.0984, "duration_ms": 0.5184, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9078, "duration_ms": 0.0267, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9355, "duration_ms": 0.0141, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9503, "duration_ms": 0.0099, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9609, "duration_ms": 0.0073, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9689, "duration_ms": 0.0068, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9766, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9821, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9873, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9923, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 44.9972, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.0022, "duration_ms": 0.0709, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.225, "duration_ms": 0.1741, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.3997, "duration_ms": 0.3879, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.7888, "duration_ms": 0.0536, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.8432, "duration_ms": 0.0349, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.8787, "duration_ms": 0.0202, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.8995, "duration_ms": 0.0103, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 45.9108, "duration_ms": 0.0071, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6529, "duration_ms": 0.0053, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6588, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6639, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6684, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6721, "duration_ms": 0.003, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6758, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6792, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.6828, "duration_ms": 0.2329, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 46.9288, "duration_ms": 0.2059, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.1354, "duration_ms": 0.0706, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.2066, "duration_ms": 0.0419, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.2497, "duration_ms": 0.0224, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.2728, "duration_ms": 0.0128, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.2862, "duration_ms": 0.0084, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.2953, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.3025, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.3089, "duration_ms": 0.0041, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.3137, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.3182, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.3223, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.3265, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.3309, "duration_ms": 0.1006, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.4322, "duration_ms": 0.3014, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 47.744, "duration_ms": 1.529, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.2748, "duration_ms": 0.1009, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.3762, "duration_ms": 0.0472, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.4241, "duration_ms": 0.0253, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.4504, "duration_ms": 0.0137, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.4648, "duration_ms": 0.01, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.4754, "duration_ms": 0.0074, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.4834, "duration_ms": 0.0067, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.4911, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.4966, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.5017, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.5066, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.5115, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "start_ms": 49.5164, "duration_ms": 0.5841, "name": "cubeFrameEnd"}
+{"date": "2026-11-26", "mode": "проходы по карте", "frame": 100, "frame_end_ms": 50.3553}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.0, "duration_ms": 0.1413, "name": "cubeFrameStart"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.1419, "duration_ms": 0.0043, "name": "gridClear"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.1469, "duration_ms": 0.0133, "name": "gridCount"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.1608, "duration_ms": 0.0151, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.177, "duration_ms": 0.0024, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.18, "duration_ms": 0.0025, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.1831, "duration_ms": 0.0077, "name": "gridScatter"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.1914, "duration_ms": 0.0099, "name": "gridSortRanges"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.2022, "duration_ms": 0.1791, "name": "cubePairCount"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.382, "duration_ms": 0.0152, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.3978, "duration_ms": 0.0023, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.4008, "duration_ms": 0.0024, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.4042, "duration_ms": 0.1923, "name": "cubePairWrite"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 0.5972, "duration_ms": 7.4062, "name": "cubeManifolds"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.0053, "duration_ms": 0.1528, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.1588, "duration_ms": 0.0191, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.1785, "duration_ms": 0.0629, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.249, "duration_ms": 0.0423, "name": "cubeCompact"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.2919, "duration_ms": 0.0022, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.6139, "duration_ms": 0.0062, "name": "cubeClearClaims"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.6213, "duration_ms": 0.0624, "name": "cubeInheritColors"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.6843, "duration_ms": 0.0048, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.6898, "duration_ms": 0.003, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.6934, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.6967, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.6996, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.7026, "duration_ms": 0.0022, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.7054, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.7083, "duration_ms": 0.0022, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.7113, "duration_ms": 0.0022, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.7141, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.717, "duration_ms": 0.0022, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.72, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.7228, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.7258, "duration_ms": 0.0022, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.8483, "duration_ms": 0.0007, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.8502, "duration_ms": 0.0023, "name": "cubeClaim"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.8531, "duration_ms": 0.0023, "name": "cubeTakeColor"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.856, "duration_ms": 0.0018, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 8.9441, "duration_ms": 0.001, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.0767, "duration_ms": 0.0007, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.0787, "duration_ms": 0.0448, "name": "cubeColorCount"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.1241, "duration_ms": 0.0016, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.4601, "duration_ms": 0.0011, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.4624, "duration_ms": 0.0473, "name": "cubeColorScatter"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.5104, "duration_ms": 0.3261, "name": "cubeCopyPairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.8371, "duration_ms": 0.1017, "name": "cubeCopyPairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.9394, "duration_ms": 0.017, "name": "cubeIslandReset"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 9.9575, "duration_ms": 0.067, "name": "cubeIslandUnite"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0251, "duration_ms": 0.008, "name": "cubeIslandBodies"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0338, "duration_ms": 0.0331, "name": "cubeIslandPairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0675, "duration_ms": 0.004, "name": "cubeIslandSmall"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0728, "duration_ms": 0.0127, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0865, "duration_ms": 0.0022, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0894, "duration_ms": 0.0023, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0923, "duration_ms": 0.0025, "name": "cubeCompact"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.0958, "duration_ms": 0.0039, "name": "cubeIslandSizes"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.1003, "duration_ms": 0.0127, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.1137, "duration_ms": 0.0022, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.1166, "duration_ms": 0.0022, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.1195, "duration_ms": 0.013, "name": "gridScanBlocks"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.1433, "duration_ms": 0.002, "name": "gridScanSums"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.146, "duration_ms": 0.0023, "name": "gridAddOffsets"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.1489, "duration_ms": 0.0157, "name": "cubeIslandScatterBodies"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.2645, "duration_ms": 0.001, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.2671, "duration_ms": 0.0594, "name": "cubeIslandScatterPairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.327, "duration_ms": 0.0021, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.4336, "duration_ms": 0.0013, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.5041, "duration_ms": 0.006, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.5759, "duration_ms": 0.0057, "name": "[CUDA memcpy Device-to-Host]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 10.936, "duration_ms": 0.009, "name": "[CUDA memcpy Host-to-Device]"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 11.1479, "duration_ms": 8.828, "name": "cubeSolveIslands"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 19.9768, "duration_ms": 0.0074, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 19.9854, "duration_ms": 0.015, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0011, "duration_ms": 0.0115, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0132, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0187, "duration_ms": 0.0046, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0243, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0294, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0341, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0386, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0435, "duration_ms": 0.0033, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0475, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0511, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0545, "duration_ms": 0.0026, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.0578, "duration_ms": 0.0191, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.2506, "duration_ms": 0.0185, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.2697, "duration_ms": 0.0072, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.2776, "duration_ms": 0.0064, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.2852, "duration_ms": 0.0056, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.2915, "duration_ms": 0.0052, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.2973, "duration_ms": 0.005, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3029, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3084, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.313, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3174, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3217, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3259, "duration_ms": 0.0059, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3324, "duration_ms": 0.0246, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3577, "duration_ms": 0.0207, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.3791, "duration_ms": 0.0086, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5395, "duration_ms": 0.0077, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5478, "duration_ms": 0.0065, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5551, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5619, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5687, "duration_ms": 0.0053, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5748, "duration_ms": 0.005, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5804, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5855, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5904, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.5952, "duration_ms": 0.0059, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.6018, "duration_ms": 0.014, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.6165, "duration_ms": 0.0112, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.6287, "duration_ms": 0.0047, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.6341, "duration_ms": 0.0046, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 20.6393, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.008, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0136, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0182, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.023, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0272, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0309, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0345, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.038, "duration_ms": 0.022, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0607, "duration_ms": 0.0173, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.079, "duration_ms": 0.0073, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0869, "duration_ms": 0.0067, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.0943, "duration_ms": 0.0054, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.1004, "duration_ms": 0.0052, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.1066, "duration_ms": 0.0048, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.112, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.3364, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.3415, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.346, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.3505, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.3548, "duration_ms": 0.0081, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.3636, "duration_ms": 0.0243, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.3889, "duration_ms": 0.0207, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4102, "duration_ms": 0.0087, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4195, "duration_ms": 0.0077, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4279, "duration_ms": 0.0064, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4353, "duration_ms": 0.0061, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4421, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4485, "duration_ms": 0.0053, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4545, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.4601, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7219, "duration_ms": 0.0048, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7273, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7323, "duration_ms": 0.0075, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7409, "duration_ms": 0.0146, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7562, "duration_ms": 0.0113, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.768, "duration_ms": 0.0048, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7735, "duration_ms": 0.0046, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7791, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.784, "duration_ms": 0.0041, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7887, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.7931, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.798, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.802, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.8055, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.8089, "duration_ms": 0.0026, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 22.9809, "duration_ms": 0.0219, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0035, "duration_ms": 0.0173, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0215, "duration_ms": 0.007, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0291, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0364, "duration_ms": 0.0056, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0426, "duration_ms": 0.0052, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0485, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0542, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0596, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0642, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0687, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0731, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.0773, "duration_ms": 0.006, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.084, "duration_ms": 0.0246, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.1093, "duration_ms": 0.02, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.479, "duration_ms": 0.0092, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.4893, "duration_ms": 0.0077, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.4977, "duration_ms": 0.0065, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5049, "duration_ms": 0.0061, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5116, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5186, "duration_ms": 0.0054, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5248, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5304, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5355, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5405, "duration_ms": 0.0041, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5453, "duration_ms": 0.0064, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5523, "duration_ms": 0.0141, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.567, "duration_ms": 0.0112, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5793, "duration_ms": 0.0048, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.5847, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.7885, "duration_ms": 0.0048, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.7939, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.7994, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.804, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8087, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.813, "duration_ms": 0.0031, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8167, "duration_ms": 0.003, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8204, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8239, "duration_ms": 0.0215, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.846, "duration_ms": 0.0178, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8648, "duration_ms": 0.0075, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8729, "duration_ms": 0.0065, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8801, "duration_ms": 0.0054, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8861, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.8918, "duration_ms": 0.0048, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.9118, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.9167, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.9213, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.9257, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.93, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.9343, "duration_ms": 0.006, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.941, "duration_ms": 0.0241, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.966, "duration_ms": 0.0202, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.9868, "duration_ms": 0.009, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 23.9964, "duration_ms": 0.0076, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 24.0046, "duration_ms": 0.0067, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 24.0123, "duration_ms": 0.0063, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 24.0193, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 24.0257, "duration_ms": 0.0053, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 24.0316, "duration_ms": 0.0052, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.2674, "duration_ms": 0.0047, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.2729, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.2777, "duration_ms": 0.0041, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.2825, "duration_ms": 0.0073, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.2905, "duration_ms": 0.0145, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3057, "duration_ms": 0.0113, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3176, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3231, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3286, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3336, "duration_ms": 0.0041, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3384, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3428, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3478, "duration_ms": 0.0033, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3518, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.3554, "duration_ms": 0.0027, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.842, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.8465, "duration_ms": 0.0219, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.869, "duration_ms": 0.0172, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.8867, "duration_ms": 0.0075, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.8948, "duration_ms": 0.0064, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9025, "duration_ms": 0.0054, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9086, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9143, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9198, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9252, "duration_ms": 0.0041, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9299, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9345, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9388, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.943, "duration_ms": 0.006, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 25.9497, "duration_ms": 0.0248, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.3306, "duration_ms": 0.0217, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.3529, "duration_ms": 0.0091, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.3631, "duration_ms": 0.0073, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.3711, "duration_ms": 0.0066, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.3784, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.3853, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.392, "duration_ms": 0.0054, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.398, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.4036, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.4088, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.4137, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.4186, "duration_ms": 0.0052, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.4245, "duration_ms": 0.0138, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.439, "duration_ms": 0.0113, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.4509, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6431, "duration_ms": 0.0052, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.649, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6541, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6596, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6641, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6686, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6728, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6764, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6799, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.6833, "duration_ms": 0.0219, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.7058, "duration_ms": 0.0166, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.7234, "duration_ms": 0.007, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.7311, "duration_ms": 0.0061, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.7379, "duration_ms": 0.0056, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.7441, "duration_ms": 0.005, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9036, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9094, "duration_ms": 0.0046, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9147, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9193, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9237, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.928, "duration_ms": 0.0035, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9322, "duration_ms": 0.0076, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9404, "duration_ms": 0.0244, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9659, "duration_ms": 0.0207, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9872, "duration_ms": 0.0087, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 26.9965, "duration_ms": 0.0078, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.005, "duration_ms": 0.0065, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.0125, "duration_ms": 0.0062, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.0194, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.0257, "duration_ms": 0.0053, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.1873, "duration_ms": 0.0052, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.1936, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.1987, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2037, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2086, "duration_ms": 0.0071, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2169, "duration_ms": 0.0148, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2323, "duration_ms": 0.0112, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2441, "duration_ms": 0.0048, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2495, "duration_ms": 0.0046, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2551, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2602, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2648, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2693, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2742, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 27.2782, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0244, "duration_ms": 0.0034, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0284, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0324, "duration_ms": 0.0223, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0554, "duration_ms": 0.0172, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0732, "duration_ms": 0.0073, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0811, "duration_ms": 0.0063, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0884, "duration_ms": 0.0055, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.0945, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1003, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1058, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1112, "duration_ms": 0.0041, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1159, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1204, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1247, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1289, "duration_ms": 0.0061, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1493, "duration_ms": 0.0244, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1744, "duration_ms": 0.0204, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.1955, "duration_ms": 0.0088, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2053, "duration_ms": 0.0078, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2138, "duration_ms": 0.0065, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2209, "duration_ms": 0.0061, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2276, "duration_ms": 0.0058, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2344, "duration_ms": 0.0053, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2405, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2462, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2514, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2563, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2613, "duration_ms": 0.0052, "name": "cubeIntegrateVelocities"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2671, "duration_ms": 0.0139, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.2817, "duration_ms": 0.0114, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3066, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3122, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3172, "duration_ms": 0.0044, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3223, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3274, "duration_ms": 0.0038, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3318, "duration_ms": 0.004, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3363, "duration_ms": 0.0033, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3403, "duration_ms": 0.0029, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3438, "duration_ms": 0.0028, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3472, "duration_ms": 0.0026, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3505, "duration_ms": 0.0196, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3707, "duration_ms": 0.0166, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.3883, "duration_ms": 0.007, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.396, "duration_ms": 0.0061, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4027, "duration_ms": 0.0056, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4396, "duration_ms": 0.0051, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4459, "duration_ms": 0.0049, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4514, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4564, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4612, "duration_ms": 0.0039, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4657, "duration_ms": 0.0037, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4701, "duration_ms": 0.0036, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4743, "duration_ms": 0.0059, "name": "cubeIntegratePositions"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.4808, "duration_ms": 0.0246, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5065, "duration_ms": 0.0206, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5277, "duration_ms": 0.0088, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5372, "duration_ms": 0.0072, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.545, "duration_ms": 0.0064, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5523, "duration_ms": 0.0061, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5591, "duration_ms": 0.0057, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5738, "duration_ms": 0.0054, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5799, "duration_ms": 0.005, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5855, "duration_ms": 0.0045, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5907, "duration_ms": 0.0043, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.5956, "duration_ms": 0.0042, "name": "cubeSolvePairs"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "start_ms": 28.6005, "duration_ms": 0.0819, "name": "cubeFrameEnd"}
+{"date": "2026-11-26", "mode": "острова", "frame": 100, "frame_end_ms": 28.9667}

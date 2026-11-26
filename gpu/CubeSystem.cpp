@@ -172,6 +172,7 @@ struct CubeSystem::Buffers {
     DeviceArray<int> cellCount, fill, start, cellOf, order, pairsOf, pairStart, blockSums, pairs;
     DeviceArray<std::uint8_t> found;              // пары решателя по номерам пар
     DeviceArray<std::uint8_t> colored;            // они же подряд по цветам
+    DeviceArray<std::uint8_t> foundExtra, coloredExtra; // холодные записи пар (номера точек, отскок) — так же по номерам и по цветам
     DeviceArray<std::uint8_t> patches[2];         // площадки пар в осях их тел по номерам пар — этого и прошлого кадра
     DeviceArray<int> slotOf[2];                   // место пары по номеру в colored этого и прошлого кадра; −1 — пара без точек
     DeviceArray<int> firstPair[2], pairCount[2];  // номера пар каждого тела
@@ -189,7 +190,7 @@ struct CubeSystem::Buffers {
     HullArrays hullArrays;
     ConstantsF constants;
 
-    Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes)
+    Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes, int extraBytes)
         : position(d, s.position.size()), orientation(d, s.orientation.size()), state(d, s.state.size()), inverseMass(d, s.inverseMass.size()),
           inverseInertia(d, s.inverseInertia.size()), halfExtent(d, s.halfExtent.size()), extent(d, s.halfExtent.size()), friction(d, s.friction.size()),
           restitution(d, s.restitution.size()), shapeOf(d, s.table.shapeOf.size()), shapes(d, s.table.shapes.size()),
@@ -199,6 +200,7 @@ struct CubeSystem::Buffers {
           blockSums(d, std::max({start.bytes(), pairStart.bytes(), size_t(capacity) * sizeof(int)}) / sizeof(int) / kScanBlock + 1),
           pairs(d, 2 * size_t(capacity)),
           found(d, size_t(capacity) * size_t(pairBytes)), colored(d, size_t(capacity) * size_t(pairBytes)),
+          foundExtra(d, size_t(capacity) * size_t(extraBytes)), coloredExtra(d, size_t(capacity) * size_t(extraBytes)),
           patches{{d, size_t(capacity) * size_t(patchBytes)}, {d, size_t(capacity) * size_t(patchBytes)}},
           slotOf{{d, size_t(capacity)}, {d, size_t(capacity)}}, firstPair{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}},
           pairCount{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
@@ -231,8 +233,13 @@ CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
     : device_(kKernelsFloatPtx), settings_(settings), kernels_(std::make_unique<Kernels>(device_)) {
     const HostScene scene = hostScene(boxes);
     if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных брусков нет");
+    // Острова держат одну запись решателя на все неподвижные тела — у них должно быть одно состояние (cubeSolveIslands).
+    for (const Box& box : boxes)
+        if (box.density <= 0 && (std::any_of(box.velocity, box.velocity + 3, [](float v) { return v != 0; }) ||
+                                 std::any_of(box.spin, box.spin + 3, [](float v) { return v != 0; })))
+            throw std::runtime_error("CubeSystem: неподвижный брусок со скоростью");
     const ConstantsF constants = constantsOf(scene, settings);
-    DeviceArray<int> sizes(device_, 6);
+    DeviceArray<int> sizes(device_, 7);
     void* layout[] = {sizes.argument()};
     device_.launch(device_.function("cubeLayout"), 1, layout), device_.synchronize();
     std::vector<int> got;
@@ -240,9 +247,9 @@ CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
     if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float)) || got[4] != int(sizeof(StepF)) || got[5] != int(sizeof(IslandStepF)))
         throw std::runtime_error("CubeSystem: раскладка модуля float не та");
     dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), capacity_ = settings.pairsPerBody * dynamic_, order_ = scene.order;
-    cells_ = constants.nx * constants.ny * constants.nz, pairWords_ = got[0] / int(sizeof(unsigned));
+    cells_ = constants.nx * constants.ny * constants.nz, pairWords_ = got[0] / int(sizeof(unsigned)), extraWords_ = got[6] / int(sizeof(unsigned));
     restitution_ = std::any_of(boxes.begin(), boxes.end(), [](const Box& box) { return box.restitution > 0; });
-    buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3]);
+    buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6]);
 }
 
 CubeSystem::~CubeSystem() = default;
@@ -394,7 +401,7 @@ void CubeSystem::solveIslands(const void* step, float h) {
         Address bodies, bodyStart, bodyCount, pairs, pairStart, pairCount, slotColor;
     } lists{b.islandBodies.address(), b.batches.address(), b.batches.address() + Address(batches_) * sizeof(int), b.islandPairs.address(),
             b.batches.address() + 2 * Address(batches_) * sizeof(int), b.batches.address() + 3 * Address(batches_) * sizeof(int), b.slotColor.address()};
-    void* args[] = {&b.rigid, b.colored.argument(), &lists, &k};
+    void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &lists, &k};
     device_.launch(kernels_->solveIslands, batches_ * 32, args, 32);
 }
 
@@ -412,9 +419,11 @@ void CubeSystem::groupByColor(int active) {
     void* scatter[] = {b.list.argument(), &active, b.color.argument(), b.colorStart.argument(), b.colorFill.argument(), b.slotOf[b.current].argument(),
                        b.pairColor[b.current].argument()};
     device_.launch(kernels_->colorScatter, active, scatter);
-    int words = pairWords_;
+    int words = pairWords_, extraWords = extraWords_;
     void* copy[] = {b.list.argument(), &active, b.slotOf[b.current].argument(), b.found.argument(), b.colored.argument(), &words};
     device_.launch(kernels_->copyPairs, active * words, copy, 256);
+    void* copyExtra[] = {b.list.argument(), &active, b.slotOf[b.current].argument(), b.foundExtra.argument(), b.coloredExtra.argument(), &extraWords};
+    device_.launch(kernels_->copyPairs, active * extraWords, copyExtra, 256);
 }
 
 // Фаза по цветам, цвет за цветом (cubeSolvePairs), — только цвета с парами больших островов; step — постоянные подшага (StepF).
@@ -423,7 +432,7 @@ void CubeSystem::solve(int phase, const void* step) {
     for (size_t c = 0; c < colorCount_.size(); ++c) {
         int first = colorStart_[c], count = colorCount_[c];
         if (bigCount_[c] == 0) continue;
-        void* args[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
+        void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
         device_.launch(kernels_->solvePairs, count, args);
     }
 }
@@ -455,12 +464,12 @@ void CubeSystem::substeps(float dt) {
 void CubeSystem::findPatches(float dt, int previous) {
     Buffers& b = *buffers_;
     struct {
-        Address patches, solved, slotOf, first, count, color;
-    } before{b.patches[previous].address(), b.colored.address(), b.slotOf[previous].address(), b.firstPair[previous].address(),
+        Address patches, solved, solvedExtra, slotOf, first, count, color;
+    } before{b.patches[previous].address(), b.colored.address(), b.coloredExtra.address(), b.slotOf[previous].address(), b.firstPair[previous].address(),
              b.pairCount[previous].address(), b.pairColor[previous].address()};
     struct {
-        Address found, patches, active, slotOf, inherited, deepest;
-    } out{b.found.address(), b.patches[b.current].address(), b.active.address(), b.slotOf[b.current].address(), b.inherited.address(), b.deepest.address()};
+        Address found, foundExtra, patches, active, slotOf, inherited, deepest;
+    } out{b.found.address(), b.foundExtra.address(), b.patches[b.current].address(), b.active.address(), b.slotOf[b.current].address(), b.inherited.address(), b.deepest.address()};
     void* args[] = {&b.rigid, &b.hullArrays, &b.constants, b.pairs.argument(), b.pairStart.argument(), b.pairsOf.argument(), &capacity_, &dt, &before, &out,
                     b.reused.argument()};
     device_.launch(kernels_->manifolds, capacity_, args);
