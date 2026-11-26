@@ -680,7 +680,7 @@ struct PreviousFrame {
     const SolverPair* solved;
     const PairExtra* solvedExtra;
     const int *slotOf, *first, *count;
-    const int* color; // цвет пары по номеру, только у головы группы (у остальных −1) — постоянная раскраска
+    const int* color; // цвет пары по номеру — постоянная раскраска простых тел
 };
 
 // Пара этого кадра: где лежит она сама, её площадка в осях тел и признаки (found, patches, active, slotOf, inherited — по
@@ -772,14 +772,20 @@ extern "C" __global__ void cubeCompact(const int* flag, const int* start, int ca
     if (k == capacity - 1) *total = start[k] + flag[k];
 }
 
+// Пар в группе g: группы — куски списка пар с точками подряд, head — их начала.
+__device__ int groupSize(const int* head, int g, int groups, int active) {
+    return (g + 1 < groups ? head[g + 1] : active) - head[g];
+}
+
 // Постоянная раскраска (Box3D constraint_graph.c: пара остаётся в своём цвете, пока касание длится): пара, касавшаяся и
 // в прошлом кадре, берёт прошлый цвет и занимает его у своих тел. Прошлая раскраска была верной, поэтому у двух таких пар
-// одного тела цвета разные; новые пары (−1) красятся раундами вокруг занятых цветов.
-extern "C" __global__ void cubeInheritColors(const int* list, int count, const int* inherited, const void* solverPairs, int dynamic, int* color,
+// одного тела цвета разные; новые пары (−1) красятся раундами вокруг занятых цветов. keep = 0 — все группы красятся заново:
+// у составных тел цепочки групп растут и тают с каждым кадром, и держать прежний цвет значит держать длинные врозь (H138).
+extern "C" __global__ void cubeInheritColors(const int* list, int count, const int* inherited, const void* solverPairs, int dynamic, int keep, int* color,
                                              unsigned long long* used) {
     const int p = threadNumber();
     if (p >= count) return;
-    const int c = inherited[list[p]] < kOverflow ? inherited[list[p]] : -1; // переполнение красится заново
+    const int c = keep && inherited[list[p]] < kOverflow ? inherited[list[p]] : -1; // переполнение красится заново
     color[p] = c;
     if (c < 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
@@ -793,25 +799,32 @@ extern "C" __global__ void cubeClearClaims(unsigned long long* claim, unsigned l
     if (i < dynamic) claim[i] = 0, used[i] = 0;
 }
 
-// Ключ заявки пары p в раунде round: раунд, приоритет — хэш тел пары (Luby, 1986: случайный порядок даёт мало раундов),
-// номер. Ключ сравнивается наибольшим: заявки прошлых раундов меньше и затираются без сброса.
-__device__ unsigned long long claimKey(int round, int a, int b, int p) {
+// Ключ заявки группы p в раунде round: раунд, длина её цепочки (size пар, классом — двоичным логарифмом), приоритет — хэш
+// тел (Luby, 1986: случайный порядок даёт мало раундов), номер. Ключ сравнивается наибольшим: заявки прошлых раундов меньше
+// и затираются без сброса. Длинные цепочки ходят первыми и собираются в первых цветах: запуск цвета длится как его самая
+// длинная цепочка, так что проход решателя — сумма самых длинных цепочек по цветам, и она не меньше числа пар у самого
+// занятого тела (рёберная раскраска мультиграфа: Shannon, 1949). Жадная раскраска по убыванию веса — известное приближение
+// этой задачи (max-edge-coloring: Lucarelli, Milis, Paschos, 2009); по хэшу проход был 2,4–4,5 границы, стал 1,3–1,9 (H138).
+// У простых тел длина у всех 1 — порядок прежний.
+__device__ unsigned long long claimKey(int round, int size, int a, int b, int p) {
     unsigned h = unsigned(a) * 0x9E3779B1u ^ unsigned(b) * 0x85EBCA77u;
     h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12;
-    return static_cast<unsigned long long>(round + 1) << 56 | static_cast<unsigned long long>(h) << 24 | static_cast<unsigned long long>(p);
+    const int log = 31 - __builtin_clz(unsigned(size)), length = log < 7 ? log : 7; // класс длины цепочки: 1, 2–3, 4–7, …, от 128
+    return static_cast<unsigned long long>(round + 1) << 56 | static_cast<unsigned long long>(length) << 53 | static_cast<unsigned long long>(h >> 3) << 24 |
+           static_cast<unsigned long long>(p);
 }
 
 // Раунд раскраски, ход 1: неокрашенная пара выбирает наименьший цвет, свободный у обоих её подвижных тел (used — маски
 // занятых цветов), и заявляет тела. Раунды решают только, кто из соседей ходит; цвет — жадный, поэтому цветов не больше
 // наибольшего числа пар у тела плюс один, а не столько, сколько раундов (Gebremedhin, Manne, 2000).
-extern "C" __global__ void cubeClaim(const int* list, int count, const int* color, const void* solverPairs, int dynamic, int round, unsigned long long* claim,
-                                     const unsigned long long* used, int* chosen) {
+extern "C" __global__ void cubeClaim(const int* list, int count, const int* color, const void* solverPairs, int dynamic, int round, const int* head, int active,
+                                     unsigned long long* claim, const unsigned long long* used, int* chosen) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
     const unsigned long long taken = used[pair.a] | (pair.b < dynamic ? used[pair.b] : 0ull);
     chosen[p] = ~taken == 0 ? 64 : __builtin_ctzll(~taken);
-    const unsigned long long key = claimKey(round, pair.a, pair.b, p);
+    const unsigned long long key = claimKey(round, groupSize(head, p, count, active), pair.a, pair.b, p);
     __atomic_fetch_max(&claim[pair.a], key, __ATOMIC_RELAXED);
     if (pair.b < dynamic) __atomic_fetch_max(&claim[pair.b], key, __ATOMIC_RELAXED);
 }
@@ -819,12 +832,12 @@ extern "C" __global__ void cubeClaim(const int* list, int count, const int* colo
 // Ход 2: пара, чей ключ остался у обоих тел, получает выбранный цвет и занимает его у тел; остальные — в uncolored. Два
 // победителя раунда общих тел не имеют, поэтому их цвета не спорят. Шестьдесят четыре занятых цвета — переполнение (kOverflow):
 // маски только растут, так что пара уйдёт туда в любом раунде.
-extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color, const void* solverPairs, int dynamic, int round, const unsigned long long* claim,
-                                         unsigned long long* used, const int* chosen, int* uncolored) {
+extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color, const void* solverPairs, int dynamic, int round, const int* head, int active,
+                                         const unsigned long long* claim, unsigned long long* used, const int* chosen, int* uncolored) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
-    const unsigned long long key = claimKey(round, pair.a, pair.b, p);
+    const unsigned long long key = claimKey(round, groupSize(head, p, count, active), pair.a, pair.b, p);
     if (chosen[p] == kOverflow) color[p] = kOverflow;
     else if (claim[pair.a] == key && (pair.b >= dynamic || claim[pair.b] == key)) {
         color[p] = chosen[p];
@@ -849,10 +862,6 @@ extern "C" __global__ void cubeGroupLeaders(const int* list, const int* head, in
     if (g < groups) leader[g] = list[head[g]];
 }
 
-__device__ int groupSize(const int* head, int g, int groups, int active) {
-    return (g + 1 < groups ? head[g + 1] : active) - head[g];
-}
-
 // Пар и групп каждого цвета: colorCount[c] — пар, colorCount[kColorSlots + c] — групп.
 extern "C" __global__ void cubeColorCount(int groups, int active, const int* head, const int* color, int* colorCount) {
     const int g = threadNumber();
@@ -864,13 +873,11 @@ extern "C" __global__ void cubeColorCount(int groups, int active, const int* hea
 // Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
 // списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
 // не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
-// Прошлый цвет наследует только группа, чья первая пара была головой группы и в прошлом кадре (headColor): пары одной пары тел,
-// легшие двумя группами (у тела больше kGroupedPairs пар), иначе обе взяли бы один цвет и решались бы разом.
 // Группа — кусок мест подряд длиной в её пары; groupSlots — начало и число пар групп, по цветам (colorStart[kColorSlots + c] —
 // первая группа цвета c), — по ним нить решателя берёт группу. Группы переполнения решаются по очереди — их места по порядку
 // номеров: overflowRank — префиксная сумма их пар.
 extern "C" __global__ void cubeColorScatter(const int* list, int groups, int active, const int* head, const int* color, const int* colorStart, int* colorFill,
-                                            const int* overflowRank, int* slotOf, int* pairColor, int* headColor, int* groupSlots, int* pairOfSlot) {
+                                            const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots, int* pairOfSlot) {
     const int g = threadNumber();
     if (g >= groups) return;
     const int c = color[g], size = groupSize(head, g, groups, active);
@@ -881,7 +888,7 @@ extern "C" __global__ void cubeColorScatter(const int* list, int groups, int act
     }
     for (int k = 0; k < size; ++k) {
         const int pair = list[head[g] + k];
-        slotOf[pair] = first + k, pairColor[pair] = c, headColor[pair] = k == 0 ? c : -1, pairOfSlot[first + k] = pair;
+        slotOf[pair] = first + k, pairColor[pair] = c, pairOfSlot[first + k] = pair;
     }
 }
 

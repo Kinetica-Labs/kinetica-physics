@@ -154,6 +154,16 @@ std::vector<int> islandsOf(const std::vector<int>& pieces, const std::vector<int
     return sizes;
 }
 
+// Пар с точками у самого занятого подвижного тела. Пары одного тела не решаются разом — это наибольшая степень вершины в графе
+// «тела — пары», нижняя граница числа цветов рёберной раскраски (Shannon, 1949): цвета × цепочка группы не меньше неё.
+int busiestOf(const std::vector<int>& pieces, const std::vector<int>& bodyOf, const std::vector<int>& active, int total, int dynamic) {
+    std::vector<int> pairsAt(static_cast<size_t>(dynamic), 0);
+    for (int at = 0; at < total; ++at)
+        for (int side = 0; side < 2 && active[size_t(at)]; ++side)
+            if (const int body = bodyOf[size_t(pieces[size_t(2 * at + side)])]; body < dynamic) ++pairsAt[size_t(body)];
+    return *std::max_element(pairsAt.begin(), pairsAt.end());
+}
+
 // Бруски сцены — тела движка (Body::box) в той же позе; бруски одного размера делят одну форму: таблица форм не растёт с
 // числом тел.
 std::vector<Body> bodiesOf(const std::vector<CubeSystem::Box>& boxes) {
@@ -215,7 +225,6 @@ struct CubeSystem::Buffers {
     DeviceArray<int> slotOf[2];                   // место пары по номеру в colored этого и прошлого кадра; −1 — пара без точек
     DeviceArray<int> firstPair[2], pairCount[2];  // номера пар каждого тела
     DeviceArray<int> pairColor[2], inherited;     // цвет пары по номеру этого и прошлого кадра; прошлый цвет пары этого кадра
-    DeviceArray<int> headColor[2];                // цвет у головы группы, у остальных пар −1 — его наследует следующий кадр
     int current = 0;
     DeviceArray<int> active, activeStart, list, color, chosen, overflowRank, total, uncolored, reused, colorCount, colorStart, colorFill;
     // Группы пар (пары одной пары тел подряд в list): признак начала, его префиксная сумма, места начал, первые пары, их число;
@@ -250,7 +259,6 @@ struct CubeSystem::Buffers {
           patches{{d, size_t(capacity) * size_t(patchBytes)}, {d, size_t(capacity) * size_t(patchBytes)}},
           slotOf{{d, size_t(capacity)}, {d, size_t(capacity)}}, firstPair{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}},
           pairCount{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
-          headColor{{d, size_t(capacity)}, {d, size_t(capacity)}},
           active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), overflowRank(d, size_t(capacity)), total(d, 1), uncolored(d, 1),
           reused(d, 3), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots), colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)),
@@ -405,18 +413,19 @@ void CubeSystem::color(int active) {
     int groups = group(active);
     void* clear[] = {b.claim.argument(), b.used.argument(), &dynamic_};
     device_.launch(kernels_->clearClaims, dynamic_, clear);
-    void* inherit[] = {b.leader->argument(), &groups, b.inherited.argument(), b.found.argument(), &dynamic_, b.color.argument(), b.used.argument()};
+    int keep = pieces_ == count_ ? 1 : 0; // у составных тел — заново каждый кадр, длинные цепочки первыми (cubeInheritColors, claimKey)
+    void* inherit[] = {b.leader->argument(), &groups, b.inherited.argument(), b.found.argument(), &dynamic_, &keep, b.color.argument(), b.used.argument()};
     device_.launch(kernels_->inherit, groups, inherit);
     int rounds = 0;
     for (int remaining = groups; remaining > 0;) {
         if (rounds + kRoundBatch > kMaxRounds) throw std::runtime_error("CubeSystem: пары не окрашены за 255 раундов");
         for (int r = 0; r < kRoundBatch; ++r, ++rounds) {
             if (r == kRoundBatch - 1) b.uncolored.upload({0});
-            void* claim[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.claim.argument(), b.used.argument(),
-                             b.chosen.argument()};
+            void* claim[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
+                             b.claim.argument(), b.used.argument(), b.chosen.argument()};
             device_.launch(kernels_->claim, groups, claim);
-            void* take[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.claim.argument(), b.used.argument(),
-                            b.chosen.argument(), b.uncolored.argument()};
+            void* take[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
+                            b.claim.argument(), b.used.argument(), b.chosen.argument(), b.uncolored.argument()};
             device_.launch(kernels_->takeColor, groups, take);
         }
         std::vector<int> left;
@@ -522,8 +531,7 @@ void CubeSystem::groupByColor(int active, int groups) {
         device_.launch(kernels_->overflowFlags, groups, flags), scan(b.chosen.argument(), b.overflowRank.argument(), groups);
     }
     void* scatter[] = {b.list.argument(), &groups, &active, b.head->argument(), b.color.argument(), b.colorStart.argument(), b.colorFill.argument(),
-                       b.overflowRank.argument(), b.slotOf[b.current].argument(), b.pairColor[b.current].argument(), b.headColor[b.current].argument(),
-                       b.groupSlots.argument(),
+                       b.overflowRank.argument(), b.slotOf[b.current].argument(), b.pairColor[b.current].argument(), b.groupSlots.argument(),
                        b.pairOfSlot.argument()};
     device_.launch(kernels_->colorScatter, groups, scatter);
     int words = pairWords_, extraWords = extraWords_;
@@ -576,7 +584,7 @@ void CubeSystem::findPatches(float dt, int previous) {
     struct {
         Address patches, solved, solvedExtra, slotOf, first, count, color;
     } before{b.patches[previous].address(), b.colored.address(), b.coloredExtra.address(), b.slotOf[previous].address(), b.firstPair[previous].address(),
-             b.pairCount[previous].address(), b.headColor[previous].address()};
+             b.pairCount[previous].address(), b.pairColor[previous].address()};
     struct {
         Address found, foundExtra, patches, active, slotOf, inherited, deepest;
     } out{b.found.address(), b.foundExtra.address(), b.patches[b.current].address(), b.active.address(), b.slotOf[b.current].address(), b.inherited.address(), b.deepest.address()};
@@ -653,6 +661,15 @@ CubeSystem::Report CubeSystem::report() {
     std::vector<int> pairs, active;
     b.pairs.download(pairs), b.active.download(active);
     report.islandPairs = islandsOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;
+    report.busiest = busiestOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_);
+    std::vector<int> slots; // начало и число пар каждой группы, по цветам; пары переполнения — одна цепочка
+    const size_t colors = colorCount_.size();
+    if (colors > 0) b.groupSlots.download(slots, 2 * size_t(groupStart_[colors - 1] + groupCount_[colors - 1]));
+    for (size_t c = 0; c < colors; ++c) {
+        int longest = c == size_t(kOverflow) ? colorCount_[c] : 0;
+        for (int g = groupStart_[c]; c != size_t(kOverflow) && g < groupStart_[c] + groupCount_[c]; ++g) longest = std::max(longest, slots[size_t(2 * g + 1)]);
+        report.chain += longest;
+    }
     double speed = 0;
     for (int i = 0; i < dynamic_; ++i) {
         const float* v = &state[size_t(kStateFloats * i)]; // скорость — первые три числа записи

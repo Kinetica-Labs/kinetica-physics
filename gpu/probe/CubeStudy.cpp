@@ -96,10 +96,10 @@ void printJson(const char* scene, size_t cubes, const CubeSystem::Settings& s, i
     const CubeSystem::Report& r = run.last;
     std::printf("{\"scene\":\"%s\",\"cubes\":%zu,\"label\":\"%s\",\"substeps\":%d,\"hertz\":%g,\"frame\":%d,\"frame_ms\":%.3f,\"stages_ms\":[%.3f,%.3f,%.3f,%.3f],"
                 "\"overlap_mm\":%.3f,\"deep_points\":%.1f,\"speed\":%.4f,\"drift_mm\":%.3f,\"fallen\":%d,\"pairs\":%d,\"touching\":%d,\"reused\":%.3f,"
-                "\"colors\":%d,\"broken\":%d,\"capacity\":%d,\"overflow_frames\":%d,\"peak_pairs\":%d}\n", scene, cubes, label ? label : "", s.substeps,
+                "\"colors\":%d,\"busiest\":%d,\"chain\":%d,\"broken\":%d,\"capacity\":%d,\"overflow_frames\":%d,\"peak_pairs\":%d}\n", scene, cubes, label ? label : "", s.substeps,
                 s.contactHertz, frame, run.total / frame, run.stages[0] / frame, run.stages[1] / frame, run.stages[2] / frame, run.stages[3] / frame,
                 1000 * r.deepest, double(r.deepPoints) / run.every, r.meanSpeed, 1000 * run.drift.most, run.drift.fallen, r.pairs, r.touching,
-                r.reused / (double(run.every) * std::max(r.pairs, 1)), r.colors, r.broken, r.capacity, r.overflowFrames, r.peakPairs);
+                r.reused / (double(run.every) * std::max(r.pairs, 1)), r.colors, r.busiest, r.chain, r.broken, r.capacity, r.overflowFrames, r.peakPairs);
 }
 
 // Сколько пар в цветах раскраски: наименьший, средний по счёту и наибольший цвет; столько нитей получает запуск решателя.
@@ -107,8 +107,8 @@ void printColors(const CubeSystem::Report& r, int substeps) {
     std::vector<int> sizes = r.colorSizes;
     std::sort(sizes.begin(), sizes.end());
     if (sizes.empty()) return;
-    std::printf("  цвета: %zu, пар в цвете — наименьшее %d, медиана %d, наибольшее %d; запусков решателя за кадр %d\n", sizes.size(), sizes.front(),
-                sizes[sizes.size() / 2], sizes.back(), int(sizes.size()) * 3 * substeps);
+    std::printf("  цвета: %zu, пар в цвете — наименьшее %d, медиана %d, наибольшее %d; запусков решателя за кадр %d; у самого занятого тела %d пар, "
+                "длина прохода %d пар\n", sizes.size(), sizes.front(), sizes[sizes.size() / 2], sizes.back(), int(sizes.size()) * 3 * substeps, r.busiest, r.chain);
     std::vector<int> islands = r.islandPairs;
     std::sort(islands.begin(), islands.end());
     if (islands.empty()) return;
