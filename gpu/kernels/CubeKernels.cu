@@ -149,23 +149,30 @@ __device__ LocalPatch localOf(const Patch& p, const kp::Transform& A, const kp::
     return l;
 }
 
+// Путь переноса площадки (H133) — функции встраиваются, циклы по точкам — с постоянной границей kSolverPoints и проверкой
+// внутри: так массивы площадки и пары получают постоянные номера и живут в регистрах. С переменной границей q < count
+// площадка лежала в стеке нити — в памяти карты: 149 МБ записей в локальную память за кадр, 72 такта ожидания на команду.
+
 // Постоянная площадка в нынешних позах: точки — вместе со своими телами, нормаль — с телом A, зазор — вдоль неё.
-__device__ Patch worldOf(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B) {
+__device__ __attribute__((always_inline)) Patch worldOf(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B) {
     Patch p;
     p.normal = A.orientation.rotate(l.normal), p.count = l.count;
-    for (int q = 0; q < l.count; ++q) {
-        p.onA[q] = A.position + A.orientation.rotate(l.onA[q]), p.onB[q] = B.position + B.orientation.rotate(l.onB[q]);
-        p.separation[q] = p.normal.dot(p.onB[q] - p.onA[q]), p.id[q] = l.id[q];
-    }
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q)
+        if (q < l.count) {
+            p.onA[q] = A.position + A.orientation.rotate(l.onA[q]), p.onB[q] = B.position + B.orientation.rotate(l.onB[q]);
+            p.separation[q] = p.normal.dot(p.onB[q] - p.onA[q]), p.id[q] = l.id[q];
+        }
     return p;
 }
 
 // Годится ли площадка: каждая её точка тела B сдвинулась в осях A меньше tolerance с тех пор, как площадку нашёл поиск.
-__device__ bool stillValid(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B, kp::Real tolerance) {
+__device__ __attribute__((always_inline)) bool stillValid(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B, kp::Real tolerance) {
     const kp::Vector3 shift = A.orientation.rotateInverse(B.position - A.position);
     const kp::Quaternion turn = A.orientation.conjugate() * B.orientation;
-    for (int q = 0; q < l.count; ++q)
-        if (((shift + turn.rotate(l.onB[q])) - (l.shift + l.turn.rotate(l.onB[q]))).lengthSquare() >= tolerance * tolerance) return false;
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q)
+        if (q < l.count && ((shift + turn.rotate(l.onB[q])) - (l.shift + l.turn.rotate(l.onB[q]))).lengthSquare() >= tolerance * tolerance) return false;
     return true;
 }
 
@@ -222,10 +229,13 @@ __device__ __attribute__((always_inline)) FrictionMass frictionMassOf(const Pair
 // Точки пары из площадки c: плечи, скорость сближения в начале кадра (холодная запись); deepest[0] — наибольшее
 // перекрытие (биты float), deepest[1] — число точек глубже 5 мм. Центр трения — среднее плеч с
 // весом clamp(2 − s / τ, 1e-10, 1): точки дальше двух запасов почти не сдвигают его (Box3D, «C0 friction center decay»).
-__device__ void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 xA, kp::Vector3 xB, kp::Real tau, SolverPair& p, PairExtra& extra, unsigned* deepest) {
+__device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 xA, kp::Vector3 xB, kp::Real tau, SolverPair& p,
+                                                              PairExtra& extra, unsigned* deepest) {
     kp::Real total = 0;
     p.centerA = p.centerB = {};
-    for (int q = 0; q < p.count; ++q) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) {
+        if (q >= p.count) continue;
         SolverPoint& point = p.points[q];
         PointExtra& cold = extra.points[q];
         point.anchorA = c.onA[q] - xA, point.anchorB = c.onB[q] - xB;
@@ -245,8 +255,8 @@ __device__ void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 x
 }
 
 // Пара решателя из площадки c; материал пары — как у Box3D: трение — среднее геометрическое, отскок — наибольший.
-__device__ void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const Patch& c, const kp::gpu::CubeConstants& k, SolverPair& p, PairExtra& extra,
-                            unsigned* deepest) {
+__device__ __attribute__((always_inline)) void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const Patch& c, const kp::gpu::CubeConstants& k, SolverPair& p,
+                                                            PairExtra& extra, unsigned* deepest) {
     p.a = i, p.b = j, p.count = c.count > 0 ? c.count : 0;
     p.friction = kp::sqrt(b.friction[i] * b.friction[j]), p.restitution = b.restitution[i] > b.restitution[j] ? b.restitution[i] : b.restitution[j];
     p.frictionImpulse[0] = p.frictionImpulse[1] = p.twistImpulse = 0;
@@ -266,10 +276,12 @@ __device__ int previousOf(const LocalPatch* patches, int first, int count, int j
 
 // Тёплый старт между кадрами (Box3D b3PrepareContactsTask): точке — нормальный импульс точки прошлого кадра с тем же
 // номером; паре — её импульс трения (вектором в мире — на новые касательные) и кручения.
-__device__ void carryImpulses(SolverPair& p, const PairExtra& extra, const SolverPair& old, const PairExtra& oldExtra) {
-    for (int q = 0; q < p.count; ++q)
-        for (int r = 0; r < old.count; ++r)
-            if (oldExtra.points[r].id == extra.points[q].id) p.points[q].normalImpulse = old.points[r].normalImpulse;
+__device__ __attribute__((always_inline)) void carryImpulses(SolverPair& p, const PairExtra& extra, const SolverPair& old, const PairExtra& oldExtra) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q)
+#pragma unroll
+        for (int r = 0; r < kSolverPoints; ++r)
+            if (q < p.count && r < old.count && oldExtra.points[r].id == extra.points[q].id) p.points[q].normalImpulse = old.points[r].normalImpulse;
     const kp::Vector3 oldTangent = tangentOf(old.normal), tangent = tangentOf(p.normal);
     const kp::Vector3 f = old.frictionImpulse[0] * oldTangent + old.frictionImpulse[1] * oldTangent.cross(old.normal);
     p.frictionImpulse[0] = f.dot(tangent), p.frictionImpulse[1] = f.dot(tangent.cross(p.normal)), p.twistImpulse = old.twistImpulse;
@@ -615,8 +627,8 @@ struct PairOutput {
 };
 
 // Пара решателя из площадки; у пары, касавшейся в прошлом кадре (m — её номер в нём, −1 — нет), — её импульсы и цвет.
-__device__ void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const PreviousFrame& previous, const PairOutput& out, int at,
-                           int i, int j, int m, const Patch& patch) {
+__device__ __attribute__((always_inline)) void finishPair(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const PreviousFrame& previous,
+                                                           const PairOutput& out, int at, int i, int j, int m, const Patch& patch) {
     SolverPair& pair = out.found[at];
     preparePair(b, i, j, patch, k, pair, out.foundExtra[at], out.deepest);
     if (m >= 0 && k.carry) carryImpulses(pair, out.foundExtra[at], previous.solved[previous.slotOf[m]], previous.solvedExtra[previous.slotOf[m]]);
@@ -655,13 +667,12 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     const int m = previousOf(previous.patches, previous.first[i], previous.count[i], j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
     const kp::Transform A{b.position[i], b.orientation[i]}, B{b.position[j], b.orientation[j]};
     LocalPatch& local = out.patches[at];
-    Patch patch;
-    if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) {
+    if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) { // у каждой ветки своя площадка: перенос — в регистрах
         __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
-        local = previous.patches[m], patch = worldOf(local, A, B);
+        local = previous.patches[m];
+        finishPair(b, k, previous, out, at, i, j, touched, worldOf(local, A, B));
     } else
-        patch = searchPatch(b, hulls, k, i, j, dt, A, B, m >= 0 ? previous.patches[m].axis : AxisCache{}, local);
-    finishPair(b, k, previous, out, at, i, j, touched, patch);
+        finishPair(b, k, previous, out, at, i, j, touched, searchPatch(b, hulls, k, i, j, dt, A, B, m >= 0 ? previous.patches[m].axis : AxisCache{}, local));
 }
 
 // Скорости подшага (integrateVelocity) — тела вне малых островов: те считает cubeSolveIslands (islandOf ≥ 0).
