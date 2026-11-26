@@ -66,6 +66,11 @@ public:
     void finish() const { device_.synchronize(); }
     Report report();
     std::vector<State> states() const; // в порядке брусков сцены
+    // Для рисования — без данных решателя: позы всех тел в порядке карты (сначала подвижные, их dynamicCount()), центр (3 числа)
+    // и поворот w, x, y, z (4 числа) на тело; полуразмеры в том же порядке.
+    void poses(std::vector<float>& position, std::vector<float>& orientation) const;
+    std::vector<float> halfExtents() const;
+    int dynamicCount() const { return dynamic_; }
 
 private:
     struct Buffers;

@@ -46,3 +46,16 @@ target_link_libraries(gpu-cubes PRIVATE kinetica-gpu)
 # A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU на сценах с точным ответом.
 add_executable(gpu-block probe/BlockStudy.cpp)
 target_link_libraries(gpu-block PRIVATE kinetica-gpu)
+
+# Окно массового режима: дождь кубов на карте, рисование OpenGL 3.3 экземплярами (сетка куба одна, у экземпляра — поза). Нужно
+# окно вьювера: cmake -B build -DKP_GPU=ON -DKP_VIEWER=ON (GLFW).
+if(KP_VIEWER)
+  find_package(glfw3 3.3 QUIET) # установленный в системе GLFW — его цель видна только в каталоге, где найдена; скачанный — везде
+  find_package(OpenGL REQUIRED)
+  add_executable(gpu-show probe/CubeShow.cpp ${PROJECT_SOURCE_DIR}/viewer/GdiPresent.cpp) # кадр через GDI — как у вьювера
+  target_include_directories(gpu-show PRIVATE ${PROJECT_SOURCE_DIR}/viewer)
+  target_link_libraries(gpu-show PRIVATE kinetica-gpu glfw OpenGL::GL)
+  if(WIN32)
+    target_link_libraries(gpu-show PRIVATE gdi32)
+  endif()
+endif()

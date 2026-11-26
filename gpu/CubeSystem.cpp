@@ -493,6 +493,16 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     mark(Stage::Solve);
 }
 
+void CubeSystem::poses(std::vector<float>& position, std::vector<float>& orientation) const {
+    buffers_->position.download(position), buffers_->orientation.download(orientation);
+}
+
+std::vector<float> CubeSystem::halfExtents() const {
+    std::vector<float> half;
+    buffers_->halfExtent.download(half);
+    return half;
+}
+
 std::vector<CubeSystem::State> CubeSystem::states() const {
     std::vector<float> position, orientation, state;
     buffers_->position.download(position), buffers_->orientation.download(orientation), buffers_->state.download(state);
