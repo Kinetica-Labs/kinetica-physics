@@ -6,6 +6,7 @@
 //       build/box3d/src/libbox3d.a -lpthread -o build/box3d/compare-box3d
 //
 //   compare-box3d [ПОДШАГОВ [ГЦ_КОНТАКТА ГЦ_СОЧЛЕНЕНИЙ]]     по умолчанию 4 подшага, 30 и 60 Гц, как в Box3D
+//   KP_THREADS=N (N > 1) — встроенный планировщик Box3D на N потоках; без ключа — один поток
 #include "stress/Stress1000.h"
 #include <box3d/box3d.h>
 
@@ -38,6 +39,7 @@ int main(int argc, char** argv) {
     if (stressRun) stress::require(substeps == 1, "stress requires one substep per external call");
     stress::compareOrStress("box3d " + std::to_string(substeps) + stiffness, [&](const SceneSpec& s, const Play& play) {
         b3WorldDef wd = b3DefaultWorldDef();
+        if (const char* threads = std::getenv("KP_THREADS")) wd.workerCount = std::atoi(threads); // > 1 — встроенный планировщик Box3D
         wd.contactHertz = contactHertz;
         wd.gravity = {0, -float(kGravity), 0};
         wd.enableSleep = false;
