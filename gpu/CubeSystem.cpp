@@ -493,6 +493,12 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     mark(Stage::Solve);
 }
 
+void CubeSystem::blast(const float center[3], float radius, float speed) {
+    Float3 at{center[0], center[1], center[2]};
+    void* args[] = {&buffers_->rigid, &at, &radius, &speed};
+    device_.launch(device_.function("cubeBlast"), dynamic_, args);
+}
+
 void CubeSystem::poses(std::vector<float>& position, std::vector<float>& orientation) const {
     buffers_->position.download(position), buffers_->orientation.download(orientation);
 }

@@ -7,7 +7,8 @@
 // 10 60: 100 000 кубов, 8 подшагов, 10 слоёв, подъём 1, 60 Гц — решётка с зазором 3 см оседает колоннами, каждая колонна —
 // малый остров. При 4 подшагах и 30 Гц (Box3D по умолчанию) колонны со сдвигом 5 мм валятся в кучу, и физика втрое дольше. Подъём 3 — слои втрое выше:
 // кубы падают и смешиваются в сплошную кучу (пар на куб втрое больше, острова большие — медленный путь проходами по карте).
-// Стенки ящика не рисуются, чтобы не закрывать вид. Мышь — вращать, колесо — ближе, R — заново.
+// Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
+// сдвига) или правой кнопкой — взрыв там, где луч из камеры через курсор встречает верх кучи (CubeSystem::blast), R — заново.
 
 #define GLFW_INCLUDE_GLEXT
 #include <GLFW/glfw3.h>
@@ -77,7 +78,7 @@ Gl loadGl() {
 const char* const kVertex = R"(#version 330 core
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
-layout(location = 2) in vec3 half;
+layout(location = 2) in vec3 extent; // не half: в GLSL это зарезервированное слово (Mesa отказывает)
 layout(location = 3) in vec3 center;
 layout(location = 4) in vec4 turn;
 uniform mat4 viewProjection;
@@ -87,7 +88,7 @@ vec3 rotate(vec4 q, vec3 v) { vec3 t = 2.0 * cross(q.yzw, v); return v + q.x * t
 void main() {
     worldNormal = rotate(turn, normal);
     tint = 0.82 + 0.18 * fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
-    gl_Position = viewProjection * vec4(center + rotate(turn, corner * half), 1.0);
+    gl_Position = viewProjection * vec4(center + rotate(turn, corner * extent), 1.0);
 })";
 const char* const kFragment = R"(#version 330 core
 in vec3 worldNormal;
@@ -154,9 +155,29 @@ void bindSet(const Gl& gl, unsigned array, unsigned mesh, const Instances& buffe
 // Камера вокруг кучи: поворот мышью, приближение колесом, медленный облёт сам.
 struct Camera {
     float yaw = 0.7f, pitch = 0.42f, distance = 19, target[3] = {0, 1.0f, 0};
-    double lastX = 0, lastY = 0;
-    bool dragging = false;
+    double lastX = 0, lastY = 0, pressX = 0, pressY = 0;
+    bool dragging = false, rightDown = false, touched = false; // touched — мышью уже вращали: облёт сам больше не идёт
 };
+
+constexpr float kFieldOfView = 50 * 3.14159265f / 180;
+
+// Глаз камеры и её оси: f — вперёд, s — вправо, u — вверх.
+struct Basis {
+    float eye[3], f[3], s[3], u[3];
+};
+
+Basis basisOf(const Camera& c) {
+    Basis b{{c.target[0] + c.distance * std::cos(c.pitch) * std::sin(c.yaw), c.target[1] + c.distance * std::sin(c.pitch),
+             c.target[2] + c.distance * std::cos(c.pitch) * std::cos(c.yaw)}, {}, {}, {}};
+    for (int k = 0; k < 3; ++k) b.f[k] = c.target[k] - b.eye[k];
+    const float fl = std::sqrt(b.f[0] * b.f[0] + b.f[1] * b.f[1] + b.f[2] * b.f[2]);
+    for (float& v : b.f) v /= fl;
+    b.s[0] = -b.f[2], b.s[1] = 0, b.s[2] = b.f[0]; // f × (0, 1, 0)
+    const float sl = std::sqrt(b.s[0] * b.s[0] + b.s[2] * b.s[2]);
+    for (float& v : b.s) v /= sl;
+    b.u[0] = b.s[1] * b.f[2] - b.s[2] * b.f[1], b.u[1] = b.s[2] * b.f[0] - b.s[0] * b.f[2], b.u[2] = b.s[0] * b.f[1] - b.s[1] * b.f[0];
+    return b;
+}
 
 void multiply(const float a[16], const float b[16], float out[16]) {
     for (int c = 0; c < 4; ++c)
@@ -167,32 +188,53 @@ void multiply(const float a[16], const float b[16], float out[16]) {
         }
 }
 
-// Перспектива 50° и взгляд с камеры на цель, по столбцам (как ждёт OpenGL).
+// Перспектива kFieldOfView и взгляд с камеры на цель, по столбцам (как ждёт OpenGL).
 void viewProjection(const Camera& c, float aspect, float out[16]) {
-    const float eye[3] = {c.target[0] + c.distance * std::cos(c.pitch) * std::sin(c.yaw), c.target[1] + c.distance * std::sin(c.pitch),
-                          c.target[2] + c.distance * std::cos(c.pitch) * std::cos(c.yaw)};
-    float f[3] = {c.target[0] - eye[0], c.target[1] - eye[1], c.target[2] - eye[2]};
-    const float fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
-    for (float& v : f) v /= fl;
-    float s[3] = {f[1] * 0 - f[2] * 1, f[2] * 0 - f[0] * 0, f[0] * 1 - f[1] * 0};
-    const float sl = std::sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
-    for (float& v : s) v /= sl;
-    const float u[3] = {s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]};
+    const Basis b = basisOf(c);
+    const float *eye = b.eye, *f = b.f, *s = b.s, *u = b.u;
     const float view[16] = {s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0,
                             -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1};
-    const float t = 1 / std::tan(0.5f * 50 * 3.14159265f / 180), nearPlane = 0.1f, farPlane = 200;
+    const float t = 1 / std::tan(0.5f * kFieldOfView), nearPlane = 0.1f, farPlane = 200;
     const float projection[16] = {t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (farPlane + nearPlane) / (nearPlane - farPlane), -1,
                                   0, 0, 2 * farPlane * nearPlane / (nearPlane - farPlane), 0};
     multiply(projection, view, out);
 }
 
-void steer(GLFWwindow* window, Camera& c, float seconds) {
+// Мышь: перетаскивание левой кнопкой — поворот вида; щелчок левой (сдвиг меньше 4 пикселей) или правой — ответ true, курсор — в
+// click.
+bool steer(GLFWwindow* window, Camera& c, float seconds, double click[2]) {
     double x, y;
     glfwGetCursorPos(window, &x, &y);
-    const bool pressed = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
-    if (pressed && c.dragging) c.yaw -= float(x - c.lastX) * 0.005f, c.pitch = std::fmax(0.05f, std::fmin(1.5f, c.pitch + float(y - c.lastY) * 0.005f));
-    if (!pressed) c.yaw += 0.08f * seconds;
-    c.dragging = pressed, c.lastX = x, c.lastY = y;
+    const bool left = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS, right = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+    if (left && !c.dragging) c.pressX = x, c.pressY = y;
+    if (left && c.dragging) c.yaw -= float(x - c.lastX) * 0.005f, c.pitch = std::fmax(0.05f, std::fmin(1.5f, c.pitch + float(y - c.lastY) * 0.005f));
+    c.touched = c.touched || left || right;
+    if (!c.touched) c.yaw += 0.08f * seconds;
+    const bool clicked = (!left && c.dragging && std::hypot(x - c.pressX, y - c.pressY) < 4) || (right && !c.rightDown);
+    c.dragging = left, c.rightDown = right, c.lastX = x, c.lastY = y, click[0] = x, click[1] = y;
+    return clicked;
+}
+
+// Луч из камеры через курсор (пиксели окна) до плоскости верха кучи y = top; false — луч уходит вверх.
+bool aim(GLFWwindow* window, const Camera& c, const double cursor[2], float top, float point[3]) {
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+    const Basis b = basisOf(c);
+    const float t = std::tan(0.5f * kFieldOfView), aspect = float(width) / float(height > 0 ? height : 1);
+    const float x = float(2 * cursor[0] / width - 1) * t * aspect, y = float(1 - 2 * cursor[1] / height) * t;
+    float d[3];
+    for (int k = 0; k < 3; ++k) d[k] = b.f[k] + x * b.s[k] + y * b.u[k];
+    if (d[1] >= 0) return false;
+    const float along = (top - b.eye[1]) / d[1];
+    for (int k = 0; k < 3; ++k) point[k] = b.eye[k] + along * d[k];
+    return true;
+}
+
+// Верх кучи — наибольшая высота центра подвижного куба.
+float topOf(const std::vector<float>& position, size_t cubes) {
+    float top = 0;
+    for (size_t i = 0; i < cubes; ++i) top = std::fmax(top, position[3 * i + 1]);
+    return top;
 }
 
 void onScroll(GLFWwindow* window, double, double dy) {
@@ -217,8 +259,8 @@ struct Timing {
 void title(GLFWwindow* window, Timing& t, size_t cubes, int substeps) {
     const double seconds = std::chrono::duration<double>(Clock::now() - t.since).count();
     if (seconds < 0.5) return;
-    char text[256];
-    std::snprintf(text, sizeof text, "kinetica, карта: %zu кубов, %d подшага — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (R — заново)",
+    char text[320];
+    std::snprintf(text, sizeof text, "kinetica, карта: %zu кубов, %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
                   cubes, substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
     glfwSetWindowTitle(window, text);
     t = Timing{};
@@ -295,7 +337,11 @@ void run(int cubes, int substeps, int layers, float lift, float hertz) {
         if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = std::make_unique<CubeSystem>(scene.boxes, scene.settings);
         system->step(1.0f / 60), system->finish(), timing.physics += since(mark);
         system->poses(position, orientation), timing.poses += since(mark);
-        steer(window, camera, float(since(frame) / 1000)), draw(renderer, window, camera, position, orientation);
+        double cursor[2];
+        float point[3];
+        if (steer(window, camera, float(since(frame) / 1000), cursor) && aim(window, camera, cursor, topOf(position, scene.cubes), point))
+            system->blast(point, 1.5f, 8.0f);
+        draw(renderer, window, camera, position, orientation);
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
         if (!presentThroughGdi(window, width, height)) glfwSwapBuffers(window);

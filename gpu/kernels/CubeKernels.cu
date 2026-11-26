@@ -877,6 +877,18 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
     storeIsland(b, colored, isle);
 }
 
+// Взрыв в точке center (окно gpu-show, щелчок мышью): подвижным телам ближе radius — прибавка скорости speed от центра и вверх,
+// к краю — до нуля. Скорость тела живёт между кадрами (SolverState::velocity): следующий кадр начнётся с неё.
+extern "C" __global__ void cubeBlast(kp::gpu::RigidArrays b, kp::Vector3 center, kp::Real radius, kp::Real speed) {
+    const int i = threadNumber();
+    if (i >= b.dynamic) return;
+    const kp::Vector3 d = b.position[i] - center;
+    const kp::Real r = d.length();
+    if (r >= radius) return;
+    const kp::Vector3 away = r > kp::Real(1e-6) ? (1 / r) * d : kp::Vector3{0, 1, 0};
+    b.state[i].velocity += (speed * (1 - r / radius)) * (away + kp::Vector3{0, kp::Real(0.6), 0});
+}
+
 // Нечисла в позициях подвижных тел.
 extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
     const int i = threadNumber();

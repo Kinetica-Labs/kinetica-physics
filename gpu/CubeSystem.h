@@ -71,6 +71,8 @@ public:
     void poses(std::vector<float>& position, std::vector<float>& orientation) const;
     std::vector<float> halfExtents() const;
     int dynamicCount() const { return dynamic_; }
+    // Взрыв в точке center (м): подвижным телам ближе radius — прибавка скорости до speed (м/с) от центра и вверх.
+    void blast(const float center[3], float radius, float speed);
 
 private:
     struct Buffers;

@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
             boxes.push_back(box);
         }
         CubeSystem cubes(boxes, settings);
-        play([&](double dt) { cubes.step(float(dt)); }, [&] {
+        play([&](double dt) { cubes.step(float(dt)), cubes.finish(); }, [&] { // finish — кадр готов на карте: время честное
             std::vector<State> st;
             for (const CubeSystem::State& o : cubes.states())
                 st.push_back({{o.position[0], o.position[1], o.position[2]}, {o.orientation[0], o.orientation[1], o.orientation[2], o.orientation[3]},

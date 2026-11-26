@@ -303,27 +303,50 @@ inline SceneSpec pyramid3d(int side) {
     return scene;
 }
 
-// Замер скорости на трёхмерной пирамиде: 60 кадров по 1/60 с; печатается среднее и наибольшее время
-// кадра. Постройка мира в замер не входит.
-inline void benchmark(const std::string& engine, const Simulate& simulate, int side) {
-    const SceneSpec scene = pyramid3d(side);
-    simulate(scene, [&](const Step& step, const Read&) {
+// Дождь массового режима — та же сцена, что у прибора gpu-cubes и окна gpu-show (gpu/probe/CubeScenes.h): count кубов с
+// ребром 10 см решёткой с шагом 13 см в 10 слоёв, сдвиг вбок до 5 мм, ящик — пол и четыре стенки толщиной 0,5 м.
+inline SceneSpec rain(int count) {
+    const int layers = 10, side = int(std::ceil(std::sqrt(double(count) / layers)));
+    const double pitch = 0.13, reach = pitch * side / 2 + 0.5, height = 0.2 + pitch * (count / (side * side) + 2), wall = 0.25;
+    SceneSpec scene{"rain", "дождь кубов", {BoxSpec{{reach + 2 * wall, wall, reach + 2 * wall}, {0, -wall, 0}, 0}}, {}, 3};
+    for (const double sign : {-1.0, 1.0})
+        scene.boxes.push_back({{wall, height / 2, reach}, {sign * (reach + wall), height / 2, 0}, 0}),
+            scene.boxes.push_back({{reach, height / 2, wall}, {0, height / 2, sign * (reach + wall)}, 0});
+    for (int i = 0; i < count; ++i) {
+        const int x = i % side, z = i / side % side, y = i / (side * side);
+        const double jitter = 0.001 * ((i * 7919) % 11 - 5);
+        scene.boxes.push_back({{0.05, 0.05, 0.05}, {pitch * (x - side / 2) + jitter, 0.06 + pitch * y, pitch * (z - side / 2) - jitter}});
+    }
+    return scene;
+}
+
+// Замер скорости: frames кадров по 1/60 с; печатается среднее и наибольшее время кадра и сколько тел ушло вбок дальше 5 см
+// от начального места (колонна дождя упала, пирамида поехала) — одна ли задача решена. Постройка мира в замер не входит.
+inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& scene, int frames) {
+    simulate(scene, [&](const Step& step, const Read& read) {
         double total = 0, worst = 0;
-        for (int frame = 0; frame < 60; ++frame) {
+        for (int frame = 0; frame < frames; ++frame) {
             const auto start = std::chrono::steady_clock::now();
             step(1.0 / 60);
             const double spent = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
             total += spent, worst = std::fmax(worst, spent);
         }
-        std::printf("%-22s пирамида %d × %d, тел %5zu: %9.2f мс на кадр, наибольший %9.2f\n", engine.c_str(), side, side, scene.boxes.size() - 1, total / 60, worst);
+        const std::vector<State> st = read();
+        int bodies = 0, moved = 0;
+        for (size_t i = 0; i < scene.boxes.size(); ++i)
+            if (scene.boxes[i].density != 0) ++bodies, moved += std::hypot(st[i].at.x - scene.boxes[i].at.x, st[i].at.z - scene.boxes[i].at.z) > 0.05;
+        std::printf("%-22s %s, тел %6d, кадров %d: %9.2f мс на кадр, наибольший %9.2f, ушли вбок > 5 см: %d\n", engine.c_str(), scene.name, bodies, frames,
+                    total / frames, worst, moved);
     });
 }
 
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
-// BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark). supported — какие сцены движок умеет
+// BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
+// слои падают, оседают и стоят). supported — какие сцены движок умеет
 // (пусто — все): у кубов на карте пока нет сочленений.
 inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
-    if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, std::atoi(side));
+    if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, pyramid3d(std::atoi(side)), 60);
+    if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), 180);
     const char* only = std::getenv("SCENE");
     for (const SceneSpec& scene : scenes()) {
         if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene))) continue;
