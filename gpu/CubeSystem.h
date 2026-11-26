@@ -1,9 +1,12 @@
 #pragma once
-// Массовый режим M2 (research/gpu.md): бруски на карте во float (модуль KernelsFloat), весь кадр там же — сетка, пары,
-// площадки, раскраска пар, мягкий шаг Box3D на подшагах и отскок (kernels/CubeKernels.cu). Процессор ставит ядра в очередь
-// и читает с карты только числа: пар с точками, неокрашенных и пар каждого цвета.
+// Массовый режим M2 (research/gpu.md): твёрдые тела на карте во float (модуль KernelsFloat), весь кадр там же — сетка, пары,
+// площадки, раскраска пар, мягкий шаг Box3D на подшагах и отскок (kernels/CubeKernels.cu). Форма тела — выпуклые куски
+// (составное тело, как Body::parts у CPU); сетка, пары и точки контакта — по кускам, решатель — по телам. Процессор ставит
+// ядра в очередь и читает с карты только числа: пар с точками, неокрашенных и пар каждого цвета.
 
 #include "Device.h"
+
+#include <body/Body.h>
 
 #include <functional>
 #include <memory>
@@ -44,7 +47,8 @@ public:
         int deepPoints;  // точек глубже 5 мм за те же кадры
         int pairs;       // пар в последнем кадре; больше ёмкости — лишние отброшены
         int touching;    // из них пар с точками
-        int colors;      // цветов раскраски
+        int colors;      // цветов раскраски (без переполнения)
+        int overflowPairs; // пар переполнения: у тела заняты все 64 цвета — их решает одна нить по очереди
         int reused;      // площадок, перенесённых без поиска, с прошлого отчёта
         int capacity;    // ёмкость списка пар
         int overflowFrames, peakPairs; // кадров, когда пары не влезли в ёмкость, и наибольшее число пар, просивших места
@@ -54,29 +58,40 @@ public:
         std::vector<int> islandPairs; // пар с точками в каждом острове последнего кадра (тела, связанные касанием)
         int smallIslands;             // из них решено в общей памяти (Settings::islandPairs)
     };
-    // Состояние тела: центр, поворот (w, x, y, z), скорости, мир.
+    // Состояние тела: центр масс, поворот главных осей (w, x, y, z), скорости, мир.
     struct State {
         float position[3], orientation[4], velocity[3], spin[3];
     };
-    CubeSystem(const std::vector<Box>& boxes, const Settings& settings);
+    CubeSystem(const std::vector<Box>& boxes, const Settings& settings); // бруски — Body::box; бруски одного размера делят форму
+    // Тела движка как есть: форма — выпуклая оболочка (не больше kHullVertices вершин и kHullFaces граней, kernels/Hulls.h) или
+    // составное тело из таких частей (Body::parts: CompoundBodyBuilder, в том числе невыпуклая сетка, разрезанная
+    // ConvexDecomposition). Части, общие у тел (копии одного тела), делят форму на карте. Движимых тел (isDriven) нет.
+    CubeSystem(const std::vector<Body>& bodies, const Settings& settings);
     ~CubeSystem();
     // Стадии кадра — для наблюдателя снаружи шага (замер времени по стадиям: ему достаточно finish()).
     enum class Stage { Pairs, Manifolds, Coloring, Solve };
     void step(float dt, const std::function<void(Stage)>& after = nullptr);
     void finish() const { device_.synchronize(); }
     Report report();
-    std::vector<State> states() const; // в порядке брусков сцены
-    // Для рисования — без данных решателя: позы всех тел в порядке карты (сначала подвижные, их dynamicCount()), центр (3 числа)
-    // и поворот w, x, y, z (4 числа) на тело; полуразмеры в том же порядке.
+    std::vector<State> states() const; // в порядке тел сцены
+    // Для рисования — без данных решателя: позы всех кусков в порядке карты (сначала куски подвижных тел, их dynamicPieces()),
+    // центр (3 числа) и поворот w, x, y, z (4 числа) на кусок; полуразмеры охвата кусков в том же порядке (у бруска — он сам).
     void poses(std::vector<float>& position, std::vector<float>& orientation) const;
     std::vector<float> halfExtents() const;
-    int dynamicCount() const { return dynamic_; }
+    int dynamicPieces() const { return dynamicPieces_; }
+    // Форма каждого куска в порядке карты (выпуклая оболочка в осях куска) — сетки для рисования.
+    const std::vector<std::shared_ptr<const ConvexShape>>& pieceShapes() const { return pieceShapes_; }
+    const std::vector<int>& pieceBodies() const { return bodyOf_; } // тело каждого куска на карте
     // Взрыв в точке center (м): подвижным телам ближе radius — прибавка скорости до speed (м/с) от центра и вверх.
     void blast(const float center[3], float radius, float speed);
 
 private:
     struct Buffers;
     struct Kernels;
+    struct Motion { // скорость и вращение тела сцены во float — у брусков как заданы, без пересчёта через импульс
+        float velocity[3], spin[3];
+    };
+    CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings);
     void sortByCell();
     void findPairs();
     void findPatches(float dt, int previous);
@@ -93,10 +108,12 @@ private:
 
     Device device_;
     Settings settings_;
-    int dynamic_, count_, capacity_, cells_, touching_ = 0, pairWords_ = 0, extraWords_ = 0; // слов по четыре байта в горячей и холодной
-                                                                                             // записях пары решателя
+    int dynamic_, count_, dynamicPieces_, pieces_, capacity_, cells_, touching_ = 0, pairWords_ = 0, extraWords_ = 0; // слов по четыре
+                                                                                             // байта в горячей и холодной записях пары решателя
     bool restitution_ = false;                 // есть ли в сцене отскок: без него его стадия не запускается
-    std::vector<int> order_;                   // место бруска сцены среди тел на карте (подвижные — впереди)
+    std::vector<int> order_;                   // место тела сцены среди тел на карте (подвижные — впереди)
+    std::vector<int> bodyOf_;                  // тело каждого куска на карте
+    std::vector<std::shared_ptr<const ConvexShape>> pieceShapes_;
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
     std::vector<int> bigCount_;                // из них пар больших островов — их решают проходы по карте
     int islands_ = 0, batches_ = 0;            // малых островов последнего кадра и их пачек на варп

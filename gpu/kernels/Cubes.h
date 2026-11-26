@@ -38,18 +38,26 @@ struct SolverState {
     WorldInertia inverseInertia;
 };
 
-// Тела массивами: [0, dynamic) — подвижные, [dynamic, count) — неподвижные (пол, стенки).
+// Тела массивами: [0, dynamic) — подвижные, [dynamic, count) — неподвижные (пол, стенки). Форма тела — куски: выпуклые
+// оболочки в осях тела, как Body::parts у CPU (составное тело, CompoundBodyBuilder); у простого тела один кусок в его осях.
+// Сетка, пары и точки контакта — по кускам, решатель — по телам: пара кусков даёт пару решателя их тел.
 struct RigidArrays {
-    Vector3* position;              // поза в начале кадра; меняется в его конце
-    Quaternion* orientation;
+    Vector3* position;              // центр масс тела в начале кадра; меняется в его конце
+    Quaternion* orientation;        // главные оси тела
     SolverState* state;
     const Real* inverseMass;        // у неподвижных — 0
     const Vector3* inverseInertia;  // диагональ в осях тела; у неподвижных — 0
-    const Vector3* halfExtent;      // полуразмеры бруска
-    const Real *friction, *restitution; // материал тела: у пары — как у Box3D, √(μA μB) и max(eA, eB)
-    Vector3* extent;                // полуразмеры мирового бруска тела (AABB) с половиной запаса, кадр
-    const int* shapeOf;             // номер формы в HullArrays
-    int dynamic, count;
+    // Куски: [0, dynamicPieces) — куски подвижных тел по возрастанию номера тела, дальше — неподвижных.
+    const int* bodyOf;              // тело куска
+    const Vector3* placement;       // поза куска в осях тела (Body::Part::placement): сдвиг и поворот
+    const Quaternion* placementTurn;
+    Vector3* piecePosition;         // поза куска в мире: тело, затем placement; ставит cubePlacePieces
+    Quaternion* pieceOrientation;
+    const Vector3* halfExtent;      // охват куска: брусок в его осях, вмещающий оболочку
+    const Real *friction, *restitution; // материал куска: у пары — как у Box3D, √(μA μB) и max(eA, eB)
+    Vector3* extent;                // полуразмеры мирового бруска куска (AABB) с половиной запаса, кадр
+    const int* shapeOf;             // номер формы куска в HullArrays
+    int dynamic, count, dynamicPieces, pieces;
 };
 
 // Постоянные кадра: сетка по центрам тел и запасы контакта.

@@ -23,6 +23,8 @@ namespace {
 constexpr int kScanBlock = 1024; // как в Kernels.cu
 constexpr int kMaxRounds = 255;  // раундов раскраски: на номер раунда в ключе заявки восемь бит
 constexpr int kMaxColors = 64;   // цветов: маска занятых цветов тела — 64 бита
+constexpr int kOverflow = 64;    // цвет переполнения (CubeKernels.cu): его пары решает одна нить по очереди
+constexpr int kColorSlots = kMaxColors + 1;
 constexpr int kRoundBatch = 8;   // раундов между проверками, все ли пары окрашены
 constexpr int kWarpPairs = 32, kWarpBodies = 64; // пачка островов на варп: пар и подвижных тел не больше (как в CubeKernels.cu)
 constexpr float kTwoPi = 6.28318530717958647f;
@@ -62,54 +64,65 @@ SoftnessF softness(float hertz, float zeta, float h) {
     return {omega / a1, a2 * a3, a3};
 }
 
-// Сцена на CPU простыми массивами во float в порядке тел на карте: подвижные, затем неподвижные. Бруски одного размера
-// делят одну форму: таблица форм не растёт с числом тел.
+// Сцена на CPU простыми массивами во float в порядке тел на карте: подвижные, затем неподвижные; куски — в том же порядке тел.
+// Поза куска в мире (piecePosition) — только для границ сетки: на карте её ставит cubePlacePieces.
 struct HostScene {
-    std::vector<float> position, orientation, state, inverseMass, inverseInertia, halfExtent, friction, restitution;
-    std::vector<int> order; // место бруска сцены среди тел на карте
+    std::vector<float> position, orientation, state, inverseMass, inverseInertia;                     // тела
+    std::vector<float> placement, placementTurn, piecePosition, halfExtent, friction, restitution;     // куски
+    std::vector<int> bodyOf, order; // тело куска; место тела сцены среди тел на карте
+    std::vector<Body> parts;        // куски как тела — для таблицы форм
     ShapeTable table;
-    int dynamic = 0;
+    int dynamic = 0, dynamicPieces = 0;
 
-    void add(const CubeSystem::Box& box, const Body& body) {
-        position.insert(position.end(), box.position, box.position + 3), orientation.insert(orientation.end(), box.orientation, box.orientation + 4);
+    template <class Motion> void add(const Body& body, const Motion& motion) {
+        const int at = int(inverseMass.size());
+        for (Real v : {body.position.x, body.position.y, body.position.z}) position.push_back(float(v));
+        for (Real v : {body.orientation.w, body.orientation.x, body.orientation.y, body.orientation.z}) orientation.push_back(float(v));
         std::vector<float> record(kStateFloats, 0.0f); // SolverState: скорость, вращение — остальное заполнит начало кадра
-        std::copy(box.velocity, box.velocity + 3, record.begin()), std::copy(box.spin, box.spin + 3, record.begin() + 3);
+        std::copy_n(motion.velocity, 3, record.begin()), std::copy_n(motion.spin, 3, record.begin() + 3);
         state.insert(state.end(), record.begin(), record.end());
         inverseMass.push_back(float(body.mass.inverseMass));
         for (Real v : {body.mass.inverseInertia.x, body.mass.inverseInertia.y, body.mass.inverseInertia.z}) inverseInertia.push_back(float(v));
-        halfExtent.insert(halfExtent.end(), box.half, box.half + 3), friction.push_back(box.friction), restitution.push_back(box.restitution);
+        for (int k = 0; k < body.partCount(); ++k) addPiece(body.part(k), at);
+        dynamic += !body.isStatic(), dynamicPieces += body.isStatic() ? 0 : body.partCount();
+    }
+
+private:
+    // Кусок: поза в осях тела, охват — брусок в осях куска, вмещающий вершины оболочки (у бруска — он сам).
+    void addPiece(const Body& part, int body) {
+        const ConvexHull* hull = part.shape ? part.shape->hull() : nullptr;
+        if (!hull) throw std::runtime_error("CubeSystem: форма тела — не выпуклая оболочка");
+        const HullView view = viewOf(*hull);
+        if (view.vertexCount > kHullVertices || view.faceCount > kHullFaces) throw std::runtime_error("CubeSystem: оболочка больше, чем берёт ядро");
+        const Transform local = part.placed ? part.placement : Transform{}, world = part.pose();
+        for (Real v : {local.position.x, local.position.y, local.position.z}) placement.push_back(float(v));
+        for (Real v : {world.position.x, world.position.y, world.position.z}) piecePosition.push_back(float(v));
+        for (Real v : {local.orientation.w, local.orientation.x, local.orientation.y, local.orientation.z}) placementTurn.push_back(float(v));
+        Vector3 reach;
+        for (const Vector3& v : hull->vertices()) reach = {std::max(reach.x, std::abs(v.x)), std::max(reach.y, std::abs(v.y)), std::max(reach.z, std::abs(v.z))};
+        for (Real v : {reach.x, reach.y, reach.z}) halfExtent.push_back(float(v));
+        friction.push_back(float(part.friction)), restitution.push_back(float(part.restitution)), bodyOf.push_back(body), parts.push_back(part);
     }
 };
 
-HostScene hostScene(const std::vector<CubeSystem::Box>& boxes) {
+template <class Motion> HostScene hostScene(const std::vector<Body>& bodies, const std::vector<Motion>& motion) {
     HostScene scene;
-    std::vector<int> sequence;
+    scene.order.resize(bodies.size());
     for (int pass = 0; pass < 2; ++pass)
-        for (int i = 0; i < int(boxes.size()); ++i)
-            if ((boxes[size_t(i)].density > 0) == (pass == 0)) sequence.push_back(i);
-    std::map<std::array<float, 3>, std::shared_ptr<const ConvexShape>> shapes;
-    std::vector<Body> bodies;
-    scene.order.resize(boxes.size());
-    for (int at = 0; at < int(sequence.size()); ++at) {
-        const CubeSystem::Box& box = boxes[size_t(sequence[size_t(at)])];
-        Body body = Body::box({box.half[0], box.half[1], box.half[2]}, box.density);
-        const auto [known, fresh] = shapes.emplace(std::array<float, 3>{box.half[0], box.half[1], box.half[2]}, body.shape);
-        body.shape = known->second;
-        scene.order[size_t(sequence[size_t(at)])] = at, scene.add(box, body), bodies.push_back(body);
-        scene.dynamic += box.density > 0;
-    }
-    scene.table = ShapeTable::of(bodies);
+        for (size_t i = 0; i < bodies.size(); ++i)
+            if (bodies[i].isStatic() == (pass == 1)) scene.order[i] = int(scene.inverseMass.size()), scene.add(bodies[i], motion[i]);
+    scene.table = ShapeTable::of(scene.parts);
     return scene;
 }
 
-// Постоянные кадра. Ячейка сетки — два наибольших охватывающих радиуса и наибольший запас (половина радиуса): пары — только
-// в соседних ячейках. Сетка охватывает подвижные тела с запасом в метр и две ячейки; вышедшие тела ложатся в крайние ячейки.
+// Постоянные кадра. Ячейка сетки — два наибольших охвата кусков и наибольший запас (половина охвата): пары — только в соседних
+// ячейках. Сетка охватывает подвижные куски с запасом в метр и две ячейки; вышедшие куски ложатся в крайние ячейки.
 ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
     float radius = 0, low[3] = {1e30f, 1e30f, 1e30f}, high[3] = {-1e30f, -1e30f, -1e30f};
-    for (int i = 0; i < scene.dynamic; ++i) {
+    for (int i = 0; i < scene.dynamicPieces; ++i) {
         const float* h = &scene.halfExtent[size_t(3 * i)];
         radius = std::max(radius, std::sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]));
-        for (int a = 0; a < 3; ++a) low[a] = std::min(low[a], scene.position[size_t(3 * i + a)]), high[a] = std::max(high[a], scene.position[size_t(3 * i + a)]);
+        for (int a = 0; a < 3; ++a) low[a] = std::min(low[a], scene.piecePosition[size_t(3 * i + a)]), high[a] = std::max(high[a], scene.piecePosition[size_t(3 * i + a)]);
     }
     const float maxMargin = radius / 2, cell = 2 * radius + maxMargin, pad = 1 + 2 * cell;
     const auto cellsAlong = [&](int a) { return int(std::ceil((high[a] - low[a] + 2 * pad) / cell)); };
@@ -118,8 +131,10 @@ ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
 }
 
 // Острова — тела, связанные парами с точками (неподвижное тело острова не связывает): объединение множеств с укорочением
-// путей. Ответ — пар с точками в каждом острове.
-std::vector<int> islandsOf(const std::vector<int>& pairs, const std::vector<int>& active, int total, int dynamic) {
+// путей. Пары — номера кусков, bodyOf — их тела. Ответ — пар с точками в каждом острове.
+std::vector<int> islandsOf(const std::vector<int>& pieces, const std::vector<int>& bodyOf, const std::vector<int>& active, int total, int dynamic) {
+    std::vector<int> pairs(pieces.size());
+    for (size_t k = 0; k < 2 * size_t(total); ++k) pairs[k] = bodyOf[size_t(pieces[k])]; // дальше total — не записано
     std::vector<int> parent(static_cast<size_t>(dynamic)), pairsIn(static_cast<size_t>(dynamic), 0), sizes;
     std::iota(parent.begin(), parent.end(), 0);
     const auto root = [&](int x) {
@@ -138,30 +153,51 @@ std::vector<int> islandsOf(const std::vector<int>& pairs, const std::vector<int>
     return sizes;
 }
 
+// Бруски сцены — тела движка (Body::box) в той же позе; бруски одного размера делят одну форму: таблица форм не растёт с
+// числом тел.
+std::vector<Body> bodiesOf(const std::vector<CubeSystem::Box>& boxes) {
+    std::map<std::array<float, 3>, std::shared_ptr<const ConvexShape>> shapes;
+    std::vector<Body> bodies;
+    for (const CubeSystem::Box& box : boxes) {
+        Body body = Body::box({box.half[0], box.half[1], box.half[2]}, box.density);
+        body.shape = shapes.emplace(std::array<float, 3>{box.half[0], box.half[1], box.half[2]}, body.shape).first->second;
+        body.position = {box.position[0], box.position[1], box.position[2]};
+        body.orientation = {box.orientation[0], box.orientation[1], box.orientation[2], box.orientation[3]};
+        body.friction = box.friction, body.restitution = box.restitution;
+        bodies.push_back(body);
+    }
+    return bodies;
+}
+
 } // namespace
 
 struct CubeSystem::Kernels {
-    Function frameStart, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
-        integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, copyPairs, solvePairs, broken,
+    Function frameStart, placePieces, pieceExtent, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
+        integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, overflowFlags, copyPairs,
+        solvePairs, solveOverflow, broken,
         islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
     explicit Kernels(const Device& d)
-        : frameStart(d.function("cubeFrameStart")), gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
+        : frameStart(d.function("cubeFrameStart")), placePieces(d.function("cubePlacePieces")), pieceExtent(d.function("cubePieceExtent")),
+          gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
           scanBlocks(d.function("gridScanBlocks")), scanSums(d.function("gridScanSums")), addOffsets(d.function("gridAddOffsets")),
           gridScatter(d.function("gridScatter")), gridSortRanges(d.function("gridSortRanges")), pairCount(d.function("cubePairCount")),
           pairWrite(d.function("cubePairWrite")), manifolds(d.function("cubeManifolds")),
           integrateVelocities(d.function("cubeIntegrateVelocities")),
           integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), inherit(d.function("cubeInheritColors")), clearClaims(d.function("cubeClearClaims")),
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
-          colorScatter(d.function("cubeColorScatter")), copyPairs(d.function("cubeCopyPairs")), solvePairs(d.function("cubeSolvePairs")), broken(d.function("cubeBroken")),
+          colorScatter(d.function("cubeColorScatter")), overflowFlags(d.function("cubeOverflowFlags")), copyPairs(d.function("cubeCopyPairs")),
+          solvePairs(d.function("cubeSolvePairs")), solveOverflow(d.function("cubeSolveOverflow")), broken(d.function("cubeBroken")),
           islandReset(d.function("cubeIslandReset")), islandUnite(d.function("cubeIslandUnite")), islandBodies(d.function("cubeIslandBodies")),
           islandPairs(d.function("cubeIslandPairs")), islandSmall(d.function("cubeIslandSmall")), islandSizes(d.function("cubeIslandSizes")),
           islandScatterBodies(d.function("cubeIslandScatterBodies")), islandScatterPairs(d.function("cubeIslandScatterPairs")),
           solveIslands(d.function("cubeSolveIslands")) {}
 };
 
-// Массивы на карте. Тела и формы — из сцены; сетка — по ячейкам; пары — по ёмкости capacity, пара решателя — pairBytes.
+// Массивы на карте. Тела, куски и формы — из сцены; сетка — по ячейкам; пары — по ёмкости capacity, пара решателя — pairBytes.
 struct CubeSystem::Buffers {
-    DeviceArray<float> position, orientation, state, inverseMass, inverseInertia, halfExtent, extent, friction, restitution;
+    DeviceArray<float> position, orientation, state, inverseMass, inverseInertia;
+    DeviceArray<int> bodyOf;
+    DeviceArray<float> placement, placementTurn, piecePosition, pieceOrientation, halfExtent, extent, friction, restitution;
     DeviceArray<int> shapeOf;
     DeviceArray<ShapeDataF> shapes;
     DeviceArray<HullRecord> hulls;
@@ -178,7 +214,7 @@ struct CubeSystem::Buffers {
     DeviceArray<int> firstPair[2], pairCount[2];  // номера пар каждого тела
     DeviceArray<int> pairColor[2], inherited;     // цвет пары по номеру этого и прошлого кадра; прошлый цвет пары этого кадра
     int current = 0;
-    DeviceArray<int> active, activeStart, list, color, chosen, total, uncolored, reused, colorCount, colorStart, colorFill;
+    DeviceArray<int> active, activeStart, list, color, chosen, overflowRank, total, uncolored, reused, colorCount, colorStart, colorFill;
     DeviceArray<unsigned long long> claim, used; // заявки тел в раунде раскраски и маски их занятых цветов
     // Острова (A2a): корни и признаки тел, тела и пары каждого корня; малые острова подряд — корни, размеры, начала, заполнение;
     // тела и места пар островов подряд; по местам пар — решается ли островом и цвет; пар больших островов по цветам.
@@ -192,52 +228,72 @@ struct CubeSystem::Buffers {
 
     Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes, int extraBytes)
         : position(d, s.position.size()), orientation(d, s.orientation.size()), state(d, s.state.size()), inverseMass(d, s.inverseMass.size()),
-          inverseInertia(d, s.inverseInertia.size()), halfExtent(d, s.halfExtent.size()), extent(d, s.halfExtent.size()), friction(d, s.friction.size()),
+          inverseInertia(d, s.inverseInertia.size()), bodyOf(d, s.bodyOf.size()), placement(d, s.placement.size()), placementTurn(d, s.placementTurn.size()),
+          piecePosition(d, s.placement.size()), pieceOrientation(d, s.placementTurn.size()), halfExtent(d, s.halfExtent.size()), extent(d, s.halfExtent.size()),
+          friction(d, s.friction.size()),
           restitution(d, s.restitution.size()), shapeOf(d, s.table.shapeOf.size()), shapes(d, s.table.shapes.size()),
           hulls(d, s.table.hulls.size()), vertices(d, 3 * s.table.vertices.size()), faces(d, s.table.faces.size()), loops(d, s.table.loops.size()),
           edges(d, s.table.edges.size()), cellCount(d, size_t(k.nx * k.ny * k.nz)), fill(d, cellCount.bytes() / sizeof(int)), start(d, fill.bytes() / sizeof(int)),
-          cellOf(d, size_t(s.dynamic)), order(d, size_t(s.dynamic)), pairsOf(d, size_t(s.dynamic)), pairStart(d, size_t(s.dynamic)),
+          cellOf(d, size_t(s.dynamicPieces)), order(d, size_t(s.dynamicPieces)), pairsOf(d, size_t(s.dynamicPieces)), pairStart(d, size_t(s.dynamicPieces)),
           blockSums(d, std::max({start.bytes(), pairStart.bytes(), size_t(capacity) * sizeof(int)}) / sizeof(int) / kScanBlock + 1),
           pairs(d, 2 * size_t(capacity)),
           found(d, size_t(capacity) * size_t(pairBytes)), colored(d, size_t(capacity) * size_t(pairBytes)),
           foundExtra(d, size_t(capacity) * size_t(extraBytes)), coloredExtra(d, size_t(capacity) * size_t(extraBytes)),
           patches{{d, size_t(capacity) * size_t(patchBytes)}, {d, size_t(capacity) * size_t(patchBytes)}},
-          slotOf{{d, size_t(capacity)}, {d, size_t(capacity)}}, firstPair{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}},
-          pairCount{{d, size_t(s.dynamic)}, {d, size_t(s.dynamic)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
+          slotOf{{d, size_t(capacity)}, {d, size_t(capacity)}}, firstPair{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}},
+          pairCount{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
           active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
-          list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), total(d, 1), uncolored(d, 1), reused(d, 3),
-          colorCount(d, kMaxColors), colorStart(d, kMaxColors), colorFill(d, kMaxColors), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
+          list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), overflowRank(d, size_t(capacity)), total(d, 1), uncolored(d, 1),
+          reused(d, 3), colorCount(d, kColorSlots), colorStart(d, kColorSlots), colorFill(d, kColorSlots), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
           parent(d, size_t(s.dynamic)), touched(d, size_t(s.dynamic)), bodiesIn(d, size_t(s.dynamic)), pairsIn(d, size_t(s.dynamic)), small(d, size_t(s.dynamic)),
           smallStart(d, size_t(s.dynamic)), islandRoot(d, size_t(s.dynamic)), islandTotal(d, 1), bodyCount(d, size_t(s.dynamic)), pairCountIsland(d, size_t(s.dynamic)),
           bodyStart(d, size_t(s.dynamic)), pairStartIsland(d, size_t(s.dynamic)), bodyFill(d, size_t(s.dynamic)), pairFill(d, size_t(s.dynamic)),
           islandOf(d, size_t(s.dynamic)), islandBodies(d, size_t(s.dynamic)), islandPairs(d, size_t(capacity)), inIsland(d, size_t(capacity)),
-          slotColor(d, size_t(capacity)), bigCount(d, kMaxColors), batches(d, 4 * size_t(s.dynamic)), deepest(d, 2), broken(d, 1),
+          slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 4 * size_t(s.dynamic)), deepest(d, 2), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
-                inverseInertia.pointer<Vector3>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(), restitution.pointer<Real>(), extent.pointer<Vector3>(),
-                shapeOf.pointer(),
-                s.dynamic, int(s.inverseMass.size())},
+                inverseInertia.pointer<Vector3>(), bodyOf.pointer(), placement.pointer<Vector3>(), placementTurn.pointer<Quaternion>(),
+                piecePosition.pointer<Vector3>(), pieceOrientation.pointer<Quaternion>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(),
+                restitution.pointer<Real>(), extent.pointer<Vector3>(), shapeOf.pointer(), s.dynamic, int(s.inverseMass.size()), s.dynamicPieces,
+                int(s.bodyOf.size())},
           hullArrays{shapes.pointer<ShapeData>(), hulls.pointer(), vertices.pointer<Vector3>(), faces.pointer<HullFace>(), loops.pointer(), edges.pointer()},
           constants(k) {
         position.upload(s.position), orientation.upload(s.orientation), inverseMass.upload(s.inverseMass), inverseInertia.upload(s.inverseInertia);
-        halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
+        bodyOf.upload(s.bodyOf), placement.upload(s.placement), placementTurn.upload(s.placementTurn), halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
         vertices.upload(narrow(s.table.vertices, 3)), faces.upload(narrowFaces(s.table.faces)), loops.upload(s.table.loops), edges.upload(s.table.edges);
         state.upload(s.state), friction.upload(s.friction), restitution.upload(s.restitution);
         deepest.upload({0u, 0u}), reused.upload({0, 0, 0});
-        for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamic), 0));
+        for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamicPieces), 0));
         islandOf.upload(std::vector<int>(size_t(s.dynamic), -1)), inIsland.upload(std::vector<int>(size_t(capacity), 0)); // без островов — всё по карте
     }
 
 };
 
 CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
+    : CubeSystem(bodiesOf(boxes), [&] {
+          std::vector<Motion> motion(boxes.size());
+          for (size_t i = 0; i < boxes.size(); ++i) std::copy_n(boxes[i].velocity, 3, motion[i].velocity), std::copy_n(boxes[i].spin, 3, motion[i].spin);
+          return motion;
+      }(), settings) {}
+
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings)
+    : CubeSystem(bodies, [&] {
+          std::vector<Motion> motion;
+          for (const Body& body : bodies) {
+              const Vector3 v = body.linearVelocity(), w = body.angularVelocity();
+              motion.push_back({{float(v.x), float(v.y), float(v.z)}, {float(w.x), float(w.y), float(w.z)}});
+          }
+          return motion;
+      }(), settings) {}
+
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings)
     : device_(kKernelsFloatPtx), settings_(settings), kernels_(std::make_unique<Kernels>(device_)) {
-    const HostScene scene = hostScene(boxes);
-    if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных брусков нет");
+    const HostScene scene = hostScene(bodies, motion);
+    if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных тел нет");
     // Острова держат одну запись решателя на все неподвижные тела — у них должно быть одно состояние (cubeSolveIslands).
-    for (const Box& box : boxes)
-        if (box.density <= 0 && (std::any_of(box.velocity, box.velocity + 3, [](float v) { return v != 0; }) ||
-                                 std::any_of(box.spin, box.spin + 3, [](float v) { return v != 0; })))
-            throw std::runtime_error("CubeSystem: неподвижный брусок со скоростью");
+    const auto moving = [](const float* v) { return std::any_of(v, v + 3, [](float x) { return x != 0; }); };
+    for (size_t i = 0; i < bodies.size(); ++i)
+        if (bodies[i].isStatic() && (isDriven(bodies[i]) || moving(motion[i].velocity) || moving(motion[i].spin)))
+            throw std::runtime_error("CubeSystem: неподвижное тело со скоростью");
     const ConstantsF constants = constantsOf(scene, settings);
     DeviceArray<int> sizes(device_, 7);
     void* layout[] = {sizes.argument()};
@@ -246,10 +302,14 @@ CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
     sizes.download(got);
     if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float)) || got[4] != int(sizeof(StepF)) || got[5] != int(sizeof(IslandStepF)))
         throw std::runtime_error("CubeSystem: раскладка модуля float не та");
-    dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), capacity_ = settings.pairsPerBody * dynamic_, order_ = scene.order;
+    dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), dynamicPieces_ = scene.dynamicPieces, pieces_ = int(scene.bodyOf.size());
+    capacity_ = settings.pairsPerBody * dynamicPieces_, order_ = scene.order, bodyOf_ = scene.bodyOf;
+    for (const Body& part : scene.parts) pieceShapes_.push_back(part.shape);
     cells_ = constants.nx * constants.ny * constants.nz, pairWords_ = got[0] / int(sizeof(unsigned)), extraWords_ = got[6] / int(sizeof(unsigned));
-    restitution_ = std::any_of(boxes.begin(), boxes.end(), [](const Box& box) { return box.restitution > 0; });
+    restitution_ = std::any_of(scene.restitution.begin(), scene.restitution.end(), [](float e) { return e > 0; });
     buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6]);
+    void* place[] = {&buffers_->rigid};
+    device_.launch(kernels_->placePieces, pieces_, place);
 }
 
 CubeSystem::~CubeSystem() = default;
@@ -265,30 +325,30 @@ void CubeSystem::scan(void* counts, void* starts, int n) {
     device_.launch(kernels_->addOffsets, n, offsets, 256);
 }
 
-// Порядок тел по ячейкам: счёт, начала, раздача мест, порядок в ячейке — по номеру тела.
+// Порядок подвижных кусков по ячейкам: счёт, начала, раздача мест, порядок в ячейке — по номеру куска.
 void CubeSystem::sortByCell() {
     Buffers& b = *buffers_;
     ConstantsF& k = b.constants;
     void* clear[] = {b.cellCount.argument(), b.fill.argument(), &cells_};
     device_.launch(kernels_->gridClear, cells_, clear, 256);
-    void* count[] = {b.position.argument(), &dynamic_, &k.lower, &k.cell, &k.nx, &k.ny, &k.nz, b.cellCount.argument(), b.cellOf.argument()};
-    device_.launch(kernels_->gridCount, dynamic_, count, 256);
+    void* count[] = {b.piecePosition.argument(), &dynamicPieces_, &k.lower, &k.cell, &k.nx, &k.ny, &k.nz, b.cellCount.argument(), b.cellOf.argument()};
+    device_.launch(kernels_->gridCount, dynamicPieces_, count, 256);
     scan(b.cellCount.argument(), b.start.argument(), cells_);
-    void* scatter[] = {b.cellOf.argument(), b.start.argument(), b.fill.argument(), b.order.argument(), &dynamic_};
-    device_.launch(kernels_->gridScatter, dynamic_, scatter, 256);
+    void* scatter[] = {b.cellOf.argument(), b.start.argument(), b.fill.argument(), b.order.argument(), &dynamicPieces_};
+    device_.launch(kernels_->gridScatter, dynamicPieces_, scatter, 256);
     void* sort[] = {b.start.argument(), b.cellCount.argument(), b.order.argument(), &cells_};
     device_.launch(kernels_->gridSortRanges, cells_, sort, 256);
 }
 
-// Пары: число у каждого тела, места префиксной суммой, запись.
+// Пары кусков: число у каждого подвижного куска, места префиксной суммой, запись.
 void CubeSystem::findPairs() {
     Buffers& b = *buffers_;
     void* count[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.order.argument(), b.pairsOf.argument()};
-    device_.launch(kernels_->pairCount, dynamic_, count);
-    scan(b.pairsOf.argument(), b.pairStart.argument(), dynamic_);
+    device_.launch(kernels_->pairCount, dynamicPieces_, count);
+    scan(b.pairsOf.argument(), b.pairStart.argument(), dynamicPieces_);
     void* write[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.order.argument(), b.pairStart.argument(), &capacity_, b.pairs.argument(),
                      b.firstPair[b.current].argument(), b.pairCount[b.current].argument()};
-    device_.launch(kernels_->pairWrite, dynamic_, write);
+    device_.launch(kernels_->pairWrite, dynamicPieces_, write);
 }
 
 // Пары с точками — подряд; ответ — их число.
@@ -364,7 +424,7 @@ void CubeSystem::listIslands(int active) {
     void* bodies[] = {b.parent.argument(), b.touched.argument(), b.small.argument(), b.smallStart.argument(), b.bodyStart.argument(), b.bodyFill.argument(),
                       &dynamic_, b.islandOf.argument(), b.islandBodies.argument()};
     device_.launch(kernels_->islandScatterBodies, dynamic_, bodies);
-    b.bigCount.upload(std::vector<int>(kMaxColors, 0));
+    b.bigCount.upload(std::vector<int>(kColorSlots, 0));
     void* pairs[] = {b.list.argument(), &active, b.color.argument(), b.slotOf[b.current].argument(), b.colored.argument(), b.islandOf.argument(),
                      b.pairStartIsland.argument(), b.pairFill.argument(), b.islandPairs.argument(), b.inIsland.argument(), b.slotColor.argument(), b.bigCount.argument()};
     device_.launch(kernels_->islandScatterPairs, active, pairs);
@@ -408,16 +468,20 @@ void CubeSystem::solveIslands(const void* step, float h) {
 // Пары по цветам подряд: счёт каждого цвета читается процессором — по нему запускается решение цвета.
 void CubeSystem::groupByColor(int active) {
     Buffers& b = *buffers_;
-    b.colorCount.upload(std::vector<int>(kMaxColors, 0)), b.colorFill.upload(std::vector<int>(kMaxColors, 0));
+    b.colorCount.upload(std::vector<int>(kColorSlots, 0)), b.colorFill.upload(std::vector<int>(kColorSlots, 0));
     void* count[] = {&active, b.color.argument(), b.colorCount.argument()};
     device_.launch(kernels_->colorCount, active, count);
     b.colorCount.download(colorCount_);
     while (!colorCount_.empty() && colorCount_.back() == 0) colorCount_.pop_back();
-    colorStart_.assign(size_t(kMaxColors), 0);
+    colorStart_.assign(size_t(kColorSlots), 0);
     for (size_t c = 1; c < colorCount_.size(); ++c) colorStart_[c] = colorStart_[c - 1] + colorCount_[c - 1];
     b.colorStart.upload(colorStart_);
-    void* scatter[] = {b.list.argument(), &active, b.color.argument(), b.colorStart.argument(), b.colorFill.argument(), b.slotOf[b.current].argument(),
-                       b.pairColor[b.current].argument()};
+    if (colorCount_.size() > size_t(kOverflow)) { // места пар переполнения — по порядку номеров
+        void* flags[] = {&active, b.color.argument(), b.chosen.argument()};
+        device_.launch(kernels_->overflowFlags, active, flags), scan(b.chosen.argument(), b.overflowRank.argument(), active);
+    }
+    void* scatter[] = {b.list.argument(), &active, b.color.argument(), b.colorStart.argument(), b.colorFill.argument(), b.overflowRank.argument(),
+                       b.slotOf[b.current].argument(), b.pairColor[b.current].argument()};
     device_.launch(kernels_->colorScatter, active, scatter);
     int words = pairWords_, extraWords = extraWords_;
     void* copy[] = {b.list.argument(), &active, b.slotOf[b.current].argument(), b.found.argument(), b.colored.argument(), &words};
@@ -433,7 +497,9 @@ void CubeSystem::solve(int phase, const void* step) {
         int first = colorStart_[c], count = colorCount_[c];
         if (bigCount_[c] == 0) continue;
         void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
-        device_.launch(kernels_->solvePairs, count, args);
+        void* overflow[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &first, &count, &phase, const_cast<void*>(step)};
+        if (c == size_t(kOverflow)) device_.launch(kernels_->solveOverflow, 1, overflow, 1);
+        else device_.launch(kernels_->solvePairs, count, args);
     }
 }
 
@@ -475,12 +541,13 @@ void CubeSystem::findPatches(float dt, int previous) {
     device_.launch(kernels_->manifolds, capacity_, args);
 }
 
-// Кадр: поза начала кадра, сетка, пары, площадки, раскраска, подшаги, поза конца кадра.
+// Кадр: начало кадра тел и бруски кусков, сетка, пары, площадки, раскраска, подшаги, поза конца кадра и позы кусков.
 void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     const auto mark = [&](Stage stage) { if (after) after(stage); };
     Buffers& b = *buffers_;
-    void* frame[] = {&b.rigid, &b.constants, &dt};
-    device_.launch(kernels_->frameStart, count_, frame);
+    void* bodies[] = {&b.rigid};
+    void* pieces[] = {&b.rigid, &b.constants, &dt};
+    device_.launch(kernels_->frameStart, count_, bodies), device_.launch(kernels_->pieceExtent, pieces_, pieces);
     const int previous = b.current;
     b.current = 1 - b.current;
     sortByCell(), findPairs(), mark(Stage::Pairs);
@@ -489,7 +556,7 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     touching_ = compact();
     color(touching_), mark(Stage::Coloring);
     substeps(dt);
-    device_.launch(kernels_->frameEnd, dynamic_, frame);
+    device_.launch(kernels_->frameEnd, dynamic_, bodies), device_.launch(kernels_->placePieces, pieces_, bodies);
     mark(Stage::Solve);
 }
 
@@ -500,7 +567,7 @@ void CubeSystem::blast(const float center[3], float radius, float speed) {
 }
 
 void CubeSystem::poses(std::vector<float>& position, std::vector<float>& orientation) const {
-    buffers_->position.download(position), buffers_->orientation.download(orientation);
+    buffers_->piecePosition.download(position), buffers_->pieceOrientation.download(orientation);
 }
 
 std::vector<float> CubeSystem::halfExtents() const {
@@ -536,11 +603,12 @@ CubeSystem::Report CubeSystem::report() {
     Report report{};
     std::memcpy(&report.deepest, bits.data(), sizeof(float));
     report.deepPoints = int(bits[1]);
-    report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = int(colorCount_.size()), report.capacity = capacity_;
+    report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = std::min(int(colorCount_.size()), kMaxColors), report.capacity = capacity_;
+    report.overflowPairs = colorCount_.size() > size_t(kOverflow) ? colorCount_[size_t(kOverflow)] : 0;
     report.broken = broken[0], report.reused = reused[0], report.overflowFrames = reused[1], report.peakPairs = reused[2], report.colorSizes = colorCount_;
     std::vector<int> pairs, active;
     b.pairs.download(pairs), b.active.download(active);
-    report.islandPairs = islandsOf(pairs, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;
+    report.islandPairs = islandsOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;
     double speed = 0;
     for (int i = 0; i < dynamic_; ++i) {
         const float* v = &state[size_t(kStateFloats * i)]; // скорость — первые три числа записи

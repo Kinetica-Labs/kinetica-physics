@@ -2,7 +2,8 @@
 // секунду, наибольшее перекрытие, число пар, нечисла и среднюю скорость кубов. Сцены:
 //   по умолчанию — N кубов с ребром 10 см падают решёткой в ящик и ложатся кучей;
 //   BENCH=сторона — трёхмерная пирамида кубов с ребром 40 см, как у сравнения с Box3D (validation/engines/common.h);
-//   KP_SCENE=column — одна колонна из N кубов дождя на полу: падает ли она без соседей.
+//   KP_SCENE=column — одна колонна из N кубов дождя на полу: падает ли она без соседей;
+//   KP_SCENE=shapes — дождь N сложных тел (табурет, ёж, уголок, тор — составные из выпуклых кусков, CubeScenes.h).
 // KP_JITTER_MM — размах начального сдвига кубов дождя и колонны вбок (по умолчанию 5 мм). KP_SERIES=1 — строка JSON на
 // каждом отчёте (ряд по времени), KP_REPORT_EVERY — отчёт раз в столько кадров (по умолчанию 60).
 // KP_STAGES=1 — ещё время стадий кадра (с ожиданием карты после каждой: кадр от этого дольше).
@@ -54,19 +55,19 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* colors = std::getenv("KP_ISLAND_COLORS")) s.islandColors = std::atoi(colors) != 0;
 }
 
-// Уход подвижных брусков вбок от начальной позиции, как у табло сравнения (common.h): наибольший, м, и сколько брусков ушло
-// больше чем на половину ребра — упали.
+// Уход подвижных тел вбок от начальной позиции, как у табло сравнения (common.h): наибольший, м, и сколько тел ушло больше
+// чем на половину ребра бруска (у сложных тел — на 5 см) — упали.
 struct Drift {
     double most = 0;
     int fallen = 0;
 };
 
-Drift driftOf(const std::vector<CubeSystem::Box>& boxes, const std::vector<CubeSystem::State>& now) {
+Drift driftOf(const Scene& scene, const std::vector<CubeSystem::State>& now) {
     Drift drift;
-    for (size_t k = 0; k < boxes.size(); ++k) {
-        if (boxes[k].density == 0) continue;
-        const double away = std::hypot(now[k].position[0] - boxes[k].position[0], now[k].position[2] - boxes[k].position[2]);
-        drift.most = std::max(drift.most, away), drift.fallen += away > boxes[k].half[0];
+    const std::vector<kp::Vector3> start = startOf(scene);
+    for (size_t k = 0; k < start.size(); ++k) {
+        const double away = std::hypot(now[k].position[0] - start[k].x, now[k].position[2] - start[k].z);
+        drift.most = std::max(drift.most, away), drift.fallen += away > (scene.bodies.empty() ? scene.boxes[k].half[0] : 0.05);
     }
     return drift;
 }
@@ -81,9 +82,9 @@ struct Run {
 void printLine(const char* scene, size_t cubes, int substeps, int frame, double ms, const Run& run, bool staged) {
     const CubeSystem::Report& r = run.last;
     std::printf("%s кубов %zu, подшагов %d, кадр %d: %.2f мс, среднее %.2f мс (%.1f кадров/с), худший %.2f; перекрытие наибольшее %.2f мм (точек глубже 5 мм — %.0f за кадр), пар %d (с "
-                "точками %d, цветов %d, без поиска %.0f %%)%s, нечисел %d, средняя скорость %.3f м/с, уход наибольший %.2f мм\n", scene, cubes, substeps,
+                "точками %d, цветов %d, переполнение %d, без поиска %.0f %%)%s, нечисел %d, средняя скорость %.3f м/с, уход наибольший %.2f мм\n", scene, cubes, substeps,
                 frame, ms, run.total / frame, 1000 * frame / run.total, run.worst, 1000 * r.deepest, double(r.deepPoints) / run.every, r.pairs, r.touching, r.colors,
-                100.0 * r.reused / (double(run.every) * std::max(r.pairs, 1)), r.pairs > r.capacity ? " (БОЛЬШЕ ЁМКОСТИ)" : "", r.broken, r.meanSpeed, 1000 * run.drift.most);
+                r.overflowPairs, 100.0 * r.reused / (double(run.every) * std::max(r.pairs, 1)), r.pairs > r.capacity ? " (БОЛЬШЕ ЁМКОСТИ)" : "", r.broken, r.meanSpeed, 1000 * run.drift.most);
     if (staged)
         std::printf("  стадии, мс на кадр: пары %.2f, точки %.2f, раскраска %.2f, решатель %.2f\n", run.stages[0] / frame, run.stages[1] / frame,
                     run.stages[2] / frame, run.stages[3] / frame);
@@ -129,7 +130,8 @@ unsigned long long stateHash(const std::vector<CubeSystem::State>& states) {
 }
 
 int simulate(const Scene& scene, const char* name, int frames) {
-    CubeSystem cubes(scene.boxes, scene.settings);
+    const std::unique_ptr<CubeSystem> system = systemOf(scene);
+    CubeSystem& cubes = *system;
     Run run;
     const bool staged = std::getenv("KP_STAGES") != nullptr, series = std::getenv("KP_SERIES") != nullptr;
     if (const char* every = std::getenv("KP_REPORT_EVERY")) run.every = std::max(1, std::atoi(every));
@@ -147,7 +149,7 @@ int simulate(const Scene& scene, const char* name, int frames) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         run.total += ms, run.worst = std::max(run.worst, ms);
         if (frame % run.every != 0) continue;
-        run.last = cubes.report(), run.drift = driftOf(scene.boxes, cubes.states());
+        run.last = cubes.report(), run.drift = driftOf(scene, cubes.states());
         if (series) printJson(name, scene.cubes, scene.settings, frame, run);
         else printLine(name, scene.cubes, scene.settings.substeps, frame, ms, run, staged);
         if (staged) printColors(run.last, scene.settings.substeps);
@@ -163,9 +165,10 @@ int main(int argc, char** argv) {
     const int count = argc > 1 ? std::atoi(argv[1]) : 100000, frames = argc > 2 ? std::atoi(argv[2]) : 300;
     const char* bench = std::getenv("BENCH");
     const char* kind = std::getenv("KP_SCENE");
-    const bool single = kind && std::strcmp(kind, "column") == 0;
-    Scene scene = bench ? pyramid(std::atoi(bench)) : single ? column(count) : rain(count, argc > 4 ? std::atoi(argv[4]) : int(std::ceil(std::cbrt(double(count)))));
-    const char* name = bench ? "pyramid" : single ? "column" : "rain";
+    const bool single = kind && std::strcmp(kind, "column") == 0, complex = kind && std::strcmp(kind, "shapes") == 0;
+    const int layers = argc > 4 ? std::atoi(argv[4]) : int(std::ceil(std::cbrt(double(count))));
+    Scene scene = bench ? pyramid(std::atoi(bench)) : single ? column(count) : complex ? shapes(count, layers) : rain(count, layers);
+    const char* name = bench ? "pyramid" : single ? "column" : complex ? "shapes" : "rain";
     CubeSystem::Settings& s = scene.settings;
     if (argc > 3) s.substeps = std::atoi(argv[3]);
     if (argc > 5) s.contactHertz = float(std::atof(argv[5]));

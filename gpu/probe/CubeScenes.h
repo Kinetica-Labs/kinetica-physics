@@ -1,21 +1,39 @@
 #pragma once
 // Сцены массового режима M2 — общие для прибора gpu-cubes и окна gpu-show: дождь кубов в ящик, одна колонна, пирамида
-// сравнения с Box3D. Сдвиг кубов вбок — KP_JITTER_MM (по умолчанию 5 мм).
+// сравнения с Box3D, дождь сложных тел (KP_SCENE=shapes). Сдвиг кубов вбок — KP_JITTER_MM (по умолчанию 5 мм).
 
 #include "CubeSystem.h"
+
+#include <body/CompoundBodyBuilder.h>
+#include <math/math_functions.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <memory>
 #include <vector>
 
 namespace kp::gpu::scenes {
 
+// Сцена: бруски (boxes) или тела движка (bodies — сложные тела); cubes — подвижных тел.
 struct Scene {
     std::vector<CubeSystem::Box> boxes;
+    std::vector<Body> bodies;
     CubeSystem::Settings settings;
     size_t cubes = 0;
 };
+
+inline std::unique_ptr<CubeSystem> systemOf(const Scene& scene) {
+    return scene.bodies.empty() ? std::make_unique<CubeSystem>(scene.boxes, scene.settings) : std::make_unique<CubeSystem>(scene.bodies, scene.settings);
+}
+
+// Центры подвижных тел в начале — от них уход тел.
+inline std::vector<Vector3> startOf(const Scene& scene) {
+    std::vector<Vector3> start;
+    for (size_t i = 0; i < scene.cubes; ++i)
+        start.push_back(scene.bodies.empty() ? Vector3{scene.boxes[i].position[0], scene.boxes[i].position[1], scene.boxes[i].position[2]} : scene.bodies[i].position);
+    return start;
+}
 
 inline CubeSystem::Box boxOf(float hx, float hy, float hz, float x, float y, float z, float density) {
     CubeSystem::Box box;
@@ -69,6 +87,60 @@ inline Scene pyramid(int side) {
     scene.cubes = scene.boxes.size();
     scene.boxes.push_back(boxOf(reach, 0.5f, reach, 0, -0.5f, 0, 0));
     for (CubeSystem::Box& box : scene.boxes) box.friction = 0.5f;
+    return scene;
+}
+
+// --- Сложные тела: невыпуклые, из выпуклых кусков (CompoundBodyBuilder — тот же код, что у CPU) ---
+
+// Табурет: сиденье 30 × 5 × 30 см на четырёх ножках 5 × 20 × 5 см — пять кусков, сосна 600 кг/м³.
+inline Body stool() {
+    std::vector<Body> pieces{Body::box({0.15, 0.025, 0.15}, 600, {0, 0.225, 0})};
+    for (const Real x : {Real(-0.12), Real(0.12)})
+        for (const Real z : {Real(-0.12), Real(0.12)}) pieces.push_back(Body::box({0.025, 0.1, 0.025}, 600, {x, 0.1, z}));
+    return CompoundBodyBuilder::compound(pieces);
+}
+
+// Ёж: три бруска 40 × 6 × 6 см крест-накрест вдоль трёх осей — три куска; цепляется за соседей.
+inline Body jack() {
+    return CompoundBodyBuilder::compound({Body::box({0.2, 0.03, 0.03}, 1000), Body::box({0.03, 0.2, 0.03}, 1000), Body::box({0.03, 0.03, 0.2}, 1000)});
+}
+
+// Уголок «Г»: брусок 30 × 6 × 10 см и стойка 6 × 24 × 10 см над его концом — два куска.
+inline Body corner() {
+    return CompoundBodyBuilder::compound({Body::box({0.15, 0.03, 0.05}, 1000, {0, 0.03, 0}), Body::box({0.03, 0.12, 0.05}, 1000, {-0.12, 0.18, 0})});
+}
+
+// Тор: круг радиуса 4 см (восьмиугольник) вокруг оси на расстоянии 11 см — 12 клиньев по 16 вершин, без приближения
+// (CompoundBodyBuilder::revolved).
+inline Body torus() {
+    std::vector<std::pair<Real, Real>> circle;
+    for (int k = 0; k < 8; ++k) {
+        const SinCos turn = sinCos(2 * kPi * Real(k) / 8);
+        circle.emplace_back(Real(0.11) + Real(0.04) * turn.cos, Real(0.04) * turn.sin);
+    }
+    return CompoundBodyBuilder::revolved({circle}, 12, 1000);
+}
+
+// Дождь сложных тел: count тел четырёх видов по очереди — табурет, ёж, уголок, тор — решёткой с шагом 55 см в layers слоёв,
+// каждое повёрнуто по-своему; падают в ящик, как кубы дождя. Копии одного тела делят формы кусков.
+inline Scene shapes(int count, int layers) {
+    const Body kinds[] = {stool(), jack(), corner(), torus()};
+    Scene scene;
+    const int side = int(std::ceil(std::sqrt(double(count) / layers)));
+    const Real pitch = 0.55, half = pitch * Real(side) / 2 + 0.5, height = 1 + pitch * Real(count / (side * side) + 2), wall = 0.25;
+    for (int i = 0; i < count; ++i) {
+        const int x = i % side, z = i / side % side, y = i / (side * side);
+        Body body = kinds[i % 4];
+        body.position = {pitch * Real(x - side / 2), Real(0.4) + pitch * Real(y), pitch * Real(z - side / 2)};
+        body.orientation = Quaternion::fromRotationVector({Real(0.37) * Real(i % 7), Real(0.61) * Real(i % 11), Real(0.23) * Real(i % 5)}) * body.orientation;
+        scene.bodies.push_back(body);
+    }
+    scene.cubes = scene.bodies.size();
+    scene.bodies.push_back(Body::box({half + 2 * wall, wall, half + 2 * wall}, 0, {0, -wall, 0}));
+    for (const Real sign : {Real(-1), Real(1)})
+        scene.bodies.push_back(Body::box({wall, height / 2, half}, 0, {sign * (half + wall), height / 2, 0})),
+            scene.bodies.push_back(Body::box({half, height / 2, wall}, 0, {0, height / 2, sign * (half + wall)}));
+    scene.settings.substeps = 8, scene.settings.contactHertz = 60;
     return scene;
 }
 

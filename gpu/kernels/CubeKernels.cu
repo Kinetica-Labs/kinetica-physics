@@ -8,6 +8,9 @@
 namespace {
 
 constexpr int kSolverPoints = 4;
+// Цвет переполнения: у тела заняты все 64 цвета (составные тела — десятки пар кусков с одним соседом). Его пары решает одна
+// нить по очереди, в порядке номеров (Box3D: overflow constraints, solver.c).
+constexpr int kOverflow = 64;
 
 // Пара решателя (Box3D b3ManifoldConstraint) — две записи, как кадр видео: горячая — то, что нужно каждому проходу и нельзя
 // вывести; холодная — то, что нужно лишь началу кадра и отскоку. Выводимое (касательная, массы нормалей, касательных и
@@ -53,12 +56,12 @@ struct Patch {
     std::uint32_t id[kSolverPoints];
 };
 
-// Площадка в осях тел пары — постоянная площадка (PhysX PCM; Bullet btPersistentManifold; на CPU — ManifoldMemory, H118):
+// Площадка в осях кусков пары — постоянная площадка (PhysX PCM; Bullet btPersistentManifold; на CPU — ManifoldMemory, H118):
 // следующий кадр переносит её в новые позы без поиска, пока точки тела B сдвинулись в осях A меньше допуска.
 struct LocalPatch {
-    int b;                                              // второе тело пары
-    kp::Vector3 normal;                                 // в осях тела A
-    kp::Vector3 onA[kSolverPoints], onB[kSolverPoints]; // в осях своих тел
+    int b;                                              // второй кусок пары
+    kp::Vector3 normal;                                 // в осях куска A
+    kp::Vector3 onA[kSolverPoints], onB[kSolverPoints]; // в осях своих кусков
     std::uint32_t id[kSolverPoints];
     int count;
     kp::Vector3 shift;                                  // поза тела B в осях A, когда площадку нашёл поиск
@@ -79,24 +82,29 @@ struct SolverStep {
     Softness contact, fixed;
 };
 
-// Близко ли точка p к неподвижному бруску s: расстояние до него меньше reach.
+// Близко ли точка p к охвату неподвижного куска s: расстояние до него меньше reach.
 __device__ bool nearBox(const kp::gpu::RigidArrays& b, int s, kp::Vector3 p, kp::Real reach) {
-    const kp::Vector3 local = b.orientation[s].rotateInverse(p - b.position[s]), half = b.halfExtent[s];
+    const kp::Vector3 local = b.pieceOrientation[s].rotateInverse(p - b.piecePosition[s]), half = b.halfExtent[s];
     const auto outside = [](kp::Real x, kp::Real h) { const kp::Real d = (x < 0 ? -x : x) - h; return d > 0 ? d : kp::Real(0); };
     const kp::Vector3 d{outside(local.x, half.x), outside(local.y, half.y), outside(local.z, half.z)};
     return d.lengthSquare() < reach * reach;
 }
 
-// Пары тела i: тела соседних ячеек с номером больше i, чьи мировые бруски (extent) перекрылись, затем неподвижные тела
-// ближе охватывающего радиуса и запаса; visit(j). Бруски вместо охватывающих шаров — как у Box3D: у кубов в куче шары
+// Охватывающий радиус куска p от центра масс его тела: плечо точек куска при вращении тела.
+__device__ kp::Real reachOf(const kp::gpu::RigidArrays& b, int p) {
+    return b.placement[p].length() + b.halfExtent[p].length();
+}
+
+// Пары куска i: куски чужих тел из соседних ячеек с номером больше i, чьи мировые бруски (extent) перекрылись, затем
+// неподвижные куски ближе охвата и запаса; visit(j). Бруски вместо охватывающих шаров — как у Box3D: у кубов в куче шары
 // давали 13 пар на куб при 3–6 касающихся соседях.
 template <class Visit>
 __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const int* order, int i,
                              Visit&& visit) {
-    const kp::Vector3 p = b.position[i], e = b.extent[i];
+    const kp::Vector3 p = b.piecePosition[i], e = b.extent[i];
     const GridCell g = cellAt(p, k.lower, k.cell, k.nx, k.ny, k.nz);
     const auto overlaps = [&](int j) {
-        const kp::Vector3 d = p - b.position[j], f = b.extent[j];
+        const kp::Vector3 d = p - b.piecePosition[j], f = b.extent[j];
         return (d.x < 0 ? -d.x : d.x) < e.x + f.x && (d.y < 0 ? -d.y : d.y) < e.y + f.y && (d.z < 0 ? -d.z : d.z) < e.z + f.z;
     };
     for (int z = g.z - 1; z <= g.z + 1; ++z)
@@ -105,9 +113,9 @@ __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
                 if (x < 0 || y < 0 || z < 0 || x >= k.nx || y >= k.ny || z >= k.nz) continue;
                 const int c = (z * k.ny + y) * k.nx + x;
                 for (int m = start[c]; m < start[c] + count[c]; ++m)
-                    if (const int j = order[m]; j > i && overlaps(j)) visit(j);
+                    if (const int j = order[m]; j > i && b.bodyOf[j] != b.bodyOf[i] && overlaps(j)) visit(j);
             }
-    for (int s = b.dynamic; s < b.count; ++s)
+    for (int s = b.dynamicPieces; s < b.pieces; ++s)
         if (nearBox(b, s, p, b.halfExtent[i].length() + k.maxMargin)) visit(s);
 }
 
@@ -254,20 +262,22 @@ __device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s
     p.centerA = (1 / total) * p.centerA, p.centerB = (1 / total) * p.centerB;
 }
 
-// Пара решателя из площадки c; материал пары — как у Box3D: трение — среднее геометрическое, отскок — наибольший.
+// Пара решателя тел кусков i и j из площадки c; материал пары — как у Box3D: трение — среднее геометрическое, отскок —
+// наибольший.
 __device__ __attribute__((always_inline)) void preparePair(const kp::gpu::RigidArrays& b, int i, int j, const Patch& c, const kp::gpu::CubeConstants& k, SolverPair& p,
                                                             PairExtra& extra, unsigned* deepest) {
-    p.a = i, p.b = j, p.count = c.count > 0 ? c.count : 0;
+    const int bodyA = b.bodyOf[i], bodyB = b.bodyOf[j];
+    p.a = bodyA, p.b = bodyB, p.count = c.count > 0 ? c.count : 0;
     p.friction = kp::sqrt(b.friction[i] * b.friction[j]), p.restitution = b.restitution[i] > b.restitution[j] ? b.restitution[i] : b.restitution[j];
     p.frictionImpulse[0] = p.frictionImpulse[1] = p.twistImpulse = 0;
     if (p.count == 0) return;
     p.normal = c.normal;
-    const PairBodies s{b.state[i], b.state[j]};
-    preparePoints(s, c, b.position[i], b.position[j], k.speculative, p, extra, deepest);
+    const PairBodies s{b.state[bodyA], b.state[bodyB]};
+    preparePoints(s, c, b.position[bodyA], b.position[bodyB], k.speculative, p, extra, deepest);
 }
 
-// Пара (i, j) прошлого кадра: пары тела i в нём — номера first … first + count (пара принадлежит телу с меньшим номером в
-// обоих кадрах). Ответ — её номер, −1 — такой не было. Касалась ли она (была ли среди решённых) — slotOf[номер] ≥ 0.
+// Пара кусков (i, j) прошлого кадра: пары куска i в нём — номера first … first + count (пара принадлежит куску с меньшим
+// номером в обоих кадрах). Ответ — её номер, −1 — такой не было. Касалась ли она (была ли среди решённых) — slotOf[номер] ≥ 0.
 __device__ int previousOf(const LocalPatch* patches, int first, int count, int j) {
     for (int m = first; m < first + count; ++m)
         if (patches[m].b == j) return m;
@@ -564,36 +574,56 @@ struct IslandStep {
 
 } // namespace
 
-// Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях; мировой брусок тела: полуразмер
-// вдоль оси мира — сумма |R_ak| h_k, и половина запаса тела — speculative и путь его точек за кадр dt (не больше
-// maxMargin): у пары запас — сумма половин, как в searchPatch.
-extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, kp::Real dt) {
+// Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях.
+extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b) {
     const int i = threadNumber();
     if (i >= b.count) return;
-    const kp::Quaternion q = b.orientation[i];
     kp::gpu::SolverState& s = b.state[i];
-    s.shift = {}, s.turn = {}, s.inverseMass = b.inverseMass[i], s.inverseInertia = kp::gpu::worldInertiaOf(q, b.inverseInertia[i]);
-    const kp::Vector3 h = b.halfExtent[i], x = q.rotate({h.x, 0, 0}), y = q.rotate({0, h.y, 0}), z = q.rotate({0, 0, h.z});
-    const kp::Real path = k.speculative + dt * (s.velocity.length() + s.spin.length() * h.length());
-    const kp::Real margin = path < k.maxMargin ? path : k.maxMargin;
-    const auto along = [&](kp::Real a, kp::Real c, kp::Real d) { return (a < 0 ? -a : a) + (c < 0 ? -c : c) + (d < 0 ? -d : d) + margin / 2; };
-    b.extent[i] = {along(x.x, y.x, z.x), along(x.y, y.y, z.y), along(x.z, y.z, z.z)};
+    s.shift = {}, s.turn = {}, s.inverseMass = b.inverseMass[i], s.inverseInertia = kp::gpu::worldInertiaOf(b.orientation[i], b.inverseInertia[i]);
 }
 
-// Число пар каждого тела — по слотам порядка по ячейкам: префиксная сумма даёт место его пар.
+// Поза куска в мире (Body::pose у CPU): поза тела, затем placement. Кусок простого тела стоит в осях тела — его поза
+// копируется без арифметики: ответ сцен из одних брусков — бит в бит прежний. Ставится в конце кадра — для рисования и для
+// сетки следующего кадра.
+extern "C" __global__ void cubePlacePieces(kp::gpu::RigidArrays b) {
+    const int p = threadNumber();
+    if (p >= b.pieces) return;
+    const int i = b.bodyOf[p];
+    const kp::Vector3 offset = b.placement[p];
+    const kp::Quaternion turn = b.placementTurn[p];
+    const bool own = offset.x == 0 && offset.y == 0 && offset.z == 0 && turn.w == 1 && turn.x == 0 && turn.y == 0 && turn.z == 0;
+    b.piecePosition[p] = own ? b.position[i] : b.position[i] + b.orientation[i].rotate(offset);
+    b.pieceOrientation[p] = own ? b.orientation[i] : b.orientation[i] * turn;
+}
+
+// Мировой брусок куска: полуразмер вдоль оси мира — сумма |R_ak| h_k, и половина запаса — speculative и путь точек куска
+// за кадр dt (не больше maxMargin): у пары запас — сумма половин, как в searchPatch.
+extern "C" __global__ void cubePieceExtent(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, kp::Real dt) {
+    const int p = threadNumber();
+    if (p >= b.pieces) return;
+    const kp::Quaternion q = b.pieceOrientation[p];
+    const kp::gpu::SolverState& s = b.state[b.bodyOf[p]];
+    const kp::Vector3 h = b.halfExtent[p], x = q.rotate({h.x, 0, 0}), y = q.rotate({0, h.y, 0}), z = q.rotate({0, 0, h.z});
+    const kp::Real path = k.speculative + dt * (s.velocity.length() + s.spin.length() * reachOf(b, p));
+    const kp::Real margin = path < k.maxMargin ? path : k.maxMargin;
+    const auto along = [&](kp::Real a, kp::Real c, kp::Real d) { return (a < 0 ? -a : a) + (c < 0 ? -c : c) + (d < 0 ? -d : d) + margin / 2; };
+    b.extent[p] = {along(x.x, y.x, z.x), along(x.y, y.y, z.y), along(x.z, y.z, z.z)};
+}
+
+// Число пар каждого подвижного куска — по слотам порядка по ячейкам: префиксная сумма даёт место его пар.
 extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, int* pairsOf) {
     const int slot = threadNumber();
-    if (slot >= b.dynamic) return;
+    if (slot >= b.dynamicPieces) return;
     int n = 0;
     neighboursOf(b, k, start, count, order, order[slot], [&](int) { ++n; });
     pairsOf[slot] = n;
 }
 
-// Пары тела i — с firstPair[i], pairCount[i] штук: по ним следующий кадр находит прежние импульсы.
+// Пары куска i — с firstPair[i], pairCount[i] штук: по ним следующий кадр находит прежние импульсы.
 extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, const int* pairStart,
                                          int capacity, int* pairs, int* firstPair, int* pairCount) {
     const int slot = threadNumber();
-    if (slot >= b.dynamic) return;
+    if (slot >= b.dynamicPieces) return;
     const int i = order[slot];
     int at = pairStart[slot];
     firstPair[i] = at;
@@ -639,8 +669,8 @@ __device__ __attribute__((always_inline)) void finishPair(const kp::gpu::RigidAr
 // осях тел и ось этого кадра — в local. Запас поиска — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
 __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullArrays& hulls, const kp::gpu::CubeConstants& k, int i, int j, kp::Real dt,
                              const kp::Transform& A, const kp::Transform& B, AxisCache axis, LocalPatch& local) {
-    const kp::gpu::SolverState &a = b.state[i], &c = b.state[j];
-    const kp::Real closing = (c.velocity - a.velocity).length() + a.spin.length() * b.halfExtent[i].length() + c.spin.length() * b.halfExtent[j].length();
+    const kp::gpu::SolverState &a = b.state[b.bodyOf[i]], &c = b.state[b.bodyOf[j]];
+    const kp::Real closing = (c.velocity - a.velocity).length() + a.spin.length() * reachOf(b, i) + c.spin.length() * reachOf(b, j);
     const kp::Real margin = k.speculative + dt * closing < k.maxMargin ? k.speculative + dt * closing : k.maxMargin;
     kp::gpu::HullContact contact;
     hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, k.recycle, contact, axis);
@@ -657,15 +687,15 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     const int at = threadNumber();
     if (at >= capacity) return;
     if (at == 0) { // переполнение мест под пары: counters[1] — кадров, counters[2] — наибольшее число пар, просивших места
-        const int wanted = pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1];
+        const int wanted = pairStart[b.dynamicPieces - 1] + pairsOf[b.dynamicPieces - 1];
         if (wanted > capacity) __atomic_fetch_add(counters + 1, 1, __ATOMIC_RELAXED);
         __atomic_fetch_max(counters + 2, wanted, __ATOMIC_RELAXED);
     }
     out.active[at] = 0, out.slotOf[at] = -1;
-    if (at >= pairStart[b.dynamic - 1] + pairsOf[b.dynamic - 1]) return;
+    if (at >= pairStart[b.dynamicPieces - 1] + pairsOf[b.dynamicPieces - 1]) return;
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
     const int m = previousOf(previous.patches, previous.first[i], previous.count[i], j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
-    const kp::Transform A{b.position[i], b.orientation[i]}, B{b.position[j], b.orientation[j]};
+    const kp::Transform A{b.piecePosition[i], b.pieceOrientation[i]}, B{b.piecePosition[j], b.pieceOrientation[j]}; // i, j — куски
     LocalPatch& local = out.patches[at];
     if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) { // у каждой ветки своя площадка: перенос — в регистрах
         __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
@@ -710,7 +740,7 @@ extern "C" __global__ void cubeInheritColors(const int* list, int count, const i
                                              unsigned long long* used) {
     const int p = threadNumber();
     if (p >= count) return;
-    const int c = inherited[list[p]];
+    const int c = inherited[list[p]] < kOverflow ? inherited[list[p]] : -1; // переполнение красится заново
     color[p] = c;
     if (c < 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
@@ -748,14 +778,16 @@ extern "C" __global__ void cubeClaim(const int* list, int count, const int* colo
 }
 
 // Ход 2: пара, чей ключ остался у обоих тел, получает выбранный цвет и занимает его у тел; остальные — в uncolored. Два
-// победителя раунда общих тел не имеют, поэтому их цвета не спорят. Шестьдесят четыре занятых цвета — пара не окрашивается.
+// победителя раунда общих тел не имеют, поэтому их цвета не спорят. Шестьдесят четыре занятых цвета — переполнение (kOverflow):
+// маски только растут, так что пара уйдёт туда в любом раунде.
 extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color, const void* solverPairs, int dynamic, int round, const unsigned long long* claim,
                                          unsigned long long* used, const int* chosen, int* uncolored) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
     const unsigned long long key = claimKey(round, pair.a, pair.b, p);
-    if (chosen[p] < 64 && claim[pair.a] == key && (pair.b >= dynamic || claim[pair.b] == key)) {
+    if (chosen[p] == kOverflow) color[p] = kOverflow;
+    else if (claim[pair.a] == key && (pair.b >= dynamic || claim[pair.b] == key)) {
         color[p] = chosen[p];
         __atomic_fetch_or(&used[pair.a], 1ull << chosen[p], __ATOMIC_RELAXED);
         if (pair.b < dynamic) __atomic_fetch_or(&used[pair.b], 1ull << chosen[p], __ATOMIC_RELAXED);
@@ -770,10 +802,19 @@ extern "C" __global__ void cubeColorCount(int count, const int* color, int* colo
 // Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
 // списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
 // не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
-extern "C" __global__ void cubeColorScatter(const int* list, int count, const int* color, const int* colorStart, int* colorFill, int* slotOf, int* pairColor) {
+// Пары переполнения решаются по очереди — их места по порядку номеров: overflowRank — префиксная сумма признаков переполнения.
+extern "C" __global__ void cubeColorScatter(const int* list, int count, const int* color, const int* colorStart, int* colorFill, const int* overflowRank,
+                                            int* slotOf, int* pairColor) {
     const int p = threadNumber();
     if (p >= count) return;
-    slotOf[list[p]] = colorStart[color[p]] + __atomic_fetch_add(&colorFill[color[p]], 1, __ATOMIC_RELAXED), pairColor[list[p]] = color[p];
+    const int c = color[p], rank = c == kOverflow ? overflowRank[p] : __atomic_fetch_add(&colorFill[c], 1, __ATOMIC_RELAXED);
+    slotOf[list[p]] = colorStart[c] + rank, pairColor[list[p]] = c;
+}
+
+// Признак переполнения пары — для мест по порядку (cubeColorScatter).
+extern "C" __global__ void cubeOverflowFlags(int count, const int* color, int* flag) {
+    const int p = threadNumber();
+    if (p < count) flag[p] = color[p] == kOverflow;
 }
 
 // Пары — на свои места, нить на четырёхбайтовое слово: соседние нити пишут соседние слова одной пары. Нить на пару писала
@@ -783,6 +824,13 @@ extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* 
     if (t >= static_cast<long long>(count) * words) return;
     const int p = int(t / words), word = int(t % words), k = list[p];
     colored[static_cast<long long>(slotOf[k]) * words + word] = found[static_cast<long long>(k) * words + word];
+}
+
+// Фаза пар переполнения — одна нить, пары по очереди (Гаусс — Зейдель): у них общие тела.
+extern "C" __global__ void cubeSolveOverflow(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, int first, int count, int phase, SolverStep step) {
+    if (threadNumber() != 0) return;
+    for (int t = 0; t < count; ++t)
+        solvePair(MapBodies{b.state, b.dynamic}, static_cast<SolverPair*>(colored)[first + t], static_cast<PairExtra*>(coloredExtra) + first + t, phase, step);
 }
 
 // Одна фаза (solvePair) для пар одного цвета — с first, count штук: нить на пару; пары малых островов (inIsland) — пропуск.

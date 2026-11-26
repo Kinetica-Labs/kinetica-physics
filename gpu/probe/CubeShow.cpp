@@ -1,14 +1,15 @@
-// Окно массового режима M2: дождь кубов на карте (CubeSystem) и рисование всех кубов одним вызовом OpenGL 3.3 — экземпляры: одна
-// сетка куба, у каждого экземпляра свои полуразмеры, центр и поворот. Позы читаются с карты каждый кадр (28 Б на тело). В
-// заголовке окна — честные числа: физика, чтение поз, рисование, кадров в секунду.
+// Окно массового режима M2: тела на карте (CubeSystem) и рисование OpenGL 3.3 экземплярами — по сетке на форму куска (грани
+// оболочки), у экземпляра свои цвет тела, центр и поворот. Позы кусков читаются с карты каждый кадр (28 Б на кусок). В заголовке
+// окна — честные числа: физика, чтение поз, рисование, кадров в секунду.
 // Кадр выводится через GDI (GdiPresent вьювера): у карты стенда нет монитора, и кадр SwapBuffers до рабочего стола, который
 // смотрят удалённо, не доходит — окно стоит белым при исправном рисовании.
-// Аргументы: число кубов [подшагов [слоёв [подъёма [частоты контакта, Гц]]]] — по умолчанию как в замере gpu-cubes 100000 300 8
+// Аргументы: число тел [подшагов [слоёв [подъёма [частоты контакта, Гц]]]] — по умолчанию как в замере gpu-cubes 100000 300 8
 // 10 60: 100 000 кубов, 8 подшагов, 10 слоёв, подъём 1, 60 Гц — решётка с зазором 3 см оседает колоннами, каждая колонна —
-// малый остров. При 4 подшагах и 30 Гц (Box3D по умолчанию) колонны со сдвигом 5 мм валятся в кучу, и физика втрое дольше. Подъём 3 — слои втрое выше:
-// кубы падают и смешиваются в сплошную кучу (пар на куб втрое больше, острова большие — медленный путь проходами по карте).
+// малый остров. При 4 подшагах и 30 Гц (Box3D по умолчанию) колонны со сдвигом 5 мм валятся в кучу, и физика втрое дольше.
+// Подъём 3 — слои втрое выше: кубы падают и смешиваются в сплошную кучу (острова большие — медленный путь проходами по карте).
+// KP_SCENE=shapes — вместо кубов сложные тела: табуреты, ежи, уголки, торы из выпуклых кусков (CubeScenes.h).
 // Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
-// сдвига) или правой кнопкой — взрыв у куба под курсором (CubeSystem::blast), R — заново.
+// сдвига) или правой кнопкой — взрыв у куска под курсором (CubeSystem::blast), R — заново.
 
 #define GLFW_INCLUDE_GLEXT
 #include <GLFW/glfw3.h>
@@ -20,6 +21,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -52,7 +55,6 @@ struct Gl {
     PFNGLUSEPROGRAMPROC useProgram;
     PFNGLGETUNIFORMLOCATIONPROC getUniformLocation;
     PFNGLUNIFORMMATRIX4FVPROC uniformMatrix4fv;
-    PFNGLUNIFORM3FPROC uniform3f;
     PFNGLDRAWARRAYSINSTANCEDPROC drawArraysInstanced;
 };
 
@@ -70,35 +72,33 @@ Gl loadGl() {
     load(g.compileShader, "glCompileShader"), load(g.getShaderiv, "glGetShaderiv"), load(g.getShaderInfoLog, "glGetShaderInfoLog");
     load(g.createProgram, "glCreateProgram"), load(g.attachShader, "glAttachShader"), load(g.linkProgram, "glLinkProgram");
     load(g.useProgram, "glUseProgram"), load(g.getUniformLocation, "glGetUniformLocation"), load(g.uniformMatrix4fv, "glUniformMatrix4fv");
-    load(g.uniform3f, "glUniform3f"), load(g.drawArraysInstanced, "glDrawArraysInstanced");
+    load(g.drawArraysInstanced, "glDrawArraysInstanced");
     return g;
 }
 
-// Вершина: угол куба (±1) × полуразмеры, повёрнутый кватернионом тела (w, x, y, z), плюс центр; свет — два направления.
+// Вершина оболочки куска в его осях, повёрнутая кватернионом куска (w, x, y, z), плюс центр; свет — два направления.
 const char* const kVertex = R"(#version 330 core
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec3 normal;
-layout(location = 2) in vec3 extent; // не half: в GLSL это зарезервированное слово (Mesa отказывает)
+layout(location = 2) in vec3 color;
 layout(location = 3) in vec3 center;
 layout(location = 4) in vec4 turn;
 uniform mat4 viewProjection;
 out vec3 worldNormal;
-out float tint;
+out vec3 tint;
 vec3 rotate(vec4 q, vec3 v) { vec3 t = 2.0 * cross(q.yzw, v); return v + q.x * t + cross(q.yzw, t); }
 void main() {
-    worldNormal = rotate(turn, normal);
-    tint = 0.82 + 0.18 * fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
-    gl_Position = viewProjection * vec4(center + rotate(turn, corner * extent), 1.0);
+    worldNormal = rotate(turn, normal), tint = color;
+    gl_Position = viewProjection * vec4(center + rotate(turn, corner), 1.0);
 })";
 const char* const kFragment = R"(#version 330 core
 in vec3 worldNormal;
-in float tint;
-uniform vec3 color;
+in vec3 tint;
 out vec4 result;
 void main() {
     vec3 n = normalize(worldNormal);
     float light = 0.35 + 0.55 * max(dot(n, normalize(vec3(0.4, 1.0, 0.3))), 0.0) + 0.15 * max(dot(n, normalize(vec3(-0.6, 0.2, -0.5))), 0.0);
-    result = vec4(color * tint * light, 1.0);
+    result = vec4(tint * light, 1.0);
 })";
 
 unsigned compile(const Gl& gl, unsigned kind, const char* source) {
@@ -120,23 +120,26 @@ unsigned program(const Gl& gl) {
     return p;
 }
 
-// Сетка куба: 36 вершин (6 граней × 2 треугольника), у каждой — угол (±1) и нормаль.
-std::vector<float> cubeMesh() {
-    const float corners[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
+// Сетка выпуклой оболочки: грани веером треугольников (обход граней — против часовой стрелки снаружи), у вершины — нормаль
+// грани.
+std::vector<float> meshOf(const kp::ConvexShape& shape) {
+    const kp::HullView view = viewOf(*shape.hull());
     std::vector<float> mesh;
-    for (int axis = 0; axis < 3; ++axis)
-        for (const float sign : {-1.0f, 1.0f})
-            for (const auto& c : corners) {
-                float p[3], n[3] = {0, 0, 0};
-                p[axis] = sign, p[(axis + 1) % 3] = c[0], p[(axis + 2) % 3] = c[1], n[axis] = sign;
-                mesh.insert(mesh.end(), {p[0], p[1], p[2], n[0], n[1], n[2]});
+    for (int f = 0; f < view.faceCount; ++f) {
+        const kp::HullFace& face = view.faces[f];
+        const kp::Vector3 n = face.normal;
+        for (int k = 1; k + 1 < face.count; ++k)
+            for (const int corner : {0, k, k + 1}) {
+                const kp::Vector3 v = view.vertices[view.loops[face.first + corner]];
+                mesh.insert(mesh.end(), {float(v.x), float(v.y), float(v.z), float(n.x), float(n.y), float(n.z)});
             }
+    }
     return mesh;
 }
 
-// Буферы экземпляров: полуразмеры (раз), центры и повороты (каждый кадр). first — с какого тела рисует этот набор.
+// Буферы экземпляров в порядке рисования: цвет (раз), центр и поворот куска (каждый кадр).
 struct Instances {
-    unsigned array = 0, half = 0, center = 0, turn = 0;
+    unsigned color = 0, center = 0, turn = 0;
 };
 
 void attribute(const Gl& gl, unsigned buffer, unsigned location, int size, int divisor, size_t first) {
@@ -146,10 +149,17 @@ void attribute(const Gl& gl, unsigned buffer, unsigned location, int size, int d
     gl.vertexAttribPointer(location, size, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(offset)), gl.vertexAttribDivisor(location, divisor);
 }
 
-void bindSet(const Gl& gl, unsigned array, unsigned mesh, const Instances& buffers, size_t first) {
-    gl.bindVertexArray(array);
+// Набор экземпляров одной сетки: свой массив вершин смотрит в общие буферы экземпляров с места first.
+struct Batch {
+    unsigned array = 0;
+    int vertices = 0;
+    size_t first = 0, count = 0;
+};
+
+void bindBatch(const Gl& gl, const Batch& batch, unsigned mesh, const Instances& buffers) {
+    gl.bindVertexArray(batch.array);
     attribute(gl, mesh, 0, 3, 0, 0), attribute(gl, mesh, 1, 3, 0, 0);
-    attribute(gl, buffers.half, 2, 3, 1, first), attribute(gl, buffers.center, 3, 3, 1, first), attribute(gl, buffers.turn, 4, 4, 1, first);
+    attribute(gl, buffers.color, 2, 3, 1, batch.first), attribute(gl, buffers.center, 3, 3, 1, batch.first), attribute(gl, buffers.turn, 4, 4, 1, batch.first);
 }
 
 // Камера вокруг кучи: поворот мышью, приближение колесом, медленный облёт сам.
@@ -242,10 +252,11 @@ void onScroll(GLFWwindow* window, double, double dy) {
     c.distance = std::fmax(2.0f, std::fmin(80.0f, c.distance * float(std::pow(0.9, dy))));
 }
 
-// Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере).
-kp::gpu::scenes::Scene showScene(int cubes, int layers, int substeps, float lift, float hertz) {
-    kp::gpu::scenes::Scene scene = kp::gpu::scenes::rain(cubes, layers);
-    for (size_t i = 0; i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
+// Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела.
+kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift, float hertz) {
+    const char* kind = std::getenv("KP_SCENE");
+    kp::gpu::scenes::Scene scene = kind && std::strcmp(kind, "shapes") == 0 ? kp::gpu::scenes::shapes(count, layers) : kp::gpu::scenes::rain(count, layers);
+    for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
     scene.settings.substeps = substeps, scene.settings.contactHertz = hertz;
     return scene;
 }
@@ -260,7 +271,7 @@ void title(GLFWwindow* window, Timing& t, size_t cubes, int substeps) {
     const double seconds = std::chrono::duration<double>(Clock::now() - t.since).count();
     if (seconds < 0.5) return;
     char text[320];
-    std::snprintf(text, sizeof text, "kinetica, карта: %zu кубов, %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
+    std::snprintf(text, sizeof text, "kinetica, карта: %zu тел, %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
                   cubes, substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
     glfwSetWindowTitle(window, text);
     t = Timing{};
@@ -273,44 +284,65 @@ double since(Clock::time_point& mark) {
     return ms;
 }
 
-// Рисующая часть: программа, сетка, буферы экземпляров, два набора — кубы и пол (стенки не рисуются).
+// Рисующая часть: программа, буферы экземпляров, наборы по сеткам. Рисуются куски подвижных тел и пол — первый кусок
+// неподвижных (стенки — нет); order — их номера на карте в порядке рисования, подряд по сеткам.
 struct Renderer {
     Gl gl;
-    unsigned program = 0, mesh = 0, cubeSet = 0, floorSet = 0;
-    int viewProjection = -1, color = -1;
+    unsigned program = 0;
+    int viewProjection = -1;
     Instances buffers;
-    size_t cubes = 0;
+    std::vector<Batch> batches;
+    std::vector<int> order;
+    size_t cubes = 0; // кусков подвижных тел — для прицела
 };
+
+// Цвет куска: пол серый, тела — по номеру тела из тёплого ряда.
+void colorOf(int piece, const CubeSystem& system, std::vector<float>& colors) {
+    static const float palette[6][3] = {{0.92f, 0.52f, 0.22f}, {0.85f, 0.33f, 0.28f}, {0.95f, 0.72f, 0.30f}, {0.55f, 0.62f, 0.85f}, {0.45f, 0.72f, 0.55f}, {0.78f, 0.55f, 0.80f}};
+    const float* c = palette[unsigned(system.pieceBodies()[size_t(piece)]) * 2654435761u % 6];
+    if (piece >= system.dynamicPieces()) colors.insert(colors.end(), {0.62f, 0.64f, 0.68f});
+    else colors.insert(colors.end(), c, c + 3);
+}
 
 Renderer makeRenderer(const CubeSystem& system) {
     Renderer r{loadGl()};
-    r.program = program(r.gl), r.viewProjection = r.gl.getUniformLocation(r.program, "viewProjection"), r.color = r.gl.getUniformLocation(r.program, "color");
-    const std::vector<float> mesh = cubeMesh(), half = system.halfExtents();
-    unsigned ids[4];
-    r.gl.genBuffers(4, ids);
-    r.mesh = ids[0], r.buffers = {0, ids[1], ids[2], ids[3]}, r.cubes = size_t(system.dynamicCount());
-    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.mesh), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(mesh.size() * sizeof(float)), mesh.data(), GL_STATIC_DRAW);
-    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.half), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(half.size() * sizeof(float)), half.data(), GL_STATIC_DRAW);
-    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.center), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(half.size() * sizeof(float)), nullptr, GL_DYNAMIC_DRAW);
-    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.turn), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(half.size() / 3 * 4 * sizeof(float)), nullptr, GL_DYNAMIC_DRAW);
-    unsigned arrays[2];
-    r.gl.genVertexArrays(2, arrays);
-    r.cubeSet = arrays[0], r.floorSet = arrays[1];
-    bindSet(r.gl, r.cubeSet, r.mesh, r.buffers, 0), bindSet(r.gl, r.floorSet, r.mesh, r.buffers, r.cubes); // пол — первое неподвижное тело
+    r.program = program(r.gl), r.viewProjection = r.gl.getUniformLocation(r.program, "viewProjection"), r.cubes = size_t(system.dynamicPieces());
+    std::map<const kp::ConvexShape*, std::vector<int>> groups; // куски по формам
+    for (int p = 0; p <= system.dynamicPieces(); ++p) groups[system.pieceShapes()[size_t(p)].get()].push_back(p);
+    unsigned ids[3];
+    r.gl.genBuffers(3, ids);
+    r.buffers = {ids[0], ids[1], ids[2]};
+    std::vector<float> colors;
+    for (const auto& [shape, pieces] : groups) {
+        const std::vector<float> mesh = meshOf(*shape);
+        Batch batch{0, int(mesh.size() / 6), r.order.size(), pieces.size()};
+        unsigned vertices;
+        r.gl.genBuffers(1, &vertices), r.gl.genVertexArrays(1, &batch.array);
+        r.gl.bindBuffer(GL_ARRAY_BUFFER, vertices), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(mesh.size() * sizeof(float)), mesh.data(), GL_STATIC_DRAW);
+        bindBatch(r.gl, batch, vertices, r.buffers), r.batches.push_back(batch);
+        for (const int p : pieces) r.order.push_back(p), colorOf(p, system, colors);
+    }
+    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.color), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(colors.size() * sizeof(float)), colors.data(), GL_STATIC_DRAW);
+    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.center), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(r.order.size() * 3 * sizeof(float)), nullptr, GL_DYNAMIC_DRAW);
+    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.turn), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(r.order.size() * 4 * sizeof(float)), nullptr, GL_DYNAMIC_DRAW);
     return r;
 }
 
+// Позы кусков — в порядке рисования, в буферы экземпляров; затем набор за набором.
 void draw(const Renderer& r, GLFWwindow* window, const Camera& camera, const std::vector<float>& position, const std::vector<float>& orientation) {
     int width, height;
     glfwGetFramebufferSize(window, &width, &height);
     glViewport(0, 0, width, height), glClearColor(0.93f, 0.94f, 0.96f, 1), glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.center), r.gl.bufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(position.size() * sizeof(float)), position.data());
-    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.turn), r.gl.bufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(orientation.size() * sizeof(float)), orientation.data());
+    static std::vector<float> centers, turns; // кадр за кадром одного размера: память не освобождается
+    centers.resize(3 * r.order.size()), turns.resize(4 * r.order.size());
+    for (size_t k = 0; k < r.order.size(); ++k)
+        std::memcpy(&centers[3 * k], &position[3 * size_t(r.order[k])], 3 * sizeof(float)), std::memcpy(&turns[4 * k], &orientation[4 * size_t(r.order[k])], 4 * sizeof(float));
+    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.center), r.gl.bufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(centers.size() * sizeof(float)), centers.data());
+    r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.turn), r.gl.bufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(turns.size() * sizeof(float)), turns.data());
     float matrix[16];
     viewProjection(camera, float(width) / float(height > 0 ? height : 1), matrix);
     r.gl.useProgram(r.program), r.gl.uniformMatrix4fv(r.viewProjection, 1, GL_FALSE, matrix);
-    r.gl.uniform3f(r.color, 0.92f, 0.52f, 0.22f), r.gl.bindVertexArray(r.cubeSet), r.gl.drawArraysInstanced(GL_TRIANGLES, 0, 36, GLsizei(r.cubes));
-    r.gl.uniform3f(r.color, 0.62f, 0.64f, 0.68f), r.gl.bindVertexArray(r.floorSet), r.gl.drawArraysInstanced(GL_TRIANGLES, 0, 36, 1);
+    for (const Batch& batch : r.batches) r.gl.bindVertexArray(batch.array), r.gl.drawArraysInstanced(GL_TRIANGLES, 0, batch.vertices, GLsizei(batch.count));
 }
 
 GLFWwindow* openWindow() {
@@ -324,22 +356,22 @@ GLFWwindow* openWindow() {
     return window;
 }
 
-void run(int cubes, int substeps, int layers, float lift, float hertz) {
+void run(int count, int substeps, int layers, float lift, float hertz) {
     GLFWwindow* window = openWindow();
-    const kp::gpu::scenes::Scene scene = showScene(cubes, layers, substeps, lift, hertz);
-    auto system = std::make_unique<CubeSystem>(scene.boxes, scene.settings);
+    const kp::gpu::scenes::Scene scene = showScene(count, layers, substeps, lift, hertz);
+    auto system = kp::gpu::scenes::systemOf(scene);
     const Renderer renderer = makeRenderer(*system);
     Camera camera;
     glfwSetWindowUserPointer(window, &camera), glfwSetScrollCallback(window, onScroll);
     std::vector<float> position, orientation;
     Timing timing;
     for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window);) {
-        if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = std::make_unique<CubeSystem>(scene.boxes, scene.settings);
+        if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = kp::gpu::scenes::systemOf(scene);
         system->step(1.0f / 60), system->finish(), timing.physics += since(mark);
         system->poses(position, orientation), timing.poses += since(mark);
         double cursor[2];
         float point[3];
-        if (steer(window, camera, float(since(frame) / 1000), cursor) && aim(window, camera, cursor, position, scene.cubes, point))
+        if (steer(window, camera, float(since(frame) / 1000), cursor) && aim(window, camera, cursor, position, renderer.cubes, point))
             system->blast(point, 1.5f, 8.0f);
         draw(renderer, window, camera, position, orientation);
         int width, height;
