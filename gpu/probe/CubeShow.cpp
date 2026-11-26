@@ -8,7 +8,7 @@
 // малый остров. При 4 подшагах и 30 Гц (Box3D по умолчанию) колонны со сдвигом 5 мм валятся в кучу, и физика втрое дольше. Подъём 3 — слои втрое выше:
 // кубы падают и смешиваются в сплошную кучу (пар на куб втрое больше, острова большие — медленный путь проходами по карте).
 // Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
-// сдвига) или правой кнопкой — взрыв там, где луч из камеры через курсор встречает верх кучи (CubeSystem::blast), R — заново.
+// сдвига) или правой кнопкой — взрыв у куба под курсором (CubeSystem::blast), R — заново.
 
 #define GLFW_INCLUDE_GLEXT
 #include <GLFW/glfw3.h>
@@ -215,8 +215,9 @@ bool steer(GLFWwindow* window, Camera& c, float seconds, double click[2]) {
     return clicked;
 }
 
-// Луч из камеры через курсор (пиксели окна) до плоскости верха кучи y = top; false — луч уходит вверх.
-bool aim(GLFWwindow* window, const Camera& c, const double cursor[2], float top, float point[3]) {
+// Куда смотрит курсор (пиксели окна): ближайший к камере куб, центр которого ближе 7 см к лучу (куб дождя с ребром 10 см);
+// мимо всех кубов — пол y = 0. false — луч не встречает ни куба, ни пола перед камерой.
+bool aim(GLFWwindow* window, const Camera& c, const double cursor[2], const std::vector<float>& position, size_t cubes, float point[3]) {
     int width, height;
     glfwGetWindowSize(window, &width, &height);
     const Basis b = basisOf(c);
@@ -224,17 +225,16 @@ bool aim(GLFWwindow* window, const Camera& c, const double cursor[2], float top,
     const float x = float(2 * cursor[0] / width - 1) * t * aspect, y = float(1 - 2 * cursor[1] / height) * t;
     float d[3];
     for (int k = 0; k < 3; ++k) d[k] = b.f[k] + x * b.s[k] + y * b.u[k];
-    if (d[1] >= 0) return false;
-    const float along = (top - b.eye[1]) / d[1];
+    const float dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    for (float& v : d) v /= dl;
+    float along = d[1] < 0 ? -b.eye[1] / d[1] : -1; // до пола
+    for (size_t i = 0; i < cubes; ++i) {
+        const float e[3] = {position[3 * i] - b.eye[0], position[3 * i + 1] - b.eye[1], position[3 * i + 2] - b.eye[2]};
+        const float s = e[0] * d[0] + e[1] * d[1] + e[2] * d[2];
+        if (s > 0 && (along < 0 || s < along) && e[0] * e[0] + e[1] * e[1] + e[2] * e[2] - s * s < 0.07f * 0.07f) along = s;
+    }
     for (int k = 0; k < 3; ++k) point[k] = b.eye[k] + along * d[k];
-    return true;
-}
-
-// Верх кучи — наибольшая высота центра подвижного куба.
-float topOf(const std::vector<float>& position, size_t cubes) {
-    float top = 0;
-    for (size_t i = 0; i < cubes; ++i) top = std::fmax(top, position[3 * i + 1]);
-    return top;
+    return along > 0;
 }
 
 void onScroll(GLFWwindow* window, double, double dy) {
@@ -339,7 +339,7 @@ void run(int cubes, int substeps, int layers, float lift, float hertz) {
         system->poses(position, orientation), timing.poses += since(mark);
         double cursor[2];
         float point[3];
-        if (steer(window, camera, float(since(frame) / 1000), cursor) && aim(window, camera, cursor, topOf(position, scene.cubes), point))
+        if (steer(window, camera, float(since(frame) / 1000), cursor) && aim(window, camera, cursor, position, scene.cubes, point))
             system->blast(point, 1.5f, 8.0f);
         draw(renderer, window, camera, position, orientation);
         int width, height;

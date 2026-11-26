@@ -314,7 +314,7 @@ inline SceneSpec rain(int count) {
             scene.boxes.push_back({{reach, height / 2, wall}, {0, height / 2, sign * (reach + wall)}, 0});
     for (int i = 0; i < count; ++i) {
         const int x = i % side, z = i / side % side, y = i / (side * side);
-        const double jitter = 0.001 * ((i * 7919) % 11 - 5);
+        const double jitter = 0.001 * (i % 11 * 7919 % 11 - 5); // = i · 7919 mod 11 без переполнения int
         scene.boxes.push_back({{0.05, 0.05, 0.05}, {pitch * (x - side / 2) + jitter, 0.06 + pitch * y, pitch * (z - side / 2) - jitter}});
     }
     return scene;

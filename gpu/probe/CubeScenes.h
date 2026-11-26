@@ -26,7 +26,7 @@ inline CubeSystem::Box boxOf(float hx, float hy, float hz, float x, float y, flo
 // Сдвиг куба i вбок, м: от −jitter до jitter, повторяемо.
 inline float jitterOf(int i) {
     const char* mm = std::getenv("KP_JITTER_MM");
-    return (mm ? float(std::atof(mm)) : 5.0f) / 5000 * float((i * 7919) % 11 - 5);
+    return (mm ? float(std::atof(mm)) : 5.0f) / 5000 * float(i % 11 * 7919 % 11 - 5); // = i · 7919 mod 11 без переполнения int
 }
 
 // Дождь: кубы с ребром 10 см решёткой падают в ящик — пол и четыре стенки толщиной 0,5 м.
