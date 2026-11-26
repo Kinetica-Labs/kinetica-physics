@@ -5,6 +5,8 @@
 // площадки (clipFaces), без сокращения до четырёх.
 // Ключи: KP_ITERATIONS (4, и ещё проход послестабилизации), KP_BETA (1/м), KP_STIFFNESS_START (доля m/Δt²);
 // KP_GLOBAL (1), KP_CG_ITERATIONS (30) — предел итераций сопряжённых градиентов на шаг, KP_LOAD_SLACK (м).
+// Сырые строки для рисунков (validation/studies/gpu_avbd.ps1): KP_JSON=1 — проверки строками JSON, KP_SERIES=heavy|column100 —
+// ряд по кадрам этой сцены (перекрытие кадра и высота верхнего тела); KP_LABEL — подпись варианта в строках.
 
 #include "kernels/BlockDescent.h"
 
@@ -16,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace kp::gpu {
@@ -306,11 +309,17 @@ World world() {
 }
 
 int failures = 0;
+const char* const kLabel = std::getenv("KP_LABEL") ? std::getenv("KP_LABEL") : "";
+const char* const kSeries = std::getenv("KP_SERIES");
+const bool kJson = std::getenv("KP_JSON") != nullptr;
 
-void check(const char* what, Real value, Real low, Real high, const char* unit) {
+void check(const char* key, const char* what, Real value, Real low, Real high, const char* unit) {
     const bool ok = value >= low && value <= high;
     failures += !ok;
-    std::printf("  %-58s %10.4f %s  [%g … %g]  %s\n", what, value, unit, low, high, ok ? "да" : "НЕТ");
+    if (kJson)
+        std::printf("{\"label\":\"%s\",\"check\":\"%s\",\"value\":%.6g,\"low\":%g,\"high\":%g,\"ok\":%s}\n", kLabel, key, double(value), double(low),
+                    double(high), ok ? "true" : "false");
+    else std::printf("  %-58s %10.4f %s  [%g … %g]  %s\n", what, value, unit, low, high, ok ? "да" : "НЕТ");
 }
 
 // Наибольший уход вбок и наибольшее перекрытие тел от кадра from до кадра to (перекрытие — только с кадра from).
@@ -318,16 +327,22 @@ struct Outcome {
     Real deepest, drift;
 };
 
-Outcome run(World& w, int from, int to) {
+// scene — ключ сцены для KP_SERIES: ряд пишется, если ключи совпали.
+Outcome run(World& w, int from, int to, const char* scene) {
     std::vector<Vector3> start;
     for (const Solid& s : w.solids) start.push_back(s.position);
+    const bool series = kSeries && std::strcmp(kSeries, scene) == 0;
+    Real worst = 0;
     for (int frame = 1; frame <= to; ++frame) {
-        if (frame == from) w.deepest = 0;
-        step(w);
+        w.deepest = 0, step(w);
+        if (frame >= from) worst = std::max(worst, w.deepest);
+        if (series)
+            std::printf("{\"label\":\"%s\",\"scene\":\"%s\",\"frame\":%d,\"overlap_mm\":%.6g,\"top_m\":%.9g}\n", kLabel, scene, frame,
+                        1000 * double(w.deepest), double(w.solids.back().position.y));
     }
     Real drift = 0;
     for (size_t i = 0; i < w.solids.size(); ++i) drift = std::max(drift, std::hypot(w.solids[i].position.x - start[i].x, w.solids[i].position.z - start[i].z));
-    return {w.deepest, drift};
+    return {worst, drift};
 }
 
 void floorOf(World& w) { add(w, {5, Real(0.5), 5}, 0, {0, Real(-0.5), 0}); }
@@ -336,10 +351,14 @@ void column(int count, Real seconds, bool strict) {
     World w = world();
     floorOf(w);
     for (int k = 0; k < count; ++k) add(w, {Real(0.05), Real(0.05), Real(0.05)}, 1000, {0, Real(0.05) + Real(0.1) * k, 0});
-    const Outcome o = run(w, int(seconds * 30), int(seconds * 60));
-    std::printf("колонна из %d кубов по 1 кг, %.0f с (сопряжённых градиентов на шаг — %.1f):\n", count, double(seconds), double(w.cgUsed) / double(std::max(w.steps, 1L)));
-    check("перекрытие во второй половине, мм", 1000 * o.deepest, 0, strict ? Real(0.5) : Real(1e9), "мм");
-    check("уход вбок, мм", 1000 * o.drift, 0, strict ? Real(0.01) : Real(1e9), "мм");
+    char scene[32], overlap[48], drift[48], cg[48];
+    std::snprintf(scene, sizeof scene, "column%d", count), std::snprintf(overlap, sizeof overlap, "%s_overlap_mm", scene);
+    std::snprintf(drift, sizeof drift, "%s_drift_mm", scene), std::snprintf(cg, sizeof cg, "%s_cg_per_step", scene);
+    const Outcome o = run(w, int(seconds * 30), int(seconds * 60), scene);
+    std::printf("колонна из %d кубов по 1 кг, %.0f с:\n", count, double(seconds));
+    check(overlap, "перекрытие во второй половине, мм", 1000 * o.deepest, 0, strict ? Real(0.5) : Real(1e9), "мм");
+    check(drift, "уход вбок, мм", 1000 * o.drift, 0, strict ? Real(0.01) : Real(1e9), "мм");
+    check(cg, "итераций сопряжённых градиентов на шаг Ньютона", Real(w.cgUsed) / Real(std::max(w.steps, 1L)), 0, Real(1e9), "");
 }
 
 void heavy() {
@@ -347,10 +366,11 @@ void heavy() {
     floorOf(w);
     for (int k = 0; k < 5; ++k) add(w, {Real(0.05), Real(0.05), Real(0.05)}, 1000, {0, Real(0.05) + Real(0.1) * k, 0});
     add(w, {Real(0.05), Real(0.05), Real(0.05)}, Real(1e6), {0, Real(0.55), 0});
-    const Outcome o = run(w, 1, 120);
-    std::printf("куб в 1000 кг на пяти кубах по 1 кг, 2 с (сопряжённых градиентов на шаг — %.1f):\n", double(w.cgUsed) / double(std::max(w.steps, 1L)));
-    check("перекрытие за всё время, мм", 1000 * o.deepest, 0, 1, "мм");
-    check("высота центра тяжёлого куба, м", w.solids.back().position.y, Real(0.54), Real(0.56), "м");
+    const Outcome o = run(w, 1, 120, "heavy");
+    std::printf("куб в 1000 кг на пяти кубах по 1 кг, 2 с:\n");
+    check("heavy_overlap_mm", "перекрытие за всё время, мм", 1000 * o.deepest, 0, 1, "мм");
+    check("heavy_center_m", "высота центра тяжёлого куба, м", w.solids.back().position.y, Real(0.54), Real(0.56), "м");
+    check("heavy_cg_per_step", "итераций сопряжённых градиентов на шаг Ньютона", Real(w.cgUsed) / Real(std::max(w.steps, 1L)), 0, Real(1e9), "");
 }
 
 // Брусок на наклоне angle (рад) с трением μ у обоих тел: скорость вдоль склона на 0,5 и 1,5 с.
@@ -376,18 +396,18 @@ void incline() {
     const Real expected = g * (std::sin(angle) - Real(0.5) * std::cos(angle));
     const Real a = slide(angle, Real(0.5), moved);
     std::printf("брусок на наклоне 30°:\n");
-    check("μ 0,5: ускорение вдоль склона, м/с²", a, expected * Real(0.97), expected * Real(1.03), "м/с²");
+    check("incline_slide_acceleration", "μ 0,5: ускорение вдоль склона, м/с²", a, expected * Real(0.97), expected * Real(1.03), "м/с²");
     slide(angle, Real(0.7), moved);
-    check("μ 0,7: путь вниз за 2 с, мм", 1000 * moved, -1, 1, "мм");
+    check("incline_hold_mm", "μ 0,7: путь вниз за 2 с, мм", 1000 * moved, -1, 1, "мм");
 }
 
 void rest() {
     World w = world();
     floorOf(w);
     add(w, {Real(0.05), Real(0.05), Real(0.05)}, 1000, {0, Real(0.05), 0});
-    const Outcome o = run(w, 60, 120);
+    const Outcome o = run(w, 60, 120, "rest");
     std::printf("куб 1 кг на полу, 2 с:\n");
-    check("перекрытие на второй секунде, мм", 1000 * o.deepest, 0, Real(0.5), "мм");
+    check("rest_overlap_mm", "перекрытие на второй секунде, мм", 1000 * o.deepest, 0, Real(0.5), "мм");
 }
 
 } // namespace

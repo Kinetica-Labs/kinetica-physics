@@ -1,0 +1,108 @@
+{"label":"по телам (A1)","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по телам (A1)","check":"incline_slide_acceleration","value":0.657151,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по телам (A1)","check":"incline_hold_mm","value":0.00648011,"low":-1,"high":1,"ok":true}
+{"label":"по телам (A1)","check":"heavy_overlap_mm","value":52.4686,"low":0,"high":1,"ok":false}
+{"label":"по телам (A1)","check":"heavy_center_m","value":0.489595,"low":0.54,"high":0.56,"ok":false}
+{"label":"по телам (A1)","check":"heavy_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам (A1)","check":"column10_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по телам (A1)","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по телам (A1)","check":"column10_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам (A1)","check":"column100_overlap_mm","value":99.8796,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам (A1)","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам (A1)","check":"column100_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 8 итераций","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по телам, 8 итераций","check":"incline_slide_acceleration","value":0.657145,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по телам, 8 итераций","check":"incline_hold_mm","value":0.000300967,"low":-1,"high":1,"ok":true}
+{"label":"по телам, 8 итераций","check":"heavy_overlap_mm","value":22.4588,"low":0,"high":1,"ok":false}
+{"label":"по телам, 8 итераций","check":"heavy_center_m","value":0.524356,"low":0.54,"high":0.56,"ok":false}
+{"label":"по телам, 8 итераций","check":"heavy_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 8 итераций","check":"column10_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по телам, 8 итераций","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по телам, 8 итераций","check":"column10_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 8 итераций","check":"column100_overlap_mm","value":338.397,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 8 итераций","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 8 итераций","check":"column100_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 16 итераций","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по телам, 16 итераций","check":"incline_slide_acceleration","value":0.657145,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по телам, 16 итераций","check":"incline_hold_mm","value":3.56319e-08,"low":-1,"high":1,"ok":true}
+{"label":"по телам, 16 итераций","check":"heavy_overlap_mm","value":9.78582,"low":0,"high":1,"ok":false}
+{"label":"по телам, 16 итераций","check":"heavy_center_m","value":0.529594,"low":0.54,"high":0.56,"ok":false}
+{"label":"по телам, 16 итераций","check":"heavy_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 16 итераций","check":"column10_overlap_mm","value":4.60187e-05,"low":0,"high":0.5,"ok":true}
+{"label":"по телам, 16 итераций","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по телам, 16 итераций","check":"column10_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 16 итераций","check":"column100_overlap_mm","value":469.446,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 16 итераций","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, 16 итераций","check":"column100_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"incline_slide_acceleration","value":0.657151,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"incline_hold_mm","value":0.00648011,"low":-1,"high":1,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"heavy_overlap_mm","value":3.43778,"low":0,"high":1,"ok":false}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"heavy_center_m","value":0.586394,"low":0.54,"high":0.56,"ok":false}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"heavy_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"column10_overlap_mm","value":17.008,"low":0,"high":0.5,"ok":false}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"column10_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"column100_overlap_mm","value":100,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по телам, ℓ = 1 мм (H124)","check":"column100_cg_per_step","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам","check":"incline_slide_acceleration","value":0.657151,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по всем телам","check":"incline_hold_mm","value":0.00648011,"low":-1,"high":1,"ok":true}
+{"label":"по всем телам","check":"heavy_overlap_mm","value":85.7027,"low":0,"high":1,"ok":false}
+{"label":"по всем телам","check":"heavy_center_m","value":0.448389,"low":0.54,"high":0.56,"ok":false}
+{"label":"по всем телам","check":"heavy_cg_per_step","value":5.73167,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам","check":"column10_overlap_mm","value":1.60982e-12,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по всем телам","check":"column10_cg_per_step","value":10,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам","check":"column100_overlap_mm","value":2.28105,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам","check":"column100_cg_per_step","value":29.731,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"incline_slide_acceleration","value":0.657151,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"incline_hold_mm","value":0.00648011,"low":-1,"high":1,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"heavy_overlap_mm","value":1.53569,"low":0,"high":1,"ok":false}
+{"label":"по всем телам, ℓ = 1 мм","check":"heavy_center_m","value":0.55,"low":0.54,"high":0.56,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"heavy_cg_per_step","value":6,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"column10_overlap_mm","value":2.77556e-14,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"column10_cg_per_step","value":10,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"column100_overlap_mm","value":7.86154e-07,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 1 мм","check":"column100_cg_per_step","value":29.9967,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"incline_slide_acceleration","value":0.655518,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"incline_hold_mm","value":0.00562729,"low":-1,"high":1,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"heavy_overlap_mm","value":0.794071,"low":0,"high":1,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"heavy_center_m","value":0.55,"low":0.54,"high":0.56,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"heavy_cg_per_step","value":6,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"column10_overlap_mm","value":8.32667e-14,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"column10_cg_per_step","value":10,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"column100_overlap_mm","value":2.13718e-12,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,5 мм","check":"column100_cg_per_step","value":29.996,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"incline_slide_acceleration","value":0.647378,"low":0.637431,"high":0.67686,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"incline_hold_mm","value":0.0019601,"low":-1,"high":1,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"heavy_overlap_mm","value":0.488523,"low":0,"high":1,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"heavy_center_m","value":0.55,"low":0.54,"high":0.56,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"heavy_cg_per_step","value":6,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"column10_overlap_mm","value":8.32667e-14,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"column10_cg_per_step","value":10,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"column100_overlap_mm","value":1.249e-12,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,2 мм","check":"column100_cg_per_step","value":29.998,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"rest_overlap_mm","value":0,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"incline_slide_acceleration","value":3.83658,"low":0.637431,"high":0.67686,"ok":false}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"incline_hold_mm","value":0.000408699,"low":-1,"high":1,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"heavy_overlap_mm","value":0.239288,"low":0,"high":1,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"heavy_center_m","value":0.55,"low":0.54,"high":0.56,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"heavy_cg_per_step","value":6,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"column10_overlap_mm","value":5.55112e-14,"low":0,"high":0.5,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"column10_drift_mm","value":0,"low":0,"high":0.01,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"column10_cg_per_step","value":10,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"column100_overlap_mm","value":440.932,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"column100_drift_mm","value":0,"low":0,"high":1e+09,"ok":true}
+{"label":"по всем телам, ℓ = 0,1 мм","check":"column100_cg_per_step","value":27.3143,"low":0,"high":1e+09,"ok":true}
