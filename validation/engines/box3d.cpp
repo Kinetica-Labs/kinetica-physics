@@ -11,6 +11,8 @@
 #include <box3d/box3d.h>
 
 #include <cstdlib>
+#include <map>
+#include <stdexcept>
 
 static b3Vec3 toBox3d(V3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 
@@ -30,6 +32,20 @@ static void addJoint(b3WorldId world, const std::vector<b3BodyId>& ids, const Sc
     }
 }
 
+// Оболочка сложного тела (BoxSpec::hulls) — одна на набор точек; живёт до конца сцены (уничтожает её вызывающий).
+static const b3HullData* hullOf(const std::vector<V3>& points, std::map<std::vector<double>, b3HullData*>& hulls) {
+    std::vector<double> key;
+    for (const V3& p : points) key.insert(key.end(), {p.x, p.y, p.z});
+    b3HullData*& hull = hulls[key];
+    if (!hull) {
+        std::vector<b3Vec3> vertices;
+        for (const V3& p : points) vertices.push_back(toBox3d(p));
+        hull = b3CreateHull(vertices.data(), int(vertices.size()), int(vertices.size()));
+        if (!hull) throw std::runtime_error("b3CreateHull: оболочка больше пределов Box3D");
+    }
+    return hull;
+}
+
 int main(int argc, char** argv) {
     const int substeps = argc > 1 ? std::atoi(argv[1]) : 4;
     const float contactHertz = argc > 3 ? float(std::atof(argv[2])) : b3DefaultWorldDef().contactHertz;
@@ -46,6 +62,7 @@ int main(int argc, char** argv) {
         const b3WorldId world = b3CreateWorld(&wd);
         if (stressRun) b3World_EnableWarmStarting(world, true);
         std::vector<b3BodyId> ids;
+        std::map<std::vector<double>, b3HullData*> hulls;
         for (const BoxSpec& b : s.boxes) {
             b3BodyDef bd = b3DefaultBodyDef();
             bd.type = b.density == 0 ? b3_staticBody : b3_dynamicBody;
@@ -57,7 +74,8 @@ int main(int argc, char** argv) {
             sd.baseMaterial.friction = 0.5f;
             if (stressRun) sd.baseMaterial.restitution = 0;
             b3BoxHull box = b3MakeBoxHull(float(b.half.x), float(b.half.y), float(b.half.z));
-            b3CreateHullShape(id, &sd, &box.base);
+            if (b.hulls.empty()) b3CreateHullShape(id, &sd, &box.base);
+            for (const std::vector<V3>& hull : b.hulls) b3CreateHullShape(id, &sd, hullOf(hull, hulls)); // сложное тело — оболочки в осях тела
             ids.push_back(id);
         }
         for (const JointSpec& j : s.joints) addJoint(world, ids, s, j, jointHertz);
@@ -71,5 +89,6 @@ int main(int argc, char** argv) {
             }
             return st; });
         b3DestroyWorld(world);
+        for (auto& [points, hull] : hulls) b3DestroyHull(hull);
     });
 }

@@ -467,6 +467,7 @@ __device__ void unite(int* parent, int a, int b) {
 // одного цвета из разных островов независимы); начала и числа — по номерам пачек; цвет каждого места.
 struct IslandLists {
     const int *bodies, *bodyStart, *bodyCount, *pairs, *pairStart, *pairCount, *slotColor;
+    const int* pairOfSlot; // номер пары на месте: порядок пар острова — по нему, места внутри цвета раздаются наперегонки
 };
 
 // Записи в общей памяти с нечётным числом четырёхбайтовых слов (тело — 21, пара — 81 во float): нити варпа, читающие одно поле
@@ -528,11 +529,11 @@ __device__ void loadIsland(const kp::gpu::RigidArrays& b, const SolverPair* colo
     if (lane == 0) isle.bodies = lists.bodyCount[island], isle.pairs = lists.pairCount[island];
     __nvvm_bar_sync(0);
     for (int i = lane; i < isle.bodies; i += 32) isle.global[i] = lists.bodies[lists.bodyStart[island] + i], isle.body[i].state = b.state[isle.global[i]];
-    const int mine = lane < isle.pairs ? lists.pairs[lists.pairStart[island] + lane] : 0;
-    if (lane < isle.pairs) isle.slot[lane] = mine;
+    const int mine = lane < isle.pairs ? lists.pairs[lists.pairStart[island] + lane] : 0, key = lane < isle.pairs ? lists.pairOfSlot[mine] : 0;
+    if (lane < isle.pairs) isle.slot[lane] = key;
     __nvvm_bar_sync(0);
-    int rank = 0; // место пары среди пар острова по возрастанию места в colored
-    for (int m = 0; m < isle.pairs; ++m) rank += isle.slot[m] < mine;
+    int rank = 0; // место пары среди пар острова по возрастанию номера пары: не зависит от того, кто первым взял место в цвете
+    for (int m = 0; m < isle.pairs; ++m) rank += isle.slot[m] < key;
     __nvvm_bar_sync(0);
     if (lane < isle.pairs) isle.slot[rank] = mine, isle.pair[rank] = colored[mine], isle.color[rank] = lists.slotColor[mine], isle.order[rank] = rank;
     __nvvm_bar_sync(0);
@@ -679,7 +680,7 @@ struct PreviousFrame {
     const SolverPair* solved;
     const PairExtra* solvedExtra;
     const int *slotOf, *first, *count;
-    const int* color; // цвет пары по номеру — постоянная раскраска
+    const int* color; // цвет пары по номеру, только у головы группы (у остальных −1) — постоянная раскраска
 };
 
 // Пара этого кадра: где лежит она сама, её площадка в осях тел и признаки (found, patches, active, slotOf, inherited — по
@@ -863,11 +864,13 @@ extern "C" __global__ void cubeColorCount(int groups, int active, const int* hea
 // Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
 // списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
 // не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
+// Прошлый цвет наследует только группа, чья первая пара была головой группы и в прошлом кадре (headColor): пары одной пары тел,
+// легшие двумя группами (у тела больше kGroupedPairs пар), иначе обе взяли бы один цвет и решались бы разом.
 // Группа — кусок мест подряд длиной в её пары; groupSlots — начало и число пар групп, по цветам (colorStart[kColorSlots + c] —
 // первая группа цвета c), — по ним нить решателя берёт группу. Группы переполнения решаются по очереди — их места по порядку
 // номеров: overflowRank — префиксная сумма их пар.
 extern "C" __global__ void cubeColorScatter(const int* list, int groups, int active, const int* head, const int* color, const int* colorStart, int* colorFill,
-                                            const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots) {
+                                            const int* overflowRank, int* slotOf, int* pairColor, int* headColor, int* groupSlots, int* pairOfSlot) {
     const int g = threadNumber();
     if (g >= groups) return;
     const int c = color[g], size = groupSize(head, g, groups, active);
@@ -876,7 +879,10 @@ extern "C" __global__ void cubeColorScatter(const int* list, int groups, int act
         const int at = colorStart[kColorSlots + c] + __atomic_fetch_add(&colorFill[kColorSlots + c], 1, __ATOMIC_RELAXED);
         groupSlots[2 * at] = first, groupSlots[2 * at + 1] = size;
     }
-    for (int k = 0; k < size; ++k) slotOf[list[head[g] + k]] = first + k, pairColor[list[head[g] + k]] = c;
+    for (int k = 0; k < size; ++k) {
+        const int pair = list[head[g] + k];
+        slotOf[pair] = first + k, pairColor[pair] = c, headColor[pair] = k == 0 ? c : -1, pairOfSlot[first + k] = pair;
+    }
 }
 
 // Пар группы в переполнении (иначе 0) — для мест по порядку (cubeColorScatter).

@@ -2,6 +2,7 @@
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off]
 //   KP_THREADS=1 — число потоков пула: Box3D в сравнении считает одним потоком
+#include "bodies.h"
 #include "stress/Stress1000.h"
 #include <physics.h>
 #include <math/WorkerPool.h>
@@ -36,9 +37,9 @@ int main(int argc, char** argv) {
         }
         world.maxSegments = 64;
         world.sleeping = sleep, world.sleepSpeed = Real(0.05); // порог окна, как у Box3D
+        BodyMaker make;
         for (const BoxSpec& b : s.boxes) {
-            Body body = Body::box({b.half.x, b.half.y, b.half.z}, b.density, {b.at.x, b.at.y, b.at.z});
-            body.orientation = {b.turn.w, b.turn.x, b.turn.y, b.turn.z};
+            Body body = make(b);
             if (b.density != 0) body.linearMomentum = (1 / body.mass.inverseMass) * Vector3{b.velocity.x, b.velocity.y, b.velocity.z};
             world.addBody(body);
         }

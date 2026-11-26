@@ -33,7 +33,9 @@ inline V3 unrotate(Q q, V3 v) { return rotate({q.w, -q.x, -q.y, -q.z}, v); }
 inline Q aboutZ(double a) { return {std::cos(a / 2), 0, 0, std::sin(a / 2)}; }
 inline Q aboutY(double a) { return {std::cos(a / 2), 0, std::sin(a / 2), 0}; }
 
-struct BoxSpec { V3 half, at; double density = 1000; Q turn; V3 velocity; }; // density 0 — неподвижное
+// density 0 — неподвижное. hulls не пусто — тело составное: выпуклые оболочки по точкам в осях тела (начало — at, поворот —
+// turn), half тогда не берётся.
+struct BoxSpec { V3 half, at; double density = 1000; Q turn; V3 velocity; std::vector<std::vector<V3>> hulls; };
 struct JointSpec { int a, b; V3 anchor; bool weld; };             // шарнир — вокруг оси z мира
 // settle — с какой секунды сцена обязана стоять: с неё меряется дрожь.
 struct SceneSpec { const char* key; const char* name; std::vector<BoxSpec> boxes; std::vector<JointSpec> joints; double seconds; bool pendulum = false; double settle = 1; };
@@ -320,6 +322,71 @@ inline SceneSpec rain(int count) {
     return scene;
 }
 
+// --- Сложные тела из выпуклых оболочек: те же виды, что в gpu/probe/CubeScenes.h ---
+
+// Восемь углов бруска с полуразмерами h вокруг c.
+inline std::vector<V3> boxPoints(V3 h, V3 c) {
+    std::vector<V3> corners;
+    for (int k = 0; k < 8; ++k) corners.push_back(c + V3{k & 1 ? h.x : -h.x, k & 2 ? h.y : -h.y, k & 4 ? h.z : -h.z});
+    return corners;
+}
+
+// Табурет: сиденье 30 × 5 × 30 см на четырёх ножках 5 × 20 × 5 см.
+inline std::vector<std::vector<V3>> stoolHulls() {
+    std::vector<std::vector<V3>> hulls{boxPoints({0.15, 0.025, 0.15}, {0, 0.225, 0})};
+    for (const double x : {-0.12, 0.12})
+        for (const double z : {-0.12, 0.12}) hulls.push_back(boxPoints({0.025, 0.1, 0.025}, {x, 0.1, z}));
+    return hulls;
+}
+
+// Ёж: три бруска 40 × 6 × 6 см крест-накрест; уголок «Г»: брусок 30 × 6 × 10 см и стойка 6 × 24 × 10 см.
+inline std::vector<std::vector<V3>> jackHulls() {
+    return {boxPoints({0.2, 0.03, 0.03}, {}), boxPoints({0.03, 0.2, 0.03}, {}), boxPoints({0.03, 0.03, 0.2}, {})};
+}
+inline std::vector<std::vector<V3>> cornerHulls() { return {boxPoints({0.15, 0.03, 0.05}, {0, 0.03, 0}), boxPoints({0.03, 0.12, 0.05}, {-0.12, 0.18, 0})}; }
+
+// Тор: восьмиугольник сечения радиуса 4 см на расстоянии 11 см от оси y — 12 клиньев, каждый — оболочка сечения на двух
+// соседних углах поворота (как CompoundBodyBuilder::revolved).
+inline std::vector<std::vector<V3>> torusHulls() {
+    std::vector<std::vector<V3>> wedges;
+    for (int s = 0; s < 12; ++s) {
+        std::vector<V3> wedge;
+        for (int k = 0; k < 8; ++k)
+            for (const int t : {s, s + 1}) {
+                const double a = 2 * kScenePi * k / 8, r = 0.11 + 0.04 * std::cos(a), b = 2 * kScenePi * t / 12;
+                wedge.push_back({r * std::cos(b), 0.04 * std::sin(a), r * std::sin(b)});
+            }
+        wedges.push_back(wedge);
+    }
+    return wedges;
+}
+
+// Поворот вектором θ: на угол |θ| вокруг θ / |θ|.
+inline Q rotationOf(V3 theta) {
+    const double angle = len(theta);
+    if (angle == 0) return {};
+    const double s = std::sin(angle / 2) / angle;
+    return {std::cos(angle / 2), s * theta.x, s * theta.y, s * theta.z};
+}
+
+// Дождь сложных тел: count тел четырёх видов по очереди — табурет (сосна, 600 кг/м³), ёж, уголок, тор — решёткой с шагом
+// 55 см в четыре слоя, каждое повёрнуто по-своему, падают в ящик — пол и четыре стенки толщиной 0,5 м.
+inline SceneSpec shapesRain(int count) {
+    const std::vector<std::vector<V3>> kinds[] = {stoolHulls(), jackHulls(), cornerHulls(), torusHulls()};
+    const int layers = 4, side = int(std::ceil(std::sqrt(double(count) / layers)));
+    const double pitch = 0.55, reach = pitch * side / 2 + 0.5, height = 1 + pitch * (count / (side * side) + 2), wall = 0.25;
+    SceneSpec scene{"shapes", "дождь сложных тел", {BoxSpec{{reach + 2 * wall, wall, reach + 2 * wall}, {0, -wall, 0}, 0}}, {}, 3};
+    for (const double sign : {-1.0, 1.0})
+        scene.boxes.push_back({{wall, height / 2, reach}, {sign * (reach + wall), height / 2, 0}, 0}),
+            scene.boxes.push_back({{reach, height / 2, wall}, {0, height / 2, sign * (reach + wall)}, 0});
+    for (int i = 0; i < count; ++i) {
+        const int x = i % side, z = i / side % side, y = i / (side * side);
+        const V3 at{pitch * (x - side / 2), 0.4 + pitch * y, pitch * (z - side / 2)};
+        scene.boxes.push_back({{}, at, i % 4 == 0 ? 600.0 : 1000.0, rotationOf({0.37 * (i % 7), 0.61 * (i % 11), 0.23 * (i % 5)}), {}, kinds[i % 4]});
+    }
+    return scene;
+}
+
 // Замер скорости: frames кадров по 1/60 с; печатается среднее и наибольшее время кадра и сколько тел ушло вбок дальше 5 см
 // от начального места (колонна дождя упала, пирамида поехала) — одна ли задача решена. Постройка мира в замер не входит.
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& scene, int frames) {
@@ -342,11 +409,12 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
 // BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
-// слои падают, оседают и стоят). supported — какие сцены движок умеет
+// слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров). supported — какие сцены движок умеет
 // (пусто — все): у кубов на карте пока нет сочленений.
 inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
     if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, pyramid3d(std::atoi(side)), 60);
     if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), 180);
+    if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), 180);
     const char* only = std::getenv("SCENE");
     for (const SceneSpec& scene : scenes()) {
         if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene))) continue;

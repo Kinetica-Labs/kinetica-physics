@@ -215,11 +215,13 @@ struct CubeSystem::Buffers {
     DeviceArray<int> slotOf[2];                   // место пары по номеру в colored этого и прошлого кадра; −1 — пара без точек
     DeviceArray<int> firstPair[2], pairCount[2];  // номера пар каждого тела
     DeviceArray<int> pairColor[2], inherited;     // цвет пары по номеру этого и прошлого кадра; прошлый цвет пары этого кадра
+    DeviceArray<int> headColor[2];                // цвет у головы группы, у остальных пар −1 — его наследует следующий кадр
     int current = 0;
     DeviceArray<int> active, activeStart, list, color, chosen, overflowRank, total, uncolored, reused, colorCount, colorStart, colorFill;
     // Группы пар (пары одной пары тел подряд в list): признак начала, его префиксная сумма, места начал, первые пары, их число;
     // начало и число пар групп по цветам; тождество — головы групп без составных тел (группа — пара).
     DeviceArray<int> groupFlag, groupRank, groupHead, groupLeader, groupTotal, groupSlots, identity;
+    DeviceArray<int> pairOfSlot; // номер пары на каждом месте списка по цветам — порядок пар малого острова
     DeviceArray<int>*head = nullptr, *leader = nullptr; // головы и первые пары групп этого кадра
     DeviceArray<unsigned long long> claim, used; // заявки тел в раунде раскраски и маски их занятых цветов
     // Острова (A2a): корни и признаки тел, тела и пары каждого корня; малые острова подряд — корни, размеры, начала, заполнение;
@@ -248,11 +250,12 @@ struct CubeSystem::Buffers {
           patches{{d, size_t(capacity) * size_t(patchBytes)}, {d, size_t(capacity) * size_t(patchBytes)}},
           slotOf{{d, size_t(capacity)}, {d, size_t(capacity)}}, firstPair{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}},
           pairCount{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
+          headColor{{d, size_t(capacity)}, {d, size_t(capacity)}},
           active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), overflowRank(d, size_t(capacity)), total(d, 1), uncolored(d, 1),
           reused(d, 3), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots), colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)),
           groupRank(d, size_t(capacity)), groupHead(d, size_t(capacity)), groupLeader(d, size_t(capacity)), groupTotal(d, 1), groupSlots(d, 2 * size_t(capacity)),
-          identity(d, size_t(capacity)), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
+          identity(d, size_t(capacity)), pairOfSlot(d, size_t(capacity)), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
           parent(d, size_t(s.dynamic)), touched(d, size_t(s.dynamic)), bodiesIn(d, size_t(s.dynamic)), pairsIn(d, size_t(s.dynamic)), small(d, size_t(s.dynamic)),
           smallStart(d, size_t(s.dynamic)), islandRoot(d, size_t(s.dynamic)), islandTotal(d, 1), bodyCount(d, size_t(s.dynamic)), pairCountIsland(d, size_t(s.dynamic)),
           bodyStart(d, size_t(s.dynamic)), pairStartIsland(d, size_t(s.dynamic)), bodyFill(d, size_t(s.dynamic)), pairFill(d, size_t(s.dynamic)),
@@ -490,9 +493,10 @@ void CubeSystem::solveIslands(const void* step, float h) {
                   settings_.substeps, restitution_ ? settings_.restitutionIterations : 0, settings_.warmStart ? 1 : 0, settings_.relax ? 1 : 0,
                   settings_.islandColors ? 1 : 0};
     struct {
-        Address bodies, bodyStart, bodyCount, pairs, pairStart, pairCount, slotColor;
+        Address bodies, bodyStart, bodyCount, pairs, pairStart, pairCount, slotColor, pairOfSlot;
     } lists{b.islandBodies.address(), b.batches.address(), b.batches.address() + Address(batches_) * sizeof(int), b.islandPairs.address(),
-            b.batches.address() + 2 * Address(batches_) * sizeof(int), b.batches.address() + 3 * Address(batches_) * sizeof(int), b.slotColor.address()};
+            b.batches.address() + 2 * Address(batches_) * sizeof(int), b.batches.address() + 3 * Address(batches_) * sizeof(int), b.slotColor.address(),
+            b.pairOfSlot.address()};
     void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &lists, &k};
     device_.launch(kernels_->solveIslands, batches_ * 32, args, 32);
 }
@@ -518,7 +522,9 @@ void CubeSystem::groupByColor(int active, int groups) {
         device_.launch(kernels_->overflowFlags, groups, flags), scan(b.chosen.argument(), b.overflowRank.argument(), groups);
     }
     void* scatter[] = {b.list.argument(), &groups, &active, b.head->argument(), b.color.argument(), b.colorStart.argument(), b.colorFill.argument(),
-                       b.overflowRank.argument(), b.slotOf[b.current].argument(), b.pairColor[b.current].argument(), b.groupSlots.argument()};
+                       b.overflowRank.argument(), b.slotOf[b.current].argument(), b.pairColor[b.current].argument(), b.headColor[b.current].argument(),
+                       b.groupSlots.argument(),
+                       b.pairOfSlot.argument()};
     device_.launch(kernels_->colorScatter, groups, scatter);
     int words = pairWords_, extraWords = extraWords_;
     void* copy[] = {b.list.argument(), &active, b.slotOf[b.current].argument(), b.found.argument(), b.colored.argument(), &words};
@@ -570,7 +576,7 @@ void CubeSystem::findPatches(float dt, int previous) {
     struct {
         Address patches, solved, solvedExtra, slotOf, first, count, color;
     } before{b.patches[previous].address(), b.colored.address(), b.coloredExtra.address(), b.slotOf[previous].address(), b.firstPair[previous].address(),
-             b.pairCount[previous].address(), b.pairColor[previous].address()};
+             b.pairCount[previous].address(), b.headColor[previous].address()};
     struct {
         Address found, foundExtra, patches, active, slotOf, inherited, deepest;
     } out{b.found.address(), b.foundExtra.address(), b.patches[b.current].address(), b.active.address(), b.slotOf[b.current].address(), b.inherited.address(), b.deepest.address()};

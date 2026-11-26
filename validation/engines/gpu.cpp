@@ -1,15 +1,32 @@
-// Массовый режим M2 — кубы на видеокарте во float (gpu/CubeSystem) — на общих сценах сравнения (common.h). Сцены с
-// сочленениями пропускаются: на карте их пока нет. Материал — трение 0,5, как у Box3D в box3d.cpp.
+// Массовый режим M2 — тела на видеокарте во float (gpu/CubeSystem) — на общих сценах сравнения (common.h). Сцены с
+// сочленениями пропускаются: на карте их пока нет. Материал — трение 0,5, как у Box3D в box3d.cpp. Сцена со сложными телами
+// (BoxSpec::hulls) идёт телами движка (bodies.h), остальные — брусками.
 //
 //   compare-gpu [ПОДШАГОВ [ЧАСТОТА_КОНТАКТА]] — по умолчанию 4 и 30 Гц, как у Box3D
 
+#include "bodies.h"
 #include "common.h"
 
 #include "CubeSystem.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <memory>
 
 using kp::gpu::CubeSystem;
+
+// Тела сцены для CubeSystem: трение 0,5, у подвижных — скорость сцены.
+std::vector<kp::Body> bodiesOf(const SceneSpec& s) {
+    BodyMaker make;
+    std::vector<kp::Body> bodies;
+    for (const BoxSpec& b : s.boxes) {
+        kp::Body body = make(b);
+        body.friction = 0.5;
+        if (b.density != 0) body.linearMomentum = (1 / body.mass.inverseMass) * kp::Vector3{b.velocity.x, b.velocity.y, b.velocity.z};
+        bodies.push_back(body);
+    }
+    return bodies;
+}
 
 int main(int argc, char** argv) {
     CubeSystem::Settings settings;
@@ -28,7 +45,9 @@ int main(int argc, char** argv) {
             box.density = float(b.density), box.friction = 0.5f;
             boxes.push_back(box);
         }
-        CubeSystem cubes(boxes, settings);
+        const bool complex = std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return !b.hulls.empty(); });
+        const std::unique_ptr<CubeSystem> system = complex ? std::make_unique<CubeSystem>(bodiesOf(s), settings) : std::make_unique<CubeSystem>(boxes, settings);
+        CubeSystem& cubes = *system;
         play([&](double dt) { cubes.step(float(dt)), cubes.finish(); }, [&] { // finish — кадр готов на карте: время честное
             std::vector<State> st;
             for (const CubeSystem::State& o : cubes.states())
