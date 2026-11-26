@@ -1,0 +1,72 @@
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 200, "layers": 4, "coloring": "по хэшу, постоянная", "colors": 8, "busiest": 37, "chain": 97, "passes_ms": 4.85, "launches": 180, "frame_ms": 8.26, "touching": 1255}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 500, "layers": 4, "coloring": "по хэшу, постоянная", "colors": 9, "busiest": 46, "chain": 110, "passes_ms": 5.6, "launches": 216, "frame_ms": 10.19, "touching": 3302}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 2000, "layers": 4, "coloring": "по хэшу, постоянная", "colors": 10, "busiest": 30, "chain": 112, "passes_ms": 9.03, "launches": 225, "frame_ms": 15.2, "touching": 11793}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 2000, "layers": 8, "coloring": "по хэшу, постоянная", "colors": 17, "busiest": 62, "chain": 235, "passes_ms": 19.27, "launches": 408, "frame_ms": 30.15, "touching": 15294}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 5000, "layers": 4, "coloring": "по хэшу, постоянная", "colors": 17, "busiest": 54, "chain": 234, "passes_ms": 17.52, "launches": 312, "frame_ms": 31.4, "touching": 34005}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 10000, "layers": 4, "coloring": "по хэшу, постоянная", "colors": 12, "busiest": 55, "chain": 248, "passes_ms": 20.37, "launches": 288, "frame_ms": 44.29, "touching": 67414}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 200, "layers": 4, "coloring": "длинные первыми", "colors": 6, "busiest": 45, "chain": 60, "passes_ms": 3.255, "launches": 147.1, "frame_ms": 6.727, "touching": 1255}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 500, "layers": 4, "coloring": "длинные первыми", "colors": 8, "busiest": 46, "chain": 74, "passes_ms": 4.037, "launches": 187.1, "frame_ms": 8.893, "touching": 3302}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 2000, "layers": 4, "coloring": "длинные первыми", "colors": 8, "busiest": 28, "chain": 50, "passes_ms": 5.256, "launches": 197.5, "frame_ms": 11.546, "touching": 11793}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 2000, "layers": 8, "coloring": "длинные первыми", "colors": 12, "busiest": 55, "chain": 106, "passes_ms": 10.369, "launches": 307.1, "frame_ms": 21.376, "touching": 15294}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 5000, "layers": 4, "coloring": "длинные первыми", "colors": 9, "busiest": 57, "chain": 106, "passes_ms": 9.239, "launches": 218.5, "frame_ms": 23.211, "touching": 34005}
+{"date": "2026-11-26", "kind": "law", "scene": "shapes", "bodies": 10000, "layers": 4, "coloring": "длинные первыми", "colors": 9, "busiest": 62, "chain": 98, "passes_ms": 11.542, "launches": 216.6, "frame_ms": 36.045, "touching": 67414}
+{"date": "2026-11-26", "kind": "law", "scene": "rain", "bodies": 100000, "layers": 10, "coloring": "постоянная", "colors": 8, "busiest": 5, "chain": 8, "passes_ms": 1.82, "launches": 185, "frame_ms": 16.72}
+{"date": "2026-11-26", "kind": "law", "scene": "rain", "bodies": 10000, "layers": 10, "coloring": "постоянная", "colors": 10, "busiest": 4, "chain": 10, "passes_ms": 0.77, "launches": 226, "frame_ms": 4.0}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 10000, "layers": 4, "limit": 0, "frame_ms": 44.71, "solver_ms": 23.67, "colors": 12}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 10000, "layers": 4, "limit": 16, "frame_ms": 43.14, "solver_ms": 22.28, "colors": 21}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 10000, "layers": 4, "limit": 8, "frame_ms": 43.37, "solver_ms": 22.49, "colors": 27}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 10000, "layers": 4, "limit": 4, "frame_ms": 45.6, "solver_ms": 24.43, "colors": 42}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 10000, "layers": 4, "limit": 3, "frame_ms": 41.96, "solver_ms": 20.75, "colors": 54}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 10000, "layers": 4, "limit": 2, "frame_ms": 52.02, "solver_ms": 30.62, "colors": 64}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 10000, "layers": 4, "limit": 1, "frame_ms": 151.78, "solver_ms": 130.49, "colors": 64}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 2000, "layers": 4, "limit": 0, "frame_ms": 13.27, "solver_ms": 8.75, "colors": 10}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 2000, "layers": 4, "limit": 16, "frame_ms": 13.26, "solver_ms": 8.73, "colors": 10}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 2000, "layers": 4, "limit": 8, "frame_ms": 12.83, "solver_ms": 8.3, "colors": 10}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 2000, "layers": 4, "limit": 4, "frame_ms": 13.04, "solver_ms": 8.47, "colors": 14}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 2000, "layers": 4, "limit": 3, "frame_ms": 11.23, "solver_ms": 6.61, "colors": 17}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 2000, "layers": 4, "limit": 2, "frame_ms": 11.65, "solver_ms": 7.01, "colors": 25}
+{"date": "2026-11-26", "kind": "chain_cut", "hypothesis": "H137", "bodies": 2000, "layers": 4, "limit": 1, "frame_ms": 13.84, "solver_ms": 9.3, "colors": 56}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 4, "variant": "как было: по хэшу, постоянная", "frame_ms": 13.6, "solver_ms": 8.96, "colors": 10, "busiest": 30, "chain": 112}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 4, "variant": "заново, по хэшу", "frame_ms": 13.39, "solver_ms": 8.72, "colors": 8, "busiest": 29, "chain": 99}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 4, "variant": "заново, длинные первыми по раундам", "frame_ms": 11.94, "solver_ms": 7.16, "colors": 8, "busiest": 29, "chain": 68}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 4, "variant": "постоянная, длинные первыми в ключе", "frame_ms": 13.17, "solver_ms": 8.43, "colors": 10, "busiest": 31, "chain": 91}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 4, "variant": "заново, длинные первыми в ключе", "frame_ms": 10.36, "solver_ms": 5.66, "colors": 8, "busiest": 28, "chain": 50}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 10000, "layers": 4, "variant": "как было: по хэшу, постоянная", "frame_ms": 44.21, "solver_ms": 23.54, "colors": 12, "busiest": 55, "chain": 248}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 10000, "layers": 4, "variant": "заново, по хэшу", "frame_ms": 42.88, "solver_ms": 21.83, "colors": 8, "busiest": 56, "chain": 205}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 10000, "layers": 4, "variant": "заново, длинные первыми по раундам", "frame_ms": 38.61, "solver_ms": 17.17, "colors": 9, "busiest": 54, "chain": 150}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 10000, "layers": 4, "variant": "постоянная, длинные первыми в ключе", "frame_ms": 38.3, "solver_ms": 17.55, "colors": 12, "busiest": 52, "chain": 203}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 10000, "layers": 4, "variant": "заново, длинные первыми в ключе", "frame_ms": 34.54, "solver_ms": 12.97, "colors": 9, "busiest": 62, "chain": 98}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 8, "variant": "как было: по хэшу, постоянная", "frame_ms": 31.19, "solver_ms": 23.37, "colors": 17, "busiest": 62, "chain": 235}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 8, "variant": "заново, по хэшу", "frame_ms": 30.59, "solver_ms": 22.7, "colors": 12, "busiest": 63, "chain": 215}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 8, "variant": "заново, длинные первыми по раундам", "frame_ms": 25.79, "solver_ms": 17.8, "colors": 10, "busiest": 51, "chain": 161}
+{"date": "2026-11-26", "kind": "coloring_variant", "hypothesis": "H138", "bodies": 2000, "layers": 8, "variant": "заново, длинные первыми в ключе", "frame_ms": 20.32, "solver_ms": 12.34, "colors": 12, "busiest": 55, "chain": 106}
+{"date": "2026-11-26", "kind": "timing", "scene": "shapes", "bodies": 200, "layers": 4, "was_ms": [7.876, 7.503, 7.496, 7.502, 7.478], "now_ms": [6.169, 6.242, 6.223, 6.219, 6.235], "ratio": 0.8216, "half_width": 0.0267}
+{"date": "2026-11-26", "kind": "timing", "scene": "shapes", "bodies": 2000, "layers": 4, "was_ms": [13.624, 13.6, 13.591, 13.572, 13.578], "now_ms": [10.277, 10.252, 10.273, 10.249, 10.251], "ratio": 0.7548, "half_width": 0.001}
+{"date": "2026-11-26", "kind": "timing", "scene": "shapes", "bodies": 2000, "layers": 8, "was_ms": [29.823, 29.895, 29.797, 29.87, 29.861], "now_ms": [19.669, 19.679, 19.713, 19.684, 19.985], "ratio": 0.6615, "half_width": 0.0056}
+{"date": "2026-11-26", "kind": "timing", "scene": "shapes", "bodies": 10000, "layers": 4, "was_ms": [43.286, 43.351, 43.35, 43.392, 43.433], "now_ms": [33.851, 33.892, 33.935, 33.984, 34.027], "ratio": 0.7827, "half_width": 0.0009}
+{"date": "2026-11-26", "kind": "timing", "scene": "rain", "bodies": 100000, "layers": 10, "was_ms": [16.088, 15.948, 15.965, 16.221, 15.966], "now_ms": [16.01, 15.96, 15.969, 15.961, 15.976], "ratio": 0.9962, "half_width": 0.0089}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 1900, "layers": 4, "was": [[103.3, 35.0], [88.9, 3.3], [27.4, 0.5]], "now": [[71.3, 35.9], [81.9, 2.5], [46.7, 0.2]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 1940, "layers": 4, "was": [[95.4, 22.8], [96.8, 2.6], [42.7, 0.3]], "now": [[105.0, 23.7], [56.0, 2.9], [2.9, 0.0]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 1980, "layers": 4, "was": [[95.4, 23.3], [96.8, 2.8], [49.1, 0.2]], "now": [[119.0, 24.4], [68.9, 2.5], [43.1, 0.1]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 2020, "layers": 4, "was": [[95.4, 24.7], [112.8, 3.5], [42.4, 0.2]], "now": [[95.4, 24.9], [70.0, 2.5], [6.2, 0.0]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 2060, "layers": 4, "was": [[95.4, 24.9], [64.1, 1.8], [45.4, 0.2]], "now": [[113.5, 25.8], [70.7, 3.3], [48.0, 0.4]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 2100, "layers": 4, "was": [[123.9, 26.8], [103.1, 1.8], [20.6, 0.1]], "now": [[95.4, 26.4], [55.0, 2.6], [8.4, 0.0]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 2140, "layers": 4, "was": [[64.6, 30.9], [71.1, 2.9], [32.6, 0.5]], "now": [[82.2, 29.8], [58.6, 4.0], [24.7, 1.0]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 2180, "layers": 4, "was": [[66.3, 32.2], [61.3, 3.8], [33.8, 0.9]], "now": [[82.4, 31.0], [77.7, 6.0], [24.7, 1.2]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 9600, "layers": 4, "was": [[152.8, 123.4], [91.7, 11.5], [100.9, 1.6]], "now": [[127.7, 121.6], [127.9, 13.6], [43.6, 1.4]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 9800, "layers": 4, "was": [[133.4, 153.1], [94.9, 20.0], [55.2, 6.5]], "now": [[101.9, 153.6], [102.3, 22.4], [50.8, 8.7]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 10200, "layers": 4, "was": [[125.3, 133.6], [106.7, 18.1], [49.1, 4.1]], "now": [[135.0, 131.3], [119.2, 15.3], [131.1, 5.2]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 10400, "layers": 4, "was": [[125.3, 135.4], [104.6, 16.4], [67.2, 3.9]], "now": [[94.4, 137.1], [98.4, 15.2], [52.3, 3.8]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 1900, "layers": 8, "was": [[91.7, 52.9], [51.4, 8.5], [45.3, 7.0]], "now": [[108.0, 51.8], [152.8, 2.2], [19.8, 0.1]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 2100, "layers": 8, "was": [[105.6, 44.5], [44.6, 1.8], [9.6, 0.1]], "now": [[118.0, 46.8], [95.3, 3.1], [26.8, 0.1]]}
+{"date": "2026-11-26", "kind": "quality", "scene": "shapes", "bodies": 2300, "layers": 8, "was": [[105.6, 55.7], [75.7, 2.6], [13.9, 0.1]], "now": [[135.2, 54.2], [79.1, 2.0], [25.6, 0.2]]}
+{"date": "2026-11-26", "kind": "box3d", "scene": "shapes", "bodies": 200, "card_ms": [6.96, 6.61, 6.62], "box3d_ms": [1.92, 1.9, 1.87], "ratio": 0.282, "half_width": 0.014, "ratio_before": null}
+{"date": "2026-11-26", "kind": "box3d", "scene": "shapes", "bodies": 2000, "card_ms": [10.35, 10.29, 10.32], "box3d_ms": [4.84, 4.62, 4.76], "ratio": 0.459, "half_width": 0.024, "ratio_before": 0.368}
+{"date": "2026-11-26", "kind": "box3d", "scene": "shapes", "bodies": 10000, "card_ms": [34.08, 34.25, 34.17], "box3d_ms": [85.44, 84.65, 83.81], "ratio": 2.477, "half_width": 0.069, "ratio_before": 1.94}
+{"date": "2026-11-26", "kind": "hash", "scene": "rain 100000, 300 кадров", "was": "395e4438c277b36c", "now": "395e4438c277b36c"}
+{"date": "2026-11-26", "kind": "hash", "scene": "rain 10000, 600 кадров", "was": "9e61483808255d21", "now": "9e61483808255d21"}
+{"date": "2026-11-26", "kind": "hash", "scene": "column 40, 600 кадров", "was": "11c1d086ae72b372", "now": "11c1d086ae72b372"}
+{"date": "2026-11-26", "kind": "hash", "scene": "pyramid 14, 600 кадров", "was": "854f3ef7313b9bb0", "now": "854f3ef7313b9bb0"}
+{"date": "2026-11-26", "kind": "hash", "scene": "shapes 2000, 300 кадров, три прогона", "now": "b3a7535abcb00612"}
+{"date": "2026-11-26", "kind": "hash", "scene": "shapes 10000, 300 кадров, три прогона", "now": "19796cbb80695148"}
+{"date": "2026-11-26", "kind": "ptx", "module": "KernelsFloat", "fma": 0, "unrounded_mul_add": 0, "mul_rn": 4886, "add_rn": 2837, "sub_rn": 2086, "div_rn": 134, "sqrt_rn": 91, "rcp_rn": 28, "byte_loops": {"cubeSolveIslands": 6, "cubeManifolds": 4}}
