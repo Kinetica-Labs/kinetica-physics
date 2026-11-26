@@ -11,7 +11,6 @@
 // KP_PAIRS_PER_BODY — ёмкость списка пар на тело (память карты: у миллиона кубов в покое пар около одной на куб).
 // KP_ISLANDS — пар в малом острове, решаемом в общей памяти (по умолчанию 32; 0 — весь решатель проходами по карте);
 // KP_ISLAND_COLORS=0 — острова по цветам общей раскраски (ответ бит в бит с проходами по карте).
-// KP_DESCENT=1 — AVBD в малых островах (H134), KP_DESCENT_ITERATIONS (4), KP_LOAD_SLACK (м; по умолчанию выключена).
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // В конце — строка JSON со всеми числами; KP_LABEL — её подпись. У пирамиды ещё наибольший уход куба от начальной позиции.
 // Аргументы: число кубов [кадров [подшагов [слоёв решётки [частота контакта, Гц]]]]; без числа слоёв решётка — куб.
@@ -112,9 +111,6 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* pairs = std::getenv("KP_PAIRS_PER_BODY")) s.pairsPerBody = std::atoi(pairs);
     if (const char* islands = std::getenv("KP_ISLANDS")) s.islandPairs = std::atoi(islands);
     if (const char* colors = std::getenv("KP_ISLAND_COLORS")) s.islandColors = std::atoi(colors) != 0;
-    s.descent = std::getenv("KP_DESCENT") && std::atoi(std::getenv("KP_DESCENT")) != 0;
-    if (const char* n = std::getenv("KP_DESCENT_ITERATIONS")) s.descentIterations = std::atoi(n);
-    if (const char* slack = std::getenv("KP_LOAD_SLACK")) s.descentLoadSlack = float(std::atof(slack));
 }
 
 // Уход подвижных брусков вбок от начальной позиции, как у табло сравнения (common.h): наибольший, м, и сколько брусков ушло

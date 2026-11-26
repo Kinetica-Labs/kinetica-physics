@@ -39,7 +39,6 @@ struct PointExtra {
     kp::Real restitutionImpulse;   // импульс отскока за кадр
     kp::Real totalNormalImpulse;   // сумма импульсов расслабления за кадр — сжатие; копится только у пар с отскоком
     std::uint32_t id;              // номер точки (HullContact::id): тот же у того же касания на соседних кадрах
-    kp::Real lambda[3], stiffness[3]; // AVBD (H134): λ и k строк n, t, b — переносятся между кадрами по номеру точки
 };
 struct PairExtra {
     PointExtra points[kSolverPoints];
@@ -243,7 +242,6 @@ __device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s
         point.baseSeparation = c.separation[q] - p.normal.dot(point.anchorB - point.anchorA);
         cold.relativeVelocity = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal);
         point.normalImpulse = cold.totalNormalImpulse = cold.restitutionImpulse = 0, cold.id = c.id[q];
-        for (int r = 0; r < 3; ++r) cold.lambda[r] = cold.stiffness[r] = 0;
         const kp::Real raw = 2 - c.separation[q] / tau, weight = raw > 1 ? kp::Real(1) : raw < kp::Real(1e-10) ? kp::Real(1e-10) : raw;
         p.centerA += weight * point.anchorA, p.centerB += weight * point.anchorB, total += weight;
         if (const kp::Real depth = -c.separation[q]; depth > 0) {
@@ -278,15 +276,12 @@ __device__ int previousOf(const LocalPatch* patches, int first, int count, int j
 
 // Тёплый старт между кадрами (Box3D b3PrepareContactsTask): точке — нормальный импульс точки прошлого кадра с тем же
 // номером; паре — её импульс трения (вектором в мире — на новые касательные) и кручения.
-__device__ __attribute__((always_inline)) void carryImpulses(SolverPair& p, PairExtra& extra, const SolverPair& old, const PairExtra& oldExtra) {
+__device__ __attribute__((always_inline)) void carryImpulses(SolverPair& p, const PairExtra& extra, const SolverPair& old, const PairExtra& oldExtra) {
 #pragma unroll
     for (int q = 0; q < kSolverPoints; ++q)
 #pragma unroll
         for (int r = 0; r < kSolverPoints; ++r)
-            if (q < p.count && r < old.count && oldExtra.points[r].id == extra.points[q].id) {
-                p.points[q].normalImpulse = old.points[r].normalImpulse;
-                for (int w = 0; w < 3; ++w) extra.points[q].lambda[w] = oldExtra.points[r].lambda[w], extra.points[q].stiffness[w] = oldExtra.points[r].stiffness[w];
-            }
+            if (q < p.count && r < old.count && oldExtra.points[r].id == extra.points[q].id) p.points[q].normalImpulse = old.points[r].normalImpulse;
     const kp::Vector3 oldTangent = tangentOf(old.normal), tangent = tangentOf(p.normal);
     const kp::Vector3 f = old.frictionImpulse[0] * oldTangent + old.frictionImpulse[1] * oldTangent.cross(old.normal);
     p.frictionImpulse[0] = f.dot(tangent), p.frictionImpulse[1] = f.dot(tangent.cross(p.normal)), p.twistImpulse = old.twistImpulse;
@@ -565,141 +560,7 @@ struct IslandStep {
     kp::Vector3 gravity;
     kp::Real h, damping, maxSpeed;
     int substeps, restitutionIterations, warmStart, relax, recolor;
-    kp::gpu::DescentSettings descent; // AVBD (H134): cubeDescendIslands
-    kp::Real frame;                   // шаг кадра, с: у AVBD подшагов нет
-    int iterations;
 };
-
-// --- AVBD в малых островах (H134): тела пачки — Гаусс — Зейдель по своим цветам (раскраска пачки по телам), касание —
-// расширенный лагранжиан, тот же код, что у прибора gpu-block на CPU (kernels/BlockDescent.h). Поза тела — сдвиг и поворот с
-// начала кадра (SolverState::shift, turn), как у мягкого шага: начало кадра сокращается во всех разностях. ---
-
-struct DescentShared {
-    IslandShared isle;
-    kp::gpu::PointConstraint point[kIslandPairs][kSolverPoints];
-    kp::gpu::WorldInertia inertia[kIslandBodies];  // инерция (не обратная) в мировых осях начала кадра
-    kp::Real mass[kIslandBodies], scale[kIslandPairs]; // масса тела; m/Δt² пары — масштаб жёсткости
-    kp::Vector3 inertialShift[kIslandBodies];      // y − xᵗ: Δt v + Δt² g и поворот Δt ω
-    kp::Quaternion inertialTurn[kIslandBodies];
-    int adjacency[2 * kIslandPairs], adjacencyStart[kIslandBodies + 1], bodyOrder[kIslandBodies], bodyColor[kIslandBodies];
-};
-
-__device__ kp::gpu::Motion movedOf(const IslandShared& isle, int i) {
-    if (i >= isle.bodies) return {};
-    const kp::gpu::SolverState& s = isle.body[i].state;
-    return kp::gpu::motionBetween(s.shift, s.turn, {}, {});
-}
-
-// Пары тела (смежность) и раскраска тел пачки: тело — наименьший цвет, не занятый соседями, окрашенными раньше; bodyOrder —
-// тела по возрастанию цвета. Одна нить: тел не больше 65.
-__device__ void colorBodies(DescentShared& d) {
-    IslandShared& isle = d.isle;
-    for (int i = 0; i <= isle.bodies; ++i) d.adjacencyStart[i] = 0;
-    for (int q = 0; q < isle.pairs; ++q) {
-        ++d.adjacencyStart[isle.pair[q].a];
-        if (isle.pair[q].b < isle.bodies) ++d.adjacencyStart[isle.pair[q].b];
-    }
-    for (int i = 0, sum = 0; i <= isle.bodies; ++i) {
-        const int n = d.adjacencyStart[i];
-        d.adjacencyStart[i] = sum, sum += n;
-    }
-    for (int i = isle.bodies; i > 0; --i) d.adjacencyStart[i] = d.adjacencyStart[i - 1];
-    d.adjacencyStart[0] = 0;
-    for (int q = 0; q < isle.pairs; ++q) {
-        d.adjacency[d.adjacencyStart[isle.pair[q].a + 1]++] = q;
-        if (isle.pair[q].b < isle.bodies) d.adjacency[d.adjacencyStart[isle.pair[q].b + 1]++] = q;
-    }
-    for (int i = 0; i < isle.bodies; ++i) {
-        unsigned long long taken = 0;
-        for (int e = d.adjacencyStart[i]; e < d.adjacencyStart[i + 1]; ++e) {
-            const SolverPair& p = isle.pair[d.adjacency[e]];
-            const int other = p.a == i ? p.b : p.a;
-            if (other < i) taken |= 1ull << d.bodyColor[other];
-        }
-        d.bodyColor[i] = __builtin_ctzll(~taken);
-    }
-    int at = 0;
-    for (int c = 0; at < isle.bodies; ++c)
-        for (int i = 0; i < isle.bodies; ++i)
-            if (d.bodyColor[i] == c) d.bodyOrder[at++] = i;
-}
-
-// Тела: масса, инерция, цель без связей y и начальное x = y. Точки: плечи, C в начале кадра по строкам базиса, λ и k из
-// прошлого кадра (тёплый старт) — нить на тело и на пару.
-__device__ void loadDescent(const kp::gpu::RigidArrays& b, const SolverPair* colored, const PairExtra* coloredExtra, const IslandStep& k, DescentShared& d) {
-    IslandShared& isle = d.isle;
-    const int lane = int(threadIdx.x);
-    for (int i = lane; i < isle.bodies; i += kIslandPairs) {
-        const int g = isle.global[i];
-        const kp::Vector3 inverse = b.inverseInertia[g];
-        kp::gpu::SolverState& s = isle.body[i].state;
-        d.mass[i] = 1 / b.inverseMass[g], d.inertia[i] = kp::gpu::worldInertiaOf(b.orientation[g], {1 / inverse.x, 1 / inverse.y, 1 / inverse.z});
-        kp::Vector3 shift{};
-        kp::Quaternion turn{};
-        kp::gpu::advance(shift, turn, {k.frame * s.velocity + (k.frame * k.frame) * k.gravity, k.frame * s.spin});
-        d.inertialShift[i] = shift, d.inertialTurn[i] = turn, s.shift = shift, s.turn = turn;
-    }
-    __nvvm_bar_sync(0); // пары читают массы обоих тел
-    if (lane < isle.pairs) {
-        const SolverPair& p = isle.pair[lane];
-        const SolverPair& original = colored[isle.slot[lane]];
-        const PairExtra& cold = coloredExtra[isle.slot[lane]];
-        const kp::gpu::ContactBasis basis = kp::gpu::ContactBasis::of(p.normal);
-        const kp::Real heavier = d.mass[p.a] > (p.b < isle.bodies ? d.mass[p.b] : kp::Real(0)) ? d.mass[p.a] : d.mass[p.b];
-        d.scale[lane] = heavier / (k.frame * k.frame);
-        for (int q = 0; q < p.count; ++q) {
-            kp::gpu::PointConstraint& c = d.point[lane][q];
-            c.armA = p.points[q].anchorA, c.armB = p.points[q].anchorB, c.id = cold.points[q].id;
-            const kp::Vector3 gap = (b.position[original.b] + c.armB) - (b.position[original.a] + c.armA);
-            for (int r = 0; r < 3; ++r)
-                c.start[r] = basis.axis[r].dot(gap), c.lambda[r] = cold.points[q].lambda[r], c.stiffness[r] = cold.points[q].stiffness[r];
-            kp::gpu::warmStart(c, d.scale[lane], k.descent);
-        }
-    }
-    __nvvm_bar_sync(0);
-    if (lane == 0) colorBodies(d);
-    __nvvm_bar_sync(0);
-}
-
-// Проход по телам цвет за цветом: тело — шаг Ньютона 6×6 по всем своим точкам при неподвижных соседях (keep — доля ошибки
-// начала кадра: 0 в итерациях, 1 в проходе послестабилизации).
-__device__ void descendBodies(DescentShared& d, const IslandStep& k, kp::Real keep) {
-    IslandShared& isle = d.isle;
-    const int lane = int(threadIdx.x);
-    for (int first = 0; first < isle.bodies;) {
-        int last = first;
-        while (last < isle.bodies && d.bodyColor[d.bodyOrder[last]] == d.bodyColor[d.bodyOrder[first]]) ++last;
-        for (int at = first + lane; at < last; at += kIslandPairs) {
-            const int i = d.bodyOrder[at];
-            kp::gpu::SolverState& s = isle.body[i].state;
-            kp::gpu::BodySystem system;
-            system.begin(d.mass[i], d.inertia[i], 1 / (k.frame * k.frame), kp::gpu::motionBetween(s.shift, s.turn, d.inertialShift[i], d.inertialTurn[i]));
-            for (int e = d.adjacencyStart[i]; e < d.adjacencyStart[i + 1]; ++e) {
-                const int q = d.adjacency[e];
-                const SolverPair& p = isle.pair[q];
-                const kp::gpu::ContactBasis basis = kp::gpu::ContactBasis::of(p.normal);
-                const kp::gpu::Motion a = movedOf(isle, p.a), bm = movedOf(isle, p.b);
-                for (int r = 0; r < p.count; ++r) kp::gpu::addPoint(system, d.point[q][r], basis, a, bm, keep, p.friction, p.a == i);
-            }
-            kp::gpu::advance(s.shift, s.turn, system.step());
-        }
-        __nvvm_bar_sync(0);
-        first = last;
-    }
-}
-
-// Проход по связям: λ и k каждой точки (нить на пару).
-__device__ void descendDual(DescentShared& d, const IslandStep& k) {
-    IslandShared& isle = d.isle;
-    const int lane = int(threadIdx.x);
-    if (lane < isle.pairs) {
-        const SolverPair& p = isle.pair[lane];
-        const kp::gpu::ContactBasis basis = kp::gpu::ContactBasis::of(p.normal);
-        const kp::gpu::Motion a = movedOf(isle, p.a), bm = movedOf(isle, p.b);
-        for (int r = 0; r < p.count; ++r) kp::gpu::updateDual(d.point[lane][r], basis, a, bm, p.friction, d.scale[lane], k.descent);
-    }
-    __nvvm_bar_sync(0);
-}
 
 } // namespace
 
@@ -1014,31 +875,6 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
     }
     for (int r = 0; r < k.restitutionIterations; ++r) islandPhase(local, isle, coloredExtra, 3, k.step);
     storeIsland(b, colored, isle);
-}
-
-// AVBD пачки малых островов (H134): итерации — проход по телам цвет за цветом и проход по связям; скорость v = Δx / Δt; проход
-// послестабилизации с полной ошибкой начала кадра. Тела — обратно в память карты, λ и k точек — в холодные записи пар.
-extern "C" __global__ void cubeDescendIslands(kp::gpu::RigidArrays b, SolverPair* colored, PairExtra* coloredExtra, IslandLists lists, IslandStep k) {
-    __attribute__((shared)) alignas(16) unsigned char raw[sizeof(DescentShared)];
-    DescentShared& d = *reinterpret_cast<DescentShared*>(raw);
-    loadIsland(b, colored, lists, int(blockIdx.x), false, d.isle);
-    loadDescent(b, colored, coloredExtra, k, d);
-    for (int n = 0; n < k.iterations; ++n) descendBodies(d, k, 0), descendDual(d, k);
-    const int lane = int(threadIdx.x);
-    for (int i = lane; i < d.isle.bodies; i += kIslandPairs) {
-        kp::gpu::SolverState& s = d.isle.body[i].state;
-        const kp::gpu::Motion moved = kp::gpu::motionBetween(s.shift, s.turn, {}, {});
-        s.velocity = (1 / k.frame) * moved.linear, s.spin = (1 / k.frame) * moved.angular;
-    }
-    __nvvm_bar_sync(0);
-    descendBodies(d, k, 1);
-    for (int i = lane; i < d.isle.bodies; i += kIslandPairs) b.state[d.isle.global[i]] = d.isle.body[i].state;
-    if (lane < d.isle.pairs)
-        for (int q = 0; q < d.isle.pair[lane].count; ++q)
-            for (int r = 0; r < 3; ++r) {
-                PointExtra& cold = coloredExtra[d.isle.slot[lane]].points[q];
-                cold.lambda[r] = d.point[lane][q].lambda[r], cold.stiffness[r] = d.point[lane][q].stiffness[r];
-            }
 }
 
 // Нечисла в позициях подвижных тел.

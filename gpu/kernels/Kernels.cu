@@ -23,7 +23,6 @@
 #include <collision/shapes/Support.h>
 #include <dynamics/time_stepping/StepKinematics.h>
 #include "Cubes.h"
-#include "BlockDescent.h"
 #include "Hulls.h"
 #pragma clang force_cuda_host_device end
 
