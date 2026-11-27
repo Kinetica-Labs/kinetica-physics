@@ -155,7 +155,7 @@ std::vector<int> islandsOf(const std::vector<int>& pieces, const std::vector<int
 }
 
 // Пар с точками у самого занятого подвижного тела. Пары одного тела не решаются разом — это наибольшая степень вершины в графе
-// «тела — пары», нижняя граница числа цветов рёберной раскраски (Shannon, 1949): цвета × цепочка группы не меньше неё.
+// «тела — пары», нижняя граница числа цветов рёберной раскраски (верхняя у мультиграфа — ⌊3Δ/2⌋: Shannon, 1949): очередь прохода не короче.
 int busiestOf(const std::vector<int>& pieces, const std::vector<int>& bodyOf, const std::vector<int>& active, int total, int dynamic) {
     std::vector<int> pairsAt(static_cast<size_t>(dynamic), 0);
     for (int at = 0; at < total; ++at)
