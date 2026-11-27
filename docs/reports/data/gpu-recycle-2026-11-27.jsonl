@@ -1431,3 +1431,51 @@
 {"date": "2026-11-27", "kind": "stiffness", "build": "dev_gpu_h145", "scene": "heap10", "substeps": 32, "hertz": 240, "cubes": 20000, "frames": 600, "frame_ms": 7.258, "fallen": 0, "overlap_mm": 0.094, "deep_points": 0.0}
 {"date": "2026-11-27", "kind": "stiffness", "build": "dev_gpu_h145", "scene": "heap20", "substeps": 32, "hertz": 240, "cubes": 20000, "frames": 600, "frame_ms": 58.754, "fallen": 13393, "overlap_mm": 1.436, "deep_points": 0.0}
 {"date": "2026-11-27", "kind": "stiffness", "build": "dev_gpu_h145", "scene": "rain100k", "substeps": 32, "hertz": 240, "cubes": 100000, "frames": 300, "frame_ms": 31.33, "fallen": 0, "overlap_mm": 0.094, "deep_points": 0.0}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 1", "height": 10, "frames": 600, "tilt_end": 1.7055, "tilt_max": 2.304}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 1", "height": 14, "frames": 600, "tilt_end": 90.0008, "tilt_max": 170.283}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 1", "height": 20, "frames": 600, "tilt_end": 90.0371, "tilt_max": 172.6792}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 1", "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 4", "height": 10, "frames": 600, "tilt_end": 1.2124, "tilt_max": 1.5149}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 4", "height": 14, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 4", "height": 20, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 4", "height": 28, "frames": 600, "tilt_end": 147.3088, "tilt_max": 154.5876}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 16", "height": 10, "frames": 600, "tilt_end": 1.559, "tilt_max": 1.5764}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 16", "height": 14, "frames": 600, "tilt_end": 90.0259, "tilt_max": 121.5649}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 16", "height": 20, "frames": 600, "tilt_end": 179.9905, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "8x60 проходов 16", "height": 28, "frames": 600, "tilt_end": 90.1516, "tilt_max": 175.0345}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 1", "height": 10, "frames": 600, "tilt_end": 0.0235, "tilt_max": 0.2667}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 1", "height": 14, "frames": 600, "tilt_end": 0.0399, "tilt_max": 10.3826}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 1", "height": 20, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 1", "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 4", "height": 10, "frames": 600, "tilt_end": 0.0244, "tilt_max": 0.0783}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 4", "height": 14, "frames": 600, "tilt_end": 0.0956, "tilt_max": 1.2938}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 4", "height": 20, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 4", "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 16", "height": 10, "frames": 600, "tilt_end": 0.0247, "tilt_max": 0.0867}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 16", "height": 14, "frames": 600, "tilt_end": 0.0936, "tilt_max": 1.3789}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 16", "height": 20, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_island_passes", "build": "dev_gpu_h145", "tag": "32x240 проходов 16", "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 8x60", "gap_mm": 30, "substeps": 8, "hertz": 60, "height": 10, "frames": 600, "tilt_end": 1.7055, "tilt_max": 2.304}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 8x60", "gap_mm": 30, "substeps": 8, "hertz": 60, "height": 14, "frames": 600, "tilt_end": 90.0008, "tilt_max": 170.283}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 8x60", "gap_mm": 30, "substeps": 8, "hertz": 60, "height": 20, "frames": 600, "tilt_end": 90.0371, "tilt_max": 172.6792}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 8x60", "gap_mm": 30, "substeps": 8, "hertz": 60, "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 16x120", "gap_mm": 30, "substeps": 16, "hertz": 120, "height": 10, "frames": 600, "tilt_end": 0.1285, "tilt_max": 0.329}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 16x120", "gap_mm": 30, "substeps": 16, "hertz": 120, "height": 14, "frames": 600, "tilt_end": 0.2632, "tilt_max": 1.4979}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 16x120", "gap_mm": 30, "substeps": 16, "hertz": 120, "height": 20, "frames": 600, "tilt_end": 90.0, "tilt_max": 176.6362}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 16x120", "gap_mm": 30, "substeps": 16, "hertz": 120, "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 32x240", "gap_mm": 30, "substeps": 32, "hertz": 240, "height": 10, "frames": 600, "tilt_end": 0.0235, "tilt_max": 0.2667}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 32x240", "gap_mm": 30, "substeps": 32, "hertz": 240, "height": 14, "frames": 600, "tilt_end": 0.0399, "tilt_max": 10.3826}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 32x240", "gap_mm": 30, "substeps": 32, "hertz": 240, "height": 20, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 30 мм, 32x240", "gap_mm": 30, "substeps": 32, "hertz": 240, "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 8x60", "gap_mm": 1, "substeps": 8, "hertz": 60, "height": 10, "frames": 600, "tilt_end": 0.9547, "tilt_max": 1.1929}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 8x60", "gap_mm": 1, "substeps": 8, "hertz": 60, "height": 14, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 8x60", "gap_mm": 1, "substeps": 8, "hertz": 60, "height": 20, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 8x60", "gap_mm": 1, "substeps": 8, "hertz": 60, "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 16x120", "gap_mm": 1, "substeps": 16, "hertz": 120, "height": 10, "frames": 600, "tilt_end": 0.1174, "tilt_max": 0.1824}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 16x120", "gap_mm": 1, "substeps": 16, "hertz": 120, "height": 14, "frames": 600, "tilt_end": 0.2692, "tilt_max": 0.4574}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 16x120", "gap_mm": 1, "substeps": 16, "hertz": 120, "height": 20, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 16x120", "gap_mm": 1, "substeps": 16, "hertz": 120, "height": 28, "frames": 600, "tilt_end": 180.0, "tilt_max": 180}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 32x240", "gap_mm": 1, "substeps": 32, "hertz": 240, "height": 10, "frames": 600, "tilt_end": 0.0259, "tilt_max": 0.075}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 32x240", "gap_mm": 1, "substeps": 32, "hertz": 240, "height": 14, "frames": 600, "tilt_end": 0.0419, "tilt_max": 0.0818}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 32x240", "gap_mm": 1, "substeps": 32, "hertz": 240, "height": 20, "frames": 600, "tilt_end": 0.0682, "tilt_max": 0.1503}
+{"date": "2026-11-27", "kind": "column_gap", "build": "dev_gpu_h145", "tag": "зазор 1 мм, 32x240", "gap_mm": 1, "substeps": 32, "hertz": 240, "height": 28, "frames": 600, "tilt_end": 0.7236, "tilt_max": 2.2797}

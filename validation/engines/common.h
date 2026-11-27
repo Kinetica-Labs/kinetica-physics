@@ -357,7 +357,8 @@ inline SceneSpec swarm(int count) {
 inline SceneSpec rain(int count) {
     const char* tall = std::getenv("RAIN_LAYERS"); // слоёв решётки (по умолчанию 10): высота колонн — предел устойчивости стопки
     const int layers = tall ? std::atoi(tall) : 10, side = int(std::ceil(std::sqrt(double(count) / layers)));
-    const double pitch = 0.13, reach = pitch * side / 2 + 0.5, height = 0.2 + pitch * (count / (side * side) + 2), wall = 0.25;
+    const char* gap = std::getenv("RAIN_GAP_MM"); // зазор между слоями, мм (по умолчанию 30): с ним растёт скорость посадки верхних слоёв
+    const double pitch = 0.1 + (gap ? 0.001 * std::atof(gap) : 0.03), reach = pitch * side / 2 + 0.5, height = 0.2 + pitch * (count / (side * side) + 2), wall = 0.25;
     SceneSpec scene{"rain", "дождь кубов", {BoxSpec{{reach + 2 * wall, wall, reach + 2 * wall}, {0, -wall, 0}, 0}}, {}, 3};
     for (const double sign : {-1.0, 1.0})
         scene.boxes.push_back({{wall, height / 2, reach}, {sign * (reach + wall), height / 2, 0}, 0}),
@@ -365,7 +366,7 @@ inline SceneSpec rain(int count) {
     for (int i = 0; i < count; ++i) {
         const int x = i % side, z = i / side % side, y = i / (side * side);
         const double jitter = 0.001 * (i % 11 * 7919 % 11 - 5); // = i · 7919 mod 11 без переполнения int
-        scene.boxes.push_back({{0.05, 0.05, 0.05}, {pitch * (x - side / 2) + jitter, 0.06 + pitch * y, pitch * (z - side / 2) - jitter}});
+        scene.boxes.push_back({{0.05, 0.05, 0.05}, {0.13 * (x - side / 2) + jitter, 0.06 + pitch * y, 0.13 * (z - side / 2) - jitter}});
     }
     return scene;
 }
