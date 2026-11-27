@@ -340,14 +340,16 @@ inline SceneSpec ledge(double overhang) {
 
 // Рой: count кубов с ребром 10 см на решётке летят к общему центру с закруткой — без тяжести и неподвижных тел система
 // замкнута, удары и скольжение не вправе менять её импульс и момент импульса, а энергия не вправе расти (FREE=кубов, GRAVITY=0).
+// FREE_APART=1 — кубы летят от центра и не сталкиваются: эталон прибора, все три величины обязаны стоять до округления.
 inline SceneSpec swarm(int count) {
     const int side = int(std::ceil(std::cbrt(double(count))));
+    const double inward = std::getenv("FREE_APART") ? -2.0 : 2.0;
     SceneSpec scene{"swarm", "рой кубов без тяжести", {}, {}, 5};
     Noise noise{7};
     for (int i = 0; i < count; ++i) {
         const V3 at{0.16 * (i % side - 0.5 * (side - 1)) + 0.01 * noise.uniform(), 0.16 * (i / side % side - 0.5 * (side - 1)) + 0.01 * noise.uniform(),
                     0.16 * (i / (side * side) - 0.5 * (side - 1)) + 0.01 * noise.uniform()};
-        scene.boxes.push_back({{0.05, 0.05, 0.05}, at, 1000 * (1 + 0.5 * noise.uniform()), {}, -2.0 * at + cross(V3{0.4, 1.0, 0.2}, at)});
+        scene.boxes.push_back({{0.05, 0.05, 0.05}, at, 1000 * (1 + 0.5 * noise.uniform()), {}, -inward * at + cross(V3{0.4, 1.0, 0.2}, at)});
     }
     return scene;
 }

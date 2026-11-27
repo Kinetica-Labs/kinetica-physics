@@ -29,6 +29,7 @@ int main(int argc, char** argv) {
     stress::compareOrStress(engine, [&](const SceneSpec& s, const Play& play) {
         World world;
         world.realtime = mode == "realtime";
+        world.gravity = {0, Real(-gravity()), 0};
         world.shockPropagation = support;
         world.soft.substeps = substeps;
         if (stressRun) {
