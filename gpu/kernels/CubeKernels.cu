@@ -308,7 +308,9 @@ __device__ __attribute__((always_inline)) kp::Real separationOf(const PairBodies
 __device__ __attribute__((always_inline)) void warmStart(PairBodies& s, const SolverPair& p) {
     kp::Real total = 0;
     kp::Vector3 momentA, momentB;
-    for (int q = 0; q < p.count; ++q) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) {
+        if (q >= p.count) continue;
         const SolverPoint& point = p.points[q];
         total += point.normalImpulse, momentA += point.normalImpulse * point.anchorA, momentB += point.normalImpulse * point.anchorB;
     }
@@ -322,7 +324,9 @@ __device__ __attribute__((always_inline)) void warmStart(PairBodies& s, const So
 // Толкание (Box3D b3PushContacts): только нормали, со сдвигом. Зазор больше нуля — сдвиг s / h разрешает сближение ровно до
 // касания; перекрытие — мягкий сдвиг max(μ_m β s, −contactSpeed) с масштабами массы и импульса.
 __device__ __attribute__((always_inline)) void push(PairBodies& s, SolverPair& p, Softness soft, kp::Real inverseH, kp::Real contactSpeed) {
-    for (int q = 0; q < p.count; ++q) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) {
+        if (q >= p.count) continue;
         SolverPoint& point = p.points[q];
         const kp::Real separation = separationOf(s, p, point);
         kp::Real bias = separation * inverseH, massScale = 1, impulseScale = 0;
@@ -359,7 +363,9 @@ __device__ __attribute__((always_inline)) void relax(PairBodies& s, SolverPair& 
     const kp::Vector3 tangent = tangentOf(p.normal);
     const FrictionMass mass = frictionMassOf(s, p, tangent);
     kp::Real totalNormal = 0, twistLimit = 0;
-    for (int q = 0; q < p.count; ++q) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) {
+        if (q >= p.count) continue;
         SolverPoint& point = p.points[q];
         const kp::Real separation = separationOf(s, p, point), bias = separation > 0 ? separation * inverseH : kp::Real(0);
         const kp::Real vn = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal), normalMass = massAlong(s, point.anchorA, point.anchorB, p.normal);
@@ -378,7 +384,9 @@ __device__ __attribute__((always_inline)) void relax(PairBodies& s, SolverPair& 
 // Отскок (Box3D b3ApplyRestitution) после подшагов: точка, сближавшаяся в начале кадра быстрее порога и сжатая, получает
 // скорость −e · v₀; ограничение Пуассона (импульс отскока не больше e · импульса сжатия) не даёт телу набрать энергию.
 __device__ __attribute__((always_inline)) void restitute(PairBodies& s, SolverPair& p, PairExtra& extra, kp::Real inverseH, kp::Real threshold) {
-    for (int q = 0; q < p.count; ++q) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) {
+        if (q >= p.count) continue;
         SolverPoint& point = p.points[q];
         PointExtra& cold = extra.points[q];
         const kp::Real compression = cold.totalNormalImpulse - cold.restitutionImpulse;
@@ -407,18 +415,60 @@ struct MapBodies { // в памяти карты
     __device__ kp::gpu::SolverState& operator[](int i) const { return state[i]; }
 };
 
-// Фаза для одной пары: 0 — тёплый старт, 1 — толкание, 2 — расслабление, 3 — отскок (только пары с отскоком).
+// Фаза пары на записях её тел s: 0 — тёплый старт, 1 — толкание, 2 — расслабление, 3 — отскок; fixed — второе тело неподвижно.
 // extra — холодная запись пары в памяти карты: её читают только расслабление пар с отскоком и отскок.
-template <class Bodies>
-__device__ void solvePair(const Bodies& bodies, SolverPair& p, PairExtra* extra, int phase, const SolverStep& step) {
-    if (p.count == 0 || (phase == 3 && p.restitution == 0)) return;
-    PairBodies s{bodies[p.a], bodies[p.b]};
+__device__ __attribute__((always_inline)) void solvePhase(PairBodies& s, SolverPair& p, PairExtra* extra, int phase, const SolverStep& step, bool fixed) {
     if (phase == 0) warmStart(s, p);
-    else if (phase == 1) push(s, p, p.b < bodies.dynamic ? step.contact : step.fixed, step.inverseH, step.contactSpeed);
+    else if (phase == 1) push(s, p, fixed ? step.fixed : step.contact, step.inverseH, step.contactSpeed);
     else if (phase == 2) relax(s, p, extra, step.inverseH);
     else restitute(s, p, *extra, step.inverseH, step.restitutionThreshold);
+}
+
+// Импульсы пары p — в её запись stored: больше решатель в паре ничего не меняет.
+__device__ __attribute__((always_inline)) void keepImpulses(SolverPair& stored, const SolverPair& p) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q)
+        if (q < p.count) stored.points[q].normalImpulse = p.points[q].normalImpulse;
+    stored.frictionImpulse[0] = p.frictionImpulse[0], stored.frictionImpulse[1] = p.frictionImpulse[1], stored.twistImpulse = p.twistImpulse;
+}
+
+// Фаза для одной пары (отскок — только у пар с отскоком): тела и пара читаются из памяти разом, до счёта, скорости тел и
+// импульсы пары пишутся обратно. Нить, читающая поле за полем по ходу счёта, ждёт память на каждом поле — так шаг решателя
+// стоил 2,8 мкс при любом числе нитей; циклы по точкам с постоянной границей держат копию пары в регистрах.
+template <class Bodies>
+__device__ void solvePair(const Bodies& bodies, SolverPair& stored, PairExtra* extra, int phase, const SolverStep& step) {
+    if (stored.count == 0 || (phase == 3 && stored.restitution == 0)) return;
+    SolverPair p = stored;
+    PairBodies s{bodies[p.a], bodies[p.b]};
+    solvePhase(s, p, extra, phase, step, p.b >= bodies.dynamic);
+    if (phase != 0) keepImpulses(stored, p);
     bodies[p.a].velocity = s.a.velocity, bodies[p.a].spin = s.a.spin;
     if (p.b < bodies.dynamic) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin;
+}
+
+// Что пара группы сделала бы одна: приращения скоростей двух тел и её импульсов (нормальных по точкам, трения, кручения).
+// Пишет cubeSolvePairs, принимает по очереди cubeSumGroups.
+struct PairChange {
+    kp::Vector3 velocityA, spinA, velocityB, spinB;
+    kp::Real normal[kSolverPoints], friction[2], twist;
+};
+
+// Пара из группы в несколько пар одной пары тел (H139). По очереди такие пары решала одна нить — цепочка по 2,8 мкс на пару, и
+// запуск цвета длился как самая длинная цепочка. Здесь каждая пара группы решается в полную силу от скоростей тел, общих для
+// всей группы, — все разом; её импульсы пишутся сразу, а приращения — в change: какую их долю принять, решит cubeSumGroups.
+template <class Bodies>
+__device__ void solveAlone(const Bodies& bodies, SolverPair& stored, PairExtra* extra, int phase, const SolverStep& step, PairChange& change) {
+    SolverPair p = stored;
+    const bool idle = p.count == 0 || (phase == 3 && p.restitution == 0);
+    PairBodies s{bodies[p.a], bodies[p.b]};
+    const kp::Vector3 velocityA = s.a.velocity, spinA = s.a.spin, velocityB = s.b.velocity, spinB = s.b.spin;
+    if (!idle) solvePhase(s, p, extra, phase, step, p.b >= bodies.dynamic);
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) change.normal[q] = q < p.count ? p.points[q].normalImpulse - stored.points[q].normalImpulse : kp::Real(0);
+    change.friction[0] = p.frictionImpulse[0] - stored.frictionImpulse[0], change.friction[1] = p.frictionImpulse[1] - stored.frictionImpulse[1];
+    change.twist = p.twistImpulse - stored.twistImpulse;
+    change.velocityA = s.a.velocity - velocityA, change.spinA = s.a.spin - spinA, change.velocityB = s.b.velocity - velocityB, change.spinB = s.b.spin - spinB;
+    if (!idle && phase != 0) keepImpulses(stored, p);
 }
 
 // Скорость тела на подшаге: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), скорость не больше maxSpeed — как в Box3D.
@@ -874,10 +924,10 @@ extern "C" __global__ void cubeColorCount(int groups, int active, const int* hea
 // списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
 // не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
 // Группа — кусок мест подряд длиной в её пары; groupSlots — начало и число пар групп, по цветам (colorStart[kColorSlots + c] —
-// первая группа цвета c), — по ним нить решателя берёт группу. Группы переполнения решаются по очереди — их места по порядку
+// первая группа цвета c), — по ним cubeSumGroups берёт группу; chain — число пар группы у каждого её места (cubeSolvePairs). Группы переполнения решаются по очереди — их места по порядку
 // номеров: overflowRank — префиксная сумма их пар.
 extern "C" __global__ void cubeColorScatter(const int* list, int groups, int active, const int* head, const int* color, const int* colorStart, int* colorFill,
-                                            const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots, int* pairOfSlot) {
+                                            const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots, int* pairOfSlot, int* chain) {
     const int g = threadNumber();
     if (g >= groups) return;
     const int c = color[g], size = groupSize(head, g, groups, active);
@@ -888,7 +938,7 @@ extern "C" __global__ void cubeColorScatter(const int* list, int groups, int act
     }
     for (int k = 0; k < size; ++k) {
         const int pair = list[head[g] + k];
-        slotOf[pair] = first + k, pairColor[pair] = c, pairOfSlot[first + k] = pair;
+        slotOf[pair] = first + k, pairColor[pair] = c, pairOfSlot[first + k] = pair, chain[first + k] = size;
     }
 }
 
@@ -914,16 +964,57 @@ extern "C" __global__ void cubeSolveOverflow(kp::gpu::RigidArrays b, void* color
         solvePair(MapBodies{b.state, b.dynamic}, static_cast<SolverPair*>(colored)[first + t], static_cast<PairExtra*>(coloredExtra) + first + t, phase, step);
 }
 
-// Одна фаза (solvePair) для групп одного цвета — с first, count штук: нить на группу, её пары — по очереди (у них одни тела);
-// группы малых островов (inIsland) — пропуск.
-extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* groupSlots, int first,
-                                          int count, int phase, SolverStep step) {
+// Одна фаза для пар одного цвета — с места first, count штук, нить на пару; пары малых островов (inIsland) — пропуск. Пара,
+// одна у своей пары тел (chain = 1), решается на месте (solvePair); пара из группы — в полную силу от общих скоростей тел
+// (solveAlone), телам её приращение отдаст cubeSumGroups.
+extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, PairChange* change,
+                                          int first, int count, int phase, SolverStep step) {
+    const int slot = first + threadNumber();
+    if (slot >= first + count || inIsland[slot]) return;
+    SolverPair& p = static_cast<SolverPair*>(colored)[slot];
+    PairExtra* extra = static_cast<PairExtra*>(coloredExtra) + slot;
+    const MapBodies bodies{b.state, b.dynamic};
+    if (chain[slot] == 1) solvePair(bodies, p, extra, phase, step);
+    else solveAlone(bodies, p, extra, phase, step, change[slot]);
+}
+
+// Непринятая доля back приращения импульсов пары — назад (cubeSumGroups).
+__device__ void giveBack(SolverPair& p, const PairChange& c, kp::Real back) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q)
+        if (q < p.count) p.points[q].normalImpulse -= back * c.normal[q];
+    p.frictionImpulse[0] -= back * c.friction[0], p.frictionImpulse[1] -= back * c.friction[1], p.twistImpulse -= back * c.twist;
+}
+
+// Приращения пар группы — её телам: нить на группу цвета (с first, count штук), пары — по порядку мест. Каждая пара решена в
+// полную силу, будто она одна; от её приращения берётся доля, которой ещё не сделали пары до неё: 1 − (сделанное · нужное) /
+// нужное², где «нужное» — приращение относительной скорости в центре трения пары от неё самой, «сделанное» — от уже принятых
+// (Гаусс — Зейдель на готовых решениях: шаг очереди — два векторных произведения вместо решения пары, ~0,3 мкс против 2,8).
+// Пары в одном месте не складываются впустую (первая берёт всё, остальным — ноль), не связанные между собой проходят целиком;
+// непринятая доля приращения импульсов возвращается. Тёплый старт — сумма: принимается всё. Суммы импульсов сжатия у пар с
+// отскоком (PairExtra) копятся в полную силу — у пар групп отскоку разрешено чуть больше.
+extern "C" __global__ void cubeSumGroups(kp::gpu::RigidArrays b, void* colored, const int* inIsland, const int* groupSlots, const PairChange* change, int first,
+                                         int count, int phase) {
     const int t = threadNumber();
     if (t >= count) return;
     const int start = groupSlots[2 * (first + t)], size = groupSlots[2 * (first + t) + 1];
-    if (inIsland[start]) return;
-    for (int k = 0; k < size; ++k)
-        solvePair(MapBodies{b.state, b.dynamic}, static_cast<SolverPair*>(colored)[start + k], static_cast<PairExtra*>(coloredExtra) + start + k, phase, step);
+    if (size == 1 || inIsland[start]) return;
+    SolverPair* pairs = static_cast<SolverPair*>(colored);
+    kp::Vector3 velocityA, spinA, velocityB, spinB; // принятые приращения скоростей тел
+    for (int k = start; k < start + size; ++k) {
+        // Всё нужное шагу очереди читается разом, до счёта: нить, читающая по числу, ждала память на каждом (2–4 мкс на пару).
+        const kp::Vector3 changeVelocityA = change[k].velocityA, changeSpinA = change[k].spinA, changeVelocityB = change[k].velocityB, changeSpinB = change[k].spinB;
+        const kp::Vector3 centerA = pairs[k].centerA, centerB = pairs[k].centerB;
+        const kp::Vector3 wanted = changeVelocityB + changeSpinB.cross(centerB) - changeVelocityA - changeSpinA.cross(centerA);
+        const kp::Vector3 done = velocityB + spinB.cross(centerB) - velocityA - spinA.cross(centerA);
+        const kp::Real length = wanted.lengthSquare(), left = phase != 0 && length > 0 ? 1 - done.dot(wanted) / length : kp::Real(1);
+        const kp::Real part = left < 0 ? kp::Real(0) : left < 1 ? left : kp::Real(1);
+        velocityA += part * changeVelocityA, spinA += part * changeSpinA, velocityB += part * changeVelocityB, spinB += part * changeSpinB;
+        if (part < 1) giveBack(pairs[k], change[k], 1 - part);
+    }
+    const SolverPair& head = pairs[start];
+    b.state[head.a].velocity += velocityA, b.state[head.a].spin += spinA;
+    if (head.b < b.dynamic) b.state[head.b].velocity += velocityB, b.state[head.b].spin += spinB;
 }
 
 // Острова кадра, шаг 1: каждое тело — свой корень; счётчики — с нуля.

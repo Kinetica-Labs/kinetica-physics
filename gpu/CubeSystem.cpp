@@ -185,7 +185,7 @@ std::vector<Body> bodiesOf(const std::vector<CubeSystem::Box>& boxes) {
 struct CubeSystem::Kernels {
     Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
         integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, overflowFlags, copyPairs,
-        solvePairs, solveOverflow, broken,
+        solvePairs, sumGroups, solveOverflow, broken,
         islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), placePieces(d.function("cubePlacePieces")), pieceExtent(d.function("cubePieceExtent")),
@@ -198,7 +198,8 @@ struct CubeSystem::Kernels {
           integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), inherit(d.function("cubeInheritColors")), clearClaims(d.function("cubeClearClaims")),
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
           colorScatter(d.function("cubeColorScatter")), overflowFlags(d.function("cubeOverflowFlags")), copyPairs(d.function("cubeCopyPairs")),
-          solvePairs(d.function("cubeSolvePairs")), solveOverflow(d.function("cubeSolveOverflow")), broken(d.function("cubeBroken")),
+          solvePairs(d.function("cubeSolvePairs")), sumGroups(d.function("cubeSumGroups")), solveOverflow(d.function("cubeSolveOverflow")),
+          broken(d.function("cubeBroken")),
           islandReset(d.function("cubeIslandReset")), islandUnite(d.function("cubeIslandUnite")), islandBodies(d.function("cubeIslandBodies")),
           islandPairs(d.function("cubeIslandPairs")), islandSmall(d.function("cubeIslandSmall")), islandSizes(d.function("cubeIslandSizes")),
           islandScatterBodies(d.function("cubeIslandScatterBodies")), islandScatterPairs(d.function("cubeIslandScatterPairs")),
@@ -231,6 +232,8 @@ struct CubeSystem::Buffers {
     // начало и число пар групп по цветам; тождество — головы групп без составных тел (группа — пара).
     DeviceArray<int> groupFlag, groupRank, groupHead, groupLeader, groupTotal, groupSlots, identity;
     DeviceArray<int> pairOfSlot; // номер пары на каждом месте списка по цветам — порядок пар малого острова
+    DeviceArray<int> chain;      // число пар группы у каждого её места: пару из группы решает solveAlone
+    DeviceArray<float> change;   // что пара группы сделала бы одна (PairChange, 19 чисел на место) — только у составных тел
     DeviceArray<int>*head = nullptr, *leader = nullptr; // головы и первые пары групп этого кадра
     DeviceArray<unsigned long long> claim, used; // заявки тел в раунде раскраски и маски их занятых цветов
     // Острова (A2a): корни и признаки тел, тела и пары каждого корня; малые острова подряд — корни, размеры, начала, заполнение;
@@ -263,7 +266,8 @@ struct CubeSystem::Buffers {
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), overflowRank(d, size_t(capacity)), total(d, 1), uncolored(d, 1),
           reused(d, 3), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots), colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)),
           groupRank(d, size_t(capacity)), groupHead(d, size_t(capacity)), groupLeader(d, size_t(capacity)), groupTotal(d, 1), groupSlots(d, 2 * size_t(capacity)),
-          identity(d, size_t(capacity)), pairOfSlot(d, size_t(capacity)), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
+          identity(d, size_t(capacity)), pairOfSlot(d, size_t(capacity)), chain(d, size_t(capacity)),
+          change(d, 19 * (s.bodyOf.size() == s.inverseMass.size() ? 1 : size_t(capacity))), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
           parent(d, size_t(s.dynamic)), touched(d, size_t(s.dynamic)), bodiesIn(d, size_t(s.dynamic)), pairsIn(d, size_t(s.dynamic)), small(d, size_t(s.dynamic)),
           smallStart(d, size_t(s.dynamic)), islandRoot(d, size_t(s.dynamic)), islandTotal(d, 1), bodyCount(d, size_t(s.dynamic)), pairCountIsland(d, size_t(s.dynamic)),
           bodyStart(d, size_t(s.dynamic)), pairStartIsland(d, size_t(s.dynamic)), bodyFill(d, size_t(s.dynamic)), pairFill(d, size_t(s.dynamic)),
@@ -532,7 +536,7 @@ void CubeSystem::groupByColor(int active, int groups) {
     }
     void* scatter[] = {b.list.argument(), &groups, &active, b.head->argument(), b.color.argument(), b.colorStart.argument(), b.colorFill.argument(),
                        b.overflowRank.argument(), b.slotOf[b.current].argument(), b.pairColor[b.current].argument(), b.groupSlots.argument(),
-                       b.pairOfSlot.argument()};
+                       b.pairOfSlot.argument(), b.chain.argument()};
     device_.launch(kernels_->colorScatter, groups, scatter);
     int words = pairWords_, extraWords = extraWords_;
     void* copy[] = {b.list.argument(), &active, b.slotOf[b.current].argument(), b.found.argument(), b.colored.argument(), &words};
@@ -541,17 +545,20 @@ void CubeSystem::groupByColor(int active, int groups) {
     device_.launch(kernels_->copyPairs, active * extraWords, copyExtra, 256);
 }
 
-// Фаза по цветам, цвет за цветом (cubeSolvePairs), — только цвета с парами больших островов; step — постоянные подшага (StepF).
+// Фаза по цветам, цвет за цветом: пары цвета разом (cubeSolvePairs), затем группа принимает приращения своих пар (cubeSumGroups);
+// только цвета с парами больших островов; step — постоянные подшага (StepF).
 void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *buffers_;
     for (size_t c = 0; c < colorCount_.size(); ++c) {
         int first = colorStart_[c], count = colorCount_[c], firstGroup = groupStart_[c], groups = groupCount_[c];
         if (bigCount_[c] == 0) continue;
-        void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.groupSlots.argument(), &firstGroup, &groups, &phase,
-                        const_cast<void*>(step)};
+        void* pairs[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(), b.change.argument(), &first, &count,
+                         &phase, const_cast<void*>(step)};
+        void* sums[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), b.groupSlots.argument(), b.change.argument(), &firstGroup, &groups, &phase};
         void* overflow[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &first, &count, &phase, const_cast<void*>(step)};
         if (c == size_t(kOverflow)) device_.launch(kernels_->solveOverflow, 1, overflow, 1);
-        else device_.launch(kernels_->solvePairs, groups, args);
+        else device_.launch(kernels_->solvePairs, count, pairs);
+        if (c != size_t(kOverflow) && pieces_ != count_) device_.launch(kernels_->sumGroups, groups, sums); // у простых тел групп нет
     }
 }
 
