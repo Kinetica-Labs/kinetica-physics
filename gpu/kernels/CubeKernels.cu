@@ -298,6 +298,18 @@ __device__ __attribute__((always_inline)) void carryImpulses(SolverPair& p, cons
     p.frictionImpulse[0] = f.dot(tangent), p.frictionImpulse[1] = f.dot(tangent.cross(p.normal)), p.twistImpulse = old.twistImpulse;
 }
 
+// Плечи точки сейчас (H145): точки тел ушли с телами (поворот и сдвиг с начала кадра), их расхождение делится пополам — сила
+// приложена к обоим телам в одной точке мира. С плечами, застывшими на кадр (так у Box3D), точки приложения расходятся на путь
+// тел за кадр, и пара сил ±P даёт момент из ниоткуда: момент импульса замкнутой системы уходил на 1,4 %, теперь — на 0,15 %.
+struct Arms {
+    kp::Vector3 a, b;
+};
+__device__ __attribute__((always_inline)) Arms armsOf(const PairBodies& s, kp::Vector3 anchorA, kp::Vector3 anchorB) {
+    const kp::Vector3 ra = s.a.turn.rotate(anchorA), rb = s.b.turn.rotate(anchorB);
+    const kp::Vector3 apart = kp::Real(0.5) * ((s.b.shift - s.a.shift) + (rb - ra) - (anchorB - anchorA));
+    return {ra + apart, rb - apart};
+}
+
 // Зазор точки на подшаге — по сдвигам тел с начала кадра.
 __device__ __attribute__((always_inline)) kp::Real separationOf(const PairBodies& s, const SolverPair& p, const SolverPoint& q) {
     const kp::Vector3 d = (s.b.shift - s.a.shift) + (s.b.turn.rotate(q.anchorB) - s.a.turn.rotate(q.anchorA));
@@ -312,13 +324,15 @@ __device__ __attribute__((always_inline)) void warmStart(PairBodies& s, const So
     for (int q = 0; q < kSolverPoints; ++q) {
         if (q >= p.count) continue;
         const SolverPoint& point = p.points[q];
-        total += point.normalImpulse, momentA += point.normalImpulse * point.anchorA, momentB += point.normalImpulse * point.anchorB;
+        const Arms r = armsOf(s, point.anchorA, point.anchorB);
+        total += point.normalImpulse, momentA += point.normalImpulse * r.a, momentB += point.normalImpulse * r.b;
     }
     const kp::Vector3 tangent = tangentOf(p.normal);
     const kp::Vector3 f = p.frictionImpulse[0] * tangent + p.frictionImpulse[1] * tangent.cross(p.normal), twist = p.twistImpulse * p.normal;
     const kp::Vector3 linear = f + total * p.normal;
-    s.a.velocity -= s.a.inverseMass * linear, s.a.spin -= s.a.inverseInertia.times(momentA.cross(p.normal) + p.centerA.cross(f) + twist);
-    s.b.velocity += s.b.inverseMass * linear, s.b.spin += s.b.inverseInertia.times(momentB.cross(p.normal) + p.centerB.cross(f) + twist);
+    const Arms c = armsOf(s, p.centerA, p.centerB);
+    s.a.velocity -= s.a.inverseMass * linear, s.a.spin -= s.a.inverseInertia.times(momentA.cross(p.normal) + c.a.cross(f) + twist);
+    s.b.velocity += s.b.inverseMass * linear, s.b.spin += s.b.inverseInertia.times(momentB.cross(p.normal) + c.b.cross(f) + twist);
 }
 
 // Толкание (Box3D b3PushContacts): только нормали, со сдвигом. Зазор больше нуля — сдвиг s / h разрешает сближение ровно до
@@ -334,17 +348,19 @@ __device__ __attribute__((always_inline)) void push(PairBodies& s, SolverPair& p
             const kp::Real softBias = soft.massScale * soft.biasRate * separation;
             bias = softBias > -contactSpeed ? softBias : -contactSpeed, massScale = soft.massScale, impulseScale = soft.impulseScale;
         }
-        const kp::Real vn = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal), normalMass = massAlong(s, point.anchorA, point.anchorB, p.normal);
+        const Arms r = armsOf(s, point.anchorA, point.anchorB);
+        const kp::Real vn = velocityAt(s, r.a, r.b).dot(p.normal), normalMass = massAlong(s, r.a, r.b, p.normal);
         const kp::Real impulse = -normalMass * (massScale * vn + bias) - impulseScale * point.normalImpulse;
         const kp::Real total = point.normalImpulse + impulse > 0 ? point.normalImpulse + impulse : kp::Real(0);
-        apply(s, point.anchorA, point.anchorB, (total - point.normalImpulse) * p.normal);
+        apply(s, r.a, r.b, (total - point.normalImpulse) * p.normal);
         point.normalImpulse = total;
     }
 }
 
 // Трение в центре площадки: импульс по двум касательным блоком 2×2, длиной не больше friction · сумма нормальных.
 __device__ __attribute__((always_inline)) void centralFriction(PairBodies& s, SolverPair& p, kp::Vector3 tangent, const FrictionMass& mass, kp::Real totalNormal) {
-    const kp::Vector3 t2 = tangent.cross(p.normal), vr = velocityAt(s, p.centerA, p.centerB);
+    const Arms c = armsOf(s, p.centerA, p.centerB);
+    const kp::Vector3 t2 = tangent.cross(p.normal), vr = velocityAt(s, c.a, c.b);
     const kp::Real v1 = vr.dot(tangent), v2 = vr.dot(t2);
     kp::Real f1 = p.frictionImpulse[0] - (mass.tangent[0] * v1 + mass.tangent[1] * v2), f2 = p.frictionImpulse[1] - (mass.tangent[1] * v1 + mass.tangent[2] * v2);
     const kp::Real limit = p.friction * totalNormal, squared = f1 * f1 + f2 * f2;
@@ -352,7 +368,7 @@ __device__ __attribute__((always_inline)) void centralFriction(PairBodies& s, So
         const kp::Real scale = limit / kp::sqrt(squared);
         f1 *= scale, f2 *= scale;
     }
-    apply(s, p.centerA, p.centerB, (f1 - p.frictionImpulse[0]) * tangent + (f2 - p.frictionImpulse[1]) * t2);
+    apply(s, c.a, c.b, (f1 - p.frictionImpulse[0]) * tangent + (f2 - p.frictionImpulse[1]) * t2);
     p.frictionImpulse[0] = f1, p.frictionImpulse[1] = f2;
 }
 
@@ -368,9 +384,10 @@ __device__ __attribute__((always_inline)) void relax(PairBodies& s, SolverPair& 
         if (q >= p.count) continue;
         SolverPoint& point = p.points[q];
         const kp::Real separation = separationOf(s, p, point), bias = separation > 0 ? separation * inverseH : kp::Real(0);
-        const kp::Real vn = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal), normalMass = massAlong(s, point.anchorA, point.anchorB, p.normal);
+        const Arms r = armsOf(s, point.anchorA, point.anchorB);
+        const kp::Real vn = velocityAt(s, r.a, r.b).dot(p.normal), normalMass = massAlong(s, r.a, r.b, p.normal);
         const kp::Real raw = point.normalImpulse - normalMass * (vn + bias), total = raw > 0 ? raw : kp::Real(0);
-        apply(s, point.anchorA, point.anchorB, (total - point.normalImpulse) * p.normal);
+        apply(s, r.a, r.b, (total - point.normalImpulse) * p.normal);
         point.normalImpulse = total, totalNormal += total, twistLimit += (point.anchorA - p.centerA).length() * total;
         if (p.restitution > 0) extra->points[q].totalNormalImpulse += total;
     }
@@ -393,7 +410,8 @@ __device__ __attribute__((always_inline)) void restitute(PairBodies& s, SolverPa
         const bool armed = cold.relativeVelocity < -threshold && compression > 0;
         const kp::Real separation = separationOf(s, p, point);
         const kp::Real bias = armed ? p.restitution * cold.relativeVelocity : separation > 0 ? separation * inverseH : kp::Real(0);
-        const kp::Real vn = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal), normalMass = massAlong(s, point.anchorA, point.anchorB, p.normal);
+        const Arms r = armsOf(s, point.anchorA, point.anchorB);
+        const kp::Real vn = velocityAt(s, r.a, r.b).dot(p.normal), normalMass = massAlong(s, r.a, r.b, p.normal);
         const kp::Real raw = point.normalImpulse - normalMass * (vn + bias);
         kp::Real impulse = (raw > 0 ? raw : kp::Real(0)) - point.normalImpulse;
         // Импульс сближения — часть импульса, гасящая скорость сближения; остальное — отскок.
@@ -404,7 +422,7 @@ __device__ __attribute__((always_inline)) void restitute(PairBodies& s, SolverPa
             impulse = impulse < approach + (allowance > 0 ? allowance : 0) ? impulse : approach + (allowance > 0 ? allowance : 0);
         }
         point.normalImpulse += impulse, cold.restitutionImpulse += impulse - approach, cold.totalNormalImpulse += impulse;
-        apply(s, point.anchorA, point.anchorB, impulse * p.normal);
+        apply(s, r.a, r.b, impulse * p.normal);
     }
 }
 
