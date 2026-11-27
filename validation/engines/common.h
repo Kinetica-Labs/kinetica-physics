@@ -308,7 +308,8 @@ inline SceneSpec pyramid3d(int side) {
 // Дождь массового режима — та же сцена, что у прибора gpu-cubes и окна gpu-show (gpu/probe/CubeScenes.h): count кубов с
 // ребром 10 см решёткой с шагом 13 см в 10 слоёв, сдвиг вбок до 5 мм, ящик — пол и четыре стенки толщиной 0,5 м.
 inline SceneSpec rain(int count) {
-    const int layers = 10, side = int(std::ceil(std::sqrt(double(count) / layers)));
+    const char* tall = std::getenv("RAIN_LAYERS"); // слоёв решётки (по умолчанию 10): высота колонн — предел устойчивости стопки
+    const int layers = tall ? std::atoi(tall) : 10, side = int(std::ceil(std::sqrt(double(count) / layers)));
     const double pitch = 0.13, reach = pitch * side / 2 + 0.5, height = 0.2 + pitch * (count / (side * side) + 2), wall = 0.25;
     SceneSpec scene{"rain", "дождь кубов", {BoxSpec{{reach + 2 * wall, wall, reach + 2 * wall}, {0, -wall, 0}, 0}}, {}, 3};
     for (const double sign : {-1.0, 1.0})

@@ -39,3 +39,34 @@
 {"date": "2026-11-27", "kind": "hash", "scene": "pyramid 14, 600 кадров", "was": "854f3ef7313b9bb0", "now": "854f3ef7313b9bb0"}
 {"date": "2026-11-27", "kind": "hash", "scene": "shapes 2000, 300 кадров, три прогона", "now": "401f846e0a4ca7be"}
 {"date": "2026-11-27", "kind": "hash", "scene": "shapes 10000, 300 кадров, три прогона", "now": "55e3b0a382bc8e7a"}
+{"date": "2026-11-27", "kind": "star", "factor": "общая точка", "value": "30 Гц, 10 слоёв, 8 подшагов", "drifted_pct": 86}
+{"date": "2026-11-27", "kind": "star", "factor": "частота контакта", "value": "45 Гц", "drifted_pct": 81}
+{"date": "2026-11-27", "kind": "star", "factor": "частота контакта", "value": "60 Гц", "drifted_pct": 0}
+{"date": "2026-11-27", "kind": "star", "factor": "высота кучи", "value": "5 слоёв", "drifted_pct": 0}
+{"date": "2026-11-27", "kind": "star", "factor": "высота кучи", "value": "20 слоёв", "drifted_pct": 92}
+{"date": "2026-11-27", "kind": "star", "factor": "подшаги", "value": "4", "drifted_pct": 84}
+{"date": "2026-11-27", "kind": "star", "factor": "подшаги", "value": "16", "drifted_pct": 82}
+{"date": "2026-11-27", "kind": "star", "factor": "сдвиг кубов", "value": "0 мм", "drifted_pct": 89}
+{"date": "2026-11-27", "kind": "star", "factor": "сдвиг кубов", "value": "1 мм", "drifted_pct": 88}
+{"date": "2026-11-27", "kind": "star", "factor": "острова в общей памяти", "value": "выключены", "drifted_pct": 84}
+{"date": "2026-11-27", "kind": "star", "factor": "перекраска островов", "value": "выключена", "drifted_pct": 83}
+{"date": "2026-11-27", "kind": "star", "factor": "перенос площадок", "value": "выключен", "drifted_pct": 85}
+{"date": "2026-11-27", "kind": "star", "factor": "запас точек", "value": "20 мм", "drifted_pct": 82}
+{"date": "2026-11-27", "kind": "star", "factor": "расслабление", "value": "выключено", "drifted_pct": 99}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card", "layers": 3, "drifted_pct": {"30": 0, "45": 0, "60": 0}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card", "layers": 5, "drifted_pct": {"30": 0, "45": 0, "60": 0}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card", "layers": 7, "drifted_pct": {"30": 2, "45": 0, "60": 0}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card", "layers": 10, "drifted_pct": {"30": 86, "45": 81, "60": 0}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card", "layers": 14, "drifted_pct": {"30": 90, "45": 88, "60": 88}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card", "layers": 20, "drifted_pct": {"30": 92, "45": 93, "60": 84}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card, опора последней (H140)", "layers": 5, "drifted_pct": {"30": 0, "45": 0, "60": 0}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card, опора последней (H140)", "layers": 7, "drifted_pct": {"30": 2, "45": 0, "60": 0}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card, опора последней (H140)", "layers": 10, "drifted_pct": {"30": 84, "45": 46, "60": 0}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card, опора последней (H140)", "layers": 14, "drifted_pct": {"30": 91, "45": 87, "60": 88}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card, опора последней (H140)", "layers": 20, "drifted_pct": {"30": 92, "45": 91, "60": 84}}
+{"date": "2026-11-27", "kind": "height_by_hz", "engine": "card, опора последней (H140)", "layers": 30, "drifted_pct": {"30": 93, "45": 93, "60": 94}}
+{"date": "2026-11-27", "kind": "stability", "layers": 7, "box3d_pct": {"30": 0, "60": 0}, "card_pct": {"30": 2, "60": 0}}
+{"date": "2026-11-27", "kind": "stability", "layers": 10, "box3d_pct": {"30": 0, "60": 0}, "card_pct": {"30": 85, "60": 0}}
+{"date": "2026-11-27", "kind": "stability", "layers": 14, "box3d_pct": {"30": 0, "60": 0}, "card_pct": {"30": 91, "60": 63}}
+{"date": "2026-11-27", "kind": "stability", "layers": 20, "box3d_pct": {"30": 14, "60": 0}, "card_pct": {"30": 92, "60": 64}}
+{"date": "2026-11-27", "kind": "stability", "layers": 30, "box3d_pct": {"30": 10, "60": 83}, "card_pct": {"30": 93, "60": 92}}

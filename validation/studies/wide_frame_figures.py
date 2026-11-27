@@ -55,13 +55,18 @@ def scaling():
             ratio = b / c
             label = "наравне" if abs(ratio - 1) < 0.07 else f"×{ru(ratio, 1)}" if ratio > 1 else f"÷{ru(1 / ratio, 1)}"
             ax.annotate(label, (x, max(c, b)), xytext=(0, 6), textcoords="offset points", ha="center", fontsize=7.5, color=INK if ratio >= 0.93 else WORSE)
+        even = next(x for x, c, b in zip(n, card, box) if c <= 1.07 * b)  # первая сцена, где карта не медленнее
+        ax.axvspan(n[0] / 1.5, even, color=WAS, alpha=0.10, linewidth=0), ax.axvspan(even, n[-1] * 1.5, color=BETTER, alpha=0.07, linewidth=0)
+        ax.annotate("здесь быстрее Box3D", (n[0], 0.24), xytext=(2, 0), textcoords="offset points", fontsize=8, color=MUTED)
+        ax.annotate("здесь быстрее карта", (n[-1], 0.24), xytext=(-2, 0), textcoords="offset points", ha="right", fontsize=8, color=BETTER)
         ax.set_xscale("log"), ax.set_yscale("log"), ax.set_xticks(n), ax.set_xticklabels([ru(x, 0) for x in n], fontsize=7.5, rotation=30)
+        ax.set_xlim(n[0] / 1.5, n[-1] * 1.5)
         ticks = [0.3, 1, 3, 10, 30, 100]
         ax.set_yticks(ticks), ax.set_yticklabels([ru(t, 1) for t in ticks]), ax.set_ylim(0.2, 200), ax.minorticks_off()
         ax.set_xlabel("тел в сцене (логарифмическая шкала)", fontsize=8), ax.set_title(title, fontsize=9), ax.grid(color=GRID, linewidth=0.6)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
-    axes[0].set_ylabel("мс на кадр (логарифмическая шкала)", fontsize=8), axes[0].legend(frameon=False, fontsize=8, loc="lower right")
+    axes[0].set_ylabel("мс на кадр — ниже значит быстрее\n(логарифмическая шкала)", fontsize=8), axes[0].legend(frameon=False, fontsize=8, loc="center right")
     fig.text(0.02, -0.06, "Над точками — во сколько раз карта быстрее (×) или медленнее (÷) Box3D. 8 подшагов, частота контакта 60 Гц у обоих, 180 кадров, два прогона.",
              fontsize=8, color=MUTED)
     headline(fig, "У карты и процессора разные законы: постоянная часть плюс малый наклон против роста с числом тел")
@@ -126,5 +131,22 @@ def stiffness():
     save(fig, "gpu-wide-stiffness")
 
 
+def stability():
+    """Предел высоты кучи: доля ушедших кубов у Box3D и у карты от числа слоёв при 30 и 60 Гц."""
+    data = rows("stability")
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 3.2), sharey=True, gridspec_kw={"wspace": 0.12})
+    for ax, hz in zip(axes, ("30", "60")):
+        for y, r in enumerate(data):
+            for offset, key, color in ((-0.19, "box3d_pct", WAS), (0.19, "card_pct", BETTER)):
+                ax.barh(y + offset, max(r[key][hz], 0.6), height=0.34, color=color)
+                ax.annotate(f"{r[key][hz]} %", (r[key][hz], y + offset), xytext=(5, 0), textcoords="offset points", va="center", fontsize=8, color=INK)
+        ax.set_xlim(0, 115), ax.set_xticks([0, 50, 100]), ax.set_title(f"частота контакта {hz} Гц", fontsize=9), frame(ax)
+        ax.set_xlabel("кубов ушло вбок дальше 5 см, %", fontsize=8)
+    axes[0].set_yticks(range(len(data))), axes[0].set_yticklabels([f"{r['layers']} слоёв" for r in data], fontsize=8.5), axes[0].invert_yaxis()
+    axes[1].legend(handles=[Patch(color=WAS, label="Box3D"), Patch(color=BETTER, label="карта")], frameon=False, fontsize=8, loc="upper right")
+    headline(fig, "Куча расползается, когда колонна выше предела; у Box3D предел вдвое выше нашего")
+    save(fig, "gpu-wide-stability")
+
+
 if __name__ == "__main__":
-    scaling(), idle(), variants(), stiffness()
+    scaling(), idle(), variants(), stiffness(), stability()
