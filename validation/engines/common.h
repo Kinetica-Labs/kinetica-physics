@@ -182,7 +182,8 @@ inline SceneSpec variant(SceneSpec s, int index) {
     for (auto& [height, layer] : layers) {
         const V3 shift{0.5e-3 * noise.uniform(), 0, 0.5e-3 * noise.uniform()};
         lift += 0.25e-3 * (1 + noise.uniform());
-        const double yaw = layer.size() == 1 ? 0.2 * kScenePi / 180 * noise.uniform() : 0;
+        const char* turned = std::getenv("YAW_DEG"); // размах поворота слоя вокруг вертикали, ° (по умолчанию 0,2)
+        const double yaw = layer.size() == 1 ? (turned ? std::atof(turned) : 0.2) * kScenePi / 180 * noise.uniform() : 0;
         for (BoxSpec* b : layer) b->at = b->at + shift + V3{0, lift, 0}, b->turn = aboutY(yaw);
     }
     return s;
@@ -307,6 +308,14 @@ inline SceneSpec pyramid3d(int side) {
 
 // Дождь массового режима — та же сцена, что у прибора gpu-cubes и окна gpu-show (gpu/probe/CubeScenes.h): count кубов с
 // ребром 10 см решёткой с шагом 13 см в 10 слоёв, сдвиг вбок до 5 мм, ящик — пол и четыре стенки толщиной 0,5 м.
+// Куб едет по уступу к его краю (x = 0) и останавливается трением 0,5: overhang — на сколько метров за край зашёл бы его центр
+// (путь до остановки v² / (2 μ g)). Твёрдый куб с центром за краем падает; если он там стоит — его держат точки площадки,
+// которых под ним уже нет (цена повторного использования площадки).
+inline SceneSpec ledge(double overhang) {
+    const double start = -0.2, speed = std::sqrt(2 * 0.5 * kGravity * (overhang - start));
+    return {"ledge", "куб у края уступа", {BoxSpec{{0.5, 0.25, 0.5}, {-0.5, -0.25, 0}, 0}, BoxSpec{{0.05, 0.05, 0.05}, {start, 0.05, 0}, 1000, {}, {speed, 0, 0}}}, {}, 3};
+}
+
 inline SceneSpec rain(int count) {
     const char* tall = std::getenv("RAIN_LAYERS"); // слоёв решётки (по умолчанию 10): высота колонн — предел устойчивости стопки
     const int layers = tall ? std::atoi(tall) : 10, side = int(std::ceil(std::sqrt(double(count) / layers)));
@@ -390,6 +399,20 @@ inline SceneSpec shapesRain(int count) {
 
 // Замер скорости: frames кадров по 1/60 с; печатается среднее и наибольшее время кадра и сколько тел ушло вбок дальше 5 см
 // от начального места (колонна дождя упала, пирамида поехала) — одна ли задача решена. Постройка мира в замер не входит.
+// Строка следа кадра (TRACE=1): наибольшие по подвижным телам уход вбок от начала и опускание, мм, и наклон оси Y от
+// вертикали, °. По следам двух движков на одной сцене видно, с какого кадра и чем они расходятся.
+inline void printTrace(const SceneSpec& scene, int frame, const std::vector<State>& st) {
+    double away = 0, drop = 0, tilt = 0;
+    for (size_t i = 0; i < scene.boxes.size(); ++i) {
+        if (scene.boxes[i].density == 0) continue;
+        away = std::fmax(away, std::hypot(st[i].at.x - scene.boxes[i].at.x, st[i].at.z - scene.boxes[i].at.z));
+        drop = std::fmax(drop, scene.boxes[i].at.y - st[i].at.y);
+        const double up = 1 - 2 * (st[i].turn.x * st[i].turn.x + st[i].turn.z * st[i].turn.z);
+        tilt = std::fmax(tilt, std::acos(std::fmin(1.0, std::fmax(-1.0, up))));
+    }
+    std::printf("{\"frame\":%d,\"away_mm\":%.4f,\"drop_mm\":%.4f,\"tilt_deg\":%.4f}\n", frame, 1000 * away, 1000 * drop, tilt * 180 / kScenePi);
+}
+
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& scene, int frames) {
     simulate(scene, [&](const Step& step, const Read& read) {
         double total = 0, worst = 0;
@@ -398,6 +421,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
             step(1.0 / 60);
             const double spent = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
             total += spent, worst = std::fmax(worst, spent);
+            if (std::getenv("TRACE")) printTrace(scene, frame, read());
         }
         const std::vector<State> st = read();
         int bodies = 0, moved = 0;
@@ -410,15 +434,21 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
 // BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
-// слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров). supported — какие сцены движок умеет
+// слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров). FRAMES=кадров — другая
+// длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
+// VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв. supported — какие сцены движок умеет
 // (пусто — все): у кубов на карте пока нет сочленений.
 inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
     if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, pyramid3d(std::atoi(side)), 60);
-    if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), 180);
-    if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), 180);
+    const char* length = std::getenv("FRAMES");
+    const int frames = length ? std::atoi(length) : 180;
+    if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), frames);
+    if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), frames);
+    if (const char* reach = std::getenv("LEDGE")) return benchmark(engine, simulate, ledge(0.001 * std::atof(reach)), frames);
     const char* only = std::getenv("SCENE");
     for (const SceneSpec& scene : scenes()) {
         if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene))) continue;
+        if (const char* which = std::getenv("VARIANT")) return benchmark(engine, simulate, variant(scene, std::atoi(which)), frames);
         std::vector<Outcome> runs;
         std::uint64_t hash = 14695981039346656037ull;
         for (int k = 0; k < kVariants; ++k) {

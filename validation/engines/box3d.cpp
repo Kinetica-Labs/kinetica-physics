@@ -7,6 +7,8 @@
 //
 //   compare-box3d [ПОДШАГОВ [ГЦ_КОНТАКТА ГЦ_СОЧЛЕНЕНИЙ]]     по умолчанию 4 подшага, 30 и 60 Гц, как в Box3D
 //   KP_THREADS=N (N > 1) — встроенный планировщик Box3D на N потоках; без ключа — один поток
+//   B3_RECYCLE=метров — сдвиг пары, до которого Box3D не ищет площадку заново (b3World_SetContactRecycleDistance; у него 5 см,
+//   0 — искать каждый кадр)
 #include "stress/Stress1000.h"
 #include <box3d/box3d.h>
 
@@ -60,6 +62,7 @@ int main(int argc, char** argv) {
         wd.gravity = {0, -float(kGravity), 0};
         wd.enableSleep = false;
         const b3WorldId world = b3CreateWorld(&wd);
+        if (const char* recycle = std::getenv("B3_RECYCLE")) b3World_SetContactRecycleDistance(world, float(std::atof(recycle)));
         if (stressRun) b3World_EnableWarmStarting(world, true);
         std::vector<b3BodyId> ids;
         std::map<std::vector<double>, b3HullData*> hulls;

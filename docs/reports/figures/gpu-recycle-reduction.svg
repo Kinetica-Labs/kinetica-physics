@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="588.595pt" height="340.78375pt" viewBox="0 0 588.595 340.78375" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-11-27T17:45:48.361079</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.10.8, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 340.78375 
+L 588.595 340.78375 
+L 588.595 -0 
+L 0 -0 
+z
+" style="fill: #fcfcfb"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 250.213212 240.949421 
+L 250.213212 168.601516 
+L 96.152606 107.026579 
+L 106.221488 251.018303 
+z
+" clip-path="url(#p78fe88a0dc)" style="fill: #eb6834; opacity: 0.18"/>
+   </g>
+   <g id="line2d_1">
+    <path d="M 96.152606 251.018303 
+L 250.213212 251.018303 
+L 250.213212 96.957697 
+L 96.152606 96.957697 
+L 96.152606 251.018303 
+" clip-path="url(#p78fe88a0dc)" style="fill: none; stroke: #9a9995; stroke-width: 1.2; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_2">
+    <path d="M 107.622806 260.989196 
+L 260.184105 239.548103 
+L 238.743012 86.986804 
+L 86.181714 108.427897 
+L 107.622806 260.989196 
+" clip-path="url(#p78fe88a0dc)" style="fill: none; stroke-dasharray: 3.6,2.4; stroke-dashoffset: 0; stroke: #9a9995; stroke-width: 1.2"/>
+   </g>
+   <g id="line2d_3">
+    <defs>
+     <path id="m683402a09c" d="M 0 2.5 
+C 0.663008 2.5 1.29895 2.236584 1.767767 1.767767 
+C 2.236584 1.29895 2.5 0.663008 2.5 0 
+C 2.5 -0.663008 2.236584 -1.29895 1.767767 -1.767767 
+C 1.29895 -2.236584 0.663008 -2.5 0 -2.5 
+C -0.663008 -2.5 -1.29895 -2.236584 -1.767767 -1.767767 
+C -2.236584 -1.29895 -2.5 -0.663008 -2.5 0 
+C -2.5 0.663008 -2.236584 1.29895 -1.767767 1.767767 
+C -1.29895 2.236584 -0.663008 2.5 0 2.5 
+z
+" style="stroke: #fcfcfb"/>
+    </defs>
+    <g clip-path="url(#p78fe88a0dc)">
+     <use xlink:href="#m683402a09c" x="178.569393" y="251.018303" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="250.213212" y="240.949421" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="250.213212" y="168.601516" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="240.14433" y="96.957697" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="167.796426" y="96.957697" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="96.152606" y="107.026579" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="96.152606" y="179.374484" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="106.221488" y="251.018303" style="fill: #9a9995; stroke: #fcfcfb"/>
+    </g>
+   </g>
+   <g id="line2d_4">
+    <defs>
+     <path id="mbab9c6151d" d="M 0 4.5 
+C 1.193414 4.5 2.338109 4.025852 3.181981 3.181981 
+C 4.025852 2.338109 4.5 1.193414 4.5 0 
+C 4.5 -1.193414 4.025852 -2.338109 3.181981 -3.181981 
+C 2.338109 -4.025852 1.193414 -4.5 0 -4.5 
+C -1.193414 -4.5 -2.338109 -4.025852 -3.181981 -3.181981 
+C -4.025852 -2.338109 -4.5 -1.193414 -4.5 0 
+C -4.5 1.193414 -4.025852 2.338109 -3.181981 3.181981 
+C -2.338109 4.025852 -1.193414 4.5 0 4.5 
+z
+" style="stroke: #fcfcfb; stroke-width: 1.5"/>
+    </defs>
+    <g clip-path="url(#p78fe88a0dc)">
+     <use xlink:href="#mbab9c6151d" x="250.213212" y="240.949421" style="fill: #eb6834; stroke: #fcfcfb; stroke-width: 1.5"/>
+     <use xlink:href="#mbab9c6151d" x="250.213212" y="168.601516" style="fill: #eb6834; stroke: #fcfcfb; stroke-width: 1.5"/>
+     <use xlink:href="#mbab9c6151d" x="96.152606" y="107.026579" style="fill: #eb6834; stroke: #fcfcfb; stroke-width: 1.5"/>
+     <use xlink:href="#mbab9c6151d" x="106.221488" y="251.018303" style="fill: #eb6834; stroke: #fcfcfb; stroke-width: 1.5"/>
+    </g>
+   </g>
+   <g id="line2d_5">
+    <defs>
+     <path id="m50c9c2917a" d="M -5.5 0 
+L 5.5 0 
+M 0 5.5 
+L 0 -5.5 
+" style="stroke: #0b0b0b; stroke-width: 1.5"/>
+    </defs>
+    <g clip-path="url(#p78fe88a0dc)">
+     <use xlink:href="#m50c9c2917a" x="173.182909" y="173.988" style="fill: #0b0b0b; stroke: #0b0b0b; stroke-width: 1.5"/>
+    </g>
+   </g>
+   <g id="line2d_6">
+    <defs>
+     <path id="mba9e3ee2e9" d="M -4.5 4.5 
+L 4.5 -4.5 
+M -4.5 -4.5 
+L 4.5 4.5 
+" style="stroke: #eb6834; stroke-width: 2"/>
+    </defs>
+    <g clip-path="url(#p78fe88a0dc)">
+     <use xlink:href="#mba9e3ee2e9" x="175.70013" y="191.898955" style="fill: #eb6834; stroke: #eb6834; stroke-width: 2"/>
+    </g>
+   </g>
+   <g id="text_1">
+    <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #eb6834" x="183.70013" y="203.898955" transform="rotate(-0 183.70013 203.898955)">центр опоры</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #0b0b0b" x="181.182909" y="167.988" transform="rotate(-0 181.182909 167.988)">центр масс</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #0b0b0b" x="69.192" y="63.997091" transform="rotate(-0 69.192 63.997091)">было: первая точка — любая из восьми</text>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_3">
+    <path d="M 499.791394 240.949421 
+L 489.722512 96.957697 
+L 345.730788 107.026579 
+L 355.79967 251.018303 
+z
+" clip-path="url(#pebc6bd2a68)" style="fill: #2a78d6; opacity: 0.18"/>
+   </g>
+   <g id="line2d_7">
+    <path d="M 345.730788 251.018303 
+L 499.791394 251.018303 
+L 499.791394 96.957697 
+L 345.730788 96.957697 
+L 345.730788 251.018303 
+" clip-path="url(#pebc6bd2a68)" style="fill: none; stroke: #9a9995; stroke-width: 1.2; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_8">
+    <path d="M 357.200988 260.989196 
+L 509.762286 239.548103 
+L 488.321194 86.986804 
+L 335.759895 108.427897 
+L 357.200988 260.989196 
+" clip-path="url(#pebc6bd2a68)" style="fill: none; stroke-dasharray: 3.6,2.4; stroke-dashoffset: 0; stroke: #9a9995; stroke-width: 1.2"/>
+   </g>
+   <g id="line2d_9">
+    <g clip-path="url(#pebc6bd2a68)">
+     <use xlink:href="#m683402a09c" x="428.147574" y="251.018303" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="499.791394" y="240.949421" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="499.791394" y="168.601516" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="489.722512" y="96.957697" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="417.374607" y="96.957697" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="345.730788" y="107.026579" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="345.730788" y="179.374484" style="fill: #9a9995; stroke: #fcfcfb"/>
+     <use xlink:href="#m683402a09c" x="355.79967" y="251.018303" style="fill: #9a9995; stroke: #fcfcfb"/>
+    </g>
+   </g>
+   <g id="line2d_10">
+    <defs>
+     <path id="maa7b9609ac" d="M 0 4.5 
+C 1.193414 4.5 2.338109 4.025852 3.181981 3.181981 
+C 4.025852 2.338109 4.5 1.193414 4.5 0 
+C 4.5 -1.193414 4.025852 -2.338109 3.181981 -3.181981 
+C 2.338109 -4.025852 1.193414 -4.5 0 -4.5 
+C -1.193414 -4.5 -2.338109 -4.025852 -3.181981 -3.181981 
+C -4.025852 -2.338109 -4.5 -1.193414 -4.5 0 
+C -4.5 1.193414 -4.025852 2.338109 -3.181981 3.181981 
+C -2.338109 4.025852 -1.193414 4.5 0 4.5 
+z
+" style="stroke: #fcfcfb; stroke-width: 1.5"/>
+    </defs>
+    <g clip-path="url(#pebc6bd2a68)">
+     <use xlink:href="#maa7b9609ac" x="499.791394" y="240.949421" style="fill: #2a78d6; stroke: #fcfcfb; stroke-width: 1.5"/>
+     <use xlink:href="#maa7b9609ac" x="489.722512" y="96.957697" style="fill: #2a78d6; stroke: #fcfcfb; stroke-width: 1.5"/>
+     <use xlink:href="#maa7b9609ac" x="345.730788" y="107.026579" style="fill: #2a78d6; stroke: #fcfcfb; stroke-width: 1.5"/>
+     <use xlink:href="#maa7b9609ac" x="355.79967" y="251.018303" style="fill: #2a78d6; stroke: #fcfcfb; stroke-width: 1.5"/>
+    </g>
+   </g>
+   <g id="line2d_11">
+    <g clip-path="url(#pebc6bd2a68)">
+     <use xlink:href="#m50c9c2917a" x="422.761091" y="173.988" style="fill: #0b0b0b; stroke: #0b0b0b; stroke-width: 1.5"/>
+    </g>
+   </g>
+   <g id="line2d_12">
+    <defs>
+     <path id="ma441deab91" d="M -4.5 4.5 
+L 4.5 -4.5 
+M -4.5 -4.5 
+L 4.5 4.5 
+" style="stroke: #2a78d6; stroke-width: 2"/>
+    </defs>
+    <g clip-path="url(#pebc6bd2a68)">
+     <use xlink:href="#ma441deab91" x="422.761091" y="173.988" style="fill: #2a78d6; stroke: #2a78d6; stroke-width: 2"/>
+    </g>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #2a78d6" x="430.761091" y="185.988" transform="rotate(-0 430.761091 185.988)">центр опоры</text>
+   </g>
+   <g id="text_5">
+    <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #0b0b0b" x="430.761091" y="167.988" transform="rotate(-0 430.761091 167.988)">центр масс</text>
+   </g>
+   <g id="text_6">
+    <text style="font-weight: 700; font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #0b0b0b" x="318.770182" y="63.997091" transform="rotate(-0 318.770182 63.997091)">стало: первая — крайняя вдоль косой оси</text>
+   </g>
+  </g>
+  <g id="text_7">
+   <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #52514e" transform="translate(7.2 313.6765)">Вид сверху: нижняя грань (сплошная) и верхняя, повёрнутая вокруг вертикали (штрих; поворот преувеличен). Общая площадка —</text>
+   <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #52514e" transform="translate(7.2 322.79825)">восьмиугольник, решателю идут четыре точки. Глубины всех восьми равны, и «самую глубокую» выбирал шум округления: выходила</text>
+   <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #52514e" transform="translate(7.2 331.92)">опора из трёх углов и середины ребра, смещённая от центра масс — стопка стояла с наклоном.</text>
+  </g>
+  <g id="text_8">
+   <text style="font-weight: 700; font-size: 10.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #0b0b0b" x="7.2" y="15.759" transform="rotate(-0 7.2 15.759)">Четыре точки из восьми: опора была кособокой</text>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p78fe88a0dc">
+   <rect x="69.192" y="69.997091" width="207.981818" height="207.981818"/>
+  </clipPath>
+  <clipPath id="pebc6bd2a68">
+   <rect x="318.770182" y="69.997091" width="207.981818" height="207.981818"/>
+  </clipPath>
+ </defs>
+</svg>

@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Рисунки отчёта docs/reports/gpu-contact-recycling-2026-11-27.md: колонна кубов у карты и у Box3D с повторным использованием
+площадки и без него, цена допуска (куб у края уступа), отбор четырёх точек площадки и итог на сценах сравнения.
+
+Числа — строки docs/reports/data/gpu-recycle-2026-11-27.jsonl (программы compare-gpu и compare-box3d с ключами TRACE, RAIN,
+LEDGE, VARIANT; прибор gpu-cubes; стенд). Запуск без ключей переписывает docs/reports/figures/gpu-recycle-*.svg; --png кладёт
+рядом png. Оформление и цвета — status_figures.py.
+"""
+import json
+import math
+import statistics
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from status_figures import BETTER, GRID, INK, MUTED, SURFACE, WAS, WORSE, plt, ru, save
+
+DATA = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-recycle-2026-11-27.jsonl"
+GRAVITY, HALF = 9.81, 0.05  # м/с²; полуребро куба дождя, м
+FALLEN = 45  # наклон больше этого, ° — колонна упала
+
+
+def rows(kind, **where):
+    data = (json.loads(line) for line in DATA.read_text(encoding="utf-8").splitlines())
+    return [r for r in data if r["kind"] == kind and all(r.get(k) == v for k, v in where.items())]
+
+
+def headline(fig, text):
+    fig.suptitle(text, x=0.02, y=1.06, ha="left", fontweight="bold")
+
+
+def bare(ax):
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.grid(color=GRID, linewidth=0.6), ax.set_axisbelow(True)
+
+
+def greenhill(hertz):
+    """Предел высоты колонны на мягких стыках под собственным весом: H³ = 1,959 ω² a / g (Greenhill, 1881)."""
+    return (1.959 * (2 * math.pi * hertz) ** 2 * HALF / GRAVITY) ** (1 / 3)
+
+
+def columns():
+    """Наклон колонны через 10 с от высоты: Box3D с повторным использованием площадки и без, карта до правки и после."""
+    series = (("Box3D", dict(engine="box3d", recycle_m=0.05), WAS, "-"), ("Box3D без повторного\nиспользования", dict(engine="box3d", recycle_m=0), WAS, (0, (3, 2))),
+              ("карта", dict(engine="card", build="before"), WORSE, "-"), ("карта с площадкой из памяти:\nдопуск 5 мм", dict(engine="card", build="final_5mm"), BETTER, "-"))
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.3), gridspec_kw={"wspace": 0.14}, sharey=True)
+    top = 20  # полоса «упала» над шкалой наклона
+    for ax, hertz in zip(axes, (30, 60)):
+        for name, where, color, style in series:
+            part = sorted(rows("column", hertz=hertz, **where), key=lambda r: r["height"])
+            x, y = [r["height"] for r in part], [top if r["tilt_max_deg"] > FALLEN else r["tilt_end_deg"] for r in part]
+            ax.plot(x, y, marker="o", color=color, linestyle=style, linewidth=2, markersize=5, markeredgecolor=SURFACE, markeredgewidth=1, label=name.replace("\n", " "))
+        limit = greenhill(hertz)
+        ax.axvline(limit, color=INK, linewidth=1, linestyle=(0, (1, 2)))
+        ax.annotate(f"предел по формуле\n{ru(limit, 1)} куба", (limit, 0.045), xytext=(4, 0), textcoords="offset points", fontsize=7.5, color=MUTED)
+        ax.axhspan(12, 32, color=WORSE, alpha=0.08, linewidth=0), ax.annotate("упала", (3.1, top), va="center", fontsize=8, color=WORSE)
+        ax.set_xscale("log"), ax.set_yscale("log"), ax.set_ylim(0.04, 32), ax.set_xlim(2.8, 31)
+        ticks = [3, 5, 7, 10, 14, 20, 28]
+        ax.set_xticks(ticks), ax.set_xticklabels([str(t) for t in ticks]), ax.minorticks_off()
+        ax.set_yticks([0.1, 0.3, 1, 3]), ax.set_yticklabels(["0,1°", "0,3°", "1°", "3°"])
+        ax.set_title(f"частота контакта {hertz} Гц", fontsize=9), ax.set_xlabel("кубов в колонне", fontsize=8), bare(ax)
+    axes[0].set_ylabel("наклон самого наклонённого куба\nчерез 10 с (логарифмическая шкала)", fontsize=8)
+    axes[1].legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1.0, 0.5))
+    fig.text(0.02, -0.07, "Одна колонна кубов с ребром 10 см, сдвиг кубов до 5 мм, падают с 3 см; 8 подшагов, 600 кадров. Карта и Box3D без повторного использования\n"
+             "площадки падают при одной и той же высоте — там, где колонне на мягких стыках положено терять устойчивость.", fontsize=8, color=MUTED)
+    headline(fig, "Двойной запас высоты у Box3D даёт повторное использование площадки — оно же поднимает и карту")
+    save(fig, "gpu-recycle-columns")
+
+
+def clip(polygon, nx, nz, d):
+    out = []
+    for i, p in enumerate(polygon):
+        q = polygon[(i + 1) % len(polygon)]
+        dp, dq = nx * p[0] + nz * p[1] - d, nx * q[0] + nz * q[1] - d
+        if dp <= 0:
+            out.append(p)
+        if dp * dq < 0:
+            t = dp / (dp - dq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def four_of(points, first):
+    """Самая далёкая от первой и самые далёкие от их прямой по обе стороны — как patchOf (gpu/kernels/CubeKernels.cu)."""
+    origin = points[first]
+    far = max(range(len(points)), key=lambda k: (points[k][0] - origin[0]) ** 2 + (points[k][1] - origin[1]) ** 2)
+    area = lambda k: (points[k][0] - origin[0]) * (points[far][1] - origin[1]) - (points[k][1] - origin[1]) * (points[far][0] - origin[0])
+    return sorted({first, far, max(range(len(points)), key=area), min(range(len(points)), key=area)})
+
+
+def reduction():
+    """Площадка двух граней, повёрнутых вокруг нормали, — восьмиугольник; какие четыре точки из восьми брались и берутся."""
+    a, turn = 1.0, math.radians(8)  # поворот преувеличен: в сцене 0,2°, вершины слились бы
+    square = [(-a, -a), (a, -a), (a, a), (-a, a)]
+    upper = [(math.cos(turn) * x - math.sin(turn) * z, math.sin(turn) * x + math.cos(turn) * z) for x, z in square]
+    patch = upper
+    for nx, nz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        patch = clip(patch, nx, nz, a)
+    lopsided = min((four_of(patch, k) for k in range(len(patch))), key=lambda c: sum(patch[k][1] for k in c))
+    skew = (0.8912, 0.4536)
+    even = four_of(patch, max(range(len(patch)), key=lambda k: patch[k][0] * skew[0] + patch[k][1] * skew[1]))
+    fig, axes = plt.subplots(1, 2, figsize=(8.2, 4.1), gridspec_kw={"wspace": 0.2})
+    for ax, chosen, color, title in ((axes[0], lopsided, WORSE, "было: первая точка — любая из восьми"), (axes[1], even, BETTER, "стало: первая — крайняя вдоль косой оси")):
+        for outline, style in ((square, "-"), (upper, (0, (3, 2)))):
+            ax.plot(*zip(*(outline + outline[:1])), color=WAS, linewidth=1.2, linestyle=style)
+        ax.fill(*zip(*[patch[k] for k in chosen]), color=color, alpha=0.18, linewidth=0)
+        ax.plot(*zip(*patch), "o", color=WAS, markersize=5, markeredgecolor=SURFACE)
+        ax.plot(*zip(*[patch[k] for k in chosen]), "o", color=color, markersize=9, markeredgecolor=SURFACE, markeredgewidth=1.5)
+        centre = (statistics.mean(patch[k][0] for k in chosen), statistics.mean(patch[k][1] for k in chosen))
+        ax.plot(0, 0, "+", color=INK, markersize=11, markeredgewidth=1.5), ax.plot(*centre, "x", color=color, markersize=9, markeredgewidth=2)
+        ax.annotate("центр опоры", centre, xytext=(8, -12), textcoords="offset points", fontsize=8, color=color)
+        ax.annotate("центр масс", (0, 0), xytext=(8, 6), textcoords="offset points", fontsize=8, color=INK)
+        ax.set_aspect("equal"), ax.set_xlim(-1.35, 1.35), ax.set_ylim(-1.35, 1.35), ax.axis("off"), ax.set_title(title, fontsize=9)
+    fig.text(0.02, -0.04, "Вид сверху: нижняя грань (сплошная) и верхняя, повёрнутая вокруг вертикали (штрих; поворот преувеличен). Общая площадка —\n"
+             "восьмиугольник, решателю идут четыре точки. Глубины всех восьми равны, и «самую глубокую» выбирал шум округления: выходила\n"
+             "опора из трёх углов и середины ребра, смещённая от центра масс — стопка стояла с наклоном.", fontsize=8, color=MUTED)
+    headline(fig, "Четыре точки из восьми: опора была кособокой")
+    save(fig, "gpu-recycle-reduction")
+
+
+def standing(part):
+    """Наибольшая высота колонны, что не упала (из измеренных)."""
+    return max((r["height"] for r in part if r["tilt_max_deg"] <= FALLEN), default=0)
+
+
+def resting(part):
+    """Наибольший вылет центра стоящего куба за край уступа, мм: куб не упал и не опрокинулся; старт — в 200 мм от края."""
+    return max(r["away_mm"] - 200 for r in part if r["drop_mm"] < 20 and r["tilt_deg"] < 20)
+
+
+def tolerance():
+    """Допуск повторного использования площадки: что он даёт (высота колонны) и чего стоит (куб висит за краем уступа)."""
+    steps = [0.001, 0.005, 0.01, 0.02, 0.05]
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 3.9), gridspec_kw={"wspace": 0.24})
+    for hertz, color in ((30, WORSE), (60, BETTER)):
+        tall = [standing(rows("column", engine="card", freeze=3, recycle_m=s, hertz=hertz)) for s in steps]
+        axes[0].plot([1000 * s for s in steps], tall, marker="o", color=color, linewidth=2, markersize=6, markeredgecolor=SURFACE)
+        axes[0].annotate(f"{hertz} Гц", (1000 * steps[0], tall[0]), xytext=(-6, -14 if hertz == 30 else 6), textcoords="offset points", fontsize=8, color=color)
+        before = standing(rows("column", engine="card", build="before", hertz=hertz))
+        axes[0].axhline(before, color=color, linewidth=1, linestyle=(0, (1, 2))), axes[0].annotate(f"без него: {before}", (55, before), xytext=(0, 3), textcoords="offset points", ha="right", fontsize=7.5, color=color)
+    axes[0].set_ylim(0, 24), axes[0].set_ylabel("наибольшая стоящая колонна, кубов", fontsize=8), axes[0].set_title("что даёт: высота колонны", fontsize=9)
+    hang = [resting(rows("ledge", engine="card", freeze=3, recycle_m=s, build="knockout")) for s in steps]
+    axes[1].axhspan(0, 22, color=WORSE, alpha=0.08, linewidth=0), axes[1].annotate("центр куба за краем — куб обязан упасть", (1.05, 19), fontsize=7.5, color=WORSE)
+    axes[1].plot([1000 * s for s in steps], hang, marker="o", color=BETTER, linewidth=2, markersize=6, markeredgecolor=SURFACE)
+    axes[1].plot(50, resting(rows("ledge", engine="box3d", recycle_m=0.05)), "s", color=WAS, markersize=8, markeredgecolor=SURFACE)
+    axes[1].annotate("Box3D", (50, resting(rows("ledge", engine="box3d", recycle_m=0.05))), xytext=(-8, -12), textcoords="offset points", ha="right", fontsize=8, color=MUTED)
+    base = resting(rows("ledge", engine="card", build="before"))
+    axes[1].axhline(base, color=INK, linewidth=1, linestyle=(0, (1, 2)))
+    axes[1].annotate(f"без повторного использования: {ru(base, 1).replace('-', '−')} мм", (1.05, base), xytext=(0, -11), textcoords="offset points", fontsize=7.5, color=MUTED)
+    axes[1].set_ylim(-20, 22), axes[1].set_ylabel("где ещё стоит куб: центр от края, мм", fontsize=8), axes[1].set_title("чего стоит: куб у края уступа", fontsize=9)
+    for ax in axes:
+        ax.set_xscale("log"), ax.set_xticks([1000 * s for s in steps]), ax.set_xticklabels([ru(1000 * s, 0) for s in steps]), ax.minorticks_off()
+        ax.axvline(5, color=GRID, linewidth=6, zorder=0), ax.set_xlabel("допуск, мм (логарифмическая шкала)", fontsize=8), bare(ax)
+    fig.text(0.02, -0.11, "Допуск — на сколько могут сдвинуться точки площадки, пока её не ищут заново. Слева — одна колонна кубов 10 см, 600 кадров. Справа — куб 10 см едет\n"
+             "к краю уступа и тормозит трением; отмечен самый дальний вылет, при котором он остался стоять. Серая полоса — выбранный допуск 5 мм;\n"
+             "у Box3D допуск 50 мм, и куб у него стоит с центром в 16 мм за краем.", fontsize=8, color=MUTED)
+    headline(fig, "Чем больше допуск, тем выше стоит колонна — и тем дальше за край опоры висит тело")
+    save(fig, "gpu-recycle-tolerance")
+
+
+def stack():
+    """Наклон стопки из 10 кубов через 5 с после посадки от размаха поворота слоёв вокруг вертикали."""
+    series = (("карта", "card_before_search_1mm", WORSE, 0), ("карта: новый отбор точек\nи площадка из памяти", "card_h142_frozen_50mm", BETTER, 16), ("Box3D", "box3d", WAS, -12))
+    fig, ax = plt.subplots(figsize=(7.2, 3.8))
+    yaws = [0, 0.02, 0.2, 2]
+    for name, config, color, lift in series:
+        points = [(yaws.index(y), statistics.mean(r["tilt_deg"] for r in rows("stack", config=config, yaw_deg=y))) for y in yaws if rows("stack", config=config, yaw_deg=y)]
+        ax.plot(*zip(*points), marker="o", color=color, linewidth=2, markersize=6, markeredgecolor=SURFACE)
+        ax.annotate(name, points[-1], xytext=(8, lift), textcoords="offset points", va="center", fontsize=8, color=color)
+    ax.set_yscale("log"), ax.set_ylim(0.001, 0.2), ax.set_yticks([0.002, 0.01, 0.05]), ax.set_yticklabels(["0,002°", "0,01°", "0,05°"]), ax.minorticks_off()
+    ax.set_xticks(range(len(yaws))), ax.set_xticklabels(["0°", "0,02°", "0,2°", "2°"]), ax.set_xlim(-0.3, 4.6)
+    ax.set_xlabel("размах поворота слоёв стопки вокруг вертикали", fontsize=8), ax.set_ylabel("наклон после посадки\n(логарифмическая шкала)", fontsize=8), bare(ax)
+    fig.text(0.02, -0.07, "Сцена сравнения «стопка из 10 кубов», варианты 5 и 9 (среднее), 8 подшагов, 60 Гц. Без поворота слоёв площадка — четыре угла, и карта\n"
+             "стоит как Box3D; с поворотом площадка — восьмиугольник, и прежний отбор четырёх точек давал кособокую опору.", fontsize=8, color=MUTED)
+    headline(fig, "Стопка наклонялась только когда кубы повёрнуты друг к другу")
+    save(fig, "gpu-recycle-stack")
+
+
+def board():
+    """Сцены сравнения: медиана 16 вариантов у Box3D, у карты до правки и после, по меркам, где что-то изменилось или мы отставали."""
+    chosen = (("stack10", "drift_mm", "стопка из 10: уход вбок, мм"), ("stack10", "jitter_mm_s", "стопка из 10: дрожь, мм/с"), ("rubble36", "drift_mm", "осыпь: уход, мм"),
+              ("cube100", "overlap_peak_mm", "куб 100:1: наибольшее перекрытие, мм"), ("cube100", "drift_mm", "куб 100:1: уход вбок, мм"), ("cube100", "jitter_mm_s", "куб 100:1: дрожь, мм/с"),
+              ("gap1mm", "drift_mm", "два куба с зазором: уход, мм"), ("overlap", "drift_mm", "тело в теле: уход, мм"), ("pyramid55", "overlap_mm", "пирамида из 55: перекрытие, мм"),
+              ("column100", "drift_mm", "столбик из 100: уход, мм"))
+    fig, ax = plt.subplots(figsize=(8.8, 4.6))
+    for y, (scene, metric, label) in enumerate(reversed(chosen)):
+        value = {config: rows("board", config=config, scene=scene, metric=metric)[0]["median"] for config in ("box3d", "card_before", "card_final_5mm")}
+        ax.plot([value["card_before"], value["card_final_5mm"]], [y, y], color=BETTER if value["card_final_5mm"] < value["card_before"] else WORSE, linewidth=2, solid_capstyle="round", zorder=1)
+        ax.plot(value["box3d"], y, "s", color=WAS, markersize=8, markeredgecolor=SURFACE, zorder=2)
+        ax.plot(value["card_before"], y, "o", color=SURFACE, markersize=7, markeredgecolor=INK, markeredgewidth=1.2, zorder=3)
+        ax.plot(value["card_final_5mm"], y, "o", color=INK, markersize=7, markeredgecolor=SURFACE, zorder=4)
+    ax.set_yticks(range(len(chosen))), ax.set_yticklabels([label for _, _, label in reversed(chosen)], fontsize=8)
+    ax.set_xscale("log"), ax.set_xlim(0.05, 60000), ax.set_xlabel("меньше — лучше (логарифмическая шкала)", fontsize=8), bare(ax)
+    for mark, text, x in (("s", "Box3D", 0.08), ("o", "карта до", 0.45), ("o", "карта после", 4.0)):
+        ax.plot(x, len(chosen) + 0.1, mark, color=WAS if text == "Box3D" else SURFACE if text == "карта до" else INK, markeredgecolor=INK if text == "карта до" else SURFACE,
+                markersize=7, clip_on=False)
+        ax.annotate(text, (x, len(chosen) + 0.1), xytext=(8, 0), textcoords="offset points", va="center", fontsize=8, color=MUTED, annotation_clip=False)
+    ax.set_ylim(-0.6, len(chosen) + 0.5)
+    fig.text(0.02, -0.06, "Отрезок от «до» к «после» синий, где стало лучше, и оранжевый, где хуже; «после» — опытная сборка, допуск площадки 5 мм.\n"
+             "8 подшагов, 60 Гц, медиана 16 вариантов. Столбик из 100 кубов падает в обеих сборках.", fontsize=8, color=MUTED)
+    headline(fig, "Стопка стала ровнее, чем у Box3D; куб 100:1 на лёгком кубе сравнялся с ним")
+    save(fig, "gpu-recycle-board")
+
+
+def price():
+    """Время кадра итоговой сборки к прежней: кучи, что перестали расползаться, и сцены, где всё стояло и раньше."""
+    def interval(scene):
+        old, new = (sorted(rows("speed2", scene=scene, build=b), key=lambda r: r["round"]) for b in ("before", "final_5mm"))
+        ratios = [n["frame_ms"] / o["frame_ms"] for o, n in zip(old, new)]
+        return statistics.mean(ratios), 2.776 * statistics.stdev(ratios) / math.sqrt(len(ratios))  # Стьюдент, 95 %, n = 5
+
+    def heap(scene):
+        return rows("heap", scene=scene, build="final_5mm")[0]["frame_ms"] / rows("heap", scene=scene, build="before")[0]["frame_ms"], 0
+
+    items = (("куча 20 000 кубов, 10 слоёв, 30 Гц", heap("heap30x10")), ("куча 20 000, 14 слоёв, 60 Гц", heap("heap60x14")), ("куча 20 000, 20 слоёв, 60 Гц", heap("heap60x20")),
+             ("куча 20 000, 20 слоёв, 30 Гц", heap("heap30x20")), ("дождь 100 000 кубов, 60 Гц", interval("rain100k")), ("2 000 сложных тел", interval("shapes2k")),
+             ("10 000 сложных тел", interval("shapes10k")))
+    fig, ax = plt.subplots(figsize=(8.4, 3.6))
+    for y, (label, (ratio, half)) in enumerate(reversed(items)):
+        color = BETTER if ratio < 1 else WORSE
+        ax.plot([1, ratio], [y, y], color=color, linewidth=2, solid_capstyle="round"), ax.plot(ratio, y, "o", color=color, markersize=7, markeredgecolor=SURFACE, markeredgewidth=1.5)
+        text = f"в {ru(1 / ratio, 1)} раза быстрее" if ratio < 0.8 else f"на {ru(100 * (1 - ratio), 0)} % быстрее" if ratio < 1 else f"на {ru(100 * (ratio - 1), 1)} ± {ru(100 * half, 1)} % дольше"
+        ax.annotate(text, (ratio, y), xytext=(-8 if ratio < 1 else 8, 0), textcoords="offset points", va="center", ha="right" if ratio < 1 else "left", fontsize=8, color=MUTED)
+    ax.axvline(1, color=INK, linewidth=1), ax.set_xscale("log"), ax.set_xlim(0.12, 1.9), ax.set_xticks([0.25, 0.5, 1]), ax.set_xticklabels(["0,25", "0,5", "1"]), ax.minorticks_off()
+    ax.set_yticks(range(len(items))), ax.set_yticklabels([label for label, _ in reversed(items)], fontsize=8), ax.set_xlabel("время кадра: стало / было (логарифмическая шкала)", fontsize=8), bare(ax)
+    fig.text(0.02, -0.09, "Кучи: один прогон 600 кадров (раньше они расползались — пар и работы было больше). Нижние три: 5 кругов попеременно, отношение внутри круга,\n"
+             "интервал Стьюдента 95 %. Куча в 20 слоёв при 30 Гц расползается и теперь: предел колонны при допуске 5 мм — 14 кубов.", fontsize=8, color=MUTED)
+    headline(fig, "Цена опытной сборки: где всё стояло и раньше, кадр на 5–10 % дольше")
+    save(fig, "gpu-recycle-price")
+
+
+if __name__ == "__main__":
+    for figure in (columns, tolerance, stack, reduction, board, price):
+        figure()

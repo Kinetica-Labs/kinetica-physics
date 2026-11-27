@@ -3,6 +3,7 @@
 // (BoxSpec::hulls) идёт телами движка (bodies.h), остальные — брусками.
 //
 //   compare-gpu [ПОДШАГОВ [ЧАСТОТА_КОНТАКТА]] — по умолчанию 4 и 30 Гц, как у Box3D
+//   KP_RECYCLE=метров — сдвиг точек пары, до которого площадка переносится без поиска (Settings::recycleDistance)
 
 #include "bodies.h"
 #include "common.h"
@@ -33,6 +34,7 @@ int main(int argc, char** argv) {
     settings.substeps = argc > 1 ? std::atoi(argv[1]) : 4;
     settings.contactHertz = argc > 2 ? float(std::atof(argv[2])) : 30;
     settings.gravity[1] = -float(kGravity);
+    if (const char* recycle = std::getenv("KP_RECYCLE")) settings.recycleDistance = float(std::atof(recycle));
     const std::string engine = "gpu " + std::to_string(settings.substeps) + " " + std::to_string(int(settings.contactHertz)) + " Гц";
     compare(engine, [&](const SceneSpec& s, const Play& play) {
         std::vector<CubeSystem::Box> boxes;
