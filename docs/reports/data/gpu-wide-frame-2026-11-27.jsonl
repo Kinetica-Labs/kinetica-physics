@@ -70,3 +70,7 @@
 {"date": "2026-11-27", "kind": "stability", "layers": 14, "box3d_pct": {"30": 0, "60": 0}, "card_pct": {"30": 91, "60": 63}}
 {"date": "2026-11-27", "kind": "stability", "layers": 20, "box3d_pct": {"30": 14, "60": 0}, "card_pct": {"30": 92, "60": 64}}
 {"date": "2026-11-27", "kind": "stability", "layers": 30, "box3d_pct": {"30": 10, "60": 83}, "card_pct": {"30": 93, "60": 92}}
+{"date": "2026-11-27", "kind": "load", "scene": "rain", "bodies": 100000, "launches": 270, "time_pct": 89, "commands_pct": 10.5, "issue_pct": 27, "lanes": 14.0, "memory_pct": 7, "memory_mb": 203}
+{"date": "2026-11-27", "kind": "load", "scene": "shapes", "bodies": 10000, "launches": 548, "time_pct": 94, "commands_pct": 5.4, "issue_pct": 26, "lanes": 7.2, "memory_pct": 16, "memory_mb": 947}
+{"date": "2026-11-27", "kind": "load", "scene": "shapes", "bodies": 2000, "launches": 484, "time_pct": 80, "commands_pct": 2.9, "issue_pct": 18, "lanes": 6.4, "memory_pct": 8, "memory_mb": 133}
+{"date": "2026-11-27", "kind": "load", "scene": "shapes", "bodies": 200, "launches": 388, "time_pct": 70, "commands_pct": 0.5, "issue_pct": 4, "lanes": 6.2, "memory_pct": 1, "memory_mb": 13}

@@ -148,5 +148,22 @@ def stability():
     save(fig, "gpu-wide-stability")
 
 
+def load():
+    """Загрузка карты: по времени, по выполненным командам и из чего складывается разница."""
+    data = rows("load")
+    names = [("кубы " if r["scene"] == "rain" else "сложные тела ") + ru(r["bodies"], 0) for r in data]
+    panels = [("занята по времени, %\n(так показывает nvidia-smi)", "time_pct", 100, WAS), ("выдаёт команду, % тактов\n(пока занята)", "issue_pct", 100, BETTER),
+              ("нитей варпа в работе\n(из 32)", "lanes", 32, BETTER), ("загружена вычислениями, %\n(произведение трёх)", "commands_pct", 100, WORSE)]
+    fig, axes = plt.subplots(1, 4, figsize=(10.4, 2.9), sharey=True, gridspec_kw={"wspace": 0.2})
+    for ax, (title, key, limit, color) in zip(axes, panels):
+        for y, r in enumerate(data):
+            ax.barh(y, limit, height=0.56, color=GRID), ax.barh(y, r[key], height=0.56, color=color)
+            ax.annotate(ru(r[key], 1), (r[key], y), xytext=(5, 0), textcoords="offset points", va="center", fontsize=8.5, color=INK, fontweight="bold" if key == "commands_pct" else "normal")
+        ax.set_xlim(0, limit), ax.set_xticks([0, limit]), ax.set_title(title, fontsize=8), frame(ax)
+    axes[0].set_yticks(range(len(data))), axes[0].set_yticklabels(names, fontsize=8.5), axes[0].invert_yaxis()
+    headline(fig, "Карта выглядит занятой, но считает на 0,5–10 % своей мощности")
+    save(fig, "gpu-wide-load")
+
+
 if __name__ == "__main__":
-    scaling(), idle(), variants(), stiffness(), stability()
+    scaling(), idle(), variants(), stiffness(), stability(), load()

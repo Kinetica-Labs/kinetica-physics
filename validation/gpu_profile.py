@@ -2,12 +2,14 @@
 """Куда уходит кадр карты и почему: обмены ЦП ↔ карта, ожидания процессора, время по ядрам (Nsight Systems) и то, во что
 упирается каждое тяжёлое ядро, — по аппаратным счётчикам (Nsight Compute).
 
-    python validation/gpu_profile.py [--top 3] [--reference "команда"] [--out каталог] -- программа аргументы…
+    python validation/gpu_profile.py [--top 3] [--load] [--reference "команда"] [--out каталог] -- программа аргументы…
 
 Программа — любая на CubeSystem (gpu-cubes, compare-gpu, gpu-show): кадр начинается ядром cubeFrameStart. Сцену задают её
 аргументы и окружение (KP_SCENE=shapes). Разбираются кадры последней трети прогона — после посадки тел.
 --top N — счётчики Nsight Compute для N самых дорогих ядер (0 — без них): у каждого берётся самый долгий запуск среднего
-кадра. --reference — программа сравнения на той же сцене (Box3D): её «мс на кадр» встаёт рядом.
+кадра. --load — загрузка карты вычислениями: все запуски среднего кадра под счётчиками команд — какую долю команд, которые
+карта могла бы выполнить за кадр, она выполнила. --reference — программа сравнения на той же сцене (Box3D): её «мс на кадр»
+встаёт рядом.
 KP_NSYS, KP_NCU — пути к nsys и ncu, если их нет в PATH и в C:\\Program Files\\NVIDIA Corporation.
 Числа читаются из базы nsys и отчёта ncu напрямую: печать самих программ ломается на локали с запятой.
 Последняя строка вывода — JSON со всеми числами.
@@ -151,6 +153,35 @@ def counters(ncu, command, out, name, skip):
             "instructions": value("smsp__inst_executed.sum") / warps, "stalls": {k: v for k, v in stalls.items() if v >= 0.5}}
 
 
+LOAD = "smsp__inst_executed.sum,smsp__thread_inst_executed_per_inst_executed.ratio,dram__bytes_read.sum,dram__bytes_write.sum"
+
+
+def load(ncu, command, out, db, numbers):
+    """Загрузка карты вычислениями за средний кадр: выполненные команды нитей против того, что карта могла бы выполнить за
+    время кадра (мультипроцессоры × команд за такт × 32 нити × частота), и поток памяти против пропускной способности шины."""
+    starts = [start for start, _, _, _ in db.execute(KERNELS)]
+    skip, count = sum(t < numbers["middle"] for t in starts), sum(numbers["middle"] <= t < numbers["next"] for t in starts)
+    subprocess.run([ncu, "--launch-skip", str(skip), "--launch-count", str(count), "--metrics", LOAD, "--force-overwrite", "-o", str(out / "load"), *command],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    module = next(p / "extras" / "python" for p in Path(ncu).resolve().parents if (p / "extras" / "python" / "ncu_report.py").exists())
+    sys.path.insert(0, str(module))
+    import ncu_report
+    launches = ncu_report.load_report(str(out / "load.ncu-rep")).range_by_idx(0)
+    warps = threads = memory = 0
+    for k in range(launches.num_actions()):
+        action = launches.action_by_idx(k)
+        value = lambda metric: action.metric_by_name(metric).value() or 0
+        warps += value("smsp__inst_executed.sum")
+        threads += value("smsp__inst_executed.sum") * value("smsp__thread_inst_executed_per_inst_executed.ratio")
+        memory += value("dram__bytes_read.sum") + value("dram__bytes_write.sum")
+    device = lambda name: launches.action_by_idx(0).metric_by_name(f"device__attribute_{name}").value()
+    slots = device("multiprocessor_count") * device("max_ipc_per_multiprocessor") * device("clock_rate") * 1e3  # команд варпов в секунду
+    bus = device("fb_bus_width") * 2 * device("max_mem_frequency_khz") * 1e3 / 8                                  # байт в секунду
+    frame, busy = numbers["frame_ms"] / 1e3, numbers["busy_ms"] / 1e3
+    return {"launches": count, "time": 100 * busy / frame, "commands": 100 * threads / (32 * slots * frame), "issue": 100 * warps / (slots * busy),
+            "lanes": threads / warps, "memory": 100 * memory / (bus * frame), "memory_mb": memory / 1e6, "bus_gb_s": bus / 1e9}
+
+
 def verdict(c):
     """Во что упирается ядро: все сработавшие правила; пороги — доли предела карты."""
     found, memory = [], c["loads"] + c["stores"]
@@ -203,6 +234,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--top", type=int, default=3), parser.add_argument("--reference"), parser.add_argument("--out", default="build/gpu-profile")
+    parser.add_argument("--load", action="store_true")
     parser.add_argument("command", nargs="+")
     args = parser.parse_args()
     nsys, ncu, out = tool("nsys", "KP_NSYS"), tool("ncu", "KP_NCU"), Path(args.out)
@@ -223,6 +255,13 @@ def main():
         for name in sorted(numbers["kernels"], key=lambda k: -numbers["kernels"][k]["ms"])[:args.top]:
             numbers["counters"][name] = counters(ncu, args.command, out, name, longest(db, name, numbers["middle"], numbers["next"]))
             print_counters(name, numbers["counters"][name])
+    if ncu and args.load:
+        numbers["load"] = m = load(ncu, args.command, out, db, numbers)
+        print(f"Загрузка карты за кадр ({m['launches']} запусков)")
+        print(f"  по времени: карта занята {m['time']:.0f} % кадра — это показывает nvidia-smi")
+        print(f"  по вычислениям: выполнено {m['commands']:.1f} % команд, которые карта могла бы выполнить за кадр")
+        print(f"    пока занята: выдаёт команду в {m['issue']:.0f} % тактов, в команде работают {m['lanes']:.1f} нити варпа из 32")
+        print(f"  по памяти: {m['memory_mb']:.0f} МБ за кадр — {m['memory']:.0f} % пропускной способности шины ({m['bus_gb_s']:.0f} ГБ/с)")
     if args.reference:
         numbers["reference_ms"] = reference_ms(args.reference)
         if numbers["reference_ms"]:
