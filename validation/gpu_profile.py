@@ -88,7 +88,21 @@ def frame_numbers(db):
             "copies": {name: {"count": len(rows) / frames, "bytes": sum(r[1] for r in rows) / frames, "device_ms": sum(r[0] for r in rows) / frames / 1e6,
                               "call_ms": sum(r[2] for r in rows) / frames / 1e6} for name, rows in (("to_device", copies[TO_DEVICE]), ("to_host", copies[TO_HOST]))},
             "calls": {name: {"count": len(ns) / frames, "ms": sum(ns) / frames / 1e6} for name, ns in calls.items()},
+            "idle": idle(db, begin, end, frames, starts),
             "middle": starts[(first + last) // 2], "next": starts[(first + last) // 2 + 1]}
+
+
+def idle(db, begin, end, frames, starts):
+    """Простой карты за кадр по причинам, мс: после чтения процессором (карта ждёт, пока он решит, что запускать), между
+    запусками (карта выполнила ядро раньше, чем процессор поставил следующее), между кадрами."""
+    work = [(start, stop, "kernel") for start, stop, _, _ in db.execute(KERNELS)]
+    work += [(start, stop, "read" if kind == TO_HOST else "write") for start, stop, _, kind, _ in db.execute(COPIES)]
+    work = sorted(w for w in work if begin <= w[0] < end)
+    borders, total = set(starts), {"после чтения процессором": 0, "между запусками": 0, "между кадрами": 0}
+    for (_, stop, kind), (start, _, _) in zip(work, work[1:]):
+        if start > stop:
+            total["между кадрами" if start in borders else "после чтения процессором" if kind == "read" else "между запусками"] += start - stop
+    return {name: ns / frames / 1e6 for name, ns in total.items()}
 
 
 def copy_cost(db):
@@ -168,6 +182,7 @@ def print_frame(numbers, command):
         c = copies[key]
         print(f"  {title}: {c['count']:.0f} раз, {c['bytes'] / 1024:.1f} КБ, на карте {c['device_ms']:.3f} мс, вызовы на процессоре {c['call_ms']:.2f} мс")
     print(f"  запусков ядер {launch['count']:.0f}, постановка в очередь {launch['ms']:.2f} мс; ожидание конца кадра {wait['ms']:.2f} мс")
+    print("  простой карты: " + ", ".join(f"{name} {ms:.2f} мс" for name, ms in n["idle"].items()))
     print("Ядра за кадр: мс, доля времени карты, запусков, мкс на запуск (медиана), нитей (медиана)")
     for name, k in sorted(n["kernels"].items(), key=lambda item: -item[1]["ms"])[:12]:
         print(f"  {name:26s} {k['ms']:7.2f} {100 * k['ms'] / n['busy_ms']:5.1f} % {k['launches']:6.0f} {k['median_us']:9.1f} {k['threads']:9.0f}")
