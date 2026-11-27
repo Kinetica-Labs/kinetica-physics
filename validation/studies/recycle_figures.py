@@ -254,6 +254,34 @@ def invariant():
     save(fig, "gpu-recycle-invariant")
 
 
+def landing():
+    """Цепной удар: колонна, все кубы которой падают разом (зазоры 3 см, 240 Гц), до правки запаса поиска и после неё."""
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.1), gridspec_kw={"wspace": 0.24})
+    series = [(name, sorted(rows("column_landing", build=build, hertz=240, gap_mm=30), key=lambda r: r["height"]), color)
+              for name, build, color in (("запас — по скорости сближения в начале кадра", "dev_gpu_h145", WORSE), ("запас — и по движению тел навстречу", "h146", BETTER))]
+    top = 20  # полоса «упала» над шкалой наклона
+    for name, part, color in series:
+        style = dict(marker="o", color=color, linewidth=2, markersize=5, markeredgecolor=SURFACE, markeredgewidth=1, label=name)
+        axes[0].plot([r["height"] for r in part], [r["overlap_max_mm"] for r in part], **style)
+        axes[1].plot([r["height"] for r in part], [top if r["tilt_max"] > FALLEN else r["tilt_end"] for r in part], **style)
+    axes[0].axhline(100, color=INK, linewidth=1, linestyle=(0, (1, 2))), axes[0].annotate("ребро куба", (10, 100), xytext=(0, 4), textcoords="offset points", fontsize=7.5, color=MUTED)
+    axes[0].set_yscale("log"), axes[0].set_ylim(0.1, 300), axes[0].set_yticks([0.1, 1, 10, 100]), axes[0].set_yticklabels(["0,1", "1", "10", "100"])
+    axes[0].set_ylabel("наибольшее перекрытие кубов за прогон, мм\n(логарифмическая шкала)", fontsize=8), axes[0].set_title("на сколько куб входит в соседа", fontsize=9)
+    axes[0].legend(frameon=False, fontsize=8, loc="center right")
+    limit = greenhill(240)
+    axes[1].axvline(limit, color=INK, linewidth=1, linestyle=(0, (1, 2)))
+    axes[1].annotate(f"предел по формуле\n{ru(limit, 1)} куба", (limit, 0.3), xytext=(-4, 0), textcoords="offset points", ha="right", fontsize=7.5, color=MUTED)
+    axes[1].axhspan(12, 32, color=WORSE, alpha=0.08, linewidth=0), axes[1].annotate("упала", (9.2, top), va="center", fontsize=8, color=WORSE)
+    axes[1].set_yscale("log"), axes[1].set_ylim(0.01, 32), axes[1].set_yticks([0.01, 0.1, 1]), axes[1].set_yticklabels(["0,01°", "0,1°", "1°"])
+    axes[1].set_ylabel("наклон самого наклонённого куба\nчерез 10 с", fontsize=8), axes[1].set_title("стоит ли колонна", fontsize=9)
+    for ax in axes:
+        ax.set_xticks([10, 14, 16, 20, 28]), ax.set_xlim(9, 30), ax.set_xlabel("кубов в колонне", fontsize=8), ax.minorticks_off(), bare(ax)
+    fig.text(0.02, -0.09, "Колонна кубов с ребром 10 см: все кубы падают разом с зазорами 3 см; 32 подшага, 240 Гц, 600 кадров. Нижний куб встаёт внутри кадра, а следующий\n"
+             "летит за ним с той же скоростью: скорость сближения в начале кадра равна нулю, и контакт между ними не искался.", fontsize=8, color=MUTED)
+    headline(fig, "Цепной удар: куб влетал в соседа, вставшего внутри кадра")
+    save(fig, "gpu-recycle-landing")
+
+
 if __name__ == "__main__":
-    for figure in (columns, tolerance, stack, reduction, board, price, invariant):
+    for figure in (columns, tolerance, stack, reduction, board, price, invariant, landing):
         figure()

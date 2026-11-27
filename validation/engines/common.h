@@ -338,6 +338,19 @@ inline SceneSpec ledge(double overhang) {
     return {"ledge", "куб у края уступа", {BoxSpec{{0.5, 0.25, 0.5}, {-0.5, -0.25, 0}, 0}, BoxSpec{{0.05, 0.05, 0.05}, {start, 0.05, 0}, 1000, {}, {speed, 0, 0}}}, {}, 3};
 }
 
+// Посадка: куб падает с высоты v² / (2g) на стопку из LANDING_STACK кубов (по умолчанию 5, зазоры 1 мм, сдвиг вбок как у дождя)
+// и приходит на неё со скоростью speed, м/с: что контакт делает с быстрым телом — глубина входа, скорость после удара, энергия.
+inline SceneSpec landing(double speed) {
+    const char* tall = std::getenv("LANDING_STACK");
+    const int stack = tall ? std::atoi(tall) : 5;
+    SceneSpec scene{"landing", "посадка куба на стопку", {BoxSpec{{0.5, 0.25, 0.5}, {0, -0.25, 0}, 0}}, {}, 3};
+    for (int i = 0; i <= stack; ++i) {
+        const double jitter = 0.001 * (i % 11 * 7919 % 11 - 5), fall = i == stack ? speed * speed / (2 * kGravity) : 0.001;
+        scene.boxes.push_back({{0.05, 0.05, 0.05}, {jitter, 0.05 + 0.101 * i + fall, -jitter}});
+    }
+    return scene;
+}
+
 // Рой: count кубов с ребром 10 см на решётке летят к общему центру с закруткой — без тяжести и неподвижных тел система
 // замкнута, удары и скольжение не вправе менять её импульс и момент импульса, а энергия не вправе расти (FREE=кубов, GRAVITY=0).
 // FREE_APART=1 — кубы летят от центра и не сталкиваются: эталон прибора, все три величины обязаны стоять до округления.
@@ -441,19 +454,22 @@ inline SceneSpec shapesRain(int count) {
 // Строка следа кадра (TRACE=1): наибольшие по подвижным телам уход вбок от начала и опускание, мм, и наклон оси Y от
 // вертикали, °; инварианты — энергия, Дж, импульс, кг·м/с, и момент импульса, кг·м²/с (величина вектора: у замкнутой системы
 // векторы постоянны, поэтому постоянны и величины). По следам двух движков на одной сцене видно, с какого кадра и чем они расходятся.
+// fastest_m_s — наибольшая скорость тела; overlap_mm — наибольшее перекрытие пар брусков (перебор всех пар: только в сценах
+// до 256 тел, иначе −1).
 inline void printTrace(const SceneSpec& scene, int frame, const std::vector<State>& st) {
     const Invariants total = invariants(scene, st);
-    double away = 0, drop = 0, tilt = 0;
+    double away = 0, drop = 0, tilt = 0, fastest = 0;
     for (size_t i = 0; i < scene.boxes.size(); ++i) {
         if (scene.boxes[i].density == 0) continue;
+        fastest = std::fmax(fastest, len(st[i].v));
         away = std::fmax(away, std::hypot(st[i].at.x - scene.boxes[i].at.x, st[i].at.z - scene.boxes[i].at.z));
         drop = std::fmax(drop, scene.boxes[i].at.y - st[i].at.y);
         const double up = 1 - 2 * (st[i].turn.x * st[i].turn.x + st[i].turn.z * st[i].turn.z);
         tilt = std::fmax(tilt, std::acos(std::fmin(1.0, std::fmax(-1.0, up))));
     }
-    std::printf("{\"frame\":%d,\"away_mm\":%.4f,\"drop_mm\":%.4f,\"tilt_deg\":%.4f,\"energy_J\":%.6g,\"momentum\":[%.6g,%.6g,%.6g],\"angular\":[%.6g,%.6g,%.6g]}\n", frame,
-                1000 * away, 1000 * drop, tilt * 180 / kScenePi, energy(scene, st), total.momentum.x, total.momentum.y, total.momentum.z, total.angular.x, total.angular.y,
-                total.angular.z);
+    std::printf("{\"frame\":%d,\"away_mm\":%.4f,\"drop_mm\":%.4f,\"tilt_deg\":%.4f,\"fastest_m_s\":%.4f,\"overlap_mm\":%.4f,\"energy_J\":%.6g,\"momentum\":[%.6g,%.6g,%.6g],"
+                "\"angular\":[%.6g,%.6g,%.6g]}\n", frame, 1000 * away, 1000 * drop, tilt * 180 / kScenePi, fastest, scene.boxes.size() <= 256 ? 1000 * deepestOverlap(scene, st) : -1,
+                energy(scene, st), total.momentum.x, total.momentum.y, total.momentum.z, total.angular.x, total.angular.y, total.angular.z);
 }
 
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& scene, int frames) {
@@ -480,6 +496,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров). FRAMES=кадров — другая
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
+// LANDING=м/с — куб падает на стопку с этой скоростью (landing);
 // FREE=кубов — рой без неподвижных тел (swarm), GRAVITY=м/с² — тяжесть любой сцены (0 — замкнутая система). supported — какие сцены движок умеет
 // (пусто — все): у кубов на карте пока нет сочленений.
 inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
@@ -490,6 +507,7 @@ inline void compare(const std::string& engine, const Simulate& simulate, const s
     if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), frames);
     if (const char* reach = std::getenv("LEDGE")) return benchmark(engine, simulate, ledge(0.001 * std::atof(reach)), frames);
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
+    if (const char* speed = std::getenv("LANDING")) return benchmark(engine, simulate, landing(std::atof(speed)), frames);
     const char* only = std::getenv("SCENE");
     for (const SceneSpec& scene : scenes()) {
         if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene))) continue;
