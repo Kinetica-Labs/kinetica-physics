@@ -740,7 +740,7 @@ extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeCo
     pairCount[i] = (at < capacity ? at : capacity) - firstPair[i];
 }
 
-// Точки контакта пары k и её подготовка. Запас — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
+// Точки контакта пары k и её подготовка. Запас — путь возможного сближения тел за кадр dt поверх speculative, не больше maxMargin.
 // Прошлый кадр, нужный этому: площадки пар по номерам (patches), решённые пары по цветам (solved — их перезапишет только
 // раскраска этого кадра, после точек), места пар среди них (slotOf), номера пар каждого тела (first, count), цвета пар.
 struct PreviousFrame {
@@ -771,13 +771,23 @@ __device__ __attribute__((always_inline)) void finishPair(const kp::gpu::RigidAr
     out.active[at] = pair.count > 0, out.inherited[at] = m >= 0 ? previous.color[m] : -1;
 }
 
+// Скорость, с которой куски i и j могут сойтись за кадр, м/с: скорость сближения в начале кадра |v_j − v_i| или, если она больше,
+// сумма движений каждого тела в сторону другого (between — от центра куска i к центру j) — другое тело может встать внутри
+// кадра. Кубы колонны падают с одной скоростью: скорость сближения нулевая, нижний встаёт на стопку, и следующий входил в него без
+// контакта (H146). К ним — вращение по охвату. Направление — по центрам кусков: у длинной плиты с грузом над её краем оно неточно.
+__device__ kp::Real approachOf(const kp::gpu::RigidArrays& b, int i, int j, kp::Vector3 between) {
+    const kp::gpu::SolverState &a = b.state[b.bodyOf[i]], &c = b.state[b.bodyOf[j]];
+    const kp::Real apart = between.length(), forth = apart > 0 ? a.velocity.dot(between) / apart : 0, back = apart > 0 ? -c.velocity.dot(between) / apart : 0;
+    const kp::Real halted = (forth > 0 ? forth : 0) + (back > 0 ? back : 0), closing = (c.velocity - a.velocity).length();
+    return (closing > halted ? closing : halted) + a.spin.length() * reachOf(b, i) + c.spin.length() * reachOf(b, j);
+}
+
 // Поиск площадки (hullContactOf, тот же код, что у CPU, с осью прошлого кадра axis) и четыре точки из найденных; площадка в
-// осях тел и ось этого кадра — в local. Запас поиска — путь сближения тел за кадр dt поверх speculative, не больше maxMargin.
+// осях тел и ось этого кадра — в local. Запас поиска — путь возможного сближения тел за кадр dt (approachOf) поверх speculative,
+// не больше maxMargin.
 __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullArrays& hulls, const kp::gpu::CubeConstants& k, int i, int j, kp::Real dt,
                              const kp::Transform& A, const kp::Transform& B, AxisCache axis, LocalPatch& local) {
-    const kp::gpu::SolverState &a = b.state[b.bodyOf[i]], &c = b.state[b.bodyOf[j]];
-    const kp::Real closing = (c.velocity - a.velocity).length() + a.spin.length() * reachOf(b, i) + c.spin.length() * reachOf(b, j);
-    const kp::Real margin = k.speculative + dt * closing < k.maxMargin ? k.speculative + dt * closing : k.maxMargin;
+    const kp::Real path = k.speculative + dt * approachOf(b, i, j, B.position - A.position), margin = path < k.maxMargin ? path : k.maxMargin;
     kp::gpu::HullContact contact;
     hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, k.recycle, contact, axis);
     const Patch patch = patchOf(contact);
