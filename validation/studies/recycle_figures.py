@@ -230,6 +230,30 @@ def price():
     save(fig, "gpu-recycle-price")
 
 
+def invariant():
+    """Высота колонны против ухода момента импульса замкнутой системы: чем куплена устойчивость."""
+    def drift(**where):
+        return 100 * statistics.mean(r["angular_drift"] for r in rows("invariants", **where))
+
+    points = [("", standing(rows("column", engine="card", build="before", hertz=30)), drift(engine="card", build="before"), WORSE, (8, 0)),
+              ("", standing(rows("column", engine="box3d", recycle_m=0, hertz=30)), drift(engine="box3d", recycle_m=0.0), WAS, (8, 0)),
+              ("Box3D", standing(rows("column", engine="box3d", recycle_m=0.05, hertz=30)), drift(engine="box3d", recycle_m=0.05), WAS, (-10, 0)),
+              ("три точки: карта (оранжевая), Box3D без повторного использования (серая)\nи прежние плечи с общей точкой приложения силы (чёрная)",
+               standing(rows("column", engine="card", build="common_point", recycle_m=0.05, hertz=30)), drift(engine="card", build="common_point"), INK, (10, -22))]
+    points += [(name, standing(rows("column", engine="card", freeze=3, recycle_m=s, hertz=30)), drift(engine="card", build="final_5mm_code", recycle_m=s), BETTER, shift)
+               for name, s, shift in (("площадка из памяти, 1 мм", 0.001, (10, 8)), ("5 мм", 0.005, (10, 0)), ("20 и 50 мм", 0.02, (-10, 0)), ("", 0.05, (0, 0)))]
+    fig, ax = plt.subplots(figsize=(8.2, 4.4))
+    for name, tall, lost, color, shift in points:
+        ax.plot(tall, lost, "s" if color == WAS else "o", color=color, markersize=8, markeredgecolor=SURFACE, markeredgewidth=1.2)
+        ax.annotate(name, (tall, lost), xytext=shift, textcoords="offset points", ha="left" if shift[0] > 0 else "right", va="center", fontsize=8, color=MUTED)
+    ax.set_xlim(5, 22), ax.set_ylim(0, 11.5), ax.set_xticks([7, 10, 14, 20]), bare(ax)
+    ax.set_xlabel("наибольшая стоящая колонна при 30 Гц, кубов", fontsize=8), ax.set_ylabel("уход момента импульса\nзамкнутой системы, %", fontsize=8)
+    fig.text(0.02, -0.08, "По вертикали — рой из 27 и 125 кубов без тяжести и неподвижных тел (среднее): кубы сталкиваются и скользят, момент импульса обязан сохраняться.\n"
+             "По горизонтали — одна колонна кубов 10 см, 600 кадров. Чёрная точка — те же прежние плечи, но сила приложена к обоим телам в одной точке.", fontsize=8, color=MUTED)
+    headline(fig, "Высота колонны куплена моментом импульса: сохранили его — колонна снова падает")
+    save(fig, "gpu-recycle-invariant")
+
+
 if __name__ == "__main__":
-    for figure in (columns, tolerance, stack, reduction, board, price):
+    for figure in (columns, tolerance, stack, reduction, board, price, invariant):
         figure()
