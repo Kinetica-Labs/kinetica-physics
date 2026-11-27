@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
     CubeSystem::Settings settings;
     settings.substeps = argc > 1 ? std::atoi(argv[1]) : 4;
     settings.contactHertz = argc > 2 ? float(std::atof(argv[2])) : 30;
-    settings.gravity[1] = -float(kGravity);
+    settings.gravity[1] = -float(gravity());
     if (const char* recycle = std::getenv("KP_RECYCLE")) settings.recycleDistance = float(std::atof(recycle));
     const std::string engine = "gpu " + std::to_string(settings.substeps) + " " + std::to_string(int(settings.contactHertz)) + " Гц";
     compare(engine, [&](const SceneSpec& s, const Play& play) {

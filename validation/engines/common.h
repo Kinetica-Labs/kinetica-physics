@@ -46,16 +46,38 @@ constexpr double kScenePi = 3.14159265358979323846;
 constexpr double kGravity = 9.81, kWallBudget = 20; // м/с²; с настоящего времени на прогон
 
 inline double massOf(const BoxSpec& b) { return 8 * b.density * b.half.x * b.half.y * b.half.z; }
+// Тяжесть сцены, м/с²: GRAVITY в окружении (0 — замкнутая система для проверки инвариантов), иначе земная.
+inline double gravity() {
+    const char* g = std::getenv("GRAVITY");
+    return g ? std::atof(g) : kGravity;
+}
+// Момент импульса бруска вокруг его центра, мир: R I Rᵀ ω.
+inline V3 spinMomentum(const BoxSpec& b, const State& s) {
+    const double m = massOf(b);
+    const V3 h = b.half, I{m * (h.y * h.y + h.z * h.z) / 3, m * (h.x * h.x + h.z * h.z) / 3, m * (h.x * h.x + h.y * h.y) / 3}, w = unrotate(s.turn, s.w);
+    return rotate(s.turn, {I.x * w.x, I.y * w.y, I.z * w.z});
+}
 inline double energy(const SceneSpec& s, const std::vector<State>& st) {
     double e = 0;
     for (size_t i = 0; i < s.boxes.size(); ++i) {
         const BoxSpec& b = s.boxes[i];
         if (b.density == 0) continue;
         const double m = massOf(b);
-        const V3 h = b.half, I{m * (h.y * h.y + h.z * h.z) / 3, m * (h.x * h.x + h.z * h.z) / 3, m * (h.x * h.x + h.y * h.y) / 3}, w = unrotate(st[i].turn, st[i].w);
-        e += 0.5 * m * dot(st[i].v, st[i].v) + 0.5 * (I.x * w.x * w.x + I.y * w.y * w.y + I.z * w.z * w.z) + m * kGravity * st[i].at.y;
+        e += 0.5 * m * dot(st[i].v, st[i].v) + 0.5 * dot(st[i].w, spinMomentum(b, st[i])) + m * gravity() * st[i].at.y;
     }
     return e;
+}
+// Инварианты замкнутой системы подвижных тел: импульс P = Σ m v и момент импульса вокруг начала L = Σ (x × m v + R I Rᵀ ω).
+// Внутренние силы (контакты) их не меняют; меняют тяжесть и неподвижные тела.
+struct Invariants { V3 momentum, angular; };
+inline Invariants invariants(const SceneSpec& s, const std::vector<State>& st) {
+    Invariants total;
+    for (size_t i = 0; i < s.boxes.size(); ++i) {
+        if (s.boxes[i].density == 0) continue;
+        const V3 p = massOf(s.boxes[i]) * st[i].v;
+        total.momentum = total.momentum + p, total.angular = total.angular + cross(st[i].at, p) + spinMomentum(s.boxes[i], st[i]);
+    }
+    return total;
 }
 inline double jointGap(const SceneSpec& s, const std::vector<State>& st) {
     double gap = 0;
@@ -316,6 +338,20 @@ inline SceneSpec ledge(double overhang) {
     return {"ledge", "куб у края уступа", {BoxSpec{{0.5, 0.25, 0.5}, {-0.5, -0.25, 0}, 0}, BoxSpec{{0.05, 0.05, 0.05}, {start, 0.05, 0}, 1000, {}, {speed, 0, 0}}}, {}, 3};
 }
 
+// Рой: count кубов с ребром 10 см на решётке летят к общему центру с закруткой — без тяжести и неподвижных тел система
+// замкнута, удары и скольжение не вправе менять её импульс и момент импульса, а энергия не вправе расти (FREE=кубов, GRAVITY=0).
+inline SceneSpec swarm(int count) {
+    const int side = int(std::ceil(std::cbrt(double(count))));
+    SceneSpec scene{"swarm", "рой кубов без тяжести", {}, {}, 5};
+    Noise noise{7};
+    for (int i = 0; i < count; ++i) {
+        const V3 at{0.16 * (i % side - 0.5 * (side - 1)) + 0.01 * noise.uniform(), 0.16 * (i / side % side - 0.5 * (side - 1)) + 0.01 * noise.uniform(),
+                    0.16 * (i / (side * side) - 0.5 * (side - 1)) + 0.01 * noise.uniform()};
+        scene.boxes.push_back({{0.05, 0.05, 0.05}, at, 1000 * (1 + 0.5 * noise.uniform()), {}, -2.0 * at + cross(V3{0.4, 1.0, 0.2}, at)});
+    }
+    return scene;
+}
+
 inline SceneSpec rain(int count) {
     const char* tall = std::getenv("RAIN_LAYERS"); // слоёв решётки (по умолчанию 10): высота колонн — предел устойчивости стопки
     const int layers = tall ? std::atoi(tall) : 10, side = int(std::ceil(std::sqrt(double(count) / layers)));
@@ -400,8 +436,10 @@ inline SceneSpec shapesRain(int count) {
 // Замер скорости: frames кадров по 1/60 с; печатается среднее и наибольшее время кадра и сколько тел ушло вбок дальше 5 см
 // от начального места (колонна дождя упала, пирамида поехала) — одна ли задача решена. Постройка мира в замер не входит.
 // Строка следа кадра (TRACE=1): наибольшие по подвижным телам уход вбок от начала и опускание, мм, и наклон оси Y от
-// вертикали, °. По следам двух движков на одной сцене видно, с какого кадра и чем они расходятся.
+// вертикали, °; инварианты — энергия, Дж, импульс, кг·м/с, и момент импульса, кг·м²/с (величина вектора: у замкнутой системы
+// векторы постоянны, поэтому постоянны и величины). По следам двух движков на одной сцене видно, с какого кадра и чем они расходятся.
 inline void printTrace(const SceneSpec& scene, int frame, const std::vector<State>& st) {
+    const Invariants total = invariants(scene, st);
     double away = 0, drop = 0, tilt = 0;
     for (size_t i = 0; i < scene.boxes.size(); ++i) {
         if (scene.boxes[i].density == 0) continue;
@@ -410,7 +448,9 @@ inline void printTrace(const SceneSpec& scene, int frame, const std::vector<Stat
         const double up = 1 - 2 * (st[i].turn.x * st[i].turn.x + st[i].turn.z * st[i].turn.z);
         tilt = std::fmax(tilt, std::acos(std::fmin(1.0, std::fmax(-1.0, up))));
     }
-    std::printf("{\"frame\":%d,\"away_mm\":%.4f,\"drop_mm\":%.4f,\"tilt_deg\":%.4f}\n", frame, 1000 * away, 1000 * drop, tilt * 180 / kScenePi);
+    std::printf("{\"frame\":%d,\"away_mm\":%.4f,\"drop_mm\":%.4f,\"tilt_deg\":%.4f,\"energy_J\":%.6g,\"momentum\":[%.6g,%.6g,%.6g],\"angular\":[%.6g,%.6g,%.6g]}\n", frame,
+                1000 * away, 1000 * drop, tilt * 180 / kScenePi, energy(scene, st), total.momentum.x, total.momentum.y, total.momentum.z, total.angular.x, total.angular.y,
+                total.angular.z);
 }
 
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& scene, int frames) {
@@ -436,7 +476,8 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
 // слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров). FRAMES=кадров — другая
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
-// VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв. supported — какие сцены движок умеет
+// VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
+// FREE=кубов — рой без неподвижных тел (swarm), GRAVITY=м/с² — тяжесть любой сцены (0 — замкнутая система). supported — какие сцены движок умеет
 // (пусто — все): у кубов на карте пока нет сочленений.
 inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
     if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, pyramid3d(std::atoi(side)), 60);
@@ -445,6 +486,7 @@ inline void compare(const std::string& engine, const Simulate& simulate, const s
     if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), frames);
     if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), frames);
     if (const char* reach = std::getenv("LEDGE")) return benchmark(engine, simulate, ledge(0.001 * std::atof(reach)), frames);
+    if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
     const char* only = std::getenv("SCENE");
     for (const SceneSpec& scene : scenes()) {
         if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene))) continue;

@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
         b3WorldDef wd = b3DefaultWorldDef();
         if (const char* threads = std::getenv("KP_THREADS")) wd.workerCount = std::atoi(threads); // > 1 — встроенный планировщик Box3D
         wd.contactHertz = contactHertz;
-        wd.gravity = {0, -float(kGravity), 0};
+        wd.gravity = {0, -float(gravity()), 0};
         wd.enableSleep = false;
         const b3WorldId world = b3CreateWorld(&wd);
         if (const char* recycle = std::getenv("B3_RECYCLE")) b3World_SetContactRecycleDistance(world, float(std::atof(recycle)));
