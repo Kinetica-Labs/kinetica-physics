@@ -1,0 +1,41 @@
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 100, "substeps": 8, "contact_hz": 60, "card_ms": [4.68, 4.25], "card_drifted": 88, "box3d_ms": [0.65, 0.63], "box3d_drifted": 84, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 200, "substeps": 8, "contact_hz": 60, "card_ms": [4.78, 4.73], "card_drifted": 181, "box3d_ms": [1.81, 1.82], "box3d_drifted": 171, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 500, "substeps": 8, "contact_hz": 60, "card_ms": [6.12, 6.19], "card_drifted": 446, "box3d_ms": [4.28, 4.22], "box3d_drifted": 431, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 1000, "substeps": 8, "contact_hz": 60, "card_ms": [8.05, 8.12], "card_drifted": 914, "box3d_ms": [7.1, 7.19], "box3d_drifted": 857, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 2000, "substeps": 8, "contact_hz": 60, "card_ms": [8.8, 8.78], "card_drifted": 1786, "box3d_ms": [4.98, 4.86], "box3d_drifted": 1695, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 5000, "substeps": 8, "contact_hz": 60, "card_ms": [19.38, 19.66], "card_drifted": 4516, "box3d_ms": [37.83, 38.47], "box3d_drifted": 4262, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 10000, "substeps": 8, "contact_hz": 60, "card_ms": [33.25, 33.12], "card_drifted": 9060, "box3d_ms": [83.8, 85.4], "box3d_drifted": 8581, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "shapes", "bodies": 20000, "substeps": 8, "contact_hz": 60, "card_ms": [50.28, 50.07], "card_drifted": 18037, "box3d_ms": [76.09, 76.01], "box3d_drifted": 17134, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "rain", "bodies": 300, "substeps": 8, "contact_hz": 60, "card_ms": [1.28, 1.06], "card_drifted": 0, "box3d_ms": [0.32, 0.31], "box3d_drifted": 0, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "rain", "bodies": 1000, "substeps": 8, "contact_hz": 60, "card_ms": [1.68, 1.58], "card_drifted": 0, "box3d_ms": [0.61, 0.68], "box3d_drifted": 0, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "rain", "bodies": 3000, "substeps": 8, "contact_hz": 60, "card_ms": [1.89, 1.91], "card_drifted": 0, "box3d_ms": [1.16, 1.31], "box3d_drifted": 0, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "rain", "bodies": 10000, "substeps": 8, "contact_hz": 60, "card_ms": [3.22, 3.2], "card_drifted": 0, "box3d_ms": [3.04, 3.16], "box3d_drifted": 0, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "rain", "bodies": 30000, "substeps": 8, "contact_hz": 60, "card_ms": [5.87, 6.09], "card_drifted": 0, "box3d_ms": [12.07, 11.75], "box3d_drifted": 0, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "scaling", "scene": "rain", "bodies": 100000, "substeps": 8, "contact_hz": 60, "card_ms": [15.78, 15.73], "card_drifted": 0, "box3d_ms": [77.48, 77.03], "box3d_drifted": 0, "box3d_threads": 12}
+{"date": "2026-11-27", "kind": "idle", "scene": "shapes", "bodies": 200, "frame_ms": 5.87, "busy_ms": 4.05, "after_reads_ms": 0.77, "between_launches_ms": 0.94, "between_frames_ms": 0.11, "launches": 388, "reads": 9}
+{"date": "2026-11-27", "kind": "idle", "scene": "shapes", "bodies": 2000, "frame_ms": 10.09, "busy_ms": 8.08, "after_reads_ms": 0.76, "between_launches_ms": 1.12, "between_frames_ms": 0.12, "launches": 505, "reads": 9}
+{"date": "2026-11-27", "kind": "idle", "scene": "shapes", "bodies": 10000, "frame_ms": 36.24, "busy_ms": 33.93, "after_reads_ms": 0.9, "between_launches_ms": 1.24, "between_frames_ms": 0.16, "launches": 556, "reads": 10}
+{"date": "2026-11-27", "kind": "idle", "scene": "rain", "bodies": 100000, "frame_ms": 16.35, "busy_ms": 14.74, "after_reads_ms": 0.65, "between_launches_ms": 0.78, "between_frames_ms": 0.17, "launches": 263, "reads": 7}
+{"date": "2026-11-27", "kind": "h139_variant", "variant": "было: цепочка в нити", "deep_points_landing": [35.9, 24.4, 25.8, 29.8, 51.8, 54.2], "frame_ms_1980_2060": [10.23, 10.63], "rest_speed": 0.0}
+{"date": "2026-11-27", "kind": "h139_variant", "variant": "разом, доля ℓ₁-Якоби", "deep_points_landing": [43.9, 28.7, 30.7, 44.9, 78.4, 85.3], "frame_ms_1980_2060": [8.01, 8.34], "rest_speed": 0.001}
+{"date": "2026-11-27", "kind": "h139_variant", "variant": "разом, доля ×2 в толкании", "deep_points_landing": [42.7, 25.0, 27.6, 38.6, 67.7, 70.9], "frame_ms_1980_2060": [8.0, 8.3], "rest_speed": 0.001}
+{"date": "2026-11-27", "kind": "h139_variant", "variant": "разом, 2 прохода толкания", "deep_points_landing": [42.0, 26.7, 28.1, 38.6, 70.0, 72.3], "frame_ms_1980_2060": [9.11, 9.29], "rest_speed": 0.001}
+{"date": "2026-11-27", "kind": "h139_variant", "variant": "разом, 3 прохода толкания", "deep_points_landing": [35.9, 24.6, 26.1, 36.5, 62.5, 64.6], "frame_ms_1980_2060": [11.57, 10.26], "rest_speed": 0.0}
+{"date": "2026-11-27", "kind": "h139_variant", "variant": "разом + приём по очереди", "deep_points_landing": [29.2, 23.4, 23.8, 30.4, 50.8, 54.8], "frame_ms_1980_2060": [8.87, 8.86], "rest_speed": 0.0}
+{"date": "2026-11-27", "kind": "timing", "scene": "shapes", "bodies": 200, "layers": 4, "was_ms": [6.417, 6.236, 6.194, 6.261, 6.21], "now_ms": [4.924, 4.907, 4.924, 4.884, 4.902], "ratio": 0.7837, "half_width": 0.0132}
+{"date": "2026-11-27", "kind": "timing", "scene": "shapes", "bodies": 2000, "layers": 4, "was_ms": [10.271, 10.263, 10.262, 10.279, 10.299], "now_ms": [8.688, 8.636, 8.65, 8.693, 8.711], "ratio": 0.8444, "half_width": 0.0025}
+{"date": "2026-11-27", "kind": "timing", "scene": "shapes", "bodies": 2000, "layers": 8, "was_ms": [19.797, 19.809, 19.774, 19.834, 19.858], "now_ms": [14.144, 14.102, 14.075, 14.264, 14.149], "ratio": 0.714, "half_width": 0.0038}
+{"date": "2026-11-27", "kind": "timing", "scene": "shapes", "bodies": 10000, "layers": 4, "was_ms": [33.871, 33.892, 33.871, 33.881, 33.92], "now_ms": [33.134, 33.14, 33.144, 33.25, 33.242], "ratio": 0.9792, "half_width": 0.0018}
+{"date": "2026-11-27", "kind": "timing", "scene": "rain", "bodies": 100000, "layers": 10, "was_ms": [15.985, 15.958, 15.95, 15.93, 15.959], "now_ms": [15.703, 15.718, 15.691, 15.716, 15.692], "ratio": 0.9842, "half_width": 0.002}
+{"date": "2026-11-27", "kind": "timing", "scene": "rain", "bodies": 10000, "layers": 10, "was_ms": [2.976, 2.982, 2.98, 2.981, 2.981], "now_ms": [2.936, 2.963, 2.932, 2.936, 2.945], "ratio": 0.9874, "half_width": 0.0047}
+{"date": "2026-11-27", "kind": "kernels", "scene": "shapes", "bodies": 2000, "was": {"cubeSolvePairs": 5.26}, "now": {"cubeSolvePairs": 1.81, "cubeSumGroups": 1.51}}
+{"date": "2026-11-27", "kind": "kernels", "scene": "shapes", "bodies": 10000, "was": {"cubeSolvePairs": 11.47}, "now": {"cubeSolvePairs": 6.41, "cubeSumGroups": 4.72}}
+{"date": "2026-11-27", "kind": "contact_hz", "scene": "rain", "bodies": 100000, "contact_hz": 30, "frame_ms": 62.18, "overlap_mm": 115.1, "deep_points": 33276, "drifted": 88590, "touching": 517835}
+{"date": "2026-11-27", "kind": "contact_hz", "scene": "rain", "bodies": 100000, "contact_hz": 45, "frame_ms": 32.41, "overlap_mm": 43.0, "deep_points": 1185, "drifted": 39682, "touching": 175887}
+{"date": "2026-11-27", "kind": "contact_hz", "scene": "rain", "bodies": 100000, "contact_hz": 60, "frame_ms": 15.81, "overlap_mm": 25.5, "deep_points": 1, "drifted": 0, "touching": 101482}
+{"date": "2026-11-27", "kind": "contact_hz_box3d", "scene": "rain", "bodies": 100000, "contact_hz": 30, "frame_ms": 80.8, "drifted": 0}
+{"date": "2026-11-27", "kind": "hash", "scene": "rain 100000, 300 кадров", "was": "395e4438c277b36c", "now": "395e4438c277b36c"}
+{"date": "2026-11-27", "kind": "hash", "scene": "rain 10000, 600 кадров", "was": "9e61483808255d21", "now": "9e61483808255d21"}
+{"date": "2026-11-27", "kind": "hash", "scene": "pyramid 14, 600 кадров", "was": "854f3ef7313b9bb0", "now": "854f3ef7313b9bb0"}
+{"date": "2026-11-27", "kind": "hash", "scene": "shapes 2000, 300 кадров, три прогона", "now": "401f846e0a4ca7be"}
+{"date": "2026-11-27", "kind": "hash", "scene": "shapes 10000, 300 кадров, три прогона", "now": "55e3b0a382bc8e7a"}
