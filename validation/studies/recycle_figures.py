@@ -342,6 +342,31 @@ def locks():
     save(fig, "gpu-recycle-locks")
 
 
+def fast():
+    """Быстрое тело: на сколько куб входит в стопку раньше, чем появляется контакт, и что правка сделала с временем кадра."""
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.0), gridspec_kw={"wspace": 0.62, "width_ratios": (1.15, 1)})
+    for name, part, color in (("брусок — половина пути во все стороны", rows("landing_u", tag="base", stack=5, substeps=16), WORSE),
+                              ("брусок — весь свой путь вдоль осей", rows("landing_h150", stack=5, substeps=16), BETTER)):
+        part = sorted(part, key=lambda r: r["speed"])
+        axes[0].plot([r["speed"] for r in part], [r["overlap_before_mm"] for r in part], marker="o", color=color, linewidth=2, markersize=5, markeredgecolor=SURFACE, markeredgewidth=1, label=name)
+    axes[0].set_xlabel("скорость куба перед стопкой, м/с", fontsize=8), axes[0].set_ylabel("вход в стопку до появления контакта, мм", fontsize=8), axes[0].set_ylim(-2, 40)
+    axes[0].set_title("куб падает на стопку из пяти", fontsize=9), axes[0].legend(frameon=False, fontsize=8, loc="upper left"), bare(axes[0])
+    scenes = (("дождь 100 000 кубов", "rain10"), ("дождь 300 000 кубов", "rain300k"), ("куча в 20 слоёв,\n16 подшагов", "heap20"), ("куча в 20 слоёв,\n8 подшагов", "rain20"),
+              ("сложные тела 2 000", "shapes2k"), ("сложные тела 10 000", "shapes10k"))
+    for k, (name, scene) in enumerate(scenes):
+        old, fresh = (sorted(rows("speed_h150", scene=scene, build=b), key=lambda r: r["round"]) for b in ("h149", "h150"))
+        change = [100 * (n["frame_ms"] / o["frame_ms"] - 1) for o, n in zip(old, fresh)]
+        mean, half = statistics.mean(change), 2.776 * statistics.stdev(change) / math.sqrt(len(change))
+        axes[1].barh(k, mean, height=0.5, color=BETTER if mean + half < 0 else WAS), axes[1].plot([mean - half, mean + half], [k, k], color=INK, linewidth=1.2)
+        axes[1].annotate(f"{ru(mean, 1)} ± {ru(half, 1)} %", (mean - half, k), xytext=(-5, 0), textcoords="offset points", ha="right", va="center", fontsize=8, color=INK)
+    axes[1].axvline(0, color=INK, linewidth=0.8), axes[1].set_yticks(range(len(scenes))), axes[1].set_yticklabels([n for n, _ in scenes], fontsize=8), axes[1].invert_yaxis()
+    axes[1].set_xlim(-16, 1.5), axes[1].set_xlabel("время кадра к прежней сборке, %", fontsize=8), axes[1].set_title("цена: кадр стал короче", fontsize=9), frame(axes[1])
+    fig.text(0.02, -0.12, "Слева: 16 подшагов, пары 240 Гц, пол 120 Гц, 60 кадров в секунду; куб с ребром 10 см за кадр на 6 м/с проходит 100 мм. Справа: пять кругов попеременно,\n"
+             "отрезок — интервал Стьюдента 95 %; ячейка сетки теперь выбирается каждый кадр по наибольшему бруску поиска.", fontsize=8, color=MUTED)
+    headline(fig, "Быстрое тело: брусок поиска по своему пути, сетка под кадр")
+    save(fig, "gpu-recycle-fast")
+
+
 if __name__ == "__main__":
-    for figure in (columns, tolerance, stack, reduction, board, price, invariant, landing, stiffness, locks):
+    for figure in (columns, tolerance, stack, reduction, board, price, invariant, landing, stiffness, locks, fast):
         figure()
