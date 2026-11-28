@@ -4,7 +4,7 @@
 Вход — файлы `KP_POSES=файл build/gpu/gpu-cubes ...` (строка на кусок: номер, тело, подвижный ли, вершин формы, центр, поворот
 w x y z, полуразмеры охвата). Для каждой пары кусков разных тел — глубина взаимного проникновения их брусков: наименьшее
 перекрытие по 15 осям (три оси каждого бруска и девять векторных произведений). Оцениваются пары брусков (8 вершин): у них
-глубина точная; пары с иными оболочками только считаются. Счётчик движка «точек глубже 5 мм» видит
+глубина точная; пары с иными оболочками пропускаются. Счётчик движка «точек глубже 5 мм» видит
 только пары, у которых есть контакт: тела, потерявшие его, он не считает (H148, H149) — этот прибор считает.
 
 Запуск (на стенде, нужен numpy): python validation/studies/interpenetration.py позы.txt [ещё.txt ...]
@@ -49,19 +49,23 @@ def candidates(pos, body, moving, cell):
     return np.array(first), np.array(second)
 
 
-def report(path):
+def measure(path):
+    """Пары брусков разных тел: глубины проникновения, мм, и по паре — тела, высота, полуразмеры."""
     d = np.loadtxt(path)
     body, moving, box, pos, half = d[:, 1].astype(int), d[:, 2] > 0, d[:, 3] == 8, d[:, 4:7], d[:, 11:14]
     R = rotation(d[:, 7:11])
     i, j = candidates(pos, body, moving, 2 * np.linalg.norm(half[moving], axis=1).max())
-    mm = 1000 * depth(pos[i], R[i], half[i], pos[j], R[j], half[j])
-    print(f"{path}: кусков {len(d)}, пар рядом {len(i)}")
-    v = mm[box[i] & box[j]]
-    print(f"  пары брусков: глубже 5 мм — {int((v > 5).sum())}, 10 мм — {int((v > 10).sum())}, 20 мм — {int((v > 20).sum())}; наибольшая {v.max():.1f} мм; "
-          f"пар с иными оболочками {int((~(box[i] & box[j])).sum())} — не оценены")
-    exact = np.nonzero(box[i] & box[j] & (mm > 10))[0]
-    for k in exact[np.argsort(-mm[exact])][:8]:
-        print(f"    тела {body[i[k]]} и {body[j[k]]}: {mm[k]:.1f} мм, высота {pos[i[k], 1]:.2f} м, полуразмеры {half[i[k]].round(3).tolist()} и {half[j[k]].round(3).tolist()}")
+    exact = box[i] & box[j]
+    i, j = i[exact], j[exact]
+    return 1000 * depth(pos[i], R[i], half[i], pos[j], R[j], half[j]), body[i], body[j], pos[i, 1], half[i], half[j]
+
+
+def report(path):
+    mm, first, second, height, halfA, halfB = measure(path)
+    print(f"{path}: пары брусков: глубже 5 мм — {int((mm > 5).sum())}, 10 мм — {int((mm > 10).sum())}, 20 мм — {int((mm > 20).sum())}; наибольшая {mm.max():.1f} мм")
+    for k in np.argsort(-mm)[:8]:
+        if mm[k] > 10:
+            print(f"    тела {first[k]} и {second[k]}: {mm[k]:.1f} мм, высота {height[k]:.2f} м, полуразмеры {halfA[k].round(3).tolist()} и {halfB[k].round(3).tolist()}")
 
 
 if __name__ == "__main__":
