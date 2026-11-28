@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from status_figures import BETTER, GRID, INK, MUTED, SURFACE, WAS, WORSE, plt, ru, save
+from status_figures import BETTER, GRID, INK, MUTED, SURFACE, WAS, WORSE, frame, plt, ru, save
 
 DATA = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-recycle-2026-11-27.jsonl"
 GRAVITY, HALF = 9.81, 0.05  # м/с²; полуребро куба дождя, м
@@ -282,6 +282,44 @@ def landing():
     save(fig, "gpu-recycle-landing")
 
 
+def stiffness():
+    """Граница дрожи на плоскости «частота пар × частота с неподвижным телом» (в долях частоты подшагов) и кадр кучи в 20 слоёв."""
+    def worst(r):
+        return max(r["jitter_mm_s"].values())
+    cells = [r for kind in ("stiffness_grid", "stiffness_scale") for r in rows(kind) if r["static_hertz"] <= 20 * r["substeps"]]  # пол не выше трети частоты подшагов
+    sunk = {(r["hertz"], r["static_hertz"]) for r in rows("stiffness_grid_rain") if r["fallen"] > 1000}
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.3), gridspec_kw={"wspace": 0.72, "width_ratios": (1.2, 1)})
+    for label, color, marker, chosen in (("тела в покое: дрожь меньше 0,7 мм/с", BETTER, "o", lambda r, low: not low and worst(r) < 0.7), ("дрожь от 0,7 до 250 мм/с", WORSE, "o", lambda r, low: not low and worst(r) >= 0.7),
+                                         ("пол слишком мягкий: куча оседает", WAS, "X", lambda r, low: low)):
+        part = [r for r in cells if chosen(r, r["substeps"] == 8 and (r["hertz"], r["static_hertz"]) in sunk)]
+        axes[0].scatter([r["hertz"] / (60 * r["substeps"]) for r in part], [r["static_hertz"] / (60 * r["substeps"]) for r in part], s=62, color=color, marker=marker, edgecolor=SURFACE, linewidth=1.2,
+                        label=label, zorder=3)
+    for r in rows("stiffness_grid", substeps=8):
+        if "stands_max" in r and r["stands_max"]:
+            axes[0].annotate(str(r["stands_max"]), (r["hertz"] / 480, r["static_hertz"] / 480), xytext=(0, -13), textcoords="offset points", ha="center", fontsize=7.5, color=INK)
+    axes[0].plot([0.05, 0.5], [0.3, 0], color=INK, linewidth=1, linestyle=(0, (4, 2)), zorder=2, label="граница в коде: f + 1,5 f₀ = 1 / (2 h)")
+    axes[0].annotate("Box3D", (0.125, 0.25), xytext=(7, 6), textcoords="offset points", fontsize=7.5, color=MUTED)
+    axes[0].set_xlim(0.085, 0.41), axes[0].set_ylim(0.025, 0.40), axes[0].set_xticks([0.125, 0.1875, 0.25, 0.3125, 0.375]), axes[0].set_xticklabels(["1/8", "3/16", "1/4", "5/16", "3/8"])
+    axes[0].set_yticks([0.0625, 0.125, 0.1875, 0.25]), axes[0].set_yticklabels(["1/16", "1/8", "3/16", "1/4"])
+    axes[0].set_xlabel("частота контакта пар подвижных тел f, доля частоты подшагов", fontsize=8), axes[0].set_ylabel("частота контакта с неподвижным телом f₀,\nдоля частоты подшагов", fontsize=8)
+    axes[0].set_title("где покоящиеся тела дрожат", fontsize=9), axes[0].legend(frameon=False, fontsize=7.5, loc="upper right"), bare(axes[0])
+    bars = []
+    for name, substeps, hertz, floor in (("16 подшагов:\nпары 120, пол 240 Гц", 16, 120, 240), ("32 подшага:\nпары 240, пол 480 Гц", 32, 240, 480),
+                                         ("16 подшагов:\nпары 240, пол 120 Гц", 16, 240, 120), ("16 подшагов:\nпары 300, пол 120 Гц", 16, 300, 120)):
+        part = rows("speed_t22", scene="rain100k_20", substeps=substeps, hertz=hertz, static_hertz=floor)
+        bars.append((name, statistics.mean(r["frame_ms"] for r in part), part[0]["fallen"]))
+    for k, (name, ms, fallen) in enumerate(bars):
+        axes[1].barh(k, ms, height=0.5, color=WORSE if fallen else WAS if k == 1 else BETTER)
+        axes[1].annotate(f"{ru(ms, 1)} мс — " + (f"упало {ru(fallen, 0)} кубов" if fallen else "стоит"), (ms, k), xytext=(5, 0), textcoords="offset points", va="center", fontsize=8, color=INK)
+    axes[1].set_yticks(range(len(bars))), axes[1].set_yticklabels([b[0] for b in bars], fontsize=8), axes[1].invert_yaxis(), axes[1].set_xlim(0, 125)
+    axes[1].set_xlabel("время кадра, мс (среднее пяти кругов)", fontsize=8), axes[1].set_title("куча в 20 слоёв, 100 000 кубов", fontsize=9), frame(axes[1])
+    fig.text(0.02, -0.17, "Слева: каждая точка — прогон семи сцен сравнения (8–32 подшага, 60 кадров в секунду); дрожь — наибольшая из медиан по стопке, пирамиде, осыпи и кубу 100:1.\n"
+             "Число у точки — самая высокая стоящая колонна кубов при 8 подшагах; настройка Box3D лежит на границе. Справа: у первых двух строк частота пола вдвое выше частоты пар,\n"
+             "как у Box3D; у двух нижних пол мягче пар.", fontsize=8, color=MUTED)
+    headline(fig, "Жёсткие пары и мягкий пол: высокая куча при вдвое меньшем числе подшагов")
+    save(fig, "gpu-recycle-stiffness")
+
+
 if __name__ == "__main__":
-    for figure in (columns, tolerance, stack, reduction, board, price, invariant, landing):
+    for figure in (columns, tolerance, stack, reduction, board, price, invariant, landing, stiffness):
         figure()
