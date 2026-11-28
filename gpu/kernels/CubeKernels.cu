@@ -83,21 +83,13 @@ struct SolverStep {
     Softness contact, fixed;
 };
 
-// Близко ли точка p к охвату неподвижного куска s: расстояние до него меньше reach.
-__device__ bool nearBox(const kp::gpu::RigidArrays& b, int s, kp::Vector3 p, kp::Real reach) {
-    const kp::Vector3 local = b.pieceOrientation[s].rotateInverse(p - b.piecePosition[s]), half = b.halfExtent[s];
-    const auto outside = [](kp::Real x, kp::Real h) { const kp::Real d = (x < 0 ? -x : x) - h; return d > 0 ? d : kp::Real(0); };
-    const kp::Vector3 d{outside(local.x, half.x), outside(local.y, half.y), outside(local.z, half.z)};
-    return d.lengthSquare() < reach * reach;
-}
-
 // Охватывающий радиус куска p от центра масс его тела: плечо точек куска при вращении тела.
 __device__ kp::Real reachOf(const kp::gpu::RigidArrays& b, int p) {
     return b.placement[p].length() + b.halfExtent[p].length();
 }
 
 // Пары куска i: куски чужих тел из соседних ячеек с номером больше i, чьи мировые бруски (extent) перекрылись, затем
-// неподвижные куски ближе охвата и запаса; visit(j). Бруски вместо охватывающих шаров — как у Box3D: у кубов в куче шары
+// неподвижные куски с тем же условием; visit(j). Бруски вместо охватывающих шаров — как у Box3D: у кубов в куче шары
 // давали 13 пар на куб при 3–6 касающихся соседях.
 template <class Visit>
 __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const int* order, int i,
@@ -117,7 +109,7 @@ __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
                     if (const int j = order[m]; j > i && b.bodyOf[j] != b.bodyOf[i] && overlaps(j)) visit(j);
             }
     for (int s = b.dynamicPieces; s < b.pieces; ++s)
-        if (nearBox(b, s, p, b.halfExtent[i].length() + k.maxMargin)) visit(s);
+        if (overlaps(s)) visit(s);
 }
 
 // Четыре точки площадки из многих: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе стороны —
@@ -669,18 +661,28 @@ extern "C" __global__ void cubePlacePieces(kp::gpu::RigidArrays b) {
     b.pieceOrientation[p] = own ? b.orientation[i] : b.orientation[i] * turn;
 }
 
-// Мировой брусок куска: полуразмер вдоль оси мира — сумма |R_ak| h_k, и половина запаса — speculative и путь точек куска
-// за кадр dt (не больше maxMargin): у пары запас — сумма половин, как в searchPatch.
-extern "C" __global__ void cubePieceExtent(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, kp::Real dt) {
+// Мировой брусок куска: полуразмер вдоль оси мира a — сумма |R_ak| h_k, половина speculative и путь точек куска за кадр dt
+// вдоль этой оси, |v_a| dt + |ω| dt · охват, не больше (maxMargin − speculative) / 2. Путь — свой и целиком: стоящий сосед
+// чужой половины не покроет, и быстрый куб входил в стопку на 30 мм раньше контакта (Т23). Вдоль оси, а не во все стороны:
+// соседи сбоку от падающего куба — не пары. Наибольший полуразмер подвижных кусков — в reach (биты float): по нему кадр
+// выбирает ячейку сетки (CubeSystem::fitGrid).
+extern "C" __global__ void cubePieceExtent(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, kp::Real dt, unsigned* reach) {
     const int p = threadNumber();
     if (p >= b.pieces) return;
     const kp::Quaternion q = b.pieceOrientation[p];
     const kp::gpu::SolverState& s = b.state[b.bodyOf[p]];
     const kp::Vector3 h = b.halfExtent[p], x = q.rotate({h.x, 0, 0}), y = q.rotate({0, h.y, 0}), z = q.rotate({0, 0, h.z});
-    const kp::Real path = k.speculative + dt * (s.velocity.length() + s.spin.length() * reachOf(b, p));
-    const kp::Real margin = path < k.maxMargin ? path : k.maxMargin;
-    const auto along = [&](kp::Real a, kp::Real c, kp::Real d) { return (a < 0 ? -a : a) + (c < 0 ? -c : c) + (d < 0 ? -d : d) + margin / 2; };
-    b.extent[p] = {along(x.x, y.x, z.x), along(x.y, y.y, z.y), along(x.z, y.z, z.z)};
+    const kp::Real turned = dt * s.spin.length() * reachOf(b, p), longest = (k.maxMargin - k.speculative) / 2;
+    const auto along = [&](kp::Real a, kp::Real c, kp::Real d, kp::Real v) {
+        const kp::Real path = dt * (v < 0 ? -v : v) + turned;
+        return (a < 0 ? -a : a) + (c < 0 ? -c : c) + (d < 0 ? -d : d) + k.speculative / 2 + (path < longest ? path : longest);
+    };
+    const kp::Vector3 e = b.extent[p] = {along(x.x, y.x, z.x, s.velocity.x), along(x.y, y.y, z.y, s.velocity.y), along(x.z, y.z, z.z, s.velocity.z)};
+    if (p >= b.dynamicPieces) return;
+    const kp::Real widest = e.x > e.y ? (e.x > e.z ? e.x : e.z) : (e.y > e.z ? e.y : e.z);
+    unsigned bits;
+    __builtin_memcpy(&bits, &widest, sizeof(bits));
+    __atomic_fetch_max(reach, bits, __ATOMIC_RELAXED);
 }
 
 // Куски тела body по порядку: с firstPiece, пока кусок того же тела.

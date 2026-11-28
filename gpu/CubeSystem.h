@@ -97,6 +97,7 @@ private:
         float velocity[3], spin[3];
     };
     CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings);
+    void fitGrid();
     void sortByCell();
     void findPairs();
     void findPatches(float dt, int previous);
@@ -124,6 +125,8 @@ private:
     std::vector<int> groupCount_, groupStart_; // группы пар (пары одной пары тел) каждого цвета и их начало в groupSlots
     std::vector<int> bigCount_;                // из них пар больших островов — их решают проходы по карте
     int islands_ = 0, batches_ = 0;            // малых островов последнего кадра и их пачек на варп
+    float smallestCell_ = 0;                   // наименьшая ячейка сетки, м, и ячеек вдоль осей при ней — память сетки отведена под них
+    int gridCells_[3] = {};
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;
 };

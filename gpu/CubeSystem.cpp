@@ -116,16 +116,18 @@ template <class Motion> HostScene hostScene(const std::vector<Body>& bodies, con
     return scene;
 }
 
-// Постоянные кадра. Ячейка сетки — два наибольших охвата кусков и наибольший запас (половина охвата): пары — только в соседних
-// ячейках. Сетка охватывает подвижные куски с запасом в метр и две ячейки; вышедшие куски ложатся в крайние ячейки.
+// Постоянные кадра. Наибольший запас поиска точек — 2,5 наибольших охвата кусков: брусок куска растёт на свой путь за кадр не
+// больше чем на половину запаса (куб с ребром 10 см — до 6 м/с при 60 кадрах в секунду). Ячейка сетки здесь наименьшая — два
+// наибольших полуребра и speculative, куски стоят вдоль осей; кадр берёт свою по наибольшему бруску (fitGrid). Сетка охватывает
+// подвижные куски с запасом в метр и две наибольшие ячейки; вышедшие куски ложатся в крайние ячейки.
 ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
-    float radius = 0, low[3] = {1e30f, 1e30f, 1e30f}, high[3] = {-1e30f, -1e30f, -1e30f};
+    float radius = 0, widest = 0, low[3] = {1e30f, 1e30f, 1e30f}, high[3] = {-1e30f, -1e30f, -1e30f};
     for (int i = 0; i < scene.dynamicPieces; ++i) {
         const float* h = &scene.halfExtent[size_t(3 * i)];
-        radius = std::max(radius, std::sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]));
+        radius = std::max(radius, std::sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2])), widest = std::max({widest, h[0], h[1], h[2]});
         for (int a = 0; a < 3; ++a) low[a] = std::min(low[a], scene.piecePosition[size_t(3 * i + a)]), high[a] = std::max(high[a], scene.piecePosition[size_t(3 * i + a)]);
     }
-    const float maxMargin = radius / 2, cell = 2 * radius + maxMargin, pad = 1 + 2 * cell;
+    const float maxMargin = 2.5f * radius, cell = 2 * widest + s.speculative, pad = 1 + 2 * (2 * radius + maxMargin);
     const auto cellsAlong = [&](int a) { return int(std::ceil((high[a] - low[a] + 2 * pad) / cell)); };
     return {{low[0] - pad, low[1] - pad, low[2] - pad}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), maxMargin, s.speculative,
             float(kContactDistance), float(kOnBoundary), s.recycleDistance, s.carryImpulses ? 1 : 0};
@@ -240,7 +242,7 @@ struct CubeSystem::Buffers {
     // тела и места пар островов подряд; по местам пар — решается ли островом и цвет; пар больших островов по цветам.
     DeviceArray<int> parent, touched, bodiesIn, pairsIn, small, smallStart, islandRoot, islandTotal, bodyCount, pairCountIsland, bodyStart, pairStartIsland,
         bodyFill, pairFill, islandOf, islandBodies, islandPairs, inIsland, slotColor, bigCount, batches;
-    DeviceArray<unsigned> deepest;
+    DeviceArray<unsigned> deepest, reach;
     DeviceArray<int> broken;
     RigidArrays rigid;
     HullArrays hullArrays;
@@ -272,7 +274,7 @@ struct CubeSystem::Buffers {
           smallStart(d, size_t(s.dynamic)), islandRoot(d, size_t(s.dynamic)), islandTotal(d, 1), bodyCount(d, size_t(s.dynamic)), pairCountIsland(d, size_t(s.dynamic)),
           bodyStart(d, size_t(s.dynamic)), pairStartIsland(d, size_t(s.dynamic)), bodyFill(d, size_t(s.dynamic)), pairFill(d, size_t(s.dynamic)),
           islandOf(d, size_t(s.dynamic)), islandBodies(d, size_t(s.dynamic)), islandPairs(d, size_t(capacity)), inIsland(d, size_t(capacity)),
-          slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 4 * size_t(s.dynamic)), deepest(d, 2), broken(d, 1),
+          slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 4 * size_t(s.dynamic)), deepest(d, 2), reach(d, 1), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
                 inverseInertia.pointer<Vector3>(), bodyOf.pointer(), firstPiece.pointer(), placement.pointer<Vector3>(), placementTurn.pointer<Quaternion>(),
                 piecePosition.pointer<Vector3>(), pieceOrientation.pointer<Quaternion>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(),
@@ -330,7 +332,8 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), dynamicPieces_ = scene.dynamicPieces, pieces_ = int(scene.bodyOf.size());
     capacity_ = settings.pairsPerBody * dynamicPieces_, order_ = scene.order, bodyOf_ = scene.bodyOf;
     for (const Body& part : scene.parts) pieceShapes_.push_back(part.shape);
-    cells_ = constants.nx * constants.ny * constants.nz, pairWords_ = got[0] / int(sizeof(unsigned)), extraWords_ = got[6] / int(sizeof(unsigned));
+    cells_ = constants.nx * constants.ny * constants.nz, smallestCell_ = constants.cell, gridCells_[0] = constants.nx, gridCells_[1] = constants.ny, gridCells_[2] = constants.nz;
+    pairWords_ = got[0] / int(sizeof(unsigned)), extraWords_ = got[6] / int(sizeof(unsigned));
     restitution_ = std::any_of(scene.restitution.begin(), scene.restitution.end(), [](float e) { return e > 0; });
     // Острова по цветам общей раскраски решали бы пары одной группы (одни тела) разом.
     if (pieces_ != count_ && settings.islandPairs > 0 && !settings.islandColors) throw std::runtime_error("CubeSystem: у составных тел острова красятся заново");
@@ -350,6 +353,21 @@ void CubeSystem::scan(void* counts, void* starts, int n) {
     device_.launch(kernels_->scanSums, 1, sums, 1);
     void* offsets[] = {starts, buffers_->blockSums.argument(), &n};
     device_.launch(kernels_->addOffsets, n, offsets, 256);
+}
+
+// Ячейка сетки кадра — два наибольших бруска подвижных кусков (reach после cubePieceExtent), не меньше наименьшей; сетка в
+// метрах та же, ячеек вдоль осей не больше, чем при наименьшей. Пока тела стоят, ячейка мала; растёт она в кадрах с быстрым телом.
+void CubeSystem::fitGrid() {
+    Buffers& b = *buffers_;
+    ConstantsF& k = b.constants;
+    std::vector<unsigned> bits;
+    b.reach.download(bits);
+    float widest;
+    std::memcpy(&widest, bits.data(), sizeof(widest));
+    k.cell = std::max(2 * widest, smallestCell_);
+    int* along[] = {&k.nx, &k.ny, &k.nz};
+    for (int a = 0; a < 3; ++a) *along[a] = std::min(gridCells_[a], int(std::ceil(float(gridCells_[a]) * smallestCell_ / k.cell)));
+    cells_ = k.nx * k.ny * k.nz;
 }
 
 // Порядок подвижных кусков по ячейкам: счёт, начала, раздача мест, порядок в ячейке — по номеру куска.
@@ -603,13 +621,15 @@ void CubeSystem::findPatches(float dt, int previous) {
     device_.launch(kernels_->manifolds, capacity_, args);
 }
 
-// Кадр: начало кадра тел и бруски кусков, сетка, пары, площадки, раскраска, подшаги, поза конца кадра и позы кусков.
+// Кадр: начало кадра тел и бруски кусков, ячейка сетки по ним, сетка, пары, площадки, раскраска, подшаги, поза конца кадра и позы кусков.
 void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     const auto mark = [&](Stage stage) { if (after) after(stage); };
     Buffers& b = *buffers_;
     void* bodies[] = {&b.rigid};
-    void* pieces[] = {&b.rigid, &b.constants, &dt};
+    void* pieces[] = {&b.rigid, &b.constants, &dt, b.reach.argument()};
+    b.reach.upload({0u});
     device_.launch(kernels_->frameStart, count_, bodies), device_.launch(kernels_->pieceExtent, pieces_, pieces);
+    fitGrid();
     const int previous = b.current;
     b.current = 1 - b.current;
     sortByCell(), findPairs(), mark(Stage::Pairs);
