@@ -140,7 +140,7 @@ inline Scene shapes(int count, int layers) {
     for (const Real sign : {Real(-1), Real(1)})
         scene.bodies.push_back(Body::box({wall, height / 2, half}, 0, {sign * (half + wall), height / 2, 0})),
             scene.bodies.push_back(Body::box({half, height / 2, wall}, 0, {0, height / 2, sign * (half + wall)}));
-    scene.settings.substeps = 8, scene.settings.contactHertz = 60;
+    scene.settings.substeps = 8, scene.settings.contactHertz = 60, scene.settings.staticHertz = 120;
     return scene;
 }
 

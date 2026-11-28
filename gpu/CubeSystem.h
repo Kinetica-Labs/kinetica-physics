@@ -26,7 +26,8 @@ public:
     struct Settings {
         float gravity[3] = {0, -9.81f, 0};
         int substeps = 4;
-        float contactHertz = 30, dampingRatio = 10; // мягкость контакта; с неподвижным телом — 2 f и ζ / 2
+        float contactHertz = 30, staticHertz = 60;  // частота контакта, Гц: пары подвижных тел и пары с неподвижным телом
+        float dampingRatio = 10;                    // затухание контакта ζ; с неподвижным телом — ζ / 2
         float contactSpeed = 3;                     // наибольшая скорость выталкивания, м/с
         float restitutionThreshold = 1;             // отскок — только при сближении быстрее, м/с
         int restitutionIterations = 2;

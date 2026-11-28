@@ -257,7 +257,7 @@ kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift
     const char* kind = std::getenv("KP_SCENE");
     kp::gpu::scenes::Scene scene = kind && std::strcmp(kind, "shapes") == 0 ? kp::gpu::scenes::shapes(count, layers) : kp::gpu::scenes::rain(count, layers);
     for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
-    scene.settings.substeps = substeps, scene.settings.contactHertz = hertz;
+    scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
     return scene;
 }
 

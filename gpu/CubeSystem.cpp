@@ -563,14 +563,17 @@ void CubeSystem::solve(int phase, const void* step) {
 }
 
 // Подшаги мягкого шага Box3D: скорости, тёплый старт, толкание, позиции, расслабление; после них — отскок. Малые острова решаются
-// своим ядром целиком (solveIslands), проходы по карте — только для больших. Частота контакта
-// не выше восьмой доли частоты подшагов; с неподвижным телом — вдвое жёстче при половинном затухании (physics_world.c).
+// своим ядром целиком (solveIslands), проходы по карте — только для больших. Частоты контакта f (пары подвижных тел) и f₀ (с
+// неподвижным телом, затухание половинное) вместе не выше f + 1,5 f₀ ≤ 1 / (2 h): за этой границей покоящиеся тела дрожат (Т22);
+// лишнее снимается с обеих в одно число раз. При f₀ = 2 f это предел Box3D «f не выше восьмой доли частоты подшагов» (physics_world.c).
 void CubeSystem::substeps(float dt) {
     Buffers& b = *buffers_;
     float h = dt / float(settings_.substeps);
-    const float hertz = std::min(settings_.contactHertz, 0.125f / h);
+    const float limit = 0.125f / h, load = (settings_.contactHertz + 1.5f * settings_.staticHertz) / 4;
+    const float hertz = load > limit ? limit * (settings_.contactHertz / load) : settings_.contactHertz;
+    const float staticHertz = load > limit ? limit * (settings_.staticHertz / load) : settings_.staticHertz;
     const StepF step{1 / h, settings_.contactSpeed, settings_.restitutionThreshold, softness(hertz, settings_.dampingRatio, h),
-                     softness(2 * hertz, settings_.dampingRatio / 2, h)};
+                     softness(staticHertz, settings_.dampingRatio / 2, h)};
     Float3 gravity{settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]};
     void* velocities[] = {&b.rigid, b.islandOf.argument(), &gravity, &h, &settings_.damping, &settings_.maxSpeed};
     void* positions[] = {&b.rigid, b.islandOf.argument(), &h};

@@ -14,7 +14,8 @@
 // KP_ISLAND_COLORS=0 — острова по цветам общей раскраски (ответ бит в бит с проходами по карте).
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // В конце — строка JSON со всеми числами; KP_LABEL — её подпись. У пирамиды ещё наибольший уход куба от начальной позиции.
-// Аргументы: число кубов [кадров [подшагов [слоёв решётки [частота контакта, Гц]]]]; без числа слоёв решётка — куб.
+// Аргументы: число кубов [кадров [подшагов [слоёв решётки [частота контакта, Гц [частота контакта с неподвижным телом, Гц]]]]];
+// без числа слоёв решётка — куб, без второй частоты она вдвое выше первой.
 
 #include "CubeScenes.h"
 #include "CubeSystem.h"
@@ -94,10 +95,10 @@ void printLine(const char* scene, size_t cubes, int substeps, int frame, double 
 void printJson(const char* scene, size_t cubes, const CubeSystem::Settings& s, int frame, const Run& run) {
     const char* label = std::getenv("KP_LABEL");
     const CubeSystem::Report& r = run.last;
-    std::printf("{\"scene\":\"%s\",\"cubes\":%zu,\"label\":\"%s\",\"substeps\":%d,\"hertz\":%g,\"frame\":%d,\"frame_ms\":%.3f,\"stages_ms\":[%.3f,%.3f,%.3f,%.3f],"
+    std::printf("{\"scene\":\"%s\",\"cubes\":%zu,\"label\":\"%s\",\"substeps\":%d,\"hertz\":%g,\"static_hertz\":%g,\"frame\":%d,\"frame_ms\":%.3f,\"stages_ms\":[%.3f,%.3f,%.3f,%.3f],"
                 "\"overlap_mm\":%.3f,\"deep_points\":%.1f,\"speed\":%.4f,\"drift_mm\":%.3f,\"fallen\":%d,\"pairs\":%d,\"touching\":%d,\"reused\":%.3f,"
                 "\"colors\":%d,\"busiest\":%d,\"chain\":%d,\"broken\":%d,\"capacity\":%d,\"overflow_frames\":%d,\"peak_pairs\":%d}\n", scene, cubes, label ? label : "", s.substeps,
-                s.contactHertz, frame, run.total / frame, run.stages[0] / frame, run.stages[1] / frame, run.stages[2] / frame, run.stages[3] / frame,
+                s.contactHertz, s.staticHertz, frame, run.total / frame, run.stages[0] / frame, run.stages[1] / frame, run.stages[2] / frame, run.stages[3] / frame,
                 1000 * r.deepest, double(r.deepPoints) / run.every, r.meanSpeed, 1000 * run.drift.most, run.drift.fallen, r.pairs, r.touching,
                 r.reused / (double(run.every) * std::max(r.pairs, 1)), r.colors, r.busiest, r.chain, r.broken, r.capacity, r.overflowFrames, r.peakPairs);
 }
@@ -171,7 +172,7 @@ int main(int argc, char** argv) {
     const char* name = bench ? "pyramid" : single ? "column" : complex ? "shapes" : "rain";
     CubeSystem::Settings& s = scene.settings;
     if (argc > 3) s.substeps = std::atoi(argv[3]);
-    if (argc > 5) s.contactHertz = float(std::atof(argv[5]));
+    if (argc > 5) s.contactHertz = float(std::atof(argv[5])), s.staticHertz = argc > 6 ? float(std::atof(argv[6])) : 2 * s.contactHertz;
     applyKeys(s);
     try {
         return simulate(scene, name, frames);
