@@ -27,6 +27,8 @@ constexpr int kOverflow = 64;    // цвет переполнения (CubeKerne
 constexpr int kColorSlots = kMaxColors + 1;
 constexpr int kRoundBatch = 8;   // раундов между проверками, все ли пары окрашены
 constexpr int kWarpPairs = 32, kWarpBodies = 64; // пачка островов на варп: пар и подвижных тел не больше (как в CubeKernels.cu)
+constexpr int kRigidTurns = 256;                 // шагов жёсткого решения нормалей острова на подшаг — не больше
+constexpr int kRowFloats = 12;                   // чисел на пару в жёстком решении (kRow в CubeKernels.cu)
 constexpr float kTwoPi = 6.28318530717958647f;
 constexpr int kStateFloats = 20;  // SolverState модуля float (kernels/Cubes.h): три вектора, кватернион, масса, шесть чисел инерции
 
@@ -54,7 +56,7 @@ struct IslandStepF {
     StepF step;
     Float3 gravity;
     float h, damping, maxSpeed;
-    int substeps, restitutionIterations, warmStart, relax, recolor;
+    int substeps, restitutionIterations, warmStart, relax, recolor, rigidTurns;
 };
 
 // Мягкость пружины с частотой hertz и затуханием zeta на шаге h (Box3D b3MakeSoft).
@@ -243,12 +245,16 @@ struct CubeSystem::Buffers {
     DeviceArray<int> parent, touched, bodiesIn, pairsIn, small, smallStart, islandRoot, islandTotal, bodyCount, pairCountIsland, bodyStart, pairStartIsland,
         bodyFill, pairFill, islandOf, islandBodies, islandPairs, inIsland, slotColor, bigCount, batches;
     DeviceArray<unsigned> deepest, reach;
+    // Память больших жёстких островов (IslandMemory в CubeKernels.cu): числа решения и места пар — под rigid пар, отклик и цвета — по телам.
+    DeviceArray<float> rigidRows, rigidDv, rigidDw;
+    DeviceArray<int> rigidMarks;
+    DeviceArray<unsigned long long> rigidUsed;
     DeviceArray<int> broken;
     RigidArrays rigid;
     HullArrays hullArrays;
     ConstantsF constants;
 
-    Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes, int extraBytes)
+    Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes, int extraBytes, int rigid)
         : position(d, s.position.size()), orientation(d, s.orientation.size()), state(d, s.state.size()), inverseMass(d, s.inverseMass.size()),
           inverseInertia(d, s.inverseInertia.size()), bodyOf(d, s.bodyOf.size()), firstPiece(d, s.firstPiece.size()), placement(d, s.placement.size()), placementTurn(d, s.placementTurn.size()),
           piecePosition(d, s.placement.size()), pieceOrientation(d, s.placementTurn.size()), halfExtent(d, s.halfExtent.size()), extent(d, s.halfExtent.size()),
@@ -274,7 +280,9 @@ struct CubeSystem::Buffers {
           smallStart(d, size_t(s.dynamic)), islandRoot(d, size_t(s.dynamic)), islandTotal(d, 1), bodyCount(d, size_t(s.dynamic)), pairCountIsland(d, size_t(s.dynamic)),
           bodyStart(d, size_t(s.dynamic)), pairStartIsland(d, size_t(s.dynamic)), bodyFill(d, size_t(s.dynamic)), pairFill(d, size_t(s.dynamic)),
           islandOf(d, size_t(s.dynamic)), islandBodies(d, size_t(s.dynamic)), islandPairs(d, size_t(capacity)), inIsland(d, size_t(capacity)),
-          slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 4 * size_t(s.dynamic)), deepest(d, 2), reach(d, 1), broken(d, 1),
+          slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 5 * size_t(s.dynamic)), deepest(d, 2), reach(d, 1),
+          rigidRows(d, size_t(kRowFloats) * size_t(rigid)), rigidDv(d, rigid > 1 ? 3 * size_t(s.dynamic) : 3), rigidDw(d, rigid > 1 ? 3 * size_t(s.dynamic) : 3),
+          rigidMarks(d, 3 * size_t(rigid)), rigidUsed(d, rigid > 1 ? size_t(s.dynamic) : 1), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
                 inverseInertia.pointer<Vector3>(), bodyOf.pointer(), firstPiece.pointer(), placement.pointer<Vector3>(), placementTurn.pointer<Quaternion>(),
                 piecePosition.pointer<Vector3>(), pieceOrientation.pointer<Quaternion>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(),
@@ -337,7 +345,10 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     restitution_ = std::any_of(scene.restitution.begin(), scene.restitution.end(), [](float e) { return e > 0; });
     // Острова по цветам общей раскраски решали бы пары одной группы (одни тела) разом.
     if (pieces_ != count_ && settings.islandPairs > 0 && !settings.islandColors) throw std::runtime_error("CubeSystem: у составных тел острова красятся заново");
-    buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6]);
+    if (settings.rigidPairs != 0 && (settings.rigidPairs < kWarpPairs || settings.islandPairs < kWarpPairs))
+        throw std::runtime_error("CubeSystem: жёсткое решение — для островов не меньше пачки на варп (rigidPairs и islandPairs — от 32)");
+    rigidMemory_ = settings.rigidPairs > 0 ? std::min(capacity_, 64 * settings.rigidPairs) : 1;
+    buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6], rigidMemory_);
     void* place[] = {&buffers_->rigid};
     device_.launch(kernels_->placePieces, pieces_, place);
 }
@@ -471,7 +482,7 @@ void CubeSystem::uniteIslands(int active) {
     device_.launch(kernels_->islandBodies, dynamic_, bodies);
     void* pairs[] = {b.colored.argument(), &active, b.parent.argument(), b.pairsIn.argument()};
     device_.launch(kernels_->islandPairs, active, pairs);
-    int limit = std::min(settings_.islandPairs, 32);
+    int limit = std::max(std::min(settings_.islandPairs, kWarpPairs), settings_.rigidPairs);
     void* small[] = {b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, &limit, b.small.argument()};
     device_.launch(kernels_->islandSmall, dynamic_, small);
 }
@@ -501,10 +512,11 @@ void CubeSystem::listIslands(int active) {
 }
 
 // Пачки островов на варп (H128): острова подряд, пока пар не больше kWarpPairs и подвижных тел не больше kWarpBodies. Тела и
-// места пар островов подряд лежат подряд — пачке нужны только начала и числа: четыре списка в одном массиве batches.
+// места пар островов подряд лежат подряд — пачке нужны только начала и числа: списки в одном массиве batches. Остров крупнее
+// пачки (жёсткое решение, Settings::rigidPairs) — пачка сам себе: пятый список — начало его рабочей памяти, у обычной пачки −1.
 void CubeSystem::packIslands() {
     Buffers& b = *buffers_;
-    std::vector<int> bodies, pairs, bodyStart, bodyCount, pairStart, pairCount;
+    std::vector<int> bodies, pairs, bodyStart, bodyCount, pairStart, pairCount, rowStart;
     b.bodyCount.download(bodies, size_t(islands_)), b.pairCountIsland.download(pairs, size_t(islands_));
     for (int j = 0, body = 0, pair = 0; j < islands_; body += bodies[size_t(j)], pair += pairs[size_t(j)], ++j) {
         if (pairCount.empty() || pairCount.back() + pairs[size_t(j)] > kWarpPairs || bodyCount.back() + bodies[size_t(j)] > kWarpBodies)
@@ -512,23 +524,34 @@ void CubeSystem::packIslands() {
         bodyCount.back() += bodies[size_t(j)], pairCount.back() += pairs[size_t(j)];
     }
     batches_ = int(pairCount.size());
+    int rows = 0;
+    for (int j = 0; j < batches_; ++j) {
+        const bool large = pairCount[size_t(j)] > kWarpPairs || bodyCount[size_t(j)] > kWarpBodies;
+        rowStart.push_back(large ? rows : -1), rows += large ? pairCount[size_t(j)] : 0;
+    }
+    if (rows > rigidMemory_) throw std::runtime_error("CubeSystem: пар в жёстких островах больше отведённой памяти (64 · rigidPairs)");
     std::vector<int> packed;
-    for (const std::vector<int>* list : {&bodyStart, &bodyCount, &pairStart, &pairCount}) packed.insert(packed.end(), list->begin(), list->end());
+    for (const std::vector<int>* list : {&bodyStart, &bodyCount, &pairStart, &pairCount, &rowStart}) packed.insert(packed.end(), list->begin(), list->end());
     b.batches.upload(packed, packed.size());
 }
 
-// Малые острова — все подшаги и отскок разом, блок из одного варпа на пачку островов (cubeSolveIslands).
+// Малые острова — все подшаги и отскок разом, блок из одного варпа на пачку островов (cubeSolveIslands); остров крупнее пачки —
+// тем же блоком в памяти карты.
 void CubeSystem::solveIslands(const void* step, float h) {
     Buffers& b = *buffers_;
     IslandStepF k{*static_cast<const StepF*>(step), {settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]}, h, settings_.damping, settings_.maxSpeed,
                   settings_.substeps, restitution_ ? settings_.restitutionIterations : 0, settings_.warmStart ? 1 : 0, settings_.relax ? 1 : 0,
-                  settings_.islandColors ? 1 : 0};
+                  settings_.islandColors ? 1 : 0, settings_.rigidPairs > 0 ? kRigidTurns : 0};
     struct {
         Address bodies, bodyStart, bodyCount, pairs, pairStart, pairCount, slotColor, pairOfSlot;
     } lists{b.islandBodies.address(), b.batches.address(), b.batches.address() + Address(batches_) * sizeof(int), b.islandPairs.address(),
             b.batches.address() + 2 * Address(batches_) * sizeof(int), b.batches.address() + 3 * Address(batches_) * sizeof(int), b.slotColor.address(),
             b.pairOfSlot.address()};
-    void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &lists, &k};
+    struct {
+        Address rows, marks, dv, dw, used, rowStart;
+    } memory{b.rigidRows.address(), b.rigidMarks.address(), b.rigidDv.address(), b.rigidDw.address(), b.rigidUsed.address(),
+             b.batches.address() + 4 * Address(batches_) * sizeof(int)};
+    void* args[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &lists, &k, &memory};
     device_.launch(kernels_->solveIslands, batches_ * 32, args, 32);
 }
 

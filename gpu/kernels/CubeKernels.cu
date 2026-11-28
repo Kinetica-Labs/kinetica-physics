@@ -367,13 +367,46 @@ __device__ __attribute__((always_inline)) void centralFriction(PairBodies& s, So
     p.frictionImpulse[0] = f1, p.frictionImpulse[1] = f2;
 }
 
-// Расслабление (Box3D b3SolveContacts): нормали без мягкого сдвига (только сближение до касания), затем кручение — не
-// больше friction · Σ плечо · импульс, — и трение в центре площадки.
-// extra — холодная запись: сумма импульсов копится только у пар с отскоком (больше её никто не читает).
-__device__ __attribute__((always_inline)) void relax(PairBodies& s, SolverPair& p, PairExtra* extra, kp::Real inverseH) {
+// Выталкивание глубоких точек после жёсткого решения нормалей острова: точка глубже kRigidDepth получает скорость расхождения
+// β · лишняя глубина, не больше contactSpeed. Расслабление подшага снимет её со скоростей, позиции уже сдвинутся.
+constexpr kp::Real kRigidDepth = kp::Real(0.0001); // м
+__device__ __attribute__((always_inline)) void pushOut(PairBodies& s, SolverPair& p, Softness soft, kp::Real contactSpeed) {
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) {
+        if (q >= p.count) continue;
+        SolverPoint& point = p.points[q];
+        const kp::Real excess = separationOf(s, p, point) + kRigidDepth;
+        if (excess >= 0) continue;
+        const kp::Real bias = soft.biasRate * excess > -contactSpeed ? soft.biasRate * excess : -contactSpeed;
+        const Arms r = armsOf(s, point.anchorA, point.anchorB);
+        const kp::Real raw = point.normalImpulse - massAlong(s, r.a, r.b, p.normal) * (velocityAt(s, r.a, r.b).dot(p.normal) + bias), total = raw > 0 ? raw : kp::Real(0);
+        apply(s, r.a, r.b, (total - point.normalImpulse) * p.normal);
+        point.normalImpulse = total;
+    }
+}
+
+// Кручение и трение пары по её нормальным импульсам: кручение — не больше friction · Σ плечо · импульс, трение — в центре
+// площадки. extra — холодная запись: сумма импульсов копится только у пар с отскоком (больше её никто не читает).
+__device__ __attribute__((always_inline)) void rub(PairBodies& s, SolverPair& p, PairExtra* extra) {
     const kp::Vector3 tangent = tangentOf(p.normal);
     const FrictionMass mass = frictionMassOf(s, p, tangent);
     kp::Real totalNormal = 0, twistLimit = 0;
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) {
+        if (q >= p.count) continue;
+        const kp::Real total = p.points[q].normalImpulse;
+        totalNormal += total, twistLimit += (p.points[q].anchorA - p.centerA).length() * total;
+        if (p.restitution > 0) extra->points[q].totalNormalImpulse += total;
+    }
+    const kp::Real limit = p.friction * twistLimit, wanted = p.twistImpulse - mass.twist * p.normal.dot(s.b.spin - s.a.spin);
+    const kp::Real twist = wanted > limit ? limit : wanted < -limit ? -limit : wanted;
+    s.a.spin -= s.a.inverseInertia.times((twist - p.twistImpulse) * p.normal), s.b.spin += s.b.inverseInertia.times((twist - p.twistImpulse) * p.normal);
+    p.twistImpulse = twist;
+    centralFriction(s, p, tangent, mass, totalNormal);
+}
+
+// Расслабление (Box3D b3SolveContacts): нормали без мягкого сдвига (только сближение до касания), затем кручение и трение.
+__device__ __attribute__((always_inline)) void relax(PairBodies& s, SolverPair& p, PairExtra* extra, kp::Real inverseH) {
 #pragma unroll
     for (int q = 0; q < kSolverPoints; ++q) {
         if (q >= p.count) continue;
@@ -383,14 +416,9 @@ __device__ __attribute__((always_inline)) void relax(PairBodies& s, SolverPair& 
         const kp::Real vn = velocityAt(s, r.a, r.b).dot(p.normal), normalMass = massAlong(s, r.a, r.b, p.normal);
         const kp::Real raw = point.normalImpulse - normalMass * (vn + bias), total = raw > 0 ? raw : kp::Real(0);
         apply(s, r.a, r.b, (total - point.normalImpulse) * p.normal);
-        point.normalImpulse = total, totalNormal += total, twistLimit += (point.anchorA - p.centerA).length() * total;
-        if (p.restitution > 0) extra->points[q].totalNormalImpulse += total;
+        point.normalImpulse = total;
     }
-    const kp::Real limit = p.friction * twistLimit, wanted = p.twistImpulse - mass.twist * p.normal.dot(s.b.spin - s.a.spin);
-    const kp::Real twist = wanted > limit ? limit : wanted < -limit ? -limit : wanted;
-    s.a.spin -= s.a.inverseInertia.times((twist - p.twistImpulse) * p.normal), s.b.spin += s.b.inverseInertia.times((twist - p.twistImpulse) * p.normal);
-    p.twistImpulse = twist;
-    centralFriction(s, p, tangent, mass, totalNormal);
+    rub(s, p, extra);
 }
 
 // Отскок (Box3D b3ApplyRestitution) после подшагов: точка, сближавшаяся в начале кадра быстрее порога и сжатая, получает
@@ -428,12 +456,15 @@ struct MapBodies { // в памяти карты
     __device__ kp::gpu::SolverState& operator[](int i) const { return state[i]; }
 };
 
-// Фаза пары на записях её тел s: 0 — тёплый старт, 1 — толкание, 2 — расслабление, 3 — отскок; fixed — второе тело неподвижно.
+// Фаза пары на записях её тел s: 0 — тёплый старт, 1 — толкание, 2 — расслабление, 3 — отскок; после жёсткого решения нормалей
+// острова: 4 — кручение и трение, 5 — выталкивание глубоких точек; fixed — второе тело неподвижно.
 // extra — холодная запись пары в памяти карты: её читают только расслабление пар с отскоком и отскок.
 __device__ __attribute__((always_inline)) void solvePhase(PairBodies& s, SolverPair& p, PairExtra* extra, int phase, const SolverStep& step, bool fixed) {
     if (phase == 0) warmStart(s, p);
     else if (phase == 1) push(s, p, fixed ? step.fixed : step.contact, step.inverseH, step.contactSpeed);
     else if (phase == 2) relax(s, p, extra, step.inverseH);
+    else if (phase == 4) rub(s, p, extra);
+    else if (phase == 5) pushOut(s, p, fixed ? step.fixed : step.contact, step.contactSpeed);
     else restitute(s, p, *extra, step.inverseH, step.restitutionThreshold);
 }
 
@@ -605,19 +636,6 @@ __device__ void loadIsland(const kp::gpu::RigidArrays& b, const SolverPair* colo
     __nvvm_bar_sync(0);
 }
 
-// Одна фаза по цветам острова: пары в порядке order, пары одного цвета — разом (нить на пару), цвета — друг за другом.
-__device__ void islandPhase(const IslandBodies& local, IslandShared& isle, PairExtra* coloredExtra, int phase, const SolverStep& step) {
-    const int lane = int(threadIdx.x);
-    for (int first = 0; first < isle.pairs;) {
-        const int c = isle.color[isle.order[first]];
-        int last = first;
-        while (last < isle.pairs && isle.color[isle.order[last]] == c) ++last;
-        if (lane >= first && lane < last) solvePair(local, isle.pair[isle.order[lane]], coloredExtra + isle.slot[isle.order[lane]], phase, step);
-        __nvvm_bar_sync(0);
-        first = last;
-    }
-}
-
 __device__ void storeIsland(const kp::gpu::RigidArrays& b, SolverPair* colored, IslandShared& isle) {
     const int lane = int(threadIdx.x);
     for (int i = lane; i < isle.bodies; i += 32) b.state[isle.global[i]] = isle.body[i].state;
@@ -629,13 +647,359 @@ __device__ void storeIsland(const kp::gpu::RigidArrays& b, SolverPair* colored, 
     }
 }
 
-// Подшаги для острова: то же, что получают проход по всей карте и ядра скоростей и позиций.
+// Подшаги для острова: то же, что получают проход по всей карте и ядра скоростей и позиций. rigidTurns — шагов жёсткого решения
+// нормалей на подшаг, не больше; 0 — нормали парами на пружинах.
 struct IslandStep {
     SolverStep step;
     kp::Vector3 gravity;
     kp::Real h, damping, maxSpeed;
-    int substeps, restitutionIterations, warmStart, relax, recolor;
+    int substeps, restitutionIterations, warmStart, relax, recolor, rigidTurns;
 };
+
+// Числа точки в жёстком решении: градиент, направление шага, отклик на него.
+constexpr int kGradient = 0, kDirection = kSolverPoints, kResponse = 2 * kSolverPoints, kRow = 3 * kSolverPoints;
+
+// Память большого острова в памяти карты (CubeSystem отводит её под rigidPairs): по kRow чисел на пару; по три числа на пару —
+// место пары по порядку номеров, её цвет, место по порядку цветов; отклик тел и занятые цвета — по номеру тела; начало памяти
+// пачки (−1 — пачка малых островов в общей памяти блока).
+struct IslandMemory {
+    kp::Real* rows;
+    int* marks;
+    kp::Vector3 *dv, *dw;
+    unsigned long long* used;
+    const int* rowStart;
+};
+
+// То же у пачки малых островов — в общей памяти блока.
+struct SharedRows {
+    kp::Real rows[kIslandPairs][kRow];
+    kp::Vector3 dv[kIslandBodies], dw[kIslandBodies];
+};
+
+// Границы цветов острова: пары цвета r — места edge[r] … edge[r + 1]; crowded — последний цвет — переполнение: его пары делят
+// тела, и ведёт их одна нить. Суммы жёсткого решения по нитям варпа.
+struct IslandColors {
+    int edge[kColorSlots + 1], count;
+    bool crowded;
+    kp::Real part[32][5], sum[5];
+};
+
+// Остров глазами решателя. Пары — по местам в порядке цветов: у пар одного цвета нет общих тел, их решают разные нити.
+struct SharedIsland { // пачка малых островов в общей памяти блока
+    IslandShared& isle;
+    SharedRows& memory;
+    PairExtra* extra;
+    __device__ int pairs() const { return isle.pairs; }
+    __device__ SolverPair& pair(int i) const { return isle.pair[isle.order[i]]; }
+    __device__ PairExtra* cold(int i) const { return extra + isle.slot[isle.order[i]]; }
+    __device__ int color(int i) const { return isle.color[isle.order[i]]; }
+    __device__ IslandBodies bodies() const { return {isle.body, isle.bodies}; }
+    __device__ int moving() const { return isle.bodies; }
+    __device__ int body(int k) const { return k; }
+    __device__ kp::Real* row(int i) const { return memory.rows[i]; }
+    __device__ kp::Vector3& dv(int body) const { return memory.dv[body]; }
+    __device__ kp::Vector3& dw(int body) const { return memory.dw[body]; }
+};
+
+struct MapIsland { // большой остров: пары и тела — на своих местах в памяти карты
+    kp::gpu::SolverState* state;
+    int dynamic;
+    SolverPair* colored;
+    PairExtra* extra;
+    const int* members; // подвижные тела острова
+    int total, count;   // их число и число пар
+    kp::Real* rows;
+    int* marks;
+    kp::Vector3 *dvOf, *dwOf;
+    __device__ int pairs() const { return count; }
+    __device__ SolverPair& pair(int i) const { return colored[marks[3 * i + 2]]; }
+    __device__ PairExtra* cold(int i) const { return extra + marks[3 * i + 2]; }
+    __device__ MapBodies bodies() const { return {state, dynamic}; }
+    __device__ int moving() const { return total; }
+    __device__ int body(int k) const { return members[k]; }
+    __device__ kp::Real* row(int i) const { return rows + kRow * i; }
+    __device__ kp::Vector3& dv(int body) const { return dvOf[body]; }
+    __device__ kp::Vector3& dw(int body) const { return dwOf[body]; }
+};
+
+// Цвета пачки малых островов: пары одного цвета идут подряд (после recolor — по возрастанию цвета).
+__device__ void markColors(const SharedIsland& island, IslandColors& colors) {
+    if (threadIdx.x == 0) {
+        int count = 0;
+        for (int i = 0; i < island.pairs(); ++i)
+            if (i == 0 || island.color(i) != island.color(i - 1)) colors.edge[count++] = i;
+        colors.edge[count] = island.pairs(), colors.count = count, colors.crowded = false;
+    }
+    __nvvm_bar_sync(0);
+}
+
+// Порядок и цвета большого острова: пары — по возрастанию номера (от того, кто первым взял место в цвете, не зависит), каждой —
+// наименьший цвет, не занятый её подвижными телами (общая раскраска красит группы пар одной пары тел в один цвет — нитям так
+// нельзя), затем пары по цветам. Место пары — работа всех нитей, цвета и раскладка — одной.
+__device__ void orderIsland(const MapIsland& island, const int* slots, const int* pairOfSlot, unsigned long long* used, IslandColors& colors) {
+    const int lane = int(threadIdx.x), n = island.pairs();
+    for (int i = lane; i < n; i += 32) {
+        int rank = 0;
+        for (int j = 0; j < n; ++j) rank += pairOfSlot[slots[j]] < pairOfSlot[slots[i]];
+        island.marks[3 * rank] = slots[i];
+    }
+    for (int k = lane; k < island.moving(); k += 32) used[island.body(k)] = 0;
+    __nvvm_bar_sync(0);
+    if (lane == 0) {
+        int size[kColorSlots] = {};
+        for (int i = 0; i < n; ++i) {
+            const SolverPair& p = island.colored[island.marks[3 * i]];
+            const unsigned long long taken = used[p.a] | (p.b < island.dynamic ? used[p.b] : 0ull);
+            const int c = taken == ~0ull ? kOverflow : __builtin_ctzll(~taken);
+            island.marks[3 * i + 1] = c, ++size[c];
+            if (c < kOverflow) used[p.a] |= 1ull << c;
+            if (c < kOverflow && p.b < island.dynamic) used[p.b] |= 1ull << c;
+        }
+        int at = 0, count = 0, place[kColorSlots];
+        for (int c = 0; c < kColorSlots; ++c) {
+            place[c] = at;
+            if (size[c] > 0) colors.edge[count++] = at;
+            at += size[c];
+        }
+        colors.edge[count] = n, colors.count = count, colors.crowded = size[kOverflow] > 0;
+        for (int i = 0; i < n; ++i) island.marks[3 * place[island.marks[3 * i + 1]]++ + 2] = island.marks[3 * i];
+    }
+    __nvvm_bar_sync(0);
+}
+
+// Работа над парами по цветам: пары цвета — разом по нитям, цвета — друг за другом.
+template <class Island, class Each>
+__device__ void eachColor(const Island& island, const IslandColors& colors, Each&& each) {
+    const int lane = int(threadIdx.x);
+    for (int r = 0; r < colors.count; ++r) {
+        const bool alone = colors.crowded && r == colors.count - 1;
+        for (int i = colors.edge[r] + (alone ? 0 : lane); i < colors.edge[r + 1] && (!alone || lane == 0); i += alone ? 1 : 32) each(i);
+        __nvvm_bar_sync(0);
+    }
+}
+
+// Работа над всеми парами разом — когда пара пишет только в своё; и над подвижными телами.
+template <class Island, class Each>
+__device__ void eachPair(const Island& island, Each&& each) {
+    for (int i = int(threadIdx.x); i < island.pairs(); i += 32) each(i);
+    __nvvm_bar_sync(0);
+}
+
+template <class Island, class Each>
+__device__ void eachBody(const Island& island, Each&& each) {
+    for (int k = int(threadIdx.x); k < island.moving(); k += 32) each(island.body(k));
+    __nvvm_bar_sync(0);
+}
+
+// Четыре суммы и наименьшее по всем нитям варпа — в colors.sum.
+__device__ void combine(IslandColors& colors, kp::Real a, kp::Real b, kp::Real c, kp::Real e, kp::Real least) {
+    const int lane = int(threadIdx.x);
+    kp::Real* mine = colors.part[lane];
+    mine[0] = a, mine[1] = b, mine[2] = c, mine[3] = e, mine[4] = least;
+    __nvvm_bar_sync(0);
+    if (lane == 0) {
+        kp::Real total[4] = {0, 0, 0, 0}, lowest = kp::Real(1e30);
+        for (int t = 0; t < 32; ++t) {
+            for (int j = 0; j < 4; ++j) total[j] += colors.part[t][j];
+            lowest = colors.part[t][4] < lowest ? colors.part[t][4] : lowest;
+        }
+        for (int j = 0; j < 4; ++j) colors.sum[j] = total[j];
+        colors.sum[4] = lowest;
+    }
+    __nvvm_bar_sync(0);
+}
+
+// --- Нормали острова одной жёсткой задачей (Т25): min ½ xᵀ A x + xᵀ b при x ≥ 0, x — импульсы точек, A = J M⁻¹ Jᵀ. Мягкий
+// контакт — пружина: столбик выше предела складывается (раздел 3 отчёта gpu-contact-recycling), а обход пар передаёт опору по
+// звену за проход. Здесь условия жёсткие и решаются разом: градиент A x + b — скорость точки вдоль нормали плюс сдвиг — берётся
+// прямо из скоростей тел, произведение A d — импульсы d на тела и скорости в точках; матрица не строится. Метод — MPRGP
+// (Dostál, Schöberl, 2005): шаги сопряжённых градиентов по давящим точкам, расширение набора проекцией, освобождение точек с
+// тянущим импульсом. Условие жёсткой задачи — «точки не сближаются быстрее, чем до касания» — выполнимо всегда; выталкивание
+// точек, уже вошедших в тело, — отдельным проходом после неё (pushOut): условия выталкивания у тел, вошедших друг в друга при
+// ударе, бывают несовместны, и в жёсткой задаче импульсы росли бы без предела. ---
+
+// Градиент точек пары: скорость вдоль нормали плюс сближение до касания у точки с зазором.
+template <class Island>
+__device__ void rigidGradient(const Island& island, const SolverStep& step) {
+    const auto bodies = island.bodies();
+    eachPair(island, [&](int i) {
+        const SolverPair& p = island.pair(i);
+        const PairBodies s{bodies[p.a], bodies[p.b]};
+        kp::Real* row = island.row(i);
+        for (int q = 0; q < kSolverPoints; ++q) {
+            row[kGradient + q] = 0;
+            if (q >= p.count) continue;
+            const kp::Real separation = separationOf(s, p, p.points[q]);
+            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            row[kGradient + q] = velocityAt(s, r.a, r.b).dot(p.normal) + (separation > 0 ? separation * step.inverseH : kp::Real(0));
+        }
+    });
+}
+
+// Отклик на импульсы направления: приращения скоростей тел (dv, dw) и скорости в точках — A d.
+template <class Island>
+__device__ void rigidResponse(const Island& island, const IslandColors& colors) {
+    const auto bodies = island.bodies();
+    eachBody(island, [&](int body) { island.dv(body) = kp::Vector3{}, island.dw(body) = kp::Vector3{}; });
+    eachColor(island, colors, [&](int i) {
+        const SolverPair& p = island.pair(i);
+        const PairBodies s{bodies[p.a], bodies[p.b]};
+        const bool free = p.b < bodies.dynamic;
+        const kp::Real* row = island.row(i);
+        kp::Vector3 va = island.dv(p.a), wa = island.dw(p.a), vb, wb;
+        if (free) vb = island.dv(p.b), wb = island.dw(p.b);
+        for (int q = 0; q < p.count; ++q) {
+            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            const kp::Vector3 P = row[kDirection + q] * p.normal;
+            va -= s.a.inverseMass * P, wa -= s.a.inverseInertia.times(r.a.cross(P));
+            vb += s.b.inverseMass * P, wb += s.b.inverseInertia.times(r.b.cross(P));
+        }
+        island.dv(p.a) = va, island.dw(p.a) = wa;
+        if (free) island.dv(p.b) = vb, island.dw(p.b) = wb;
+    });
+    eachPair(island, [&](int i) {
+        const SolverPair& p = island.pair(i);
+        const PairBodies s{bodies[p.a], bodies[p.b]};
+        const bool free = p.b < bodies.dynamic;
+        const kp::Vector3 va = island.dv(p.a), wa = island.dw(p.a), vb = free ? island.dv(p.b) : kp::Vector3{}, wb = free ? island.dw(p.b) : kp::Vector3{};
+        kp::Real* row = island.row(i);
+        for (int q = 0; q < kSolverPoints; ++q) {
+            row[kResponse + q] = 0;
+            if (q >= p.count) continue;
+            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            row[kResponse + q] = p.normal.dot(vb + wb.cross(r.b) - va - wa.cross(r.a));
+        }
+    });
+}
+
+// Шаг длины alpha: импульсы точек −= alpha · направление (не ниже нуля), скорости тел −= alpha · отклик.
+template <class Island>
+__device__ void rigidAdvance(const Island& island, kp::Real alpha) {
+    const auto bodies = island.bodies();
+    const int lane = int(threadIdx.x);
+    for (int k = lane; k < island.moving(); k += 32) {
+        const int body = island.body(k);
+        bodies[body].velocity -= alpha * island.dv(body), bodies[body].spin -= alpha * island.dw(body);
+    }
+    for (int i = lane; i < island.pairs(); i += 32) {
+        SolverPair& p = island.pair(i);
+        const kp::Real* row = island.row(i);
+        for (int q = 0; q < p.count; ++q) {
+            const kp::Real x = p.points[q].normalImpulse - alpha * row[kDirection + q];
+            p.points[q].normalImpulse = x > 0 ? x : kp::Real(0);
+        }
+    }
+    __nvvm_bar_sync(0);
+}
+
+// След A и число точек острова: шаг расширения — не больше 1 / ‖A‖, а ‖A‖ не больше следа.
+template <class Island>
+__device__ void rigidScale(const Island& island, IslandColors& colors) {
+    const auto bodies = island.bodies();
+    kp::Real trace = 0, points = 0;
+    for (int i = int(threadIdx.x); i < island.pairs(); i += 32) {
+        const SolverPair& p = island.pair(i);
+        const PairBodies s{bodies[p.a], bodies[p.b]};
+        for (int q = 0; q < p.count; ++q) {
+            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            const kp::Real mass = massAlong(s, r.a, r.b, p.normal);
+            trace += mass > 0 ? 1 / mass : kp::Real(0), points += 1;
+        }
+    }
+    combine(colors, trace, points, 0, 0, kp::Real(1e30));
+}
+
+// Нормали острова на подшаге — жёстко. Решение идёт, пока проекция градиента заметна: средняя по точкам скорость нарушения
+// больше kRigidResidual. Направление с нулевой кривизной (лишние точки одной грани) шага не даёт — решение найдено.
+constexpr kp::Real kRigidResidual = kp::Real(1e-5); // м/с
+template <class Island>
+__device__ void rigidNormals(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
+    const int lane = int(threadIdx.x);
+    rigidScale(island, colors);
+    const kp::Real trace = colors.sum[0], points = colors.sum[1], expand = trace > 0 ? 1 / trace : kp::Real(0);
+    kp::Real curvature = 1;
+    bool conjugate = false;
+    for (int turn = 0; turn < turns; ++turn) {
+        rigidGradient(island, step);
+        kp::Real pulling = 0, proportion = 0, violated = 0, cross = 0;
+        for (int i = lane; i < island.pairs(); i += 32) {
+            const SolverPair& p = island.pair(i);
+            const kp::Real* row = island.row(i);
+            for (int q = 0; q < p.count; ++q) {
+                const kp::Real x = p.points[q].normalImpulse, g = row[kGradient + q];
+                const kp::Real phi = x > 0 ? g : kp::Real(0), beta = x > 0 ? kp::Real(0) : g < 0 ? g : kp::Real(0);
+                const kp::Real reduced = x > 0 && x < expand * phi ? x / expand : phi;
+                pulling += beta * beta, proportion += reduced * phi, violated += (phi + beta) * (phi + beta), cross += phi * row[kResponse + q];
+            }
+        }
+        combine(colors, pulling, proportion, violated, cross, kp::Real(1e30));
+        if (!(colors.sum[2] > kRigidResidual * kRigidResidual * points)) return;
+        const bool proportional = colors.sum[0] <= colors.sum[1];
+        const kp::Real gamma = conjugate && proportional ? colors.sum[3] / curvature : kp::Real(0);
+        eachPair(island, [&](int i) {
+            const SolverPair& p = island.pair(i);
+            kp::Real* row = island.row(i);
+            for (int q = 0; q < kSolverPoints; ++q) {
+                const kp::Real x = q < p.count ? p.points[q].normalImpulse : kp::Real(0), g = row[kGradient + q];
+                row[kDirection + q] = q >= p.count ? kp::Real(0) : proportional ? (x > 0 ? g : kp::Real(0)) - gamma * row[kDirection + q] : x > 0 ? kp::Real(0) : g < 0 ? g : kp::Real(0);
+            }
+        });
+        rigidResponse(island, colors);
+        kp::Real slope = 0, bend = 0, length = 0, reach = kp::Real(1e30);
+        for (int i = lane; i < island.pairs(); i += 32) {
+            const SolverPair& p = island.pair(i);
+            const kp::Real* row = island.row(i);
+            for (int q = 0; q < p.count; ++q) {
+                const kp::Real d = row[kDirection + q], x = p.points[q].normalImpulse;
+                slope += row[kGradient + q] * d, bend += d * row[kResponse + q], length += d * d;
+                if (d > 0 && x / d < reach) reach = x / d;
+            }
+        }
+        combine(colors, slope, bend, length, 0, reach);
+        curvature = colors.sum[1];
+        if (!(curvature * points > kp::Real(1e-6) * trace * colors.sum[2])) return;
+        const kp::Real alpha = colors.sum[0] / curvature, limit = colors.sum[4];
+        conjugate = proportional && alpha <= limit;
+        rigidAdvance(island, !proportional || alpha <= limit ? alpha : limit);
+        if (!proportional || conjugate) continue;
+        rigidGradient(island, step); // шаг упёрся в x ≥ 0: расширение набора проекцией
+        eachPair(island, [&](int i) {
+            const SolverPair& p = island.pair(i);
+            kp::Real* row = island.row(i);
+            for (int q = 0; q < kSolverPoints; ++q) {
+                const kp::Real x = q < p.count ? p.points[q].normalImpulse : kp::Real(0), next = x - expand * (x > 0 ? row[kGradient + q] : kp::Real(0));
+                row[kDirection + q] = x - (next > 0 ? next : kp::Real(0));
+            }
+        });
+        rigidResponse(island, colors);
+        rigidAdvance(island, 1);
+    }
+}
+
+// Фаза решателя пар по цветам острова.
+template <class Island>
+__device__ void islandPhase(const Island& island, const IslandColors& colors, int phase, const SolverStep& step) {
+    const auto bodies = island.bodies();
+    eachColor(island, colors, [&](int i) { solvePair(bodies, island.pair(i), island.cold(i), phase, step); });
+}
+
+// Подшаги острова и отскок: скорости, тёплый старт, нормали (толкание — или жёсткое решение и выталкивание глубоких точек),
+// позиции, расслабление (у жёсткого острова — то же решение нормалей, затем кручение и трение).
+template <class Island>
+__device__ void stepIsland(const Island& island, IslandColors& colors, const IslandStep& k) {
+    const auto bodies = island.bodies();
+    const int turns = k.rigidTurns;
+    for (int s = 0; s < k.substeps; ++s) {
+        eachBody(island, [&](int body) { integrateVelocity(bodies[body], k.gravity, k.h, k.damping, k.maxSpeed); });
+        if (k.warmStart) islandPhase(island, colors, 0, k.step);
+        if (turns > 0) rigidNormals(island, colors, k.step, turns), islandPhase(island, colors, 5, k.step);
+        else islandPhase(island, colors, 1, k.step);
+        eachBody(island, [&](int body) { integratePosition(bodies[body], k.h); });
+        if (k.relax && turns > 0) rigidNormals(island, colors, k.step, turns), islandPhase(island, colors, 4, k.step);
+        else if (k.relax) islandPhase(island, colors, 2, k.step);
+    }
+    for (int r = 0; r < k.restitutionIterations; ++r) islandPhase(island, colors, 3, k.step);
+}
 
 } // namespace
 
@@ -1116,23 +1480,25 @@ extern "C" __global__ void cubeIslandScatterPairs(const int* list, int count, co
 }
 
 // Все подшаги и отскок малого острова — блок из одного варпа на остров, данные — в общей памяти.
-extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* colored, PairExtra* coloredExtra, IslandLists lists, IslandStep k) {
+extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* colored, PairExtra* coloredExtra, IslandLists lists, IslandStep k,
+                                             IslandMemory memory) {
     __attribute__((shared)) alignas(16) unsigned char raw[sizeof(IslandShared)];
-    IslandShared& isle = *reinterpret_cast<IslandShared*>(raw);
-    loadIsland(b, colored, lists, int(blockIdx.x), k.recolor != 0, isle);
-    const IslandBodies local{isle.body, isle.bodies};
-    const int lane = int(threadIdx.x);
-    for (int s = 0; s < k.substeps; ++s) {
-        for (int i = lane; i < isle.bodies; i += 32) integrateVelocity(isle.body[i].state, k.gravity, k.h, k.damping, k.maxSpeed);
-        __nvvm_bar_sync(0);
-        if (k.warmStart) islandPhase(local, isle, coloredExtra, 0, k.step);
-        islandPhase(local, isle, coloredExtra, 1, k.step);
-        for (int i = lane; i < isle.bodies; i += 32) integratePosition(isle.body[i].state, k.h);
-        __nvvm_bar_sync(0);
-        if (k.relax) islandPhase(local, isle, coloredExtra, 2, k.step);
+    __attribute__((shared)) alignas(16) unsigned char rawRows[sizeof(SharedRows)];
+    __attribute__((shared)) IslandColors colors;
+    const int batch = int(blockIdx.x), start = memory.rowStart[batch];
+    if (start < 0) {
+        IslandShared& isle = *reinterpret_cast<IslandShared*>(raw);
+        loadIsland(b, colored, lists, batch, k.recolor != 0, isle);
+        const SharedIsland island{isle, *reinterpret_cast<SharedRows*>(rawRows), coloredExtra};
+        markColors(island, colors);
+        stepIsland(island, colors, k);
+        storeIsland(b, colored, isle);
+        return;
     }
-    for (int r = 0; r < k.restitutionIterations; ++r) islandPhase(local, isle, coloredExtra, 3, k.step);
-    storeIsland(b, colored, isle);
+    const MapIsland island{b.state, b.dynamic, colored, coloredExtra, lists.bodies + lists.bodyStart[batch], lists.bodyCount[batch], lists.pairCount[batch],
+                           memory.rows + kRow * start, memory.marks + 3 * start, memory.dv, memory.dw};
+    orderIsland(island, lists.pairs + lists.pairStart[batch], lists.pairOfSlot, memory.used, colors);
+    stepIsland(island, colors, k);
 }
 
 // Взрыв в точке center (окно gpu-show, щелчок мышью): подвижным телам ближе radius — прибавка скорости speed от центра и вверх,

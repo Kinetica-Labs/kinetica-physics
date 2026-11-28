@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
     settings.staticHertz = argc > 3 ? float(std::atof(argv[3])) : 2 * settings.contactHertz;
     settings.gravity[1] = -float(gravity());
     if (const char* recycle = std::getenv("KP_RECYCLE")) settings.recycleDistance = float(std::atof(recycle));
+    if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) settings.rigidPairs = std::atoi(rigid);
     const std::string engine = "gpu " + std::to_string(settings.substeps) + " " + std::to_string(int(settings.contactHertz)) + " и " + std::to_string(int(settings.staticHertz)) + " Гц";
     compare(engine, [&](const SceneSpec& s, const Play& play) {
         std::vector<CubeSystem::Box> boxes;
