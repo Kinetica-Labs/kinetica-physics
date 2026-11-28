@@ -175,10 +175,13 @@ __device__ __attribute__((always_inline)) Patch worldOf(const LocalPatch& l, con
     return p;
 }
 
-// Годится ли площадка: каждая её точка тела B сдвинулась в осях A меньше tolerance с тех пор, как площадку нашёл поиск.
-__device__ __attribute__((always_inline)) bool stillValid(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B, kp::Real tolerance) {
+// Годится ли площадка: с тех пор, как её нашёл поиск, каждая её точка тела B сдвинулась в осях A меньше tolerance, и поворот B в
+// осях A сдвинул точку на расстоянии reach (охват меньшего куска) меньше tolerance: 2 reach sin(θ / 2). Без второго условия
+// площадка из одной точки не видела поворота вокруг неё — тело опиралось углом, и остальные углы уходили в соседа без контакта (H149).
+__device__ __attribute__((always_inline)) bool stillValid(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B, kp::Real tolerance, kp::Real reach) {
     const kp::Vector3 shift = A.orientation.rotateInverse(B.position - A.position);
-    const kp::Quaternion turn = A.orientation.conjugate() * B.orientation;
+    const kp::Quaternion turn = A.orientation.conjugate() * B.orientation, turned = l.turn.conjugate() * turn;
+    if (4 * reach * reach * (turned.x * turned.x + turned.y * turned.y + turned.z * turned.z) >= tolerance * tolerance) return false;
 #pragma unroll
     for (int q = 0; q < kSolverPoints; ++q)
         if (q < l.count && ((shift + turn.rotate(l.onB[q])) - (l.shift + l.turn.rotate(l.onB[q]))).lengthSquare() >= tolerance * tolerance) return false;
@@ -814,7 +817,8 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     const int m = previousOf(previous.patches, previous.first[first], previous.count[first], i, j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
     const kp::Transform A{b.piecePosition[i], b.pieceOrientation[i]}, B{b.piecePosition[j], b.pieceOrientation[j]}; // i, j — куски
     LocalPatch& local = out.patches[at];
-    if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle)) { // у каждой ветки своя площадка: перенос — в регистрах
+    const kp::Real reachI = b.halfExtent[i].length(), reachJ = b.halfExtent[j].length();
+    if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle, reachI < reachJ ? reachI : reachJ)) { // у каждой ветки своя площадка: перенос — в регистрах
         __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
         local = previous.patches[m];
         finishPair(b, k, previous, out, at, i, j, touched, worldOf(local, A, B));

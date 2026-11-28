@@ -45,7 +45,8 @@ struct AxisCache {
 };
 
 // Ось кэша при нынешних позах — нормаль от A к B и зазор вдоль неё; false — оси нет (пустой кэш, параллельные рёбра).
-// Формулы осей — как в HullCore.h: faceAxis, bestFaceInA, bestEdgePair.
+// Формулы осей — как в HullCore.h: faceAxis, bestFaceInA, bestEdgePair. У пары рёбер зазор — тел целиком (опорные точки вдоль
+// оси), а не двух рёбер: рёбра брусков, прошедших друг сквозь друга, «расходятся», и пара навсегда теряла контакт (H148).
 __device__ bool cachedAxis(const kp::TransformedView& A, const kp::TransformedView& B, const AxisCache& cache, kp::SeparatingAxis& axis) {
     using Kind = kp::SeparatingAxis::Kind;
     if (cache.kind == int(Kind::FaceA)) {
@@ -62,7 +63,7 @@ __device__ bool cachedAxis(const kp::TransformedView& A, const kp::TransformedVi
     const kp::Real length = d.length();
     if (!(length > 0)) return false;
     const kp::Vector3 n = (d.dot(tailA - A.centre) < 0 ? -1 / length : 1 / length) * d;
-    return axis = {Kind::EdgePair, n.dot(tailB - tailA), n, cache.featureA, cache.featureB}, true;
+    return axis = {Kind::EdgePair, n.dot(B.support(-1 * n) - A.support(n)), n, cache.featureA, cache.featureB}, true;
 }
 
 // Ось контакта с кэшем: ось прошлого кадра ещё разделяет тела дальше запаса — пары нет; грань прошлого кадра, зазор вдоль
