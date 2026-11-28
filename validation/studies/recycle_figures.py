@@ -320,6 +320,28 @@ def stiffness():
     save(fig, "gpu-recycle-stiffness")
 
 
+def locks():
+    """Тела друг в друге: пары с точкой глубже 5 мм, которые находит полный поиск, по кадрам — и итог на десяти раскладках."""
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.0), gridspec_kw={"wspace": 0.26})
+    for name, build, color in (("прежняя сборка", "t22", WORSE), ("перенос площадки проверяет поворот", "h149", WAS), ("и запомненная ось меряет зазор тел", "h148+h149", BETTER)):
+        part = sorted(rows("hidden_t23", build=build), key=lambda r: r["frame"])[1:]
+        axes[0].plot([r["frame"] for r in part], [r["pairs_deep5"] for r in part], marker="o", color=color, linewidth=2, markersize=5, markeredgecolor=SURFACE, markeredgewidth=1, label=name)
+        axes[0].annotate(str(part[-1]["pairs_deep5"]), (part[-1]["frame"], part[-1]["pairs_deep5"]), xytext=(7, 0), textcoords="offset points", va="center", fontsize=8, color=INK)
+    axes[0].set_xlim(50, 275), axes[0].set_ylim(-6, 190), axes[0].set_xlabel("кадр", fontsize=8), axes[0].set_ylabel("пар кусков с точкой глубже 5 мм", fontsize=8)
+    axes[0].set_title("сколько пар сидит друг в друге", fontsize=9), axes[0].legend(frameon=False, fontsize=8, loc="upper right"), bare(axes[0])
+    layouts = sorted({r["bodies"] for r in rows("locks_h149") if r["bodies"] >= 9000})
+    for name, build, color in (("прежняя сборка", "t22", WORSE), ("обе правки", "h149", BETTER)):
+        deep = [next(r["pairs_deep20"] for r in rows("locks_h149", build=build, bodies=n)) for n in layouts]
+        axes[1].scatter(range(len(layouts)), deep, s=52, color=color, edgecolor=SURFACE, linewidth=1.2, label=name, zorder=3)
+    axes[1].set_xticks(range(len(layouts))), axes[1].set_xticklabels([ru(n / 1000, 1) for n in layouts], fontsize=8), axes[1].set_ylim(-3, 55)
+    axes[1].set_xlabel("тел в куче, тысяч (десять раскладок)", fontsize=8), axes[1].set_ylabel("пар кусков с точкой глубже 20 мм\nв конце прогона", fontsize=8)
+    axes[1].set_title("десять раскладок", fontsize=9), axes[1].legend(frameon=False, fontsize=8, loc="center right"), bare(axes[1])
+    fig.text(0.02, -0.12, "Дождь сложных тел (табурет, ёж, уголок, тор), 8 подшагов, 60 Гц, 300 кадров. Пары считает полный поиск точек на позах кадра — без площадки из памяти и без оси прошлого\n"
+             "кадра. Слева одна раскладка, 9 990 тел; на кадре 31, в разгар посадки, таких пар 799 у прежней сборки и 712 у новой.", fontsize=8, color=MUTED)
+    headline(fig, "Тела друг в друге: контакт терялся при переносе площадки из памяти")
+    save(fig, "gpu-recycle-locks")
+
+
 if __name__ == "__main__":
-    for figure in (columns, tolerance, stack, reduction, board, price, invariant, landing, stiffness):
+    for figure in (columns, tolerance, stack, reduction, board, price, invariant, landing, stiffness, locks):
         figure()

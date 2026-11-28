@@ -13,6 +13,8 @@
 // KP_ISLANDS — пар в малом острове, решаемом в общей памяти (по умолчанию 32; 0 — весь решатель проходами по карте);
 // KP_ISLAND_COLORS=0 — острова по цветам общей раскраски (ответ бит в бит с проходами по карте).
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
+// KP_POSES=файл — в конце позы всех кусков: по строке «номер, тело, подвижный ли, вершин формы, центр, поворот w x y z, полуразмеры
+// охвата»; тела друг в друге по ним ищет validation/studies/interpenetration.py — независимо от счётчиков движка (H149).
 // В конце — строка JSON со всеми числами; KP_LABEL — её подпись. У пирамиды ещё наибольший уход куба от начальной позиции.
 // Аргументы: число кубов [кадров [подшагов [слоёв решётки [частота контакта, Гц [частота контакта с неподвижным телом, Гц]]]]];
 // без числа слоёв решётка — куб, без второй частоты она вдвое выше первой.
@@ -123,6 +125,21 @@ void printColors(const CubeSystem::Report& r, int substeps) {
 }
 
 // FNV-1a по байтам состояния всех тел.
+// Позы всех кусков в файл path — строка на кусок, как в шапке (KP_POSES).
+void writePoses(const CubeSystem& cubes, const char* path) {
+    std::vector<float> position, orientation;
+    cubes.poses(position, orientation);
+    const std::vector<float> half = cubes.halfExtents();
+    std::FILE* file = std::fopen(path, "w");
+    for (size_t p = 0; file && p < cubes.pieceBodies().size(); ++p) {
+        const kp::ConvexHull* hull = cubes.pieceShapes()[p]->hull();
+        std::fprintf(file, "%zu %d %d %zu %.6f %.6f %.6f %.7f %.7f %.7f %.7f %.5f %.5f %.5f\n", p, cubes.pieceBodies()[p], int(p) < cubes.dynamicPieces(), hull ? hull->vertices().size() : 0,
+                     position[3 * p], position[3 * p + 1], position[3 * p + 2], orientation[4 * p], orientation[4 * p + 1], orientation[4 * p + 2], orientation[4 * p + 3], half[3 * p],
+                     half[3 * p + 1], half[3 * p + 2]);
+    }
+    if (file) std::fclose(file);
+}
+
 unsigned long long stateHash(const std::vector<CubeSystem::State>& states) {
     unsigned long long hash = 1469598103934665603ull;
     const auto* bytes = reinterpret_cast<const unsigned char*>(states.data());
@@ -157,6 +174,7 @@ int simulate(const Scene& scene, const char* name, int frames) {
     }
     if (!series) printJson(name, scene.cubes, scene.settings, frames, run);
     if (std::getenv("KP_HASH")) std::printf("хэш состояния: %016llx (малых островов %d)\n", stateHash(cubes.states()), run.last.smallIslands);
+    if (const char* path = std::getenv("KP_POSES")) writePoses(cubes, path);
     return 0;
 }
 
