@@ -183,5 +183,46 @@ def history():
     save(fig, "verification-history")
 
 
+FAMILY = (("связь: разрыв, уход, зацепление", lambda m: not any(w in m for w in ("против", "за 1 с", "через 1 с", "энергия", "момент импульса"))),
+          ("движение против точного ответа", lambda m: any(w in m for w in ("против", "за 1 с", "через 1 с"))),
+          ("сохранение: энергия, момент импульса", lambda m: "энергия" in m or "момент импульса" in m))
+STEPS = (("точный", "точный шаг", INK), ("быстрый", "быстрый шаг", BETTER))
+SLOW = (("шарнир", "точный", "угол", "шарнир, точный шаг: угол маятника"), ("шарнир", "быстрый", "разрыв", "шарнир, быстрый шаг: разрыв точки"),
+        ("трос", "точный", "положение", "трос, точный шаг: положение"), ("трос", "быстрый", "положение", "трос, быстрый шаг: положение"))
+
+
+def joints():
+    """Сочленения: наихудшая мерка каждого вида в долях допуска при 60 кадрах в секунду и как отказы уходят с частотой кадра."""
+    measured = rows("joint_check")
+    kinds = list(dict.fromkeys(r["joint"] for r in measured))
+    fig, axes = plt.subplots(1, 4, figsize=(13.2, 4.6), gridspec_kw={"width_ratios": [1, 1, 1, 1.15]})
+    for ax, (title, belongs) in zip(axes, FAMILY):
+        for step, name, color in STEPS:
+            worst = {k: max((r["value"] / r["tolerance"] for r in measured if r["joint"] == k and r["step"] == step and r["hertz"] == 60 and belongs(r["metric"])), default=None) for k in kinds}
+            shown = [(max(v, 1e-12), len(kinds) - 1 - i + (0.14 if step == "точный" else -0.14)) for i, (k, v) in enumerate(worst.items()) if v is not None]
+            ax.plot([x for x, _ in shown], [y for _, y in shown], "o", color=color, markersize=7, markeredgecolor=SURFACE, markeredgewidth=1.2, label=name)
+        ax.axvspan(1, 100, color=WORSE, alpha=0.12, linewidth=0), ax.axvline(1, color=WORSE, linewidth=1)
+        ax.set_xscale("log"), ax.set_xlim(3e-13, 100), ax.set_xticks([1e-12, 1e-8, 1e-4, 1]), ax.set_xticklabels(["≤ 10⁻¹²", "10⁻⁸", "10⁻⁴", "допуск"], fontsize=7)
+        ax.set_yticks(range(len(kinds))), ax.set_yticklabels(kinds[::-1] if ax is axes[0] else [], fontsize=8), ax.set_ylim(-0.6, len(kinds) - 0.4)
+        ax.set_title(title, fontsize=8), ax.minorticks_off(), ax.grid(color=GRID, linewidth=0.6), ax.set_axisbelow(True), ax.tick_params(axis="y", length=0)
+    axes[2].legend(fontsize=7, frameon=False, loc="lower left")
+    for (joint, step, word, name), style in zip(SLOW, ("-", "-", "--", "--")):
+        part = sorted((r for r in measured if r["joint"] == joint and r["step"] == step and word in r["metric"]), key=lambda r: r["hertz"])
+        color = dict((key, c) for key, _, c in STEPS)[step]
+        axes[3].plot([r["hertz"] for r in part], [r["value"] / r["tolerance"] for r in part], style, color=color, linewidth=1.8, marker="o", markersize=6, markeredgecolor=SURFACE)
+        axes[3].annotate(name, (240, part[-1]["value"] / part[-1]["tolerance"]), xytext=(7, 0), textcoords="offset points", va="center", fontsize=7, color=INK)
+    axes[3].axhline(1, color=WORSE, linewidth=1), axes[3].set_xscale("log"), axes[3].set_yscale("log"), axes[3].set_xlim(52, 900), axes[3].set_xticks([60, 120, 240])
+    axes[3].set_xticklabels(["60", "120", "240"]), axes[3].minorticks_off(), axes[3].set_yticks([0.1, 1, 10]), axes[3].set_yticklabels(["0,1", "допуск", "10"], fontsize=7)
+    axes[3].set_title("отказы уходят с частотой кадра", fontsize=8), axes[3].set_xlabel("кадров в секунду", fontsize=8), axes[3].grid(color=GRID, linewidth=0.6), axes[3].set_axisbelow(True)
+    for ax in axes:
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    fig.text(0.02, -0.07, "Точка — наихудшая мерка вида в долях допуска, 60 кадров в секунду; закрашено — допуск превышен. Допуски записаны до прогона: связь — 0,01 мм и 10⁻⁵ рад,\n"
+             "движение — 1 % пройденного (угол маятника — 0,01 рад), сохранение — 1 %. Справа: ошибка шарнира падает вчетверо на удвоение частоты, ошибка троса — вдвое.", fontsize=8, color=MUTED)
+    fig.suptitle("Сочленения: двенадцать сцен с точным ответом в двух шагах", x=0.02, y=1.0, ha="left", fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    save(fig, "verification-joints")
+
+
 if __name__ == "__main__":
-    angular(), coloring(), frontier(), symmetry(), history()
+    angular(), coloring(), frontier(), symmetry(), history(), joints()

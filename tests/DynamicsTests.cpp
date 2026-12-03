@@ -832,6 +832,15 @@ void limitsStopAndDrivesYield() {
         }
     }
     {
+        // Предел хода у сочленения с опорой без формы (Body{}): поиск момента предела спрашивает у опоры охватывающий радиус.
+        World world;
+        const BodyId base = world.addBody(Body{});
+        SliderJoint& lift = addSlider(world, base, world.addBody(Body::box({0.1, 0.07, 0.05}, 1000)), {}, {0, 1, 0});
+        lift.lower = Real(-0.2);
+        for (int step = 0; step < 60; ++step) world.step(Real(1) / 60);
+        CHECK(std::fabs(double(coordinate(world, lift)) + 0.2) < double(kLimitBand), "ползун на опоре без формы остановился в %.2e м от предела", std::fabs(double(coordinate(world, lift)) + 0.2));
+    }
+    {
         // Ползун падает до нижнего предела и стоит на нём; отпущенный вверх — до верхнего.
         World world;
         const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0));

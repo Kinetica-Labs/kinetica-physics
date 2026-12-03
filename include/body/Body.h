@@ -134,8 +134,8 @@ struct Body : MotionState {
         if (!placed) return {position, orientation};
         return {position + orientation.rotate(placement.position), orientation * placement.orientation};
     }
-    // Радиус шара с центром в центре масс, охватывающего форму.
-    Real boundingRadius() const { return (placed ? placement.position.length() : Real(0)) + shape->boundingRadius(); }
+    // Радиус шара с центром в центре масс, охватывающего форму; у тела без формы — ноль.
+    Real boundingRadius() const { return shape ? (placed ? placement.position.length() : Real(0)) + shape->boundingRadius() : Real(0); }
 
 };
 
