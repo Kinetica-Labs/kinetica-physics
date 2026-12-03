@@ -211,6 +211,31 @@ inline SceneSpec variant(SceneSpec s, int index) {
     return s;
 }
 
+// Симметрия сцены (прибор В2): физика от неё не зависит, значит мерки обязаны совпасть с прогоном без неё, а разность мерок —
+// то, что шаг добавил от себя (порядок обхода, округление). SHIFT_M=метров — вся сцена сдвинута на (d, 0, d); TURN=1 — повёрнута
+// на четверть оборота вокруг вертикали, (x, y, z) → (z, y, −x): перестановка и смена знака, без округления; RENUMBER=зерно —
+// тела в другом порядке. Поворот и порядок — только в сценах без сочленений (ось шарнира — ось z мира), это следит compare.
+inline V3 quarterTurn(V3 p) { return {p.z, p.y, -p.x}; }
+inline SceneSpec moved(SceneSpec s) {
+    if (const char* shift = std::getenv("SHIFT_M")) {
+        const V3 d{std::atof(shift), 0, std::atof(shift)};
+        for (BoxSpec& b : s.boxes) b.at = b.at + d;
+        for (JointSpec& j : s.joints) j.anchor = j.anchor + d;
+    }
+    if (std::getenv("TURN"))
+        for (BoxSpec& b : s.boxes) {
+            const V3 axis = quarterTurn({b.turn.x, b.turn.y, b.turn.z}); // R q R⁻¹ = (w, R u): поворот тела — тот же угол вокруг повёрнутой оси
+            b.at = quarterTurn(b.at), b.velocity = quarterTurn(b.velocity), b.turn = {b.turn.w, axis.x, axis.y, axis.z}, b.half = {b.half.z, b.half.y, b.half.x};
+            for (std::vector<V3>& hull : b.hulls)
+                for (V3& p : hull) p = quarterTurn(p);
+        }
+    if (const char* order = std::getenv("RENUMBER")) {
+        Noise noise{std::uint64_t(std::atoll(order))};
+        for (size_t i = s.boxes.size(); i > 1; --i) std::swap(s.boxes[i - 1], s.boxes[size_t((noise.uniform() + 1) / 2 * double(i))]);
+    }
+    return s;
+}
+
 using Step = std::function<void(double)>;
 using Read = std::function<std::vector<State>()>;
 using Play = std::function<void(const Step&, const Read&)>;
@@ -472,7 +497,8 @@ inline void printTrace(const SceneSpec& scene, int frame, const std::vector<Stat
                 energy(scene, st), total.momentum.x, total.momentum.y, total.momentum.z, total.angular.x, total.angular.y, total.angular.z);
 }
 
-inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& scene, int frames) {
+inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& given, int frames) {
+    const SceneSpec scene = moved(given);
     simulate(scene, [&](const Step& step, const Read& read) {
         double total = 0, worst = 0;
         for (int frame = 0; frame < frames; ++frame) {
@@ -498,7 +524,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
 // LANDING=м/с — куб падает на стопку с этой скоростью (landing);
 // FREE=кубов — рой без неподвижных тел (swarm), GRAVITY=м/с² — тяжесть любой сцены (0 — замкнутая система). supported — какие сцены движок умеет
-// (пусто — все): у кубов на карте пока нет сочленений.
+// (пусто — все): у кубов на карте пока нет сочленений. SHIFT_M, TURN, RENUMBER — та же сцена после симметрии (moved).
 inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
     if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, pyramid3d(std::atoi(side)), 60);
     const char* length = std::getenv("FRAMES");
@@ -509,13 +535,14 @@ inline void compare(const std::string& engine, const Simulate& simulate, const s
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
     if (const char* speed = std::getenv("LANDING")) return benchmark(engine, simulate, landing(std::atof(speed)), frames);
     const char* only = std::getenv("SCENE");
+    const bool reordered = std::getenv("TURN") || std::getenv("RENUMBER");
     for (const SceneSpec& scene : scenes()) {
-        if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene))) continue;
+        if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene)) || (reordered && !scene.joints.empty())) continue;
         if (const char* which = std::getenv("VARIANT")) return benchmark(engine, simulate, variant(scene, std::atoi(which)), frames);
         std::vector<Outcome> runs;
         std::uint64_t hash = 14695981039346656037ull;
         for (int k = 0; k < kVariants; ++k) {
-            const SceneSpec s = variant(scene, k);
+            const SceneSpec s = moved(variant(scene, k));
             simulate(s, [&](const Step& step, const Read& read) { runs.push_back(play(s, step, read, hash)); });
         }
         printRow(engine, scene, runs, hash);

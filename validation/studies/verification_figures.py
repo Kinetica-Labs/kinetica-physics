@@ -121,5 +121,35 @@ def frontier():
     save(fig, "verification-frontier")
 
 
+MOVES = (("turn", "поворот\nна 90°"), ("renumber", "порядок\nтел"), ("shift10", "сдвиг\n10 м"), ("shift100", "сдвиг\n100 м"), ("shift1000", "сдвиг\n1 000 м"))
+QUIET = 1e-10  # мм: меньше — разности нет (округление double)
+
+
+def symmetry():
+    """На сколько уход тел вбок меняется от симметрии сцены: три движка, пять симметрий, три стоящие сцены."""
+    data = rows("symmetry")
+    fig, axes = plt.subplots(1, 3, figsize=(11.6, 4.4), sharey=True)
+    for ax, (scene, title) in zip(axes, SCENES[:3]):
+        for at, (key, name, color, parts) in enumerate(FAMILIES):
+            found = {r["move"]: r for r in data if r["scene"] == scene and r["engine"] == key}
+            xs = [k + 0.2 * (at - 1) for k in range(len(MOVES))]
+            middle, worst = ([max(found[move][field], QUIET) for move, label in MOVES] for field in ("drift_diff_mm", "drift_diff_worst_mm"))
+            ax.vlines(xs, middle, worst, color=color, linewidth=1.2)
+            ax.plot(xs, middle, "o", color=color, markersize=7, markeredgecolor=SURFACE, markeredgewidth=1.5, linestyle="none", label=name)
+        ax.set_yscale("log"), ax.set_ylim(QUIET / 3, 30), ax.set_title(title, fontsize=9)
+        ax.set_yticks([1e-10, 1e-8, 1e-6, 1e-4, 1e-2, 1]), ax.set_yticklabels(["меньше 10⁻¹⁰", "10⁻⁸", "10⁻⁶", "0,0001", "0,01", "1"]), ax.minorticks_off()
+        ax.set_xticks(range(len(MOVES))), ax.set_xticklabels([label for move, label in MOVES], fontsize=7)
+        ax.grid(axis="y", color=GRID, linewidth=0.6), ax.set_axisbelow(True), ax.tick_params(axis="x", length=0)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    axes[0].set_ylabel("разность ухода вбок, мм", fontsize=8)
+    fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0.02, 0.93), ncol=3)
+    fig.text(0.02, -0.06, "Точка — медиана по 16 вариантам сцены разности «прогон после симметрии минус прогон без неё», черта — до худшего варианта.\n"
+             "Уход вбок — наибольшее горизонтальное смещение тела за 5 с. Физика от симметрии не зависит: всё, что выше нуля, шаг добавил от себя.", fontsize=8, color=MUTED)
+    fig.suptitle("Симметрии сцены: что шаг добавляет от себя", x=0.02, y=1.0, ha="left", fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    save(fig, "verification-symmetry")
+
+
 if __name__ == "__main__":
-    angular(), coloring(), frontier()
+    angular(), coloring(), frontier(), symmetry()
