@@ -119,12 +119,15 @@ void IslandNormals::solve(StepArray<SoftContact>& contacts, const std::vector<Bo
 void IslandNormals::solveIsland(Island& island, StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, const Pass& pass) const {
     // Импульсы уже приложены. При дополнительности текущих скоростей поправка равна нулю.
     constexpr Real speedTolerance = Real(1e-10); // м/с для точек под нагрузкой
-    const bool balanced = std::all_of(island.rows.begin(), island.rows.end(), [&](const Row& at) {
-        const auto row = contacts[at.contact].normalRow(at.point);
-        const Real residual = excess(row, states, pass);
-        return row.impulse > 0 ? abs(residual) <= speedTolerance : row.impulse == 0 && residual >= -kViolated;
-    });
-    if (balanced) return;
+    const auto balanced = [&] {
+        return std::all_of(island.rows.begin(), island.rows.end(), [&](const Row& at) {
+            const auto row = contacts[at.contact].normalRow(at.point);
+            const Real residual = excess(row, states, pass);
+            return row.impulse > 0 ? abs(residual) <= speedTolerance : row.impulse == 0 && residual >= -kViolated;
+        });
+    };
+    // Прежнее разложение посчитано по прежним позам; годится ли его ответ, решает та же проверка по нынешним.
+    if (balanced() || (island.kept && reuse(island, contacts, states, pass) && balanced())) return;
     for (size_t k = 0; k < island.members.size(); ++k) island.bodies[k].orientation = bodies[size_t(island.members[k])].orientation;
     for (size_t r = 0; r < island.rows.size(); ++r) island.working[r] = contacts[island.rows[r].contact].normalRow(island.rows[r].point).impulse > 0 ? kWorking : kOutside;
     // Предел — на всё решение островка: каждому расширению набора достаётся его остаток.
@@ -143,10 +146,10 @@ int IslandNormals::solveWorking(Island& island, StepArray<SoftContact>& contacts
     system.lines.reserve(total);
     system.rows.reserve(total);
     system.order.reserve(total);
-    StepArray<size_t> listed;
+    StepArray<size_t>& listed = island.listed;
     StepArray<Real> impulse, free;
     StepArray<char> pressing;
-    listed.reserve(total);
+    listed.clear(), listed.reserve(total);
     impulse.reserve(total);
     free.reserve(total);
     pressing.reserve(total);
@@ -164,10 +167,38 @@ int IslandNormals::solveWorking(Island& island, StepArray<SoftContact>& contacts
     StepArray<char> noBondSet;
     StepArray<Real> force(total);
     ActiveSet set(island.bodies, system, noBonds, pressing, noBondSet);
-    set.iterations = allowed, set.start = &impulse;
+    island.factor = SetFactor(total);
+    set.iterations = allowed, set.start = &impulse, set.kept = &island.factor;
     set.solve(StepArray<char>(total, 1), free, force);
-    for (size_t i = 0; i < total; ++i) contacts[island.rows[listed[i]].contact].setNormalImpulse(states, island.rows[listed[i]].point, std::max(Real(0), force[i]));
+    island.kept = true;
+    for (size_t i = 0; i < total; ++i) {
+        contacts[island.rows[listed[i]].contact].setNormalImpulse(states, island.rows[listed[i]].point, std::max(Real(0), force[i]));
+        island.kept &= island.factor.holds(i) == (force[i] > 0);
+    }
     return set.spent();
+}
+
+// (A + ε D) δ = −(v_n − цель) на давящих точках, λ = λ_прежн + δ — то же уравнение, что решает solveWorking: A λ_прежн
+// он вычитает из свободной скорости, здесь оно уже в скоростях. Матрица — прежних поз; ошибка от этого — доля
+// малой поправки δ, а не всего импульса, и solveIsland проверяет ответ по нынешним позам.
+bool IslandNormals::reuse(Island& island, StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, const Pass& pass) const {
+    const size_t total = island.listed.size();
+    StepArray<Real> impulse(total), free(total), step(total);
+    size_t pressing = 0, held = 0;
+    for (const Row& at : island.rows) pressing += contacts[at.contact].normalRow(at.point).impulse > 0;
+    for (size_t i = 0; i < total; ++i) {
+        const Row& at = island.rows[island.listed[i]];
+        const SoftContact::NormalRow row = contacts[at.contact].normalRow(at.point);
+        if (island.factor.holds(i) != (row.impulse > 0)) return false;
+        held += row.impulse > 0, impulse[i] = row.impulse, free[i] = excess(row, states, pass);
+    }
+    if (held != pressing) return false;
+    island.factor.solve(free, step);
+    for (size_t i = 0; i < total; ++i)
+        if (impulse[i] > 0 && !(impulse[i] + step[i] > 0)) return false;
+    for (size_t i = 0; i < total; ++i)
+        if (impulse[i] > 0) contacts[island.rows[island.listed[i]].contact].setNormalImpulse(states, island.rows[island.listed[i]].point, impulse[i] + step[i]);
+    return true;
 }
 
 // В набор входят самые нарушенные точки вне его — не больше kEntering на пару тел: у составных тел

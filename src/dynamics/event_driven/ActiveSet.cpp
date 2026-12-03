@@ -97,7 +97,7 @@ void ActiveSet::measure(const StepArray<Real>& force) {
 void ActiveSet::solveKept(SetFactor& factor, StepArray<char>& member, StepArray<Real>& force) {
     ++spent_;
     for (size_t i = 0; i < member.size(); ++i) member[i] = (*unknown_)[i] && (!oneSided(i) || pressing(i));
-    factor.follow(member), factor.solve(*free_, force);
+    factor.follow(system_, member), factor.solve(*free_, force);
     measure(force);
 }
 
@@ -138,7 +138,8 @@ StepArray<Real> ActiveSet::descentStart() {
 void ActiveSet::descend(StepArray<Real>& force) {
     StepArray<Real> held = descentStart();
     StepArray<char> member(system_.lines.size());
-    SetFactor factor(system_);
+    SetFactor own(system_.lines.size());
+    SetFactor& factor = kept ? *kept : own;
     Entering entering{{}, StepArray<char>(system_.lines.size(), 0), true};
     for (size_t round = 0; round < 3 * sided_.size() + 50; ++round) {
         if (!settle(factor, member, held, force)) return void(force = held); // предел работы: допустимая точка

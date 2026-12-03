@@ -27,6 +27,8 @@ public:
     // промежуточный набор сил может быть каким угодно, и обрывать их нельзя.
     const StepArray<Real>* start = nullptr;
     int iterations = 0;
+    // Разложение спуска, которое нужно вызывающему после solve; nullptr — своё, на одно решение.
+    SetFactor* kept = nullptr;
     int spent() const { return spent_; } // решений системы в последнем solve
 
 private:

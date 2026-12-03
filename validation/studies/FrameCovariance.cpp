@@ -6,6 +6,7 @@
 //   study-frame-covariance pull [exact|realtime] [сцена] [тело] [скорость] [dx dy dz]  — рывок, как в окне, 240 кадров
 //   study-frame-covariance run [сцена] [секунд]                                       — стандартная сцена с начала
 //   study-frame-covariance bench [сторона]                                            — пирамида замера скорости, 60 кадров
+//   study-frame-covariance rain [кубов] [кадров]                                      — дождь кубов (2 000, 180 кадров): колонны падают и встают
 // Время каждой стадии каждого кадра — наименьшее по KP_REPEATS прогонам (3): счёт повторяется бит в бит,
 // помеха время только прибавляет. KP_THREADS — потоков пула; KP_SUBSTEPS, KP_UPDATES, KP_ITERATIONS —
 // настройки быстрого шага (PullScenario.h); KP_NO_COUNTERS — не снимать счётчики кадра: они зовут поиск пар
@@ -103,6 +104,10 @@ Experiment experimentOf(int argc, char** argv) {
     if (kind == "bench") {
         const int side = argc > 2 ? std::atoi(argv[2]) : 14;
         return {"bench " + std::to_string(side), 60, [side] { return worldOf(pyramid3d(side)); }, nothing};
+    }
+    if (kind == "rain") {
+        const int count = argc > 2 ? std::atoi(argv[2]) : 2000;
+        return {"rain " + std::to_string(count), argc > 3 ? std::atoi(argv[3]) : 180, [count] { return worldOf(rain(count)); }, nothing};
     }
     if (kind == "run") {
         const std::string key = argc > 2 ? argv[2] : "wall";

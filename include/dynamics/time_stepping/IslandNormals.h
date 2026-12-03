@@ -23,6 +23,7 @@
 // пружинах, он не успокаивается (шары в ведре).
 
 #include <math/StepMemory.h>
+#include <dynamics/event_driven/SetFactor.h>
 #include <dynamics/time_stepping/ContactLevels.h>
 #include <dynamics/time_stepping/SoftContact.h>
 
@@ -56,6 +57,11 @@ private:
         StepArray<int> members;   // номера тел мира
         StepArray<Body> bodies;     // их масса, инерция и нынешняя ориентация — всё, что берёт решатель
         StepArray<char> working;  // по rows: рабочий набор
+        // Разложение последнего решения и строки его линий. Пока давят те же точки, а тела стоят, следующему
+        // подшагу хватает подстановки (reuse): матрицу и разложение заново не строят.
+        SetFactor factor{0};
+        StepArray<size_t> listed;
+        bool kept = false; // разложение держит ровно давящие строки
         int localBody(int body, const std::vector<Body>& world, StepArray<int>& place);
     };
     struct Pass {
@@ -68,6 +74,8 @@ private:
     void solveIsland(Island& island, StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, const Pass& pass) const;
     // allowed — предел ActiveSet::iterations этого решения; возвращает, сколько шагов перебора ушло.
     int solveWorking(Island& island, StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, const Pass& pass, int allowed) const;
+    // Поправка импульсов давящих точек прежним разложением; false — набор уже не тот, ничего не изменено.
+    bool reuse(Island& island, StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, const Pass& pass) const;
     bool extend(Island& island, const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const Pass& pass) const;
 
     int rowLimit_, iterations_;

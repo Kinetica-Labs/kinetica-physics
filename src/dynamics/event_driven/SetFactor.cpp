@@ -9,37 +9,37 @@ namespace kp {
 // когда L хранит вдвое больше, чем после сборки, каждая правка вдвое дороже, и разложение собирается
 // заново — теми же добавлениями строк, в порядке system.order, где профиль узкий. Замер на рывке куба
 // пирамиды: сборка после каждых «ширина строки» правок давала кадр до 21 мс, без неё — до 14 мс.
-void SetFactor::follow(const StepArray<char>& member) {
+void SetFactor::follow(const ContactSystem& system, const StepArray<char>& member) {
     const bool rebuilt = factor_.stored() > 2 * fresh_;
     if (rebuilt) {
         factor_.clear(), lines_.clear();
         std::fill(place_.begin(), place_.end(), place_.size());
     }
-    compare(member);
+    compare(system, member);
     for (size_t place : leaving_) remove(place);
-    for (size_t line : entering_) append(line);
+    for (size_t line : entering_) append(system, line);
     if (rebuilt || fresh_ == 0) fresh_ = factor_.stored();
 }
 
 // Выходящие — с конца разложения: хвост, который правит удаление, короче, и места остальных выходящих
 // от удаления не сдвигаются.
-void SetFactor::compare(const StepArray<char>& member) {
+void SetFactor::compare(const ContactSystem& system, const StepArray<char>& member) {
     leaving_.clear(), entering_.clear();
     for (size_t p = lines_.size(); p-- > 0;)
         if (!member[lines_[p]]) leaving_.push_back(p);
-    for (size_t line : system_.order)
+    for (size_t line : system.order)
         if (member[line] && place_[line] == place_.size()) entering_.push_back(line);
 }
 
 // Профиль строки — от самой ранней связанной с ней линии набора. Диагональ — как в ActiveSet::solveOn:
 // с добавкой kProximal и податливостью линии.
-void SetFactor::append(size_t line) {
+void SetFactor::append(const ContactSystem& system, size_t line) {
     size_t first = lines_.size();
-    for (const ContactSystem::Entry& entry : system_.matrix[line]) first = std::min(first, place_[entry.column]);
+    for (const ContactSystem::Entry& entry : system.matrix[line]) first = std::min(first, place_[entry.column]);
     work_.assign(lines_.size() - first, 0);
     Real diagonal = 0;
-    for (const ContactSystem::Entry& entry : system_.matrix[line]) {
-        if (entry.column == line) diagonal = entry.value * (1 + kProximal) + system_.soft[line];
+    for (const ContactSystem::Entry& entry : system.matrix[line]) {
+        if (entry.column == line) diagonal = entry.value * (1 + kProximal) + system.soft[line];
         else if (place_[entry.column] < lines_.size()) work_[place_[entry.column] - first] = entry.value;
     }
     factor_.append(int(first), work_, diagonal);
