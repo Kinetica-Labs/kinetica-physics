@@ -11,6 +11,7 @@ constexpr int kSolverPoints = 4;
 // Цвет переполнения: у тела заняты все 64 цвета (составные тела — десятки пар кусков с одним соседом). Его пары решает одна
 // нить по очереди, в порядке номеров (Box3D: overflow constraints, solver.c).
 constexpr int kOverflow = 64;
+constexpr int kMaxRounds = 255; // как в CubeSystem.cpp: раунд с этим номером отправляет неокрашенные пары в переполнение
 constexpr int kColorSlots = kOverflow + 1; // счётчики по цветам: 64 цвета и переполнение
 
 // Пара решателя (Box3D b3ManifoldConstraint) — две записи, как кадр видео: горячая — то, что нужно каждому проходу и нельзя
@@ -1279,14 +1280,14 @@ extern "C" __global__ void cubeClaim(const int* list, int count, const int* colo
 
 // Ход 2: пара, чей ключ остался у обоих тел, получает выбранный цвет и занимает его у тел; остальные — в uncolored. Два
 // победителя раунда общих тел не имеют, поэтому их цвета не спорят. Шестьдесят четыре занятых цвета — переполнение (kOverflow):
-// маски только растут, так что пара уйдёт туда в любом раунде.
+// маски только растут, так что пара уйдёт туда в любом раунде. Туда же — все, кто не окрашен к раунду kMaxRounds.
 extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color, const void* solverPairs, int dynamic, int round, const int* head, int active,
                                          const unsigned long long* claim, unsigned long long* used, const int* chosen, int* uncolored) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
     const unsigned long long key = claimKey(round, groupSize(head, p, count, active), pair.a, pair.b, p);
-    if (chosen[p] == kOverflow) color[p] = kOverflow;
+    if (chosen[p] == kOverflow || round == kMaxRounds) color[p] = kOverflow;
     else if (claim[pair.a] == key && (pair.b >= dynamic || claim[pair.b] == key)) {
         color[p] = chosen[p];
         __atomic_fetch_or(&used[pair.a], 1ull << chosen[p], __ATOMIC_RELAXED);

@@ -21,7 +21,7 @@ namespace kp::gpu {
 namespace {
 
 constexpr int kScanBlock = 1024; // как в Kernels.cu
-constexpr int kMaxRounds = 255;  // раундов раскраски: на номер раунда в ключе заявки восемь бит
+constexpr int kMaxRounds = 255;  // раундов раскраски: на номер раунда в ключе заявки восемь бит; этот номер — «остаток в переполнение» (CubeKernels.cu)
 constexpr int kMaxColors = 64;   // цветов: маска занятых цветов тела — 64 бита
 constexpr int kOverflow = 64;    // цвет переполнения (CubeKernels.cu): его пары решает одна нить по очереди
 constexpr int kColorSlots = kMaxColors + 1;
@@ -450,15 +450,21 @@ void CubeSystem::color(int active) {
     void* inherit[] = {b.leader->argument(), &groups, b.inherited.argument(), b.found.argument(), &dynamic_, &keep, b.color.argument(), b.used.argument()};
     device_.launch(kernels_->inherit, groups, inherit);
     int rounds = 0;
+    void* claim[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
+                     b.claim.argument(), b.used.argument(), b.chosen.argument()};
+    void* take[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
+                    b.claim.argument(), b.used.argument(), b.chosen.argument(), b.uncolored.argument()};
     for (int remaining = groups; remaining > 0;) {
-        if (rounds + kRoundBatch > kMaxRounds) throw std::runtime_error("CubeSystem: пары не окрашены за 255 раундов");
+        // Раунды кончились: тела вдавлены друг в друга, у тела сотни пар, а красит оно одну за раунд. Остаток — в переполнение
+        // (cubeTakeColor): кадр дороже, но шаг идёт (рой из 100 000 кубов, сходящийся к центру, раньше обрывался исключением).
+        if (rounds + kRoundBatch > kMaxRounds) {
+            rounds = kMaxRounds;
+            device_.launch(kernels_->takeColor, groups, take);
+            break;
+        }
         for (int r = 0; r < kRoundBatch; ++r, ++rounds) {
             if (r == kRoundBatch - 1) b.uncolored.upload({0});
-            void* claim[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
-                             b.claim.argument(), b.used.argument(), b.chosen.argument()};
             device_.launch(kernels_->claim, groups, claim);
-            void* take[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
-                            b.claim.argument(), b.used.argument(), b.chosen.argument(), b.uncolored.argument()};
             device_.launch(kernels_->takeColor, groups, take);
         }
         std::vector<int> left;
