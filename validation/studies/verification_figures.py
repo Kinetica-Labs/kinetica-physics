@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from status_figures import BETTER, GRID, INK, MUTED, WAS, plt, ru, save
+from status_figures import BETTER, GRID, INK, MUTED, SURFACE, WAS, WORSE, plt, ru, save
 
 DATA = Path(__file__).resolve().parents[2] / "docs/reports/data/verification-2026-12-03.jsonl"
 ENGINES = (("box3d", "Box3D", WAS), ("gpu", "наша карта", BETTER), ("ours", "наш шаг на процессоре", INK))
@@ -41,5 +41,85 @@ def angular():
     save(fig, "verification-angular")
 
 
+def rows(kind):
+    return [json.loads(line) for line in DATA.read_text(encoding="utf-8").splitlines() if f'"kind": "{kind}"' in line]
+
+
+def coloring():
+    """Отказ раскраски на рое из 100 000 кубов: пар и раундов раскраски по кадрам и число пар у тела в кадре отказа."""
+    trace, failure = rows("coloring_trace")[-1], rows("coloring_failure")[-1]
+    frames = range(1, len(trace["rounds_by_frame"]) + 1)
+    fig, (pairs, rounds, bodies) = plt.subplots(1, 3, figsize=(12.2, 3.5), gridspec_kw={"width_ratios": (1, 1, 1.05)})
+    pairs.plot(frames, [g / 1000 for g in trace["groups_by_frame"]], color=INK, linewidth=2)
+    pairs.set_title("Пар с касанием, тыс.", fontsize=9), pairs.set_ylim(0, 560)
+    rounds.plot(frames, trace["rounds_by_frame"], color=WORSE, linewidth=2)
+    rounds.axhline(255, color=MUTED, linewidth=0.8, linestyle=(0, (4, 3))), rounds.text(1, 262, "предел 255 раундов", fontsize=8, color=MUTED)
+    rounds.scatter([failure["frame"]], [255], marker="X", s=80, color=WORSE, edgecolor=SURFACE, linewidth=1.2, zorder=3)
+    rounds.annotate("отказ", (failure["frame"], 255), xytext=(0, -26), textcoords="offset points", ha="center", fontsize=8, color=INK)
+    rounds.set_title("Раундов раскраски за кадр", fontsize=9), rounds.set_ylim(0, 300)
+    for ax in (pairs, rounds):
+        ax.set_xlabel("кадр", fontsize=8), ax.set_xlim(1, 26), ax.grid(axis="y", color=GRID, linewidth=0.6), ax.set_axisbelow(True)
+        ax.axvspan(9, 11, color=GRID, alpha=0.6, linewidth=0)
+    pairs.text(11.4, 60, "кубы\nсошлись", fontsize=8, color=MUTED)
+    names = list(failure["bodies_by_pairs"])
+    counts = [failure["bodies_by_pairs"][name] for name in names]
+    bars = bodies.barh(range(len(names)), counts, color=[WAS] * 4 + [WORSE] * 3, height=0.62)
+    for bar, count in zip(bars, counts):
+        bodies.text(max(count, 60) * 1.25, bar.get_y() + bar.get_height() / 2, ru(count, 0), va="center", fontsize=8, color=INK)
+    bodies.set_xscale("log"), bodies.set_xlim(60, 600000), bodies.set_xticks([]), bodies.minorticks_off()
+    bodies.set_yticks(range(len(names))), bodies.set_yticklabels(["до 8", "9–16", "17–32", "33–64", "65–128", "129–256", "больше 256"], fontsize=8), bodies.invert_yaxis()
+    bodies.set_title("Кубов по числу пар в кадре отказа", fontsize=9), bodies.tick_params(axis="y", length=0)
+    for ax in (pairs, rounds, bodies):
+        for side in ("top", "right") + (("left", "bottom") if ax is bodies else ()):
+            ax.spines[side].set_visible(False)
+    fig.text(0.02, -0.09, "Рой из 100 000 кубов без тяжести сходится к центру; 8 подшагов, частота контакта 30 Гц. Цветов у раскраски 64: оранжевые строки — кубы, которым их\n"
+             f"не хватает. У самого занятого куба {failure['most_pairs_per_body']} пары; в переполнении {ru(failure['overflow_pairs'], 0)} пар из {ru(failure['pairs'], 0)}.", fontsize=8, color=MUTED)
+    fig.suptitle("Почему шаг обрывался: кубы вошли друг в друга, и раскраске не хватило раундов", x=0.02, y=1.04, ha="left", fontweight="bold")
+    fig.tight_layout()
+    save(fig, "verification-coloring")
+
+
+SCENES = (("stack10", "Стопка из 10 кубов"), ("cube100", "Куб в 100 раз тяжелее на лёгком кубе"), ("pyramid55", "Пирамида из 55 кубов"), ("column100", "Столбик из 100 кубов"))
+FAMILIES = (("ours", "наш шаг на процессоре", INK, ("ours",)), ("box3d", "Box3D", WAS, ("box3d", "box3dstiff")), ("gpu", "наша карта", BETTER, ("gpu", "gpustiff")))
+LEAST, BROKEN = 1e-4, 500  # мм: меньше — «ошибки нет» (разрешение печати); больше — постройка развалилась
+
+
+def frontier():
+    """Ошибка осадки против точного ответа от времени кадра: три движка, подшаги 2…32, четыре сцены."""
+    data = rows("accuracy_cost")
+    fig, axes = plt.subplots(2, 2, figsize=(11.6, 7.6), sharex=True, sharey=True)
+    for ax, (scene, title) in zip(axes.flat, SCENES):
+        ax.axhspan(BROKEN, 3e5, color=GRID, alpha=0.55, linewidth=0)
+        ax.text(0.985, 0.955, "развалилось", transform=ax.transAxes, ha="right", va="top", fontsize=8, color=MUTED)
+        for key, name, color, parts in FAMILIES:
+            # одна линия на движок: частота контакта растёт с подшагами (2 и 4 подшага — 30 Гц, дальше 60, 120, 240)
+            line = sorted((r for r in data if r["scene"] == scene and (r["family"] == parts[-1] or r["family"] == parts[0] and (len(parts) == 1 or r["substeps"] <= 4))), key=lambda r: r["substeps"])
+            flat = sorted((r for r in data if r["scene"] == scene and len(parts) == 2 and r["family"] == parts[0] and r["substeps"] >= 4), key=lambda r: r["substeps"])
+            ax.plot([r["ms_frame"] for r in flat], [max(r["sink_error_mm"], LEAST) for r in flat], color=color, linewidth=1, linestyle=(0, (2, 2)), marker="o", markersize=3.5)
+            ax.plot([r["ms_frame"] for r in line], [max(r["sink_error_mm"], LEAST) for r in line], color=color, linewidth=2, marker="o", markersize=7, markeredgecolor=SURFACE, markeredgewidth=1.5)
+            for r in (line[0], line[-1]):
+                ax.annotate(str(r["substeps"]), (r["ms_frame"], max(r["sink_error_mm"], LEAST)), xytext=(0, 7), textcoords="offset points", ha="center", fontsize=7, color=MUTED)
+        ax.set_xscale("log"), ax.set_yscale("log"), ax.set_ylim(LEAST / 2.5, 3e5), ax.set_title(title, fontsize=9)
+        ax.set_yticks([1e-4, 1e-2, 1, 100, 1e4]), ax.set_yticklabels(["меньше 0,0001", "0,01", "1", "100", "10 000"])
+        ax.set_xlim(0.006, 14), ax.set_xticks([0.01, 0.1, 1, 10]), ax.set_xticklabels(["0,01", "0,1", "1", "10"]), ax.minorticks_off()
+        ax.grid(color=GRID, linewidth=0.6), ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    for ax in axes[1]:
+        ax.set_xlabel("время кадра, мс (логарифмическая шкала)", fontsize=8)
+    for ax in axes[:, 0]:
+        ax.set_ylabel("ошибка осадки, мм", fontsize=8)
+    for key, name, color, parts in FAMILIES:
+        axes[0, 0].plot([], [], color=color, linewidth=2, marker="o", markersize=7, markeredgecolor=SURFACE, label=name)
+    axes[0, 0].plot([], [], color=MUTED, linewidth=1, linestyle=(0, (2, 2)), marker="o", markersize=3.5, label="частота контакта 30 Гц при любых подшагах")
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0.02, 0.965), ncol=4)
+    fig.text(0.02, -0.035, "Ошибка — разность осадки верхнего куба и точного ответа (зазоры сцены), медиана 16 вариантов; время кадра — медиана, один поток. Числа у концов линий — подшаги (2 и 32).\n"
+             "Сплошная линия — частота контакта растёт с подшагами (30 Гц до четырёх, затем 60, 120, 240); у нашего процессорного шага островок до 512 точек решается жёстко.\n"
+             "Лучше — ниже и левее.", fontsize=8, color=MUTED)
+    fig.suptitle("Точность против цены: кто на границе", x=0.02, y=1.0, ha="left", fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    save(fig, "verification-frontier")
+
+
 if __name__ == "__main__":
-    angular()
+    angular(), coloring(), frontier()
