@@ -1,7 +1,8 @@
 // Полигональные части вёдер. stdout — минимальные входы и их геометрические результаты, stderr — сводка.
 // Без аргументов — шаг SDK. --poses stock.csv — та же геометрия при сохранённых позах (17 значащих цифр).
 // --replay witness.csv — восстановить только отмеченную пару в каждой строке, без шагов и истории контактов.
-// --compare-poses stock.csv — A/B на фиксированных входах. --check-rest — критерии для свободной динамики.
+// --compare-poses stock.csv — A/B на фиксированных входах. --check-rest — критерии для свободной динамики; площадки в нём
+// берутся с памятью, как у быстрого шага (ManifoldMemory), и строк пар на stdout нет.
 #include "../../../examples/scenes/StandardScenes.h"
 #include <collision/PairFinder.h>
 #include <collision/narrowphase/HullVsHullAlgorithm.h>
@@ -139,6 +140,10 @@ struct Scan {
     int maxDelta = std::numeric_limits<int>::min(), missingSupportFrames{};
     double maxGapResidual{}, maxComMove{}, maxBodyTurn{}, maxPointSpeed{};
     std::uint64_t poseHash = UINT64_C(14695981039346656037);
+    // Память площадок, если их надо видеть как быстрый шаг: пара, не сдвинувшаяся на допуск, переносит прежнюю (H118).
+    // Поиск с нуля шагу не соответствует: у касания по шву две грани равны в пределах округления, и сдвиг тела на
+    // 1e-14 м меняет выбранную — нормаль поворачивается на 79° (замер 2026-12-04), а шаг этого не видит.
+    ManifoldMemory* memory = nullptr;
 
     // Одинаковый дайджест проверяет совпадение заданных поз всех тел на всех 841 кадрах A/B.
     bool recordBody(const World& world, int i, const Transform& t) {
@@ -175,7 +180,9 @@ struct Scan {
             now[i] = frameOf(world.bodies()[size_t(i)]);
             if (!recordBody(world, i, now[i])) return false;
         }
-        for (const auto& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {
+        PairFinder finder(world.bodies(), world.gravity);
+        finder.memory = memory;
+        for (const auto& pair : finder.pairs(0)) {
             if (!pair.inContact() || !pair.manifold.count) continue;
             if (pair.a >= 0 && pair.a < 3 && pair.b == pair.a + 1) support[pair.a] = true;
             points += pair.manifold.count;
@@ -296,6 +303,7 @@ bool replay(const World& world, const char* path, bool checkWall) {
 int run(World world, int argc, char** argv) {
     if (world.bodies().size() != 4) return 2;
     Scan scan;
+    ManifoldMemory carried;
     const std::string mode = argc > 1 ? argv[1] : "";
     if (argc == 3 && (mode == "--replay" || mode == "--check-walls"))
         return replay(world, argv[2], mode == "--check-walls") ? 0 : 1;
@@ -304,6 +312,8 @@ int run(World world, int argc, char** argv) {
     } else if (argc == 1 || (mode == "--check-rest" && (argc == 2 || (argc == 3 && std::string(argv[2]) == "--shock-off")))) {
         if (argc == 3) world.shockPropagation = false;
         world.realtime = true; // штатные 8 подшагов, 4 обновления, сон и демпфирование выключены
+        carried.tolerance = world.soft.recycleDistance;
+        if (mode == "--check-rest") scan.memory = &carried;
         for (int frame = 1; frame <= last; ++frame) {
             world.step(Real(1)/60);
             if (world.report().stalled || world.report().unfinished != 0) return 1;
@@ -317,7 +327,8 @@ int run(World world, int argc, char** argv) {
               "gjk_distance_m,gjk_cores_overlap,gjk_iterations,gjk_nx,gjk_ny,gjk_nz,min_point_separation_m,max_point_separation_m,"
               "clip_nx,clip_ny,clip_nz,gjk_ax_m,gjk_ay_m,gjk_az_m,gjk_bx_m,gjk_by_m,gjk_bz_m");
     const auto emit = [&](const char* tag, const Flip& e) {
-        return !e.found || (dump(world,tag,e,e.before) && dump(world,tag,e,e.after));
+        // Перенесённую площадку повторный поиск не воспроизводит: с памятью строк пар нет.
+        return !e.found || scan.memory || (dump(world,tag,e,e.before) && dump(world,tag,e,e.after));
     };
     if (!emit("first_5deg", scan.firstTurn) || !emit("first_90deg", scan.firstReverse) || !emit("largest", scan.largest)) return 1;
     std::fprintf(stderr, "complete=1 frames=%d matched_transitions=%d stationary_transitions=%d at_least_5deg=%d first_90deg=%d max_deg=%.12g\n",
