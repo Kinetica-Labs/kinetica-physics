@@ -151,5 +151,37 @@ def symmetry():
     save(fig, "verification-symmetry")
 
 
+HISTORY = (("cpu", "Процессор: пирамида из 1 015 кубов, один поток", "log"), ("gpu", "Карта: дождь из 100 000 кубов", "linear"))
+
+
+def history():
+    """Время кадра по коммитам ветки и переломы — соседние коммиты, между которыми оно изменилось больше шума и больше 3 %."""
+    measured, steps = rows("speed_history"), [r for r in rows("speed_step") if r["step"]]
+    fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.4))
+    for ax, (key, title, scale) in zip(axes, HISTORY):
+        by = {}
+        for r in measured:
+            if r["series"] == key:
+                by.setdefault(r["index"], []).append(r["ms_frame"])
+        order = sorted(by)
+        middle = [sorted(by[i])[len(by[i]) // 2] for i in order]
+        ax.vlines(order, [min(by[i]) for i in order], [max(by[i]) for i in order], color=MUTED, linewidth=1)
+        ax.plot(order, middle, color=INK, linewidth=1.5, marker="o", markersize=3.5)
+        for r in (r for r in steps if r["series"] == key):
+            color = WORSE if r["change_pct"] > 0 else BETTER
+            ax.plot(r["to_index"], middle[order.index(r["to_index"])], "o", color=color, markersize=8, markeredgecolor=SURFACE, markeredgewidth=1.5, zorder=3)
+            ax.annotate(f"{r['change_pct']:+.0f} %".replace("-", "−"), (r["to_index"], middle[order.index(r["to_index"])]), xytext=(6, 6 if r["change_pct"] > 0 else -12),
+                        textcoords="offset points", fontsize=7, color=INK)
+        ax.set_yscale(scale), ax.set_title(title, fontsize=9), ax.set_xlabel("номер коммита в ветке", fontsize=8), ax.grid(color=GRID, linewidth=0.6), ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    axes[0].set_ylabel("время кадра, мс", fontsize=8), axes[0].set_yticks([50, 100, 200, 300]), axes[0].set_yticklabels(["50", "100", "200", "300"]), axes[0].minorticks_off()
+    fig.text(0.02, -0.06, "Точка — медиана кругов замера (все коммиты подряд, вперемежку), черта — от наименьшего до наибольшего. Цветная точка — перелом: соседние коммиты,\n"
+             "парное отношение по кругам, интервал Стьюдента с поправкой на число сравнений не накрывает ноль, изменение больше 3 %. Оранжевая — медленнее, синяя — быстрее.", fontsize=8, color=MUTED)
+    fig.suptitle("История скорости: где кадр менялся", x=0.02, y=1.0, ha="left", fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    save(fig, "verification-history")
+
+
 if __name__ == "__main__":
-    angular(), coloring(), frontier(), symmetry()
+    angular(), coloring(), frontier(), symmetry(), history()
