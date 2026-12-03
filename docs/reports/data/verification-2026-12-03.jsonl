@@ -911,3 +911,11 @@
 {"date": "2026-12-03", "kind": "speed_step", "series": "gpu", "from_index": 187, "from_sha": "8eee4ea", "to_index": 191, "to_sha": "8b3ac9e", "change_pct": -0.4, "low_pct": -1.86, "high_pct": 1.09, "step": false}
 {"date": "2026-12-03", "kind": "speed_step", "series": "gpu", "from_index": 191, "from_sha": "8b3ac9e", "to_index": 195, "to_sha": "22de1c5", "change_pct": 0.42, "low_pct": -0.96, "high_pct": 1.81, "step": false}
 {"date": "2026-12-03", "kind": "speed_step", "series": "gpu", "from_index": 195, "from_sha": "22de1c5", "to_index": 197, "to_sha": "8ff861f", "change_pct": 0.29, "low_pct": -2.5, "high_pct": 3.16, "step": false}
+{"date": "2026-12-04", "kind": "support_guard", "round": 1, "scene": "pyramid3d 14", "before_ms": 67.75, "after_ms": 60.15, "off_ms": 57.5}
+{"date": "2026-12-04", "kind": "support_guard", "round": 2, "scene": "pyramid3d 14", "before_ms": 65.04, "after_ms": 57.84, "off_ms": 55.57}
+{"date": "2026-12-04", "kind": "support_guard", "round": 3, "scene": "pyramid3d 14", "before_ms": 64.81, "after_ms": 59.01, "off_ms": 56.05}
+{"date": "2026-12-04", "kind": "support_guard", "round": 4, "scene": "pyramid3d 14", "before_ms": 64.92, "after_ms": 57.8, "off_ms": 55.88}
+{"date": "2026-12-04", "kind": "support_guard", "round": 5, "scene": "pyramid3d 14", "before_ms": 64.99, "after_ms": 57.96, "off_ms": 55.72}
+{"date": "2026-12-04", "kind": "support_guard", "round": 6, "scene": "pyramid3d 14", "before_ms": 64.83, "after_ms": 57.88, "off_ms": 56.38}
+{"date": "2026-12-04", "kind": "support_guard", "round": 7, "scene": "pyramid3d 14", "before_ms": 69.0, "after_ms": 59.16, "off_ms": 57.75}
+{"date": "2026-12-04", "kind": "support_guard_acceptance", "hash_lines": 52, "different": {"clang": 0, "threads_1": 0, "threads_12": 0, "step_memory_check": 0, "gcc": 0}, "unit_checks": 19216, "unit_failures": 0, "stress_pyramid1000_frame120_hash": {"before": "83b4ffadf3ccf131", "after": "83b4ffadf3ccf131", "pass_off": "f2cffabda0a2a75b"}}
