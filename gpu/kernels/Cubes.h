@@ -59,6 +59,10 @@ struct RigidArrays {
     Vector3* extent;                // полуразмеры мирового бруска куска (AABB) с половиной запаса, кадр
     const int* shapeOf;             // номер формы куска в HullArrays
     int dynamic, count, dynamicPieces, pieces;
+    // Пары тел, соединённых сочленением (CubeJoints): ключи «меньший номер тела · 2³² + больший» по возрастанию. Такие тела не
+    // сталкиваются: сочленение держит их вплотную, а то и внахлёст.
+    const long long* joined;
+    int joinedCount;
 };
 
 // Постоянные кадра: сетка по центрам тел и запасы контакта.

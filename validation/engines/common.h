@@ -79,13 +79,15 @@ inline Invariants invariants(const SceneSpec& s, const std::vector<State>& st) {
     }
     return total;
 }
+inline double gapOf(const SceneSpec& s, const JointSpec& j, const std::vector<State>& st) {
+    const BoxSpec &a = s.boxes[size_t(j.a)], &b = s.boxes[size_t(j.b)];
+    const V3 la = unrotate(a.turn, j.anchor - a.at), lb = unrotate(b.turn, j.anchor - b.at);
+    return len(st[size_t(j.a)].at + rotate(st[size_t(j.a)].turn, la) - st[size_t(j.b)].at - rotate(st[size_t(j.b)].turn, lb));
+}
+
 inline double jointGap(const SceneSpec& s, const std::vector<State>& st) {
     double gap = 0;
-    for (const JointSpec& j : s.joints) {
-        const BoxSpec &a = s.boxes[size_t(j.a)], &b = s.boxes[size_t(j.b)];
-        const V3 la = unrotate(a.turn, j.anchor - a.at), lb = unrotate(b.turn, j.anchor - b.at);
-        gap = std::max(gap, len(st[size_t(j.a)].at + rotate(st[size_t(j.a)].turn, la) - st[size_t(j.b)].at - rotate(st[size_t(j.b)].turn, lb)));
-    }
+    for (const JointSpec& j : s.joints) gap = std::max(gap, gapOf(s, j, st));
     return gap;
 }
 
@@ -409,6 +411,24 @@ inline SceneSpec rain(int count) {
     return scene;
 }
 
+// Цепи: решётка цепей из пяти брусков на шарнирах (ось z), подвешенных к общему потолку. Отпущены прямыми под углом 30° к
+// отвесу и качаются; цепь длиной 1 м висит в 0,95 м над полом — нижнее звено ложится на пол: сочленения и контакты вместе.
+inline SceneSpec chains(int count) {
+    const int links = 5, side = int(std::ceil(std::sqrt(double(count) / links)));
+    const double reach = 0.25 * side / 2 + 1.5, top = 0.95, tilt = kScenePi / 6;
+    const V3 bar{0.1, 0.03, 0.03}, along{std::sin(tilt), -std::cos(tilt), 0};
+    SceneSpec scene{"chains", "цепи на шарнирах над полом", {BoxSpec{{reach, 0.25, reach}, {0, -0.25, 0}, 0}, BoxSpec{{reach, 0.05, reach}, {0, top + 0.05, 0}, 0}}, {}, 3};
+    for (int c = 0; c < side * side; ++c) {
+        const V3 hook{0.25 * (c % side - side / 2), top, 0.12 * (c / side - side / 2)};
+        for (int k = 0; k < links; ++k) {
+            const int body = int(scene.boxes.size());
+            scene.boxes.push_back({bar, hook + (0.1 + 0.2 * k) * along, 1000, aboutZ(tilt - kScenePi / 2)});
+            scene.joints.push_back({k == 0 ? 1 : body - 1, body, hook + (0.2 * k) * along, false});
+        }
+    }
+    return scene;
+}
+
 // --- Сложные тела из выпуклых оболочек: те же виды, что в gpu/probe/CubeScenes.h ---
 
 // Восемь углов бруска с полуразмерами h вокруг c.
@@ -520,6 +540,27 @@ inline void printRainSink(const SceneSpec& scene, const std::vector<State>& st) 
                 top.empty() ? 0 : *std::max_element(top.begin(), top.end()), median(all), median(speed));
 }
 
+// Сочленения массовой сцены одной строкой: разрыв общих точек, мм, — медиана и наибольший; медиана скорости тел; пол (y = 0):
+// на сколько под него ушёл нижний угол самого утонувшего бруска, мм, и сколько брусков его касаются (угол ниже 1 мм над
+// полом); нечисел в позах.
+inline void printJointGap(const SceneSpec& scene, const std::vector<State>& st) {
+    std::vector<double> gap, speed;
+    double deepest = 0;
+    int resting = 0, broken = 0;
+    for (const JointSpec& j : scene.joints) gap.push_back(1000 * gapOf(scene, j, st));
+    for (size_t i = 0; i < scene.boxes.size(); ++i) {
+        const V3 h = scene.boxes[i].half;
+        if (scene.boxes[i].density == 0) continue;
+        const double reach = std::fabs(rotate(st[i].turn, {h.x, 0, 0}).y) + std::fabs(rotate(st[i].turn, {0, h.y, 0}).y) + std::fabs(rotate(st[i].turn, {0, 0, h.z}).y);
+        const double low = st[i].at.y - reach;
+        speed.push_back(1000 * len(st[i].v)), deepest = std::fmax(deepest, -1000 * low), resting += low < 0.001, broken += !std::isfinite(low);
+    }
+    const auto median = [](std::vector<double>& v) { return std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()), v[v.size() / 2]; };
+    const double worst = *std::max_element(gap.begin(), gap.end());
+    std::printf("{\"kind\":\"joint_gap\",\"bodies\":%zu,\"joints\":%zu,\"gap_median_mm\":%.4f,\"gap_max_mm\":%.4f,\"speed_median_mm_s\":%.4f,"
+                "\"floor_depth_max_mm\":%.4f,\"on_floor\":%d,\"broken\":%d}\n", speed.size(), gap.size(), median(gap), worst, median(speed), deepest, resting, broken);
+}
+
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& given, int frames) {
     const SceneSpec scene = moved(given);
     simulate(scene, [&](const Step& step, const Read& read) {
@@ -538,6 +579,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
         std::printf("%-22s %s, тел %6d, кадров %d: %9.2f мс на кадр, наибольший %9.2f, ушли вбок > 5 см: %d\n", engine.c_str(), scene.name, bodies, frames,
                     total / frames, worst, moved);
         if (std::strcmp(scene.key, "rain") == 0) printRainSink(scene, st);
+        if (!scene.joints.empty()) printJointGap(scene, st);
     });
 }
 
@@ -547,9 +589,9 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
 // LANDING=м/с — куб падает на стопку с этой скоростью (landing);
-// FREE=кубов — рой без неподвижных тел (swarm), GRAVITY=м/с² — тяжесть любой сцены (0 — замкнутая система). supported — какие сцены движок умеет
-// (пусто — все): у кубов на карте пока нет сочленений. SHIFT_M, TURN, RENUMBER — та же сцена после симметрии (moved).
-inline void compare(const std::string& engine, const Simulate& simulate, const std::function<bool(const SceneSpec&)>& supported = nullptr) {
+// FREE=кубов — рой без неподвижных тел (swarm), GRAVITY=м/с² — тяжесть любой сцены (0 — замкнутая система); CHAINS=звеньев — цепи на
+// шарнирах над полом (chains). SHIFT_M, TURN, RENUMBER — та же сцена после симметрии (moved).
+inline void compare(const std::string& engine, const Simulate& simulate) {
     if (const char* side = std::getenv("BENCH")) return benchmark(engine, simulate, pyramid3d(std::atoi(side)), 60);
     const char* length = std::getenv("FRAMES");
     const int frames = length ? std::atoi(length) : 180;
@@ -557,11 +599,12 @@ inline void compare(const std::string& engine, const Simulate& simulate, const s
     if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), frames);
     if (const char* reach = std::getenv("LEDGE")) return benchmark(engine, simulate, ledge(0.001 * std::atof(reach)), frames);
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
+    if (const char* count = std::getenv("CHAINS")) return benchmark(engine, simulate, chains(std::atoi(count)), frames);
     if (const char* speed = std::getenv("LANDING")) return benchmark(engine, simulate, landing(std::atof(speed)), frames);
     const char* only = std::getenv("SCENE");
     const bool reordered = std::getenv("TURN") || std::getenv("RENUMBER");
     for (const SceneSpec& scene : scenes()) {
-        if ((only && std::strcmp(only, scene.key) != 0) || (supported && !supported(scene)) || (reordered && !scene.joints.empty())) continue;
+        if ((only && std::strcmp(only, scene.key) != 0) || (reordered && !scene.joints.empty())) continue;
         if (const char* which = std::getenv("VARIANT")) return benchmark(engine, simulate, variant(scene, std::atoi(which)), frames);
         std::vector<Outcome> runs;
         std::uint64_t hash = 14695981039346656037ull;

@@ -14,6 +14,8 @@
 
 namespace kp::gpu {
 
+class CubeJoints;
+
 class CubeSystem {
 public:
     // Брусок сцены: полуразмеры, поза, скорости (м/с, рад/с, мир), плотность (0 — неподвижный), материал.
@@ -22,12 +24,22 @@ public:
         float density = 1000; // кг/м³
         float friction = 0.6f, restitution = 0;
     };
+    // Сочленение двух тел сцены (a, b — номера в порядке тел; одно может быть неподвижным): общая точка anchor и ось шарнира
+    // axis — в мире, при начальных позах тел. Шаровое держит точку, шарнир — ещё и ось, сварка — весь поворот. Соединённые тела
+    // друг с другом не сталкиваются.
+    enum class JointKind { Ball, Hinge, Weld };
+    struct Joint {
+        int a, b;
+        JointKind kind;
+        float anchor[3], axis[3] = {0, 0, 1};
+    };
     // Настройки шага; по умолчанию — как у Box3D (box3d/src/types.c, b3DefaultWorldDef), кроме числа подшагов.
     struct Settings {
         float gravity[3] = {0, -9.81f, 0};
         int substeps = 4;
         float contactHertz = 30, staticHertz = 60;  // частота контакта, Гц: пары подвижных тел и пары с неподвижным телом
         float dampingRatio = 10;                    // затухание контакта ζ; с неподвижным телом — ζ / 2
+        float jointHertz = 60, jointDampingRatio = 2; // мягкость сочленений (Box3D b3DefaultJointDef); частота — не выше четверти частоты подшагов
         float contactSpeed = 3;                     // наибольшая скорость выталкивания, м/с
         float restitutionThreshold = 1;             // отскок — только при сближении быстрее, м/с
         int restitutionIterations = 2;
@@ -73,7 +85,7 @@ public:
     // Тела движка как есть: форма — выпуклая оболочка (не больше kHullVertices вершин и kHullFaces граней, kernels/Hulls.h) или
     // составное тело из таких частей (Body::parts: CompoundBodyBuilder, в том числе невыпуклая сетка, разрезанная
     // ConvexDecomposition). Части, общие у тел (копии одного тела), делят форму на карте. Движимых тел (isDriven) нет.
-    CubeSystem(const std::vector<Body>& bodies, const Settings& settings);
+    CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const std::vector<Joint>& joints = {});
     ~CubeSystem();
     // Стадии кадра — для наблюдателя снаружи шага (замер времени по стадиям: ему достаточно finish()).
     enum class Stage { Pairs, Manifolds, Coloring, Solve };
@@ -98,7 +110,7 @@ private:
     struct Motion { // скорость и вращение тела сцены во float — у брусков как заданы, без пересчёта через импульс
         float velocity[3], spin[3];
     };
-    CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings);
+    CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const std::vector<Joint>& joints);
     void fitGrid();
     void sortByCell();
     void findPairs();
@@ -132,6 +144,7 @@ private:
     int gridCells_[3] = {};
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;
+    std::unique_ptr<CubeJoints> joints_; // сочленения сцены; без них — пусто
 };
 
 } // namespace kp::gpu

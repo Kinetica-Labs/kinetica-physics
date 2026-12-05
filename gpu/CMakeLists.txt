@@ -24,7 +24,7 @@ endfunction()
 kp_ptx(Kernels "")
 kp_ptx(KernelsFloat -DKP_REAL=float)
 
-add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
+add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
             ${CMAKE_CURRENT_BINARY_DIR}/KernelsFloatPtx.cpp)
 target_include_directories(kinetica-gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(kinetica-gpu PUBLIC kinetica-physics ${CMAKE_DL_LIBS})

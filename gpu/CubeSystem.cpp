@@ -1,5 +1,6 @@
 #include "CubeSystem.h"
 
+#include "CubeJoints.h"
 #include "FloatData.h"
 #include "ShapeTable.h"
 #include "kernels/Cubes.h"
@@ -308,9 +309,9 @@ CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
           std::vector<Motion> motion(boxes.size());
           for (size_t i = 0; i < boxes.size(); ++i) std::copy_n(boxes[i].velocity, 3, motion[i].velocity), std::copy_n(boxes[i].spin, 3, motion[i].spin);
           return motion;
-      }(), settings) {}
+      }(), settings, {}) {}
 
-CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings)
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const std::vector<Joint>& joints)
     : CubeSystem(bodies, [&] {
           std::vector<Motion> motion;
           for (const Body& body : bodies) {
@@ -318,9 +319,9 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings
               motion.push_back({{float(v.x), float(v.y), float(v.z)}, {float(w.x), float(w.y), float(w.z)}});
           }
           return motion;
-      }(), settings) {}
+      }(), settings, joints) {}
 
-CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings)
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const std::vector<Joint>& joints)
     : device_(kKernelsFloatPtx), settings_(settings), kernels_(std::make_unique<Kernels>(device_)) {
     const HostScene scene = hostScene(bodies, motion);
     if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных тел нет");
@@ -349,6 +350,10 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
         throw std::runtime_error("CubeSystem: жёсткое решение — для островов не меньше пачки на варп (rigidPairs и islandPairs — от 32)");
     rigidMemory_ = settings.rigidPairs > 0 ? std::min(capacity_, 64 * settings.rigidPairs) : 1;
     buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6], rigidMemory_);
+    if (!joints.empty()) {
+        joints_ = std::make_unique<CubeJoints>(device_, joints, bodies, scene.order, dynamic_);
+        buffers_->rigid.joined = joints_->joined(), buffers_->rigid.joinedCount = joints_->joinedCount();
+    }
     void* place[] = {&buffers_->rigid};
     device_.launch(kernels_->placePieces, pieces_, place);
 }
@@ -441,6 +446,9 @@ int CubeSystem::group(int active) {
 // cubeTakeColor) пачками по kRoundBatch, пока не окрашены все.
 void CubeSystem::color(int active) {
     Buffers& b = *buffers_;
+    // Кадр без пар с точками островов не строит, и номера островов тел остались бы прошлыми: тело прошлого малого острова не шло
+    // бы ни островом, ни по карте — куб, слетевший с уступа, замирал в воздухе.
+    if (active == 0 && islands_ > 0) b.islandOf.upload(std::vector<int>(size_t(dynamic_), -1));
     colorCount_.clear(), bigCount_.clear(), islands_ = 0;
     if (active == 0) return;
     int groups = group(active);
@@ -476,7 +484,8 @@ void CubeSystem::color(int active) {
     else uniteIslands(active), listIslands(active);
 }
 
-// Острова кадра (A2a): корни тел — объединением по парам с точками, тела и пары каждого корня, признак малого острова.
+// Острова кадра (A2a): корни тел — объединением по парам с точками, тела и пары каждого корня, признак малого острова; остров
+// тела с сочленением — большой (CubeJoints::pinIslands).
 void CubeSystem::uniteIslands(int active) {
     Buffers& b = *buffers_;
     void* reset[] = {b.parent.argument(), b.touched.argument(), b.bodiesIn.argument(), b.pairsIn.argument(), b.islandOf.argument(), b.bodyFill.argument(),
@@ -489,6 +498,7 @@ void CubeSystem::uniteIslands(int active) {
     void* pairs[] = {b.colored.argument(), &active, b.parent.argument(), b.pairsIn.argument()};
     device_.launch(kernels_->islandPairs, active, pairs);
     int limit = std::max(std::min(settings_.islandPairs, kWarpPairs), settings_.rigidPairs);
+    if (joints_) joints_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit);
     void* small[] = {b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, &limit, b.small.argument()};
     device_.launch(kernels_->islandSmall, dynamic_, small);
 }
@@ -610,7 +620,7 @@ void CubeSystem::solve(int phase, const void* step) {
 }
 
 // Подшаги мягкого шага Box3D: скорости, тёплый старт, толкание, позиции, расслабление; после них — отскок. Малые острова решаются
-// своим ядром целиком (solveIslands), проходы по карте — только для больших. Частоты контакта f (пары подвижных тел) и f₀ (с
+// своим ядром целиком (solveIslands), проходы по карте — только для больших и для сочленений (CubeJoints). Частоты контакта f (пары подвижных тел) и f₀ (с
 // неподвижным телом, затухание половинное) вместе не выше f + 1,5 f₀ ≤ 1 / (2 h): за этой границей покоящиеся тела дрожат (Т22);
 // лишнее снимается с обеих в одно число раз. При f₀ = 2 f это предел Box3D «f не выше восьмой доли частоты подшагов» (physics_world.c).
 void CubeSystem::substeps(float dt) {
@@ -624,13 +634,18 @@ void CubeSystem::substeps(float dt) {
     Float3 gravity{settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]};
     void* velocities[] = {&b.rigid, b.islandOf.argument(), &gravity, &h, &settings_.damping, &settings_.maxSpeed};
     void* positions[] = {&b.rigid, b.islandOf.argument(), &h};
+    const SoftnessF joint = softness(std::min(settings_.jointHertz, 0.25f / h), settings_.jointDampingRatio, h);
+    const auto pass = [&](int phase) { // сочленения — перед контактами: последнее слово у контактов, тела не входят друг в друга
+        if (joints_) joints_->solve(&b.rigid, phase, &joint.biasRate);
+        solve(phase, &step);
+    };
     if (islands_ > 0) solveIslands(&step, h);
     for (int s = 0; s < settings_.substeps; ++s) {
         device_.launch(kernels_->integrateVelocities, dynamic_, velocities);
-        if (settings_.warmStart) solve(0, &step);
-        solve(1, &step);
+        if (settings_.warmStart) pass(0);
+        pass(1);
         device_.launch(kernels_->integratePositions, dynamic_, positions);
-        if (settings_.relax) solve(2, &step);
+        if (settings_.relax) pass(2);
     }
     for (int k = 0; restitution_ && k < settings_.restitutionIterations; ++k) solve(3, &step);
 }

@@ -89,8 +89,20 @@ __device__ kp::Real reachOf(const kp::gpu::RigidArrays& b, int p) {
     return b.placement[p].length() + b.halfExtent[p].length();
 }
 
+// Соединены ли тела сочленением (RigidArrays::joined): двоичный поиск ключа пары; без сочленений — ни одного шага.
+__device__ bool areJoined(const kp::gpu::RigidArrays& b, int bodyA, int bodyB) {
+    const long long key = (static_cast<long long>(bodyA < bodyB ? bodyA : bodyB) << 32) | (bodyA < bodyB ? bodyB : bodyA);
+    int low = 0, high = b.joinedCount;
+    while (low < high) {
+        const int middle = (low + high) / 2;
+        if (b.joined[middle] < key) low = middle + 1;
+        else high = middle;
+    }
+    return low < b.joinedCount && b.joined[low] == key;
+}
+
 // Пары куска i: куски чужих тел из соседних ячеек с номером больше i, чьи мировые бруски (extent) перекрылись, затем
-// неподвижные куски с тем же условием; visit(j). Бруски вместо охватывающих шаров — как у Box3D: у кубов в куче шары
+// неподвижные куски с тем же условием; куски тел, соединённых сочленением, — не пары; visit(j). Бруски вместо охватывающих шаров — как у Box3D: у кубов в куче шары
 // давали 13 пар на куб при 3–6 касающихся соседях.
 template <class Visit>
 __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const int* order, int i,
@@ -107,10 +119,10 @@ __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
                 if (x < 0 || y < 0 || z < 0 || x >= k.nx || y >= k.ny || z >= k.nz) continue;
                 const int c = (z * k.ny + y) * k.nx + x;
                 for (int m = start[c]; m < start[c] + count[c]; ++m)
-                    if (const int j = order[m]; j > i && b.bodyOf[j] != b.bodyOf[i] && overlaps(j)) visit(j);
+                    if (const int j = order[m]; j > i && b.bodyOf[j] != b.bodyOf[i] && overlaps(j) && !areJoined(b, b.bodyOf[i], b.bodyOf[j])) visit(j);
             }
     for (int s = b.dynamicPieces; s < b.pieces; ++s)
-        if (overlaps(s)) visit(s);
+        if (overlaps(s) && !areJoined(b, b.bodyOf[i], b.bodyOf[s])) visit(s);
 }
 
 // Четыре точки площадки из многих: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе стороны —

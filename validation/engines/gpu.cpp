@@ -1,6 +1,6 @@
-// Массовый режим M2 — тела на видеокарте во float (gpu/CubeSystem) — на общих сценах сравнения (common.h). Сцены с
-// сочленениями пропускаются: на карте их пока нет. Материал — трение 0,5, как у Box3D в box3d.cpp. Сцена со сложными телами
-// (BoxSpec::hulls) идёт телами движка (bodies.h), остальные — брусками.
+// Массовый режим M2 — тела на видеокарте во float (gpu/CubeSystem) — на общих сценах сравнения (common.h). Материал —
+// трение 0,5, как у Box3D в box3d.cpp. Сцена со сложными телами (BoxSpec::hulls) или с сочленениями идёт телами движка
+// (bodies.h), остальные — брусками. Сочленения — с мягкостью по умолчанию: 60 Гц, как у Box3D.
 //
 //   compare-gpu [ПОДШАГОВ [ЧАСТОТА_КОНТАКТА]] — по умолчанию 4 и 30 Гц, как у Box3D
 //   KP_RECYCLE=метров — сдвиг точек пары, до которого площадка переносится без поиска (Settings::recycleDistance)
@@ -29,6 +29,14 @@ std::vector<kp::Body> bodiesOf(const SceneSpec& s) {
     return bodies;
 }
 
+// Сочленения сцены для CubeSystem: сварка или шарнир вокруг оси z мира.
+std::vector<CubeSystem::Joint> jointsOf(const SceneSpec& s) {
+    std::vector<CubeSystem::Joint> joints;
+    for (const JointSpec& j : s.joints)
+        joints.push_back({j.a, j.b, j.weld ? CubeSystem::JointKind::Weld : CubeSystem::JointKind::Hinge, {float(j.anchor.x), float(j.anchor.y), float(j.anchor.z)}, {0, 0, 1}});
+    return joints;
+}
+
 int main(int argc, char** argv) {
     CubeSystem::Settings settings;
     settings.substeps = argc > 1 ? std::atoi(argv[1]) : 4;
@@ -49,8 +57,8 @@ int main(int argc, char** argv) {
             box.density = float(b.density), box.friction = 0.5f;
             boxes.push_back(box);
         }
-        const bool complex = std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return !b.hulls.empty(); });
-        const std::unique_ptr<CubeSystem> system = complex ? std::make_unique<CubeSystem>(bodiesOf(s), settings) : std::make_unique<CubeSystem>(boxes, settings);
+        const bool asBodies = !s.joints.empty() || std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return !b.hulls.empty(); });
+        const std::unique_ptr<CubeSystem> system = asBodies ? std::make_unique<CubeSystem>(bodiesOf(s), settings, jointsOf(s)) : std::make_unique<CubeSystem>(boxes, settings);
         CubeSystem& cubes = *system;
         play([&](double dt) { cubes.step(float(dt)), cubes.finish(); }, [&] { // finish — кадр готов на карте: время честное
             std::vector<State> st;
@@ -58,5 +66,5 @@ int main(int argc, char** argv) {
                 st.push_back({{o.position[0], o.position[1], o.position[2]}, {o.orientation[0], o.orientation[1], o.orientation[2], o.orientation[3]},
                               {o.velocity[0], o.velocity[1], o.velocity[2]}, {o.spin[0], o.spin[1], o.spin[2]}, false});
             return st; });
-    }, [](const SceneSpec& s) { return s.joints.empty(); });
+    });
 }
