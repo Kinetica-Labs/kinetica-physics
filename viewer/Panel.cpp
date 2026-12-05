@@ -27,6 +27,13 @@ void drawBodyNumbers(const Viewer& viewer, int width, int height) {
     }
 }
 
+// Частота перерисовки окна — крупно в левом верхнем углу сцены; среднее ImGui за последние кадры. Сверху её ограничивает
+// экран, а когда шаг мира дольше кадра экрана, она равна числу шагов мира в секунду: окно рисует после каждого шага.
+void drawFrameRate() {
+    const std::string text = std::to_string(int(ImGui::GetIO().Framerate + 0.5f)) + " FPS";
+    ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), 44, {kPanelWidth + 16.0f, 10}, IM_COL32(70, 255, 100, 255), text.c_str());
+}
+
 // Шапка: какая сцена идёт, пуск и пауза, режим шага. Режим — двумя кнопками, а не галочкой: его смена
 // начинает сцену заново, иначе точный шаг получил бы тела, уже вдавленные друг в друга быстрым.
 void drawHeader(Viewer& viewer) {
@@ -227,5 +234,6 @@ void drawPanel(Viewer& viewer, const DebugGeometry& all, int width, int height) 
     if (ImGui::CollapsingHeader("Мышь и клавиши")) drawHelp();
     ImGui::PopItemWidth();
     ImGui::End();
+    drawFrameRate();
     if (viewer.showBodyNumbers) drawBodyNumbers(viewer, width, height);
 }
