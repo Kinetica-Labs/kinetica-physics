@@ -939,7 +939,9 @@ __device__ void rigidScale(const Island& island, IslandColors& colors) {
 }
 
 // Нормали острова на подшаге — жёстко. Решение идёт, пока проекция градиента заметна: средняя по точкам скорость нарушения
-// больше kRigidResidual. Направление с нулевой кривизной (лишние точки одной грани) шага не даёт — решение найдено.
+// больше kRigidResidual. Направление с нулевой кривизной (лишние точки одной грани) шага не даёт — решение найдено. Строки
+// направления и отклика читаются только после шага сопряжённых градиентов (conjugate): до него в них лежит чужое — память блока
+// после другого блока; нечисло оттуда обнуляло кривизну, решение обрывалось без шага, и ответ не повторялся.
 constexpr kp::Real kRigidResidual = kp::Real(1e-5); // м/с
 template <class Island>
 __device__ void rigidNormals(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
@@ -958,7 +960,7 @@ __device__ void rigidNormals(const Island& island, IslandColors& colors, const S
                 const kp::Real x = p.points[q].normalImpulse, g = row[kGradient + q];
                 const kp::Real phi = x > 0 ? g : kp::Real(0), beta = x > 0 ? kp::Real(0) : g < 0 ? g : kp::Real(0);
                 const kp::Real reduced = x > 0 && x < expand * phi ? x / expand : phi;
-                pulling += beta * beta, proportion += reduced * phi, violated += (phi + beta) * (phi + beta), cross += phi * row[kResponse + q];
+                pulling += beta * beta, proportion += reduced * phi, violated += (phi + beta) * (phi + beta), cross += conjugate ? phi * row[kResponse + q] : kp::Real(0);
             }
         }
         combine(colors, pulling, proportion, violated, cross, kp::Real(1e30));
@@ -970,7 +972,8 @@ __device__ void rigidNormals(const Island& island, IslandColors& colors, const S
             kp::Real* row = island.row(i);
             for (int q = 0; q < kSolverPoints; ++q) {
                 const kp::Real x = q < p.count ? p.points[q].normalImpulse : kp::Real(0), g = row[kGradient + q];
-                row[kDirection + q] = q >= p.count ? kp::Real(0) : proportional ? (x > 0 ? g : kp::Real(0)) - gamma * row[kDirection + q] : x > 0 ? kp::Real(0) : g < 0 ? g : kp::Real(0);
+                const kp::Real carried = gamma != 0 ? gamma * row[kDirection + q] : kp::Real(0);
+                row[kDirection + q] = q >= p.count ? kp::Real(0) : proportional ? (x > 0 ? g : kp::Real(0)) - carried : x > 0 ? kp::Real(0) : g < 0 ? g : kp::Real(0);
             }
         });
         rigidResponse(island, colors);
