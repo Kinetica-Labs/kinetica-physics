@@ -596,6 +596,8 @@ struct IslandShared {
     PaddedState body[kIslandBodies];
     SolverPair pair[kIslandPairs];
     int global[kIslandBodies], slot[kIslandPairs], color[kIslandPairs], order[kIslandPairs];
+    int support[kIslandPairs];    // пары по высоте точки касания, от пола вверх — порядок прохода по опорам (rankSupports)
+    int lagging;                  // в острове есть отстающая точка: проход по опорам нужен (sweepSupports)
     unsigned used[kIslandBodies]; // занятые цвета тел при раскраске пачки заново
     int bodies, pairs;
 };
@@ -660,12 +662,26 @@ __device__ void storeIsland(const kp::gpu::RigidArrays& b, SolverPair* colored, 
     }
 }
 
+// Порядок прохода по опорам: пары пачки по высоте точки касания против тяжести — от пола вверх, при равной высоте — по месту.
+// Одна нить: пар не больше 32. Номер тела A пары — уже местный (localize).
+__device__ void rankSupports(const kp::gpu::RigidArrays& b, IslandShared& isle, kp::Vector3 gravity) {
+    kp::Real height[kIslandPairs];
+    isle.lagging = 0;
+    for (int q = 0; q < isle.pairs; ++q) {
+        height[q] = -gravity.dot(b.position[isle.global[isle.pair[q].a]] + isle.pair[q].centerA);
+        int at = q;
+        for (; at > 0 && height[isle.support[at - 1]] > height[q]; --at) isle.support[at] = isle.support[at - 1];
+        isle.support[at] = q;
+    }
+}
+
 // Подшаги для острова: то же, что получают проход по всей карте и ядра скоростей и позиций. rigidTurns — шагов жёсткого решения
 // нормалей на подшаг, не больше; 0 — нормали парами на пружинах.
 struct IslandStep {
     SolverStep step;
     kp::Vector3 gravity;
     kp::Real h, damping, maxSpeed;
+    kp::Real supportBand; // проход по опорам: отставание сближения точки за подшаг, с которого он её правит, м; 0 — прохода нет
     int substeps, restitutionIterations, warmStart, relax, recolor, rigidTurns;
 };
 
@@ -989,6 +1005,55 @@ __device__ void rigidNormals(const Island& island, IslandColors& colors, const S
     }
 }
 
+// На сколько сближение точки отстаёт от цели, м/с (правило SupportNormals.cpp у процессора): цель — сближение не дальше касания
+// за подшаг, при перекрытии — никакого.
+__device__ kp::Real supportExcess(const PairBodies& s, const SolverPair& p, const SolverPoint& point, kp::Real inverseH) {
+    const kp::Real separation = separationOf(s, p, point);
+    const Arms r = armsOf(s, point.anchorA, point.anchorB);
+    return -velocityAt(s, r.a, r.b).dot(p.normal) - (separation > 0 ? separation * inverseH : kp::Real(0));
+}
+
+// Точка, отстающая больше чем на lag, м/с, получает импульс, гасящий отставание целиком, без пружины. back — точки в обратном
+// порядке (обратный ход прохода).
+__device__ void support(PairBodies& s, SolverPair& p, kp::Real inverseH, kp::Real lag, bool back) {
+    for (int k = 0; k < p.count; ++k) {
+        SolverPoint& point = p.points[back ? p.count - 1 - k : k];
+        const kp::Real excess = supportExcess(s, p, point, inverseH);
+        if (excess <= lag) continue;
+        const Arms r = armsOf(s, point.anchorA, point.anchorB);
+        const kp::Real impulse = massAlong(s, r.a, r.b, p.normal) * excess;
+        apply(s, r.a, r.b, impulse * p.normal), point.normalImpulse += impulse;
+    }
+}
+
+// Проход по опорам пачки малых островов (shock propagation): пары по высоте — от пола вверх и обратно, одна нить: порядок и
+// есть суть прохода, поправка нижней пары доходит до верхней за один ход. Сначала нити разом смотрят, есть ли отстающая точка:
+// без неё проход ничего не меняет, а подряд он стоит 2 × пар решений — кадр стоящих колонн был дольше в 4 раза.
+__device__ void sweepSupports(const SharedIsland& island, kp::Real inverseH, kp::Real band) {
+    const IslandBodies bodies = island.bodies();
+    const int pairs = island.pairs(), lane = int(threadIdx.x);
+    const kp::Real lag = band * inverseH;
+    if (lane < pairs) {
+        const SolverPair p = island.isle.pair[lane];
+        const PairBodies s{bodies[p.a], bodies[p.b]};
+        for (int k = 0; k < p.count; ++k)
+            if (supportExcess(s, p, p.points[k], inverseH) > lag) island.isle.lagging = 1;
+    }
+    __nvvm_bar_sync(0);
+    for (int t = 0; t < 2 * pairs && lane == 0 && island.isle.lagging; ++t) {
+        const bool back = t >= pairs;
+        SolverPair& stored = island.isle.pair[island.isle.support[back ? 2 * pairs - 1 - t : t]];
+        SolverPair p = stored;
+        PairBodies s{bodies[p.a], bodies[p.b]};
+        support(s, p, inverseH, lag, back);
+        keepImpulses(stored, p);
+        bodies[p.a].velocity = s.a.velocity, bodies[p.a].spin = s.a.spin;
+        if (p.b < bodies.dynamic) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin;
+    }
+    if (lane == 0) island.isle.lagging = 0;
+    __nvvm_bar_sync(0);
+}
+
 // Фаза решателя пар по цветам острова.
 template <class Island>
 __device__ void islandPhase(const Island& island, const IslandColors& colors, int phase, const SolverStep& step) {
@@ -997,16 +1062,17 @@ __device__ void islandPhase(const Island& island, const IslandColors& colors, in
 }
 
 // Подшаги острова и отскок: скорости, тёплый старт, нормали (толкание — или жёсткое решение и выталкивание глубоких точек),
-// позиции, расслабление (у жёсткого острова — то же решение нормалей, затем кручение и трение).
-template <class Island>
-__device__ void stepIsland(const Island& island, IslandColors& colors, const IslandStep& k) {
+// позиции, расслабление (у жёсткого острова — то же решение нормалей, затем кручение и трение). supports — проход по опорам
+// после толкания, перед сдвигом тел, как у процессора (SoftStep): только у пачки малых островов и только на пружинах.
+template <class Island, class Supports>
+__device__ void stepIsland(const Island& island, IslandColors& colors, const IslandStep& k, Supports&& supports) {
     const auto bodies = island.bodies();
     const int turns = k.rigidTurns;
     for (int s = 0; s < k.substeps; ++s) {
         eachBody(island, [&](int body) { integrateVelocity(bodies[body], k.gravity, k.h, k.damping, k.maxSpeed); });
         if (k.warmStart) islandPhase(island, colors, 0, k.step);
         if (turns > 0) rigidNormals(island, colors, k.step, turns), islandPhase(island, colors, 5, k.step);
-        else islandPhase(island, colors, 1, k.step);
+        else islandPhase(island, colors, 1, k.step), supports();
         eachBody(island, [&](int body) { integratePosition(bodies[body], k.h); });
         if (k.relax && turns > 0) rigidNormals(island, colors, k.step, turns), islandPhase(island, colors, 4, k.step);
         else if (k.relax) islandPhase(island, colors, 2, k.step);
@@ -1504,14 +1570,15 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
         loadIsland(b, colored, lists, batch, k.recolor != 0, isle);
         const SharedIsland island{isle, *reinterpret_cast<SharedRows*>(rawRows), coloredExtra};
         markColors(island, colors);
-        stepIsland(island, colors, k);
+        if (k.supportBand > 0 && threadIdx.x == 0) rankSupports(b, isle, k.gravity);
+        stepIsland(island, colors, k, [&] { if (k.supportBand > 0) sweepSupports(island, k.step.inverseH, k.supportBand); });
         storeIsland(b, colored, isle);
         return;
     }
     const MapIsland island{b.state, b.dynamic, colored, coloredExtra, lists.bodies + lists.bodyStart[batch], lists.bodyCount[batch], lists.pairCount[batch],
                            memory.rows + kRow * start, memory.marks + 3 * start, memory.dv, memory.dw};
     orderIsland(island, lists.pairs + lists.pairStart[batch], lists.pairOfSlot, memory.used, colors);
-    stepIsland(island, colors, k);
+    stepIsland(island, colors, k, [] {});
 }
 
 // Взрыв в точке center (окно gpu-show, щелчок мышью): подвижным телам ближе radius — прибавка скорости speed от центра и вверх,

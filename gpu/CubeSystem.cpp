@@ -56,7 +56,7 @@ struct StepF {
 struct IslandStepF {
     StepF step;
     Float3 gravity;
-    float h, damping, maxSpeed;
+    float h, damping, maxSpeed, supportBand;
     int substeps, restitutionIterations, warmStart, relax, recolor, rigidTurns;
 };
 
@@ -556,6 +556,7 @@ void CubeSystem::packIslands() {
 void CubeSystem::solveIslands(const void* step, float h) {
     Buffers& b = *buffers_;
     IslandStepF k{*static_cast<const StepF*>(step), {settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]}, h, settings_.damping, settings_.maxSpeed,
+                  settings_.shockPropagation ? b.constants.touching : 0,
                   settings_.substeps, restitution_ ? settings_.restitutionIterations : 0, settings_.warmStart ? 1 : 0, settings_.relax ? 1 : 0,
                   settings_.islandColors ? 1 : 0, settings_.rigidPairs > 0 ? kRigidTurns : 0};
     struct {

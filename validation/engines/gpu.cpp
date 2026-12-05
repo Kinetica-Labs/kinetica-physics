@@ -4,6 +4,7 @@
 //
 //   compare-gpu [ПОДШАГОВ [ЧАСТОТА_КОНТАКТА]] — по умолчанию 4 и 30 Гц, как у Box3D
 //   KP_RECYCLE=метров — сдвиг точек пары, до которого площадка переносится без поиска (Settings::recycleDistance)
+//   KP_SHOCK=1 — проход по опорам в малых островах (Settings::shockPropagation)
 
 #include "bodies.h"
 #include "common.h"
@@ -45,6 +46,7 @@ int main(int argc, char** argv) {
     settings.gravity[1] = -float(gravity());
     if (const char* recycle = std::getenv("KP_RECYCLE")) settings.recycleDistance = float(std::atof(recycle));
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) settings.rigidPairs = std::atoi(rigid);
+    settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     const std::string engine = "gpu " + std::to_string(settings.substeps) + " " + std::to_string(int(settings.contactHertz)) + " и " + std::to_string(int(settings.staticHertz)) + " Гц";
     compare(engine, [&](const SceneSpec& s, const Play& play) {
         std::vector<CubeSystem::Box> boxes;

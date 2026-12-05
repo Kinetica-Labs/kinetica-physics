@@ -13,6 +13,7 @@
 // KP_ISLANDS — пар в малом острове, решаемом в общей памяти (по умолчанию 32; 0 — весь решатель проходами по карте);
 // KP_ISLAND_COLORS=0 — острова по цветам общей раскраски (ответ бит в бит с проходами по карте).
 // KP_RIGID_PAIRS — остров не больше стольких пар решает нормали одной жёсткой задачей (Settings::rigidPairs; от 32, без ключа — 0).
+// KP_SHOCK=1 — проход по опорам в малых островах (Settings::shockPropagation).
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // KP_POSES=файл — в конце позы всех кусков: по строке «номер, тело, подвижный ли, вершин формы, центр, поворот w x y z, полуразмеры
 // охвата»; тела друг в друге по ним ищет validation/studies/interpenetration.py — независимо от счётчиков движка (H149).
@@ -58,6 +59,7 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* islands = std::getenv("KP_ISLANDS")) s.islandPairs = std::atoi(islands);
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) s.rigidPairs = std::atoi(rigid);
     if (const char* colors = std::getenv("KP_ISLAND_COLORS")) s.islandColors = std::atoi(colors) != 0;
+    s.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
 }
 
 // Уход подвижных тел вбок от начальной позиции, как у табло сравнения (common.h): наибольший, м, и сколько тел ушло больше
