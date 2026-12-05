@@ -67,6 +67,7 @@ struct Viewer {
     void measure();
     double worstError = 0, worstGap = 0; // наибольшие ошибка величины с точным решением и разрыв сочленений, м
     double lastStep = 0, slowestStep = 0; // время счёта шага, мс
+    double frameRate = 0;                 // текущая частота кадров окна (FrameRate.h)
     int mostSegments = 0;                 // наибольшее число отрезков в одном шаге
 
     static constexpr kp::Real kFrame = kp::Real(1) / 60; // шаг мира, с

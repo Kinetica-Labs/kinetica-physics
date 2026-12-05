@@ -11,6 +11,7 @@
 // --blast ставит взрыв в точку, на которую смотрит камера, и пускает его на заданном кадре: проверка
 // источников импульсов без мыши. E — пуск всех источников импульсов с панели.
 
+#include "FrameRate.h"
 #include "GdiPresent.h"
 #include "GlRenderer.h"
 #include "HullEventsScene.h"
@@ -186,7 +187,7 @@ int main(int argc, char** argv) {
     GLFWwindow* window = glfwCreateWindow(1480, 820, "kinetica-physics", nullptr, nullptr);
     if (!window) return (std::fprintf(stderr, "не удалось открыть окно OpenGL\n"), glfwTerminate(), 1);
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
+    glfwSwapInterval(0); // экран не ждём: частота кадров в углу сцены показывает, сколько окно успевает, а не частоту экрана
 
     Viewer viewer;
     viewer.realtime = !exact;
@@ -198,8 +199,10 @@ int main(int argc, char** argv) {
     startPanel(window);
 
     PlaybackClock clock(glfwGetTime(), double(Viewer::kFrame));
+    FrameRate rate;
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
+        viewer.frameRate = rate.add(glfwGetTime());
         ImGui_ImplOpenGL2_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
