@@ -942,7 +942,11 @@ __device__ void rigidScale(const Island& island, IslandColors& colors) {
 // больше kRigidResidual. Направление с нулевой кривизной (лишние точки одной грани) шага не даёт — решение найдено. Строки
 // направления и отклика читаются только после шага сопряжённых градиентов (conjugate): до него в них лежит чужое — память блока
 // после другого блока; нечисло оттуда обнуляло кривизну, решение обрывалось без шага, и ответ не повторялся.
+// Допуск проверяется после kRigidLeast шагов: ниже допуска решение бездействовало, и остаток — качание колонны со скоростью
+// 0,1 мм/с — никто не гасил. Шаг сопряжённых градиентов ошибку только уменьшает, поэтому несколько шагов в каждом подшаге
+// стягивают её к нулю: за 900 кадров скорость покоя 0,0002 мм/с. Меньше шести шагов мало — 0,03–0,07 мм/с.
 constexpr kp::Real kRigidResidual = kp::Real(1e-5); // м/с
+constexpr int kRigidLeast = 6;
 template <class Island>
 __device__ void rigidNormals(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
     const int lane = int(threadIdx.x);
@@ -964,7 +968,7 @@ __device__ void rigidNormals(const Island& island, IslandColors& colors, const S
             }
         }
         combine(colors, pulling, proportion, violated, cross, kp::Real(1e30));
-        if (!(colors.sum[2] > kRigidResidual * kRigidResidual * points)) return;
+        if (turn >= kRigidLeast && !(colors.sum[2] > kRigidResidual * kRigidResidual * points)) return;
         const bool proportional = colors.sum[0] <= colors.sum[1];
         const kp::Real gamma = conjugate && proportional ? colors.sum[3] / curvature : kp::Real(0);
         eachPair(island, [&](int i) {
@@ -1065,7 +1069,7 @@ __device__ void islandPhase(const Island& island, const IslandColors& colors, in
 }
 
 // Подшаги острова и отскок: скорости, тёплый старт, нормали (толкание — или жёсткое решение и выталкивание глубоких точек),
-// позиции, расслабление (у жёсткого острова — то же решение нормалей, затем кручение и трение). supports — проход по опорам
+// позиции, расслабление (у жёсткого острова — только кручение и трение: второе решение нормалей после сдвига ответ не меняло). supports — проход по опорам
 // после толкания, перед сдвигом тел, как у процессора (SoftStep): только у пачки малых островов и только на пружинах.
 template <class Island, class Supports>
 __device__ void stepIsland(const Island& island, IslandColors& colors, const IslandStep& k, Supports&& supports) {
@@ -1077,7 +1081,7 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
         if (turns > 0) rigidNormals(island, colors, k.step, turns), islandPhase(island, colors, 5, k.step);
         else islandPhase(island, colors, 1, k.step), supports();
         eachBody(island, [&](int body) { integratePosition(bodies[body], k.h); });
-        if (k.relax && turns > 0) rigidNormals(island, colors, k.step, turns), islandPhase(island, colors, 4, k.step);
+        if (k.relax && turns > 0) islandPhase(island, colors, 4, k.step);
         else if (k.relax) islandPhase(island, colors, 2, k.step);
     }
     for (int r = 0; r < k.restitutionIterations; ++r) islandPhase(island, colors, 3, k.step);

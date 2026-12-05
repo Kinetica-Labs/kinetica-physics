@@ -519,7 +519,8 @@ inline void printTrace(const SceneSpec& scene, int frame, const std::vector<Stat
 
 // Осадка дождя против точного ответа (строка JSON): твёрдый куб слоя k лежит на высоте 0,05 + 0,1 k м — без зазора и
 // перекрытия; sink — на сколько ниже лежит куб, мм. Считаются кубы, оставшиеся в своей колонне (ушли вбок меньше чем на
-// 5 см): медиана и наибольшая осадка верхнего слоя, медиана по всем слоям, медиана скорости. У кучи другого точного
+// 5 см): медиана и наибольшая осадка верхнего слоя, медиана по всем слоям, медиана скорости — всей, вертикальной и
+// горизонтальной: твёрдый куб в покое стоит, скорость — дрожь решателя. У кучи другого точного
 // ответа нет: сумма реакций пола равна весу всегда, когда импульс кучи не меняется, и о точности не говорит.
 inline void printRainSink(const SceneSpec& scene, const std::vector<State>& st) {
     const size_t first = 5; // пол и четыре стенки
@@ -527,17 +528,19 @@ inline void printRainSink(const SceneSpec& scene, const std::vector<State>& st) 
     for (size_t i = first; i < scene.boxes.size(); ++i)
         if (scene.boxes[i].at.y > scene.boxes[first].at.y) { pitch = scene.boxes[i].at.y - scene.boxes[first].at.y; break; }
     const auto layerOf = [&](size_t i) { return std::lround((scene.boxes[i].at.y - scene.boxes[first].at.y) / pitch); };
-    std::vector<double> top, all, speed;
+    std::vector<double> top, all, speed, vertical, horizontal;
     for (size_t i = first; i < scene.boxes.size(); ++i) {
         if (std::hypot(st[i].at.x - scene.boxes[i].at.x, st[i].at.z - scene.boxes[i].at.z) > 0.05) continue;
         const double sink = 1000 * (0.05 + 0.1 * double(layerOf(i)) - st[i].at.y);
         all.push_back(sink), speed.push_back(1000 * len(st[i].v));
+        vertical.push_back(1000 * std::fabs(st[i].v.y)), horizontal.push_back(1000 * std::hypot(st[i].v.x, st[i].v.z));
         if (layerOf(i) == layerOf(scene.boxes.size() - 1)) top.push_back(sink);
     }
     const auto median = [](std::vector<double>& v) { return v.empty() ? 0 : (std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()), v[v.size() / 2]); };
     std::printf("{\"kind\":\"rain_sink\",\"cubes\":%zu,\"standing\":%zu,\"top_cubes\":%zu,\"top_sink_median_mm\":%.4f,\"top_sink_max_mm\":%.4f,"
-                "\"all_sink_median_mm\":%.4f,\"speed_median_mm_s\":%.4f}\n", scene.boxes.size() - first, all.size(), top.size(), median(top),
-                top.empty() ? 0 : *std::max_element(top.begin(), top.end()), median(all), median(speed));
+                "\"all_sink_median_mm\":%.4f,\"speed_median_mm_s\":%.4f,\"speed_vertical_median_mm_s\":%.4f,\"speed_horizontal_median_mm_s\":%.4f}\n",
+                scene.boxes.size() - first, all.size(), top.size(), median(top), top.empty() ? 0 : *std::max_element(top.begin(), top.end()), median(all),
+                median(speed), median(vertical), median(horizontal));
 }
 
 // Сочленения массовой сцены одной строкой: разрыв общих точек, мм, — медиана и наибольший; медиана скорости тел; пол (y = 0):
