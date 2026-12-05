@@ -1,6 +1,7 @@
 #pragma once
 // Сцены массового режима M2 — общие для прибора gpu-cubes и окна gpu-show: дождь кубов в ящик, одна колонна, пирамида
-// сравнения с Box3D, дождь сложных тел (KP_SCENE=shapes). Сдвиг кубов вбок — KP_JITTER_MM (по умолчанию 5 мм).
+// сравнения с Box3D, дождь сложных тел (KP_SCENE=shapes), цепи на шарнирах (KP_SCENE=chains, только окно). Сдвиг кубов вбок —
+// KP_JITTER_MM (по умолчанию 5 мм).
 
 #include "CubeSystem.h"
 
@@ -15,16 +16,17 @@
 
 namespace kp::gpu::scenes {
 
-// Сцена: бруски (boxes) или тела движка (bodies — сложные тела); cubes — подвижных тел.
+// Сцена: бруски (boxes) или тела движка (bodies — сложные тела, с ними и сочленения joints); cubes — подвижных тел.
 struct Scene {
     std::vector<CubeSystem::Box> boxes;
     std::vector<Body> bodies;
+    std::vector<CubeSystem::Joint> joints;
     CubeSystem::Settings settings;
     size_t cubes = 0;
 };
 
 inline std::unique_ptr<CubeSystem> systemOf(const Scene& scene) {
-    return scene.bodies.empty() ? std::make_unique<CubeSystem>(scene.boxes, scene.settings) : std::make_unique<CubeSystem>(scene.bodies, scene.settings);
+    return scene.bodies.empty() ? std::make_unique<CubeSystem>(scene.boxes, scene.settings) : std::make_unique<CubeSystem>(scene.bodies, scene.settings, scene.joints);
 }
 
 // Центры подвижных тел в начале — от них уход тел.
@@ -141,6 +143,30 @@ inline Scene shapes(int count, int layers) {
         scene.bodies.push_back(Body::box({wall, height / 2, half}, 0, {sign * (half + wall), height / 2, 0})),
             scene.bodies.push_back(Body::box({half, height / 2, wall}, 0, {0, height / 2, sign * (half + wall)}));
     scene.settings.substeps = 8, scene.settings.contactHertz = 60, scene.settings.staticHertz = 120;
+    return scene;
+}
+
+// Цепи: решётка цепей из пяти брусков 20 × 6 × 6 см на шарнирах (ось z) под общим потолком; отпущены прямыми под углом 30° к
+// отвесу и качаются, цепь длиной 1 м висит в 0,95 м над полом — нижнее звено ложится на пол. Та же сцена, что CHAINS у программ
+// сравнения (validation/engines/common.h).
+inline Scene chains(int count) {
+    Scene scene;
+    const int links = 5, side = int(std::ceil(std::sqrt(double(count) / links))), ceiling = side * side * links + 1;
+    const Real reach = Real(0.25) * side / 2 + Real(1.5), top = 0.95, angle = kPi / 6;
+    const SinCos tilt = sinCos(angle);
+    const Vector3 along{tilt.sin, -tilt.cos, 0};
+    for (int c = 0; c < side * side; ++c) {
+        const Vector3 hook{Real(0.25) * (c % side - side / 2), top, Real(0.12) * (c / side - side / 2)};
+        for (int k = 0; k < links; ++k) {
+            const int body = int(scene.bodies.size());
+            const Vector3 anchor = hook + (Real(0.2) * k) * along;
+            scene.bodies.push_back(Body::box({0.1, 0.03, 0.03}, 1000, anchor + Real(0.1) * along));
+            scene.bodies.back().orientation = Quaternion::fromRotationVector({0, 0, angle - kPi / 2});
+            scene.joints.push_back({k == 0 ? ceiling : body - 1, body, CubeSystem::JointKind::Hinge, {float(anchor.x), float(anchor.y), float(anchor.z)}, {0, 0, 1}});
+        }
+    }
+    scene.cubes = scene.bodies.size();
+    scene.bodies.push_back(Body::box({reach, 0.25, reach}, 0, {0, -0.25, 0})), scene.bodies.push_back(Body::box({reach, 0.05, reach}, 0, {0, top + Real(0.05), 0}));
     return scene;
 }
 

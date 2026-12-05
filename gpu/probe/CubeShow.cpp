@@ -7,7 +7,8 @@
 // 10 60: 100 000 кубов, 8 подшагов, 10 слоёв, подъём 1, 60 Гц — решётка с зазором 3 см оседает колоннами, каждая колонна —
 // малый остров. При 4 подшагах и 30 Гц (Box3D по умолчанию) колонны со сдвигом 5 мм валятся в кучу, и физика втрое дольше.
 // Подъём 3 — слои втрое выше: кубы падают и смешиваются в сплошную кучу (острова большие — медленный путь проходами по карте).
-// KP_SCENE=shapes — вместо кубов сложные тела: табуреты, ежи, уголки, торы из выпуклых кусков (CubeScenes.h).
+// KP_SCENE=shapes — вместо кубов сложные тела: табуреты, ежи, уголки, торы из выпуклых кусков (CubeScenes.h);
+// KP_SCENE=chains — цепи на шарнирах под потолком (число тел — звеньев; слои и подъём не берутся).
 // Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
 // сдвига) или правой кнопкой — взрыв у куска под курсором (CubeSystem::blast), R — заново.
 
@@ -252,10 +253,11 @@ void onScroll(GLFWwindow* window, double, double dy) {
     c.distance = std::fmax(2.0f, std::fmin(80.0f, c.distance * float(std::pow(0.9, dy))));
 }
 
-// Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела.
+// Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела, chains — цепи.
 kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift, float hertz) {
     const char* kind = std::getenv("KP_SCENE");
-    kp::gpu::scenes::Scene scene = kind && std::strcmp(kind, "shapes") == 0 ? kp::gpu::scenes::shapes(count, layers) : kp::gpu::scenes::rain(count, layers);
+    const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
+    kp::gpu::scenes::Scene scene = is("chains") ? kp::gpu::scenes::chains(count) : is("shapes") ? kp::gpu::scenes::shapes(count, layers) : kp::gpu::scenes::rain(count, layers);
     for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
     scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
     return scene;
