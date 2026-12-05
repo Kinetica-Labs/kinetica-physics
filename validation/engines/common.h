@@ -497,6 +497,29 @@ inline void printTrace(const SceneSpec& scene, int frame, const std::vector<Stat
                 energy(scene, st), total.momentum.x, total.momentum.y, total.momentum.z, total.angular.x, total.angular.y, total.angular.z);
 }
 
+// Осадка дождя против точного ответа (строка JSON): твёрдый куб слоя k лежит на высоте 0,05 + 0,1 k м — без зазора и
+// перекрытия; sink — на сколько ниже лежит куб, мм. Считаются кубы, оставшиеся в своей колонне (ушли вбок меньше чем на
+// 5 см): медиана и наибольшая осадка верхнего слоя, медиана по всем слоям, медиана скорости. У кучи другого точного
+// ответа нет: сумма реакций пола равна весу всегда, когда импульс кучи не меняется, и о точности не говорит.
+inline void printRainSink(const SceneSpec& scene, const std::vector<State>& st) {
+    const size_t first = 5; // пол и четыре стенки
+    double pitch = 1;       // шаг слоёв решётки: высота первого куба второго слоя над первым
+    for (size_t i = first; i < scene.boxes.size(); ++i)
+        if (scene.boxes[i].at.y > scene.boxes[first].at.y) { pitch = scene.boxes[i].at.y - scene.boxes[first].at.y; break; }
+    const auto layerOf = [&](size_t i) { return std::lround((scene.boxes[i].at.y - scene.boxes[first].at.y) / pitch); };
+    std::vector<double> top, all, speed;
+    for (size_t i = first; i < scene.boxes.size(); ++i) {
+        if (std::hypot(st[i].at.x - scene.boxes[i].at.x, st[i].at.z - scene.boxes[i].at.z) > 0.05) continue;
+        const double sink = 1000 * (0.05 + 0.1 * double(layerOf(i)) - st[i].at.y);
+        all.push_back(sink), speed.push_back(1000 * len(st[i].v));
+        if (layerOf(i) == layerOf(scene.boxes.size() - 1)) top.push_back(sink);
+    }
+    const auto median = [](std::vector<double>& v) { return v.empty() ? 0 : (std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()), v[v.size() / 2]); };
+    std::printf("{\"kind\":\"rain_sink\",\"cubes\":%zu,\"standing\":%zu,\"top_cubes\":%zu,\"top_sink_median_mm\":%.4f,\"top_sink_max_mm\":%.4f,"
+                "\"all_sink_median_mm\":%.4f,\"speed_median_mm_s\":%.4f}\n", scene.boxes.size() - first, all.size(), top.size(), median(top),
+                top.empty() ? 0 : *std::max_element(top.begin(), top.end()), median(all), median(speed));
+}
+
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& given, int frames) {
     const SceneSpec scene = moved(given);
     simulate(scene, [&](const Step& step, const Read& read) {
@@ -514,6 +537,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
             if (scene.boxes[i].density != 0) ++bodies, moved += std::hypot(st[i].at.x - scene.boxes[i].at.x, st[i].at.z - scene.boxes[i].at.z) > 0.05;
         std::printf("%-22s %s, тел %6d, кадров %d: %9.2f мс на кадр, наибольший %9.2f, ушли вбок > 5 см: %d\n", engine.c_str(), scene.name, bodies, frames,
                     total / frames, worst, moved);
+        if (std::strcmp(scene.key, "rain") == 0) printRainSink(scene, st);
     });
 }
 
