@@ -1,13 +1,16 @@
-// Ядра массового режима, собранные для процессора (Real = float), отдельной библиотекой: у неё свои kp::Vector3 во float, с
-// движком в double в одной программе они не уживаются. Наружу — таблица ядер: имя и исполнение блоков (host/HostDriver.cpp).
-
-#define KP_HOST_KERNELS
-#include "../kernels/Kernels.cu"
+// Ядра массового режима, собранные для процессора: таблица «имя — исполнение блоков» для host/HostDriver.cpp. Ядра считают во
+// float, движок — в double, а два kp::Vector3 в одной программе не уживаются: в этой единице сборки пространство имён движка
+// зовётся иначе.
 
 #include <cstddef>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+
+#define kp kp_float
+#define KP_REAL float
+#define KP_HOST_KERNELS
+#include "../kernels/Kernels.cu"
 
 namespace {
 
@@ -95,13 +98,7 @@ const Entry kTable[] = {
 
 } // namespace
 
-#ifdef _WIN32
-#define KP_EXPORT __declspec(dllexport)
-#else
-#define KP_EXPORT __attribute__((visibility("default")))
-#endif
-
-extern "C" KP_EXPORT const void* kpHostKernels(int* count) {
+extern "C" const void* kpHostKernels(int* count) {
     *count = int(sizeof(kTable) / sizeof(kTable[0]));
     return kTable;
 }

@@ -548,10 +548,13 @@ __device__ void integratePosition(kp::gpu::SolverState& s, kp::Real h) {
 // читаются из памяти карты раз за кадр, а не на каждом из 24 проходов (граница Хонга — Кунга). Пары острова идут по цветам
 // той же раскраски, что у прохода по всей карте, — у пар одного цвета нет общих тел, поэтому ответ тот же бит в бит. ---
 
+// Блок острова: у карты — варп из 32 нитей (лент), у процессора — одна нить, и номер ленты ей читать незачем.
 #ifdef KP_HOST_KERNELS
-constexpr int kLanes = 1; // на процессоре блок считает одна нить (host/HostShim.h)
+constexpr int kLanes = 1;
+__device__ int blockLane() { return 0; }
 #else
-constexpr int kLanes = 32; // нитей в блоке острова — варп
+constexpr int kLanes = 32;
+__device__ int blockLane() { return int(threadIdx.x); }
 #endif
 constexpr int kIslandPairs = 32;                  // пар пачки островов — по нити на пару (H128: несколько островов на варп)
 constexpr int kIslandBodies = 2 * kIslandPairs + 1; // подвижных тел пачки — не больше 64 (набирает процессор) и одна запись всех
@@ -639,7 +642,7 @@ __device__ void localize(const kp::gpu::RigidArrays& b, IslandShared& isle) {
 }
 
 __device__ void loadIsland(const kp::gpu::RigidArrays& b, const SolverPair* colored, const IslandLists& lists, int island, bool fresh, IslandShared& isle) {
-    const int lane = int(threadIdx.x);
+    const int lane = blockLane();
     if (lane == 0) isle.bodies = lists.bodyCount[island], isle.pairs = lists.pairCount[island];
     __nvvm_bar_sync(0);
     for (int i = lane; i < isle.bodies; i += kLanes) isle.global[i] = lists.bodies[lists.bodyStart[island] + i], isle.body[i].state = b.state[isle.global[i]];
@@ -670,7 +673,7 @@ __device__ void loadIsland(const kp::gpu::RigidArrays& b, const SolverPair* colo
 }
 
 __device__ void storeIsland(const kp::gpu::RigidArrays& b, SolverPair* colored, IslandShared& isle) {
-    const int lane = int(threadIdx.x);
+    const int lane = blockLane();
     for (int i = lane; i < isle.bodies; i += kLanes) b.state[isle.global[i]] = isle.body[i].state;
     for (int each = lane; each < isle.pairs; each += kLanes) {
         SolverPair& q = isle.pair[each];
@@ -771,7 +774,7 @@ struct MapIsland { // большой остров: пары и тела — на
 
 // Цвета пачки малых островов: пары одного цвета идут подряд (после recolor — по возрастанию цвета).
 __device__ void markColors(const SharedIsland& island, IslandColors& colors) {
-    if (threadIdx.x == 0) {
+    if (blockLane() == 0) {
         int count = 0;
         for (int i = 0; i < island.pairs(); ++i)
             if (i == 0 || island.color(i) != island.color(i - 1)) colors.edge[count++] = i;
@@ -784,7 +787,7 @@ __device__ void markColors(const SharedIsland& island, IslandColors& colors) {
 // наименьший цвет, не занятый её подвижными телами (общая раскраска красит группы пар одной пары тел в один цвет — нитям так
 // нельзя), затем пары по цветам. Место пары — работа всех нитей, цвета и раскладка — одной.
 __device__ void orderIsland(const MapIsland& island, const int* slots, const int* pairOfSlot, unsigned long long* used, IslandColors& colors) {
-    const int lane = int(threadIdx.x), n = island.pairs();
+    const int lane = blockLane(), n = island.pairs();
     for (int i = lane; i < n; i += kLanes) {
         int rank = 0;
         for (int j = 0; j < n; ++j) rank += pairOfSlot[slots[j]] < pairOfSlot[slots[i]];
@@ -817,7 +820,7 @@ __device__ void orderIsland(const MapIsland& island, const int* slots, const int
 // Работа над парами по цветам: пары цвета — разом по нитям, цвета — друг за другом.
 template <class Island, class Each>
 __device__ void eachColor(const Island& island, const IslandColors& colors, Each&& each) {
-    const int lane = int(threadIdx.x);
+    const int lane = blockLane();
     for (int r = 0; r < colors.count; ++r) {
         const bool alone = colors.crowded && r == colors.count - 1;
         for (int i = colors.edge[r] + (alone ? 0 : lane); i < colors.edge[r + 1] && (!alone || lane == 0); i += alone ? 1 : kLanes) each(i);
@@ -828,19 +831,19 @@ __device__ void eachColor(const Island& island, const IslandColors& colors, Each
 // Работа над всеми парами разом — когда пара пишет только в своё; и над подвижными телами.
 template <class Island, class Each>
 __device__ void eachPair(const Island& island, Each&& each) {
-    for (int i = int(threadIdx.x); i < island.pairs(); i += kLanes) each(i);
+    for (int i = blockLane(); i < island.pairs(); i += kLanes) each(i);
     __nvvm_bar_sync(0);
 }
 
 template <class Island, class Each>
 __device__ void eachBody(const Island& island, Each&& each) {
-    for (int k = int(threadIdx.x); k < island.moving(); k += kLanes) each(island.body(k));
+    for (int k = blockLane(); k < island.moving(); k += kLanes) each(island.body(k));
     __nvvm_bar_sync(0);
 }
 
 // Четыре суммы и наименьшее по всем нитям варпа — в colors.sum.
 __device__ void combine(IslandColors& colors, kp::Real a, kp::Real b, kp::Real c, kp::Real e, kp::Real least) {
-    const int lane = int(threadIdx.x);
+    const int lane = blockLane();
     kp::Real* mine = colors.part[lane];
     mine[0] = a, mine[1] = b, mine[2] = c, mine[3] = e, mine[4] = least;
     __nvvm_bar_sync(0);
@@ -923,7 +926,7 @@ __device__ void rigidResponse(const Island& island, const IslandColors& colors) 
 template <class Island>
 __device__ void rigidAdvance(const Island& island, kp::Real alpha) {
     const auto bodies = island.bodies();
-    const int lane = int(threadIdx.x);
+    const int lane = blockLane();
     for (int k = lane; k < island.moving(); k += kLanes) {
         const int body = island.body(k);
         bodies[body].velocity -= alpha * island.dv(body), bodies[body].spin -= alpha * island.dw(body);
@@ -944,7 +947,7 @@ template <class Island>
 __device__ void rigidScale(const Island& island, IslandColors& colors) {
     const auto bodies = island.bodies();
     kp::Real trace = 0, points = 0;
-    for (int i = int(threadIdx.x); i < island.pairs(); i += kLanes) {
+    for (int i = blockLane(); i < island.pairs(); i += kLanes) {
         const SolverPair& p = island.pair(i);
         const PairBodies s{bodies[p.a], bodies[p.b]};
         for (int q = 0; q < p.count; ++q) {
@@ -967,7 +970,7 @@ constexpr kp::Real kRigidResidual = kp::Real(1e-5); // м/с
 constexpr int kRigidLeast = 6;
 template <class Island>
 __device__ void rigidNormals(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
-    const int lane = int(threadIdx.x);
+    const int lane = blockLane();
     rigidScale(island, colors);
     const kp::Real trace = colors.sum[0], points = colors.sum[1], expand = trace > 0 ? 1 / trace : kp::Real(0);
     kp::Real curvature = 1;
@@ -1056,7 +1059,7 @@ __device__ void support(PairBodies& s, SolverPair& p, kp::Real inverseH, kp::Rea
 // без неё проход ничего не меняет, а подряд он стоит 2 × пар решений — кадр стоящих колонн был дольше в 4 раза.
 __device__ void sweepSupports(const SharedIsland& island, kp::Real inverseH, kp::Real band) {
     const IslandBodies bodies = island.bodies();
-    const int pairs = island.pairs(), lane = int(threadIdx.x);
+    const int pairs = island.pairs(), lane = blockLane();
     const kp::Real lag = band * inverseH;
     for (int each = lane; each < pairs; each += kLanes) {
         const SolverPair p = island.isle.pair[each];
@@ -1595,7 +1598,7 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
         loadIsland(b, colored, lists, batch, k.recolor != 0, isle);
         const SharedIsland island{isle, *reinterpret_cast<SharedRows*>(rawRows), coloredExtra};
         markColors(island, colors);
-        if (k.supportBand > 0 && threadIdx.x == 0) rankSupports(b, isle, k.gravity);
+        if (k.supportBand > 0 && blockLane() == 0) rankSupports(b, isle, k.gravity);
         stepIsland(island, colors, k, [&] { if (k.supportBand > 0) sweepSupports(island, k.step.inverseH, k.supportBand); });
         storeIsland(b, colored, isle);
         return;

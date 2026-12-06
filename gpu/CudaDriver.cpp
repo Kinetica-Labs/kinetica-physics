@@ -10,6 +10,8 @@
 #include <dlfcn.h>
 #endif
 
+extern const char kKernelsFloatPtx[];
+
 namespace kp::gpu {
 namespace {
 
@@ -54,9 +56,10 @@ CudaDriver loadDriver() {
 
 CudaDriver hostDriver(); // host/HostDriver.cpp: процессор на месте драйвера
 
+// Ядра исполняет процессор, если модулей карты в сборке нет (KP_GPU=OFF) или так велит ключ запуска KP_DEVICE=cpu.
 const CudaDriver& CudaDriver::shared() {
     const char* device = std::getenv("KP_DEVICE");
-    static const CudaDriver driver = device && std::string(device) == "cpu" ? hostDriver() : loadDriver();
+    static const CudaDriver driver = kKernelsFloatPtx[0] == '\0' || (device && std::string(device) == "cpu") ? hostDriver() : loadDriver();
     return driver;
 }
 

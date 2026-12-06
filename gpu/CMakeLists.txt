@@ -1,48 +1,57 @@
-# Расчёт на видеокарте NVIDIA (ветка dev_cuda): cmake -B build -DKP_GPU=ON
-# Ядра собирает тот же clang в PTX — CUDA SDK для сборки не нужен, драйвер грузится при запуске.
-if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  message(FATAL_ERROR "KP_GPU: ядра собирает clang (-x cuda), а компилятор — ${CMAKE_CXX_COMPILER_ID}")
-endif()
-set(KP_GPU_ARCH sm_86 CACHE STRING "Архитектура карты для PTX (RTX 30xx — sm_86)")
-
+# Массовый режим (CubeSystem, SphereSystem): ядра gpu/kernels исполняет видеокарта NVIDIA или процессор.
+#   cmake -B build              — процессор: ядра собраны библиотекой kinetica-kernels-host любым компилятором;
+#   cmake -B build -DKP_GPU=ON  — ещё и карта: те же ядра clang собирает в PTX (CUDA SDK не нужен, драйвер грузится при
+#                                 запуске); процессор — ключом запуска KP_DEVICE=cpu.
 file(GLOB_RECURSE shared_headers CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/include/*.h ${PROJECT_SOURCE_DIR}/src/dynamics/time_stepping/*.h
      ${CMAKE_CURRENT_SOURCE_DIR}/kernels/*.h ${CMAKE_CURRENT_SOURCE_DIR}/kernels/*.cu)
-# Два модуля ядер из одного исходника: Kernels — в double, как движок (ответ бит в бит); KernelsFloat — Real = float
-# (на RTX 30xx float в 64 раза быстрее double; ответ сверяется с CPU по ошибке, а не побитово).
-function(kp_ptx name define)
-  set(ptx ${CMAKE_CURRENT_BINARY_DIR}/${name}.ptx)
-  add_custom_command(OUTPUT ${ptx}
-    COMMAND ${CMAKE_CXX_COMPILER} -x cuda --cuda-device-only --cuda-gpu-arch=${KP_GPU_ARCH} -nocudainc -nocudalib
-            -std=c++17 -O3 -ffp-contract=off -fno-math-errno ${define}
-            -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/src -S -o ${ptx} ${CMAKE_CURRENT_SOURCE_DIR}/kernels/Kernels.cu
-    DEPENDS kernels/Kernels.cu ${shared_headers}
-    COMMENT "PTX: ${name}")
-  add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}Ptx.cpp
-    COMMAND ${CMAKE_COMMAND} -DIN=${ptx} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${name}Ptx.cpp -DNAME=k${name}Ptx -P ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
-    DEPENDS ${ptx} embed.cmake)
-endfunction()
-kp_ptx(Kernels "")
-kp_ptx(KernelsFloat -DKP_REAL=float)
 
-# Те же ядра для процессора (Real = float) отдельной библиотекой — массовый режим без видеокарты, ключ запуска KP_DEVICE=cpu
-# (опытный путь, docs/reports/cpu-mass-mode-2026-12-06.md).
-add_library(kinetica-kernels-host SHARED host/HostKernels.cpp)
-target_compile_definitions(kinetica-kernels-host PRIVATE KP_REAL=float)
-target_compile_options(kinetica-kernels-host PRIVATE -O3 -ffp-contract=off -fno-math-errno -Wno-unknown-attributes -Wno-unknown-pragmas -Wno-ignored-attributes)
+if(KP_GPU)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "KP_GPU: ядра собирает clang (-x cuda), а компилятор — ${CMAKE_CXX_COMPILER_ID}")
+  endif()
+  set(KP_GPU_ARCH sm_86 CACHE STRING "Архитектура карты для PTX (RTX 30xx — sm_86)")
+  # Два модуля ядер из одного исходника: Kernels — в double, как движок (ответ бит в бит); KernelsFloat — Real = float
+  # (на RTX 30xx float в 64 раза быстрее double; ответ сверяется с CPU по ошибке, а не побитово).
+  function(kp_ptx name define)
+    set(ptx ${CMAKE_CURRENT_BINARY_DIR}/${name}.ptx)
+    add_custom_command(OUTPUT ${ptx}
+      COMMAND ${CMAKE_CXX_COMPILER} -x cuda --cuda-device-only --cuda-gpu-arch=${KP_GPU_ARCH} -nocudainc -nocudalib
+              -std=c++17 -O3 -ffp-contract=off -fno-math-errno ${define}
+              -I${PROJECT_SOURCE_DIR}/include -I${PROJECT_SOURCE_DIR}/src -S -o ${ptx} ${CMAKE_CURRENT_SOURCE_DIR}/kernels/Kernels.cu
+      DEPENDS kernels/Kernels.cu ${shared_headers}
+      COMMENT "PTX: ${name}")
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}Ptx.cpp
+      COMMAND ${CMAKE_COMMAND} -DIN=${ptx} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${name}Ptx.cpp -DNAME=k${name}Ptx -P ${CMAKE_CURRENT_SOURCE_DIR}/embed.cmake
+      DEPENDS ${ptx} embed.cmake)
+  endfunction()
+  kp_ptx(Kernels "")
+  kp_ptx(KernelsFloat -DKP_REAL=float)
+  set(card_modules ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsFloatPtx.cpp)
+else()
+  set(card_modules host/NoCard.cpp)
+endif()
+
+# Те же ядра для процессора (во float): хэш мягкого режима — как у карты бит в бит (docs/reports/cpu-mass-mode-2026-12-06.md).
+add_library(kinetica-kernels-host STATIC host/HostKernels.cpp)
+target_compile_options(kinetica-kernels-host PRIVATE -O3 -ffp-contract=off -fno-math-errno -Wno-attributes -Wno-unknown-pragmas)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  # Без этих пределов g++ не встраивает ядро в цикл нитей и проходы острова в его шаг: кадр дождя 303 → 209 мс на одном потоке.
+  target_compile_options(kinetica-kernels-host PRIVATE --param=inline-unit-growth=2000 --param=max-inline-insns-auto=400)
+endif()
 target_include_directories(kinetica-kernels-host PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
 set_source_files_properties(host/HostKernels.cpp PROPERTIES OBJECT_DEPENDS "${shared_headers}")
 
-add_library(kinetica-gpu STATIC host/HostDriver.cpp CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
-            ${CMAKE_CURRENT_BINARY_DIR}/KernelsFloatPtx.cpp)
+add_library(kinetica-gpu STATIC host/HostDriver.cpp CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp ${card_modules})
 target_include_directories(kinetica-gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(kinetica-gpu PUBLIC kinetica-physics ${CMAKE_DL_LIBS})
-add_dependencies(kinetica-gpu kinetica-kernels-host)
+target_link_libraries(kinetica-gpu PUBLIC kinetica-physics kinetica-kernels-host ${CMAKE_DL_LIBS})
 
 # Э0, Э1, G1–G3 плана research/gpu.md: цена запуска, арифметика, обмен; сдвиг тел, бруски досягаемости, GJK и точки контакта
-# многогранников бит в бит с CPU.
-add_executable(gpu-probe probe/GpuProbe.cpp probe/BoundsProbe.cpp probe/GjkProbe.cpp probe/FloatProbe.cpp probe/HullProbe.cpp)
-target_include_directories(gpu-probe PRIVATE ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(gpu-probe PRIVATE kinetica-gpu kinetica-scenes)
+# многогранников на карте бит в бит с CPU — ядра в double есть только у карты.
+if(KP_GPU)
+  add_executable(gpu-probe probe/GpuProbe.cpp probe/BoundsProbe.cpp probe/GjkProbe.cpp probe/FloatProbe.cpp probe/HullProbe.cpp)
+  target_include_directories(gpu-probe PRIVATE ${PROJECT_SOURCE_DIR}/src)
+  target_link_libraries(gpu-probe PRIVATE kinetica-gpu kinetica-scenes)
+endif()
 
 # Массовый режим M1: миллион шаров на карте во float — мс на кадр, перекрытие, нечисла.
 add_executable(gpu-spheres probe/SphereStudy.cpp)
@@ -57,7 +66,7 @@ add_executable(gpu-block probe/BlockStudy.cpp)
 target_link_libraries(gpu-block PRIVATE kinetica-gpu)
 
 # Окно массового режима: дождь кубов на карте, рисование OpenGL 3.3 экземплярами (сетка куба одна, у экземпляра — поза). Нужно
-# окно вьювера: cmake -B build -DKP_GPU=ON -DKP_VIEWER=ON (GLFW).
+# окно вьювера: cmake -B build -DKP_VIEWER=ON (GLFW); с -DKP_GPU=ON считает карта.
 if(KP_VIEWER)
   find_package(glfw3 3.3 QUIET) # установленный в системе GLFW — его цель видна только в каталоге, где найдена; скачанный — везде
   find_package(OpenGL REQUIRED)
@@ -67,4 +76,11 @@ if(KP_VIEWER)
   if(WIN32)
     target_link_libraries(gpu-show PRIVATE gdi32)
   endif()
+endif()
+
+# Хэш состояния сцены «сложные тела 2 000» на процессоре против эталона карты: ядра считают одно и то же на любой машине.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+  add_test(NAME mass-mode-hash COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/validation/gpu_gate.py --quick $<TARGET_FILE:gpu-cubes>)
+  set_tests_properties(mass-mode-hash PROPERTIES ENVIRONMENT "PYTHONIOENCODING=utf-8")
 endif()

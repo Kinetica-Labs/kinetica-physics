@@ -1,6 +1,6 @@
-// Процессор на месте драйвера CUDA (KP_DEVICE=cpu) — опытный путь: массовый режим без видеокарты. Память карты — куча, модуль
-// ядер — библиотека kinetica-kernels-host (те же gpu/kernels, собранные для процессора), запуск ядра — блоки по потокам пула
-// (KP_THREADS). Хэш мягкого режима — как у карты бит в бит; замеры — docs/reports/cpu-mass-mode-2026-12-06.md.
+// Процессор на месте драйвера CUDA: массовый режим без видеокарты. Память карты — куча, модуль ядер — таблица библиотеки
+// kinetica-kernels-host (те же gpu/kernels, собранные для процессора), запуск ядра — блоки по потокам пула (KP_THREADS). Хэш
+// мягкого режима — как у карты бит в бит; замеры — docs/reports/cpu-mass-mode-2026-12-06.md.
 
 #include "../CudaDriver.h"
 
@@ -15,11 +15,8 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
+extern "C" const void* kpHostKernels(int* count); // host/HostKernels.cpp
+extern const char kKernelsFloatPtx[];
 
 namespace kp::gpu {
 namespace {
@@ -33,18 +30,6 @@ struct HostEntry {
 const HostEntry* table = nullptr;
 int tableSize = 0;
 constexpr unsigned kWorthThreads = 4096; // запуск меньше стольких нитей идёт в вызывающем потоке: будить пул дороже
-
-void* exported(const char* name) {
-#ifdef _WIN32
-    static const HMODULE library = LoadLibraryA("libkinetica-kernels-host.dll");
-    void* found = library ? reinterpret_cast<void*>(GetProcAddress(library, name)) : nullptr;
-#else
-    static void* library = dlopen("libkinetica-kernels-host.so", RTLD_NOW | RTLD_LOCAL);
-    void* found = library ? dlsym(library, name) : nullptr;
-#endif
-    if (!found) throw std::runtime_error(std::string("библиотека ядер процессора: нет ") + name);
-    return found;
-}
 
 // Замер по ядрам (KP_HOST_PROFILE=1): время, число запусков и нитей каждого ядра — печать при выходе.
 struct KernelCost {
@@ -60,8 +45,10 @@ struct Profile {
     }
 } profile;
 
-Result loadModule(Module* module, const void*, unsigned, int*, void**) {
-    table = static_cast<const HostEntry*>(reinterpret_cast<const void* (*)(int*)>(exported("kpHostKernels"))(&tableSize));
+// Ядра для процессора собраны только во float: другой модуль (ядра в double, gpu-probe) — отказ, а не чужая таблица.
+Result loadModule(Module* module, const void* image, unsigned, int*, void**) {
+    if (image != kKernelsFloatPtx) return 200; // CUDA_ERROR_INVALID_IMAGE
+    table = static_cast<const HostEntry*>(kpHostKernels(&tableSize));
     profile.costs.assign(size_t(tableSize), {});
     *module = nullptr;
     return 0;

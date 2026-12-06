@@ -4,6 +4,7 @@
 Запускается на стенде из каталога сборки (нужны карта, numpy и build/gpu, build/validation/engines):
     python validation/gpu_gate.py            # сверка; код выхода 1 — что-то хуже
     python validation/gpu_gate.py --accept   # ответ изменён намеренно: переписать эталон хэшей
+    python validation/gpu_gate.py --quick путь/gpu-cubes   # без карты (ctest mass-mode-hash): хэш одной сцены на процессоре
 
 Что проверяется:
 1. gpu-probe: сдвиг тел, бруски, GJK и точки контакта на карте бит в бит как на процессоре.
@@ -29,7 +30,7 @@ sys.path.insert(0, str(ROOT / "validation/studies"))
 EXE = ".exe" if os.name == "nt" else ""
 CUBES, COMPARE, PROBE = (str(ROOT / f"build/{p}{EXE}") for p in ("gpu/gpu-cubes", "validation/engines/compare-gpu", "gpu/gpu-probe"))
 REFERENCE = ROOT / "docs/reports/data/gpu-state-hash.txt"
-RIGID = "дождь 20 000 кубов, жёсткие острова"
+RIGID, QUICK = "дождь 20 000 кубов, жёсткие острова", "сложные тела 2 000"
 # сцена: (KP_SCENE, ключи gpu-cubes, KP_RIGID_PAIRS)
 SCENES = {"дождь 100 000 кубов": ("", "100000 300 8 10 60", ""), "сложные тела 2 000": ("shapes", "2000 300 8 4 60", ""), "сложные тела 10 000": ("shapes", "10000 300 8 4 60", ""),
           "куча в 20 слоёв": ("", "100000 300 16 20 240 120", ""), RIGID: ("", "20000 180 8 10 60", 32)}
@@ -102,7 +103,16 @@ def rigid():
           f"жёсткие острова, дождь 1 000 кубов за 900 кадров: скорость {rest['speed_median_mm_s']} мм/с, осадка {rest['top_sink_median_mm']} мм")
 
 
-if __name__ == "__main__":
+def quick(program):
+    """Проверка ctest без карты: хэш одной сцены на процессоре против эталона карты."""
+    global CUBES
+    CUBES, os.environ["KP_DEVICE"] = program, "cpu"
+    reference = dict(l.rsplit(" ", 1) for l in REFERENCE.read_text(encoding="utf-8").splitlines())
+    found = cubes(QUICK)[1]
+    check(found == reference[QUICK], f"хэш «{QUICK}» на процессоре: {found}, эталон карты {reference[QUICK]}")
+
+
+def full():
     probe = run(PROBE, "")
     for name in ("Э1", "G1", "G2", "G3"):
         check(any(l.startswith(f"{name}: да") for l in probe), f"gpu-probe {name}: карта бит в бит как процессор")
@@ -110,5 +120,9 @@ if __name__ == "__main__":
     locked()
     landing()
     rigid()
+
+
+if __name__ == "__main__":
+    quick(sys.argv[sys.argv.index("--quick") + 1]) if "--quick" in sys.argv else full()
     print("ХУЖЕ: " + "; ".join(failures) if failures else "НЕ ХУЖЕ")
     sys.exit(1 if failures else 0)
