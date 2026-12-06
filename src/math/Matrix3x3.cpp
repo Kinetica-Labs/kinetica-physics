@@ -13,6 +13,4 @@ Matrix3x3 Matrix3x3::inverse() const {
     return {{scale * c1.cross(c2), scale * c2.cross(c0), scale * c0.cross(c1)}};
 }
 
-Matrix3x3 operator*(const Matrix3x3& a, const Matrix3x3& b) { return Matrix3x3::fromColumns(a * b.column(0), a * b.column(1), a * b.column(2)); }
-
 } // namespace kp

@@ -25,7 +25,6 @@ public:
     SphereSystem(const std::vector<float>& positions, const Settings& settings);
     void step(float dt);
     void finish() const { device_.synchronize(); }
-    std::vector<float> positions() const;
     // Наибольшее перекрытие двух шаров, м; deep — шаров с перекрытием больше tolerance; broken — нечисел в позициях.
     float deepestOverlap(float tolerance, int& deep, int& broken);
     int count() const { return count_; }

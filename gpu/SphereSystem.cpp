@@ -78,12 +78,6 @@ void SphereSystem::step(float dt) {
     for (int s = 0; s < settings_.substeps; ++s) substep(dt / float(settings_.substeps));
 }
 
-std::vector<float> SphereSystem::positions() const {
-    std::vector<float> out;
-    x_->download(out);
-    return out;
-}
-
 float SphereSystem::deepestOverlap(float tolerance, int& deep, int& broken) {
     sortByCell();
     Float3 lower{settings_.boxLow[0], settings_.boxLow[1], settings_.boxLow[2]};

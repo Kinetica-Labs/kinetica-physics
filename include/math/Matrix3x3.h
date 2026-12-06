@@ -18,6 +18,5 @@ struct Matrix3x3 {
 };
 
 inline Vector3 operator*(const Matrix3x3& m, Vector3 v) { return {m.rows[0].dot(v), m.rows[1].dot(v), m.rows[2].dot(v)}; }
-Matrix3x3 operator*(const Matrix3x3& a, const Matrix3x3& b);
 
 } // namespace kp
