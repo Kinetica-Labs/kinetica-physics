@@ -253,7 +253,8 @@ void onScroll(GLFWwindow* window, double, double dy) {
     c.distance = std::fmax(2.0f, std::fmin(80.0f, c.distance * float(std::pow(0.9, dy))));
 }
 
-// Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела, chains — цепи.
+// Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела, chains — цепи;
+// KP_RIGID_PAIRS=пар — жёсткое решение островов не больше стольких пар (Settings::rigidPairs).
 kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift, float hertz) {
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
@@ -261,6 +262,7 @@ kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift
     for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
     scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
     scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
+    if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) scene.settings.rigidPairs = std::atoi(rigid);
     return scene;
 }
 

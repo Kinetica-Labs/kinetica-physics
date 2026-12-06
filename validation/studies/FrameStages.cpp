@@ -2,6 +2,7 @@
 //   study-frame-stages [имя сцены [секунд]]        по умолчанию все стандартные сцены, время сцены
 //   study-frame-stages pyramid3d [секунд]          трёхмерная пирамида замера скорости — та же, что у
 //                                                  BENCH=14 compare-ours; KP_SIDE — сторона основания (14)
+//   study-frame-stages rain [секунд]               дождь кубов — та же сцена, что у RAIN=N compare-ours; KP_RAIN — кубов (2 000)
 // Время кадра делится по стадиям шага (dynamics/StepStage.h): наблюдатель мира получает управление
 // после каждой стадии, и время с прошлого вызова идёт на её счёт. Печатает миллисекунды на кадр по
 // стадиям, а для одной названной сцены — ещё и доли кадра. «пары» — поиск пар вместе с точками
@@ -61,6 +62,8 @@ std::vector<Scene> measured() {
     for (const StandardScene& scene : standardScenes()) all.push_back({scene.key, scene.build, scene.seconds, scene.control});
     const char* side = std::getenv("KP_SIDE");
     all.push_back({"pyramid3d", [side] { return worldOf(pyramid3d(side ? std::atoi(side) : 14)); }, 1, nullptr});
+    const char* cubes = std::getenv("KP_RAIN");
+    all.push_back({"rain", [cubes] { return worldOf(rain(cubes ? std::atoi(cubes) : 2000)); }, 3, nullptr});
     return all;
 }
 
