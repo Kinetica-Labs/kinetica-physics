@@ -42,6 +42,7 @@ int main(int argc, char** argv) {
         for (const BoxSpec& b : s.boxes) {
             Body body = make(b);
             if (b.density != 0) body.linearMomentum = (1 / body.mass.inverseMass) * Vector3{b.velocity.x, b.velocity.y, b.velocity.z};
+            else body.drivenVelocity = {b.velocity.x, b.velocity.y, b.velocity.z};
             world.addBody(body);
         }
         for (const JointSpec& j : s.joints) {
@@ -51,6 +52,10 @@ int main(int argc, char** argv) {
             else drive(addHinge(world, BodyId(j.a), BodyId(j.b), at, axis), j);
         }
         play([&](double dt) {
+            for (const PushSpec& p : s.pushes) {
+                Body& body = world.body(BodyId(p.body));
+                applyForce(body, {p.force.x, p.force.y, p.force.z}, body.position), applyTorque(body, {p.torque.x, p.torque.y, p.torque.z});
+            }
             world.step(Real(dt));
             if (stressRun) stress::require(!world.report().stalled && world.report().unfinished == 0, "unfinished Kinetica step");
         }, [&] {

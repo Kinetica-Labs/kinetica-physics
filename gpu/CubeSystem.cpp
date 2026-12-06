@@ -1,5 +1,6 @@
 #include "CubeSystem.h"
 
+#include "CubeBodies.h"
 #include "CubeJoints.h"
 #include "FloatData.h"
 #include "ShapeTable.h"
@@ -31,7 +32,6 @@ constexpr int kWarpPairs = 32, kWarpBodies = 64; // пачка островов 
 constexpr int kRigidTurns = 256;                 // шагов жёсткого решения нормалей острова на подшаг — не больше
 constexpr int kRowFloats = 12;                   // чисел на пару в жёстком решении (kRow в CubeKernels.cu)
 constexpr float kTwoPi = 6.28318530717958647f;
-constexpr int kStateFloats = 20;  // SolverState модуля float (kernels/Cubes.h): три вектора, кватернион, масса, шесть чисел инерции
 
 struct Float3 {
     float x, y, z;
@@ -67,7 +67,8 @@ SoftnessF softness(float hertz, float zeta, float h) {
     return {omega / a1, a2 * a3, a3};
 }
 
-// Сцена на CPU простыми массивами во float в порядке тел на карте: подвижные, затем неподвижные; куски — в том же порядке тел.
+// Сцена на CPU простыми массивами во float в порядке тел на карте: ряд подвижных — тела с массой, за ними ведомые, — затем
+// неподвижные; куски — в том же порядке тел.
 // Поза куска в мире (piecePosition) — только для границ сетки: на карте её ставит cubePlacePieces.
 struct HostScene {
     std::vector<float> position, orientation, state, inverseMass, inverseInertia;                     // тела
@@ -78,7 +79,7 @@ struct HostScene {
     ShapeTable table;
     int dynamic = 0, dynamicPieces = 0;
 
-    template <class Motion> void add(const Body& body, const Motion& motion) {
+    template <class Motion> void add(const Body& body, const Motion& motion, bool moves) {
         const int at = int(inverseMass.size());
         for (Real v : {body.position.x, body.position.y, body.position.z}) position.push_back(float(v));
         for (Real v : {body.orientation.w, body.orientation.x, body.orientation.y, body.orientation.z}) orientation.push_back(float(v));
@@ -89,7 +90,7 @@ struct HostScene {
         for (Real v : {body.mass.inverseInertia.x, body.mass.inverseInertia.y, body.mass.inverseInertia.z}) inverseInertia.push_back(float(v));
         firstPiece.push_back(int(bodyOf.size()));
         for (int k = 0; k < body.partCount(); ++k) addPiece(body.part(k), at);
-        dynamic += !body.isStatic(), dynamicPieces += body.isStatic() ? 0 : body.partCount();
+        dynamic += moves, dynamicPieces += moves ? body.partCount() : 0;
     }
 
 private:
@@ -110,12 +111,25 @@ private:
     }
 };
 
-template <class Motion> HostScene hostScene(const std::vector<Body>& bodies, const std::vector<Motion>& motion) {
+// Ведомые тела сцены: без массы, названные в led или уже со скоростью.
+template <class Motion> std::vector<char> ledOf(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const std::vector<int>& led) {
+    std::vector<char> flags(bodies.size(), 0);
+    const auto moving = [](const float* v) { return std::any_of(v, v + 3, [](float x) { return x != 0; }); };
+    for (size_t i = 0; i < bodies.size(); ++i) flags[i] = bodies[i].isStatic() && (moving(motion[i].velocity) || moving(motion[i].spin));
+    for (int body : led) {
+        if (body < 0 || size_t(body) >= bodies.size() || !bodies[size_t(body)].isStatic()) throw std::runtime_error("CubeSystem: ведомое тело — тело без массы");
+        flags[size_t(body)] = 1;
+    }
+    return flags;
+}
+
+// Тела с массой, за ними ведомые (их номера больше — пару с ведомым заводит тело с массой, cubePairCount), затем неподвижные.
+template <class Motion> HostScene hostScene(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const std::vector<char>& led) {
     HostScene scene;
     scene.order.resize(bodies.size());
-    for (int pass = 0; pass < 2; ++pass)
+    for (int pass = 0; pass < 3; ++pass)
         for (size_t i = 0; i < bodies.size(); ++i)
-            if (bodies[i].isStatic() == (pass == 1)) scene.order[i] = int(scene.inverseMass.size()), scene.add(bodies[i], motion[i]);
+            if ((!bodies[i].isStatic() ? 0 : led[i] ? 1 : 2) == pass) scene.order[i] = int(scene.inverseMass.size()), scene.add(bodies[i], motion[i], pass < 2);
     scene.table = ShapeTable::of(scene.parts);
     return scene;
 }
@@ -310,9 +324,9 @@ CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
           std::vector<Motion> motion(boxes.size());
           for (size_t i = 0; i < boxes.size(); ++i) std::copy_n(boxes[i].velocity, 3, motion[i].velocity), std::copy_n(boxes[i].spin, 3, motion[i].spin);
           return motion;
-      }(), settings, {}) {}
+      }(), settings, {}, {}) {}
 
-CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const JointSet& joints)
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const JointSet& joints, const std::vector<int>& led)
     : CubeSystem(bodies, [&] {
           std::vector<Motion> motion;
           for (const Body& body : bodies) {
@@ -320,17 +334,17 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings
               motion.push_back({{float(v.x), float(v.y), float(v.z)}, {float(w.x), float(w.y), float(w.z)}});
           }
           return motion;
-      }(), settings, joints) {}
+      }(), settings, joints, led) {}
 
-CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints)
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints,
+                       const std::vector<int>& led)
     : device_(kKernelsFloatPtx), settings_(settings), kernels_(std::make_unique<Kernels>(device_)) {
-    const HostScene scene = hostScene(bodies, motion);
+    const std::vector<char> ledBodies = ledOf(bodies, motion, led);
+    const HostScene scene = hostScene(bodies, motion, ledBodies);
     if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных тел нет");
-    // Острова держат одну запись решателя на все неподвижные тела — у них должно быть одно состояние (cubeSolveIslands).
-    const auto moving = [](const float* v) { return std::any_of(v, v + 3, [](float x) { return x != 0; }); };
-    for (size_t i = 0; i < bodies.size(); ++i)
-        if (bodies[i].isStatic() && (isDriven(bodies[i]) || moving(motion[i].velocity) || moving(motion[i].spin)))
-            throw std::runtime_error("CubeSystem: неподвижное тело со скоростью");
+    // Жёсткое решение и проход по опорам считают опорой только неподвижное тело (одна запись на все, cubeSolveIslands).
+    if ((settings.rigidPairs > 0 || settings.shockPropagation) && std::any_of(ledBodies.begin(), ledBodies.end(), [](char flag) { return flag != 0; }))
+        throw std::runtime_error("CubeSystem: ведомые тела — без жёсткого решения островов и прохода по опорам");
     const ConstantsF constants = constantsOf(scene, settings);
     DeviceArray<int> sizes(device_, 7);
     void* layout[] = {sizes.argument()};
@@ -340,7 +354,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float)) || got[4] != int(sizeof(StepF)) || got[5] != int(sizeof(IslandStepF)))
         throw std::runtime_error("CubeSystem: раскладка модуля float не та");
     dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), dynamicPieces_ = scene.dynamicPieces, pieces_ = int(scene.bodyOf.size());
-    capacity_ = settings.pairsPerBody * dynamicPieces_, order_ = scene.order, bodyOf_ = scene.bodyOf;
+    capacity_ = settings.pairsPerBody * dynamicPieces_, bodyOf_ = scene.bodyOf;
     for (const Body& part : scene.parts) pieceShapes_.push_back(part.shape);
     cells_ = constants.nx * constants.ny * constants.nz, smallestCell_ = constants.cell, gridCells_[0] = constants.nx, gridCells_[1] = constants.ny, gridCells_[2] = constants.nz;
     pairWords_ = got[0] / int(sizeof(unsigned)), extraWords_ = got[6] / int(sizeof(unsigned));
@@ -359,6 +373,8 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
         filters_ = std::make_unique<DeviceArray<CollisionFilter>>(device_, scene.filter.size());
         filters_->upload(scene.filter), buffers_->rigid.filter = filters_->pointer();
     }
+    bodies_ = std::make_unique<CubeBodies>(device_, CubeBodies::Arrays{buffers_->position, buffers_->orientation, buffers_->state}, &buffers_->rigid, bodies,
+                                           scene.order, dynamic_);
     void* place[] = {&buffers_->rigid};
     device_.launch(kernels_->placePieces, pieces_, place);
 }
@@ -490,7 +506,7 @@ void CubeSystem::color(int active) {
 }
 
 // Острова кадра (A2a): корни тел — объединением по парам с точками, тела и пары каждого корня, признак малого острова; остров
-// тела с сочленением — большой (CubeJoints::pinIslands).
+// тела с сочленением или под внешней силой — большой (CubeJoints::pinIslands, CubeBodies::pinIslands).
 void CubeSystem::uniteIslands(int active) {
     Buffers& b = *buffers_;
     void* reset[] = {b.parent.argument(), b.touched.argument(), b.bodiesIn.argument(), b.pairsIn.argument(), b.islandOf.argument(), b.bodyFill.argument(),
@@ -504,6 +520,7 @@ void CubeSystem::uniteIslands(int active) {
     device_.launch(kernels_->islandPairs, active, pairs);
     int limit = std::max(std::min(settings_.islandPairs, kWarpPairs), settings_.rigidPairs);
     if (joints_) joints_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit);
+    bodies_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit);
     void* small[] = {b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, &limit, b.small.argument()};
     device_.launch(kernels_->islandSmall, dynamic_, small);
 }
@@ -655,6 +672,7 @@ void CubeSystem::substeps(float dt) {
     if (islands_ > 0) solveIslands(&step, h);
     for (int s = 0; s < settings_.substeps; ++s) {
         backward = s % 2 == 1;
+        bodies_->push(h);
         device_.launch(kernels_->integrateVelocities, dynamic_, velocities);
         if (settings_.warmStart) pass(0);
         pass(1);
@@ -680,11 +698,13 @@ void CubeSystem::findPatches(float dt, int previous) {
 }
 
 // Кадр: начало кадра тел и бруски кусков, ячейка сетки по ним, сетка, пары, площадки, раскраска, подшаги, поза конца кадра и позы кусков.
+// Перед ним — правки тел, сделанные снаружи: силы уходят на карту, а куски тел, чью позу меняли, встают на новые места.
 void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     const auto mark = [&](Stage stage) { if (after) after(stage); };
     Buffers& b = *buffers_;
     void* bodies[] = {&b.rigid};
     void* pieces[] = {&b.rigid, &b.constants, &dt, b.reach.argument()};
+    if (bodies_->begin()) device_.launch(kernels_->placePieces, pieces_, bodies);
     b.reach.upload({0u});
     device_.launch(kernels_->frameStart, count_, bodies), device_.launch(kernels_->pieceExtent, pieces_, pieces);
     fitGrid();
@@ -697,13 +717,8 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     color(touching_), mark(Stage::Coloring);
     substeps(dt);
     device_.launch(kernels_->frameEnd, dynamic_, bodies), device_.launch(kernels_->placePieces, pieces_, bodies);
+    bodies_->end();
     mark(Stage::Solve);
-}
-
-void CubeSystem::blast(const float center[3], float radius, float speed) {
-    Float3 at{center[0], center[1], center[2]};
-    void* args[] = {&buffers_->rigid, &at, &radius, &speed};
-    device_.launch(device_.function("cubeBlast"), dynamic_, args);
 }
 
 void CubeSystem::setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength) {
@@ -721,18 +736,7 @@ std::vector<float> CubeSystem::halfExtents() const {
     return half;
 }
 
-std::vector<CubeSystem::State> CubeSystem::states() const {
-    std::vector<float> position, orientation, state;
-    buffers_->position.download(position), buffers_->orientation.download(orientation), buffers_->state.download(state);
-    std::vector<State> out(order_.size());
-    for (size_t k = 0; k < order_.size(); ++k) {
-        const size_t i = size_t(order_[k]);
-        State& o = out[k];
-        std::copy_n(&position[3 * i], 3, o.position), std::copy_n(&orientation[4 * i], 4, o.orientation);
-        std::copy_n(&state[kStateFloats * i], 3, o.velocity), std::copy_n(&state[kStateFloats * i + 3], 3, o.spin); // скорость и вращение — начало записи
-    }
-    return out;
-}
+std::vector<CubeSystem::State> CubeSystem::states() const { return bodies_->states(); }
 
 CubeSystem::Report CubeSystem::report() {
     Buffers& b = *buffers_;

@@ -360,3 +360,4 @@ extern "C" __global__ void sphereDeepest(const kp::Vector3* x, int n, kp::Vector
 
 #include "CubeKernels.cu"
 #include "JointKernels.cu"
+#include "BodyKernels.cu"

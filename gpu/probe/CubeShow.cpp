@@ -9,7 +9,8 @@
 // Подъём 3 — слои втрое выше: кубы падают и смешиваются в сплошную кучу (острова большие — медленный путь проходами по карте).
 // KP_SCENE=shapes — вместо кубов сложные тела: табуреты, ежи, уголки, торы из выпуклых кусков (CubeScenes.h);
 // KP_SCENE=chains — цепи на шарнирах под потолком (число тел — звеньев; слои и подъём не берутся);
-// KP_SCENE=cars — машинки на моторных колёсах едут на стенки из кубов, площадки на ползунах ходят вверх и вниз.
+// KP_SCENE=cars — машинки на моторных колёсах едут на стенки из кубов, площадки на ползунах ходят вверх и вниз;
+// KP_SCENE=forces — дроны висят на внешних силах, ведомые толкатели и площадки двигают кубы.
 // Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
 // сдвига) или правой кнопкой — взрыв у куска под курсором (CubeSystem::blast), R — заново.
 
@@ -261,7 +262,7 @@ kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
     using namespace kp::gpu::scenes;
-    Scene scene = is("chains") ? chains(count) : is("cars") ? cars(count) : is("shapes") ? shapes(count, layers) : rain(count, layers);
+    Scene scene = is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : is("shapes") ? shapes(count, layers) : rain(count, layers);
     for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
     scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
     scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
@@ -393,7 +394,7 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
         double cursor[2];
         float point[3];
         if (steer(window, camera, float(since(frame) / 1000), cursor) && aim(window, camera, cursor, position, renderer.cubes, point))
-            system->blast(point, 1.5f, 8.0f);
+            system->bodies().blast({point[0], point[1], point[2]}, 1.5, 8);
         draw(renderer, window, camera, position, orientation);
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);

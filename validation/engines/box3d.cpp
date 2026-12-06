@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
         std::map<std::vector<double>, b3HullData*> hulls;
         for (const BoxSpec& b : s.boxes) {
             b3BodyDef bd = b3DefaultBodyDef();
-            bd.type = b.density == 0 ? b3_staticBody : b3_dynamicBody;
+            bd.type = b.density != 0 ? b3_dynamicBody : led(b) ? b3_kinematicBody : b3_staticBody;
             bd.position = toBox3d(b.at), bd.linearVelocity = toBox3d(b.velocity);
             bd.rotation = {{float(b.turn.x), float(b.turn.y), float(b.turn.z)}, float(b.turn.w)};
             const b3BodyId id = b3CreateBody(world, &bd);
@@ -102,7 +102,10 @@ int main(int argc, char** argv) {
             ids.push_back(id);
         }
         for (const JointSpec& j : s.joints) addJoint(world, ids, s, j, jointHertz);
-        play([&](double dt) { b3World_Step(world, float(dt), substeps); }, [&] {
+        play([&](double dt) {
+            for (const PushSpec& p : s.pushes) b3Body_ApplyForceToCenter(ids[size_t(p.body)], toBox3d(p.force), true), b3Body_ApplyTorque(ids[size_t(p.body)], toBox3d(p.torque), true);
+            b3World_Step(world, float(dt), substeps);
+        }, [&] {
             std::vector<State> st;
             for (b3BodyId id : ids) {
                 const b3Pos p = b3Body_GetPosition(id);

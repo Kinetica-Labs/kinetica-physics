@@ -1,9 +1,10 @@
 #pragma once
 // Сцены массового режима M2 — общие для прибора gpu-cubes и окна gpu-show: дождь кубов в ящик, одна колонна, пирамида
 // сравнения с Box3D, дождь сложных тел (KP_SCENE=shapes), цепи на шарнирах (KP_SCENE=chains, только окно), машинки на
-// моторных колёсах и подъёмники на ползунах (KP_SCENE=cars, только окно). Сдвиг кубов вбок —
-// KP_JITTER_MM (по умолчанию 5 мм).
+// моторных колёсах и подъёмники на ползунах (KP_SCENE=cars, только окно), силы и ведомые тела (KP_SCENE=forces). Сдвиг кубов
+// вбок — KP_JITTER_MM (по умолчанию 5 мм).
 
+#include "CubeBodies.h"
 #include "CubeSystem.h"
 
 #include <body/CompoundBodyBuilder.h>
@@ -25,13 +26,14 @@ struct Scene {
     std::vector<CubeSystem::Box> boxes;
     std::vector<Body> bodies;
     JointSet joints;
+    std::vector<int> led; // ведомые тела: без массы, скорость им задают снаружи
     CubeSystem::Settings settings;
     size_t cubes = 0;
     std::function<void(CubeSystem&, int)> everyFrame; // что сцена делает перед кадром с этим номером (приводы на ходу); пусто — ничего
 };
 
 inline std::unique_ptr<CubeSystem> systemOf(const Scene& scene) {
-    return scene.bodies.empty() ? std::make_unique<CubeSystem>(scene.boxes, scene.settings) : std::make_unique<CubeSystem>(scene.bodies, scene.settings, scene.joints);
+    return scene.bodies.empty() ? std::make_unique<CubeSystem>(scene.boxes, scene.settings) : std::make_unique<CubeSystem>(scene.bodies, scene.settings, scene.joints, scene.led);
 }
 
 // Центры подвижных тел в начале — от них уход тел.
@@ -247,6 +249,50 @@ inline Scene cars(int count) {
         for (int joint = axles; frame % 180 == 0 && joint < joints; ++joint) system.setDrive(joint, true, frame / 180 % 2 ? -0.5f : 0.5f, 3000);
     };
     scene.settings.substeps = 8, scene.settings.contactHertz = 60, scene.settings.staticHertz = 120;
+    return scene;
+}
+
+// Силы и ведомые тела — правки тел между шагами (CubeBodies): count / 11 площадок. На каждой: брусок-дрон висит на четырёх
+// силах в точках винтов (передние каждые полсекунды то сильнее, то слабее на 2 % — дрон качается); ведомый толкатель ходит
+// взад-вперёд сквозь стенку из шести лёгких кубов; ведомая площадка с двумя кубами ходит вверх-вниз и вращается — её каждый
+// кадр ведут в позу; верхнему кубу стенки каждые полторы секунды — импульс вверх; на 200-м кадре кубы площадки переносятся
+// на полметра выше. Тела с массой — в начале сцены, по девять на площадку; за ними ведомые, по два; последним — пол.
+inline Scene forces(int count) {
+    Scene scene;
+    const int groups = std::max(1, count / 11), across = std::max(1, int(std::sqrt(groups / 2.0) + 0.5));
+    const auto at = [=](int g) { return Vector3{Real(6) * (g % across - across / 2), 0, Real(3) * (g / across - groups / across / 2)}; };
+    for (int g = 0; g < groups; ++g) {
+        scene.bodies.push_back(Body::box({0.2, 0.04, 0.2}, 500, at(g) + Vector3{0, 2, 1}));
+        for (int k = 0; k < 6; ++k) scene.bodies.push_back(Body::box({0.1, 0.1, 0.1}, 200, at(g) + Vector3{0, Real(0.1) + Real(0.2) * (k / 3), Real(0.2) * (k % 3 - 1)}));
+        for (int k = 0; k < 2; ++k) scene.bodies.push_back(Body::box({0.1, 0.1, 0.1}, 1000, at(g) + Vector3{2, Real(0.2) + Real(0.2) * k, 0}));
+    }
+    scene.cubes = scene.bodies.size();
+    for (int g = 0; g < groups; ++g) {
+        scene.led.push_back(int(scene.bodies.size())), scene.bodies.push_back(Body::box({0.1, 0.2, 0.3}, 0, at(g) + Vector3{-1, 0.21, 0}));
+        scene.led.push_back(int(scene.bodies.size())), scene.bodies.push_back(Body::box({0.3, 0.05, 0.3}, 0, at(g) + Vector3{2, 0.05, 0}));
+    }
+    scene.bodies.push_back(Body::box({Real(3) * across + 4, 0.25, Real(1.5) * (groups / across) + 4}, 0, {0, -0.25, 0}));
+    scene.everyFrame = [groups, at, massive = int(scene.cubes), weight = Real(9.81) / scene.bodies[0].mass.inverseMass](CubeSystem& system, int frame) {
+        CubeBodies& bodies = system.bodies();
+        const Real rise = 1 - Real(std::abs((frame + 1) % 360 - 180)) / 180; // площадка: вверх на метр и вниз за шесть секунд
+        for (int g = 0; g < groups; ++g) {
+            const int drone = 9 * g, pusher = massive + 2 * g, lift = pusher + 1;
+            const CubeSystem::State& s = bodies.states()[size_t(drone)];
+            const Quaternion turn{s.orientation[0], s.orientation[1], s.orientation[2], s.orientation[3]};
+            for (const Real x : {Real(-0.15), Real(0.15)})
+                for (const Real z : {Real(-0.15), Real(0.15)}) {
+                    const Real share = x > 0 ? (frame / 30 % 2 ? Real(1.02) : Real(0.98)) : 1;
+                    bodies.applyForce(drone, bodies.wrenchAt(drone, {0, share * weight / 4, 0}, Vector3{s.position[0], s.position[1], s.position[2]} + turn.rotate({x, 0, z})));
+                }
+            if (frame % 120 == 0) bodies.setVelocity(pusher, {frame / 120 % 2 ? Real(-0.5) : Real(0.5), 0, 0}, {});
+            bodies.leadTo(lift, at(g) + Vector3{2, Real(0.05) + rise, 0}, Quaternion::fromRotationVector({0, Real(0.2) * (frame + 1) / 60, 0}), Real(1) / 60);
+            if (frame % 90 == 0) bodies.applyImpulse(drone + 6, {{0, Real(3.2), 0}, {0, Real(0.01), 0}});
+            for (int cube = drone + 7; frame == 200 && cube < drone + 9; ++cube) {
+                const CubeSystem::State& c = bodies.states()[size_t(cube)];
+                bodies.setPose(cube, {c.position[0], c.position[1] + Real(0.5), c.position[2]}, {c.orientation[0], c.orientation[1], c.orientation[2], c.orientation[3]});
+            }
+        }
+    };
     return scene;
 }
 

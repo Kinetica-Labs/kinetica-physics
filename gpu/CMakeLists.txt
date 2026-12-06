@@ -41,7 +41,7 @@ endif()
 target_include_directories(kinetica-kernels-host PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
 set_source_files_properties(host/HostKernels.cpp PROPERTIES OBJECT_DEPENDS "${shared_headers}")
 
-add_library(kinetica-gpu STATIC host/HostDriver.cpp CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp ${card_modules})
+add_library(kinetica-gpu STATIC host/HostDriver.cpp CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp CubeBodies.cpp ${card_modules})
 target_include_directories(kinetica-gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(kinetica-gpu PUBLIC kinetica-physics kinetica-kernels-host ${CMAKE_DL_LIBS})
 
@@ -69,6 +69,10 @@ add_test(NAME mass-mode-filter COMMAND gpu-filter)
 add_executable(gpu-joints probe/JointCheck.cpp)
 target_link_libraries(gpu-joints PRIVATE kinetica-gpu)
 add_test(NAME mass-mode-joints COMMAND gpu-joints)
+# Правки тел между шагами против точных ответов: внешние силы, импульсы, запись позы и скорости, ведомые тела.
+add_executable(gpu-bodies probe/BodyCheck.cpp)
+target_link_libraries(gpu-bodies PRIVATE kinetica-gpu)
+add_test(NAME mass-mode-bodies COMMAND gpu-bodies)
 
 # A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU на сценах с точным ответом.
 add_executable(gpu-block probe/BlockStudy.cpp)

@@ -15,6 +15,7 @@
 
 namespace kp::gpu {
 
+class CubeBodies;
 class CubeJoints;
 
 class CubeSystem {
@@ -79,13 +80,15 @@ public:
     CubeSystem(const std::vector<Box>& boxes, const Settings& settings); // бруски — Body::box; бруски одного размера делят форму
     // Тела движка как есть: форма — выпуклая оболочка (не больше kHullVertices вершин и kHullFaces граней, kernels/Hulls.h) или
     // составное тело из таких частей (Body::parts: CompoundBodyBuilder, в том числе невыпуклая сетка, разрезанная
-    // ConvexDecomposition). Части, общие у тел (копии одного тела), делят форму на карте. Движимых тел (isDriven) нет.
+    // ConvexDecomposition). Части, общие у тел (копии одного тела), делят форму на карте. Ведомое тело — тело без массы,
+    // которому скорость задают снаружи: названное в led (номера тел сцены) или уже идущее (isDriven). Оно стоит в ряду
+    // подвижных: идёт со своей скоростью, толкает тела с массой, сил и контактов не слушается; его ведёт CubeBodies.
     // Фильтр столкновений тела (Body::filter) действует как у процессора: пара тел, которым touches запрещает касаться,
     // не рождается. Сочленения — тоже движка как есть (в номерах тел сцены; одно из тел может быть неподвижным): шаровое,
     // шарнир, ползун и жёсткое, по рамкам в осях тел, с приводом скорости и пределами хода (SingleFreedomJoint). Чего режим
     // не считает — другой вид, пружина, трение, постоянная сила привода, — на то отказ со словами (std::runtime_error).
     // Соединённые тела друг с другом не сталкиваются.
-    CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const JointSet& joints = {});
+    CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const JointSet& joints = {}, const std::vector<int>& led = {});
     ~CubeSystem();
     // Стадии кадра — для наблюдателя снаружи шага (замер времени по стадиям: ему достаточно finish()).
     enum class Stage { Pairs, Manifolds, Coloring, Solve };
@@ -102,8 +105,8 @@ public:
     // Форма каждого куска в порядке карты (выпуклая оболочка в осях куска) — сетки для рисования.
     const std::vector<std::shared_ptr<const ConvexShape>>& pieceShapes() const { return pieceShapes_; }
     const std::vector<int>& pieceBodies() const { return bodyOf_; } // тело каждого куска на карте
-    // Взрыв в точке center (м): подвижным телам ближе radius — прибавка скорости до speed (м/с) от центра и вверх.
-    void blast(const float center[3], float radius, float speed);
+    // Правки тел между шагами: скорость, поза, импульс, внешние силы, ведомые тела, взрыв (CubeBodies.h).
+    CubeBodies& bodies() { return *bodies_; }
     // Привод шарнира или ползуна joint (номер в наборе сочленений) на ходу: держать ли скорость driveSpeed, рад/с или м/с, тела b
     // относительно тела a, и с какой наибольшей силой driveStrength, Н·м или Н, — как поля SingleFreedomJoint.
     void setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength);
@@ -114,7 +117,7 @@ private:
     struct Motion { // скорость и вращение тела сцены во float — у брусков как заданы, без пересчёта через импульс
         float velocity[3], spin[3];
     };
-    CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints);
+    CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints, const std::vector<int>& led);
     void fitGrid();
     void sortByCell();
     void findPairs();
@@ -136,7 +139,6 @@ private:
     int dynamic_, count_, dynamicPieces_, pieces_, capacity_, cells_, touching_ = 0, pairWords_ = 0, extraWords_ = 0; // слов по четыре
                                                                                              // байта в горячей и холодной записях пары решателя
     bool restitution_ = false;                 // есть ли в сцене отскок: без него его стадия не запускается
-    std::vector<int> order_;                   // место тела сцены среди тел на карте (подвижные — впереди)
     std::vector<int> bodyOf_;                  // тело каждого куска на карте
     std::vector<std::shared_ptr<const ConvexShape>> pieceShapes_;
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
@@ -149,6 +151,7 @@ private:
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;
     std::unique_ptr<CubeJoints> joints_; // сочленения сцены; без них — пусто
+    std::unique_ptr<CubeBodies> bodies_; // правки тел между шагами
     std::unique_ptr<DeviceArray<CollisionFilter>> filters_; // фильтры столкновений тел на карте; без фильтров в сцене — пусто
 };
 

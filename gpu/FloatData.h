@@ -29,6 +29,8 @@ struct HullContactF {
     std::uint32_t id[HullContact::kPoints];
 };
 constexpr int kMotionReals = 23; // MotionState — 23 числа Real подряд
+constexpr int kStateFloats = 20; // SolverState модуля float (kernels/Cubes.h): три вектора, кватернион, масса, шесть чисел инерции;
+                                 // скорость и вращение — первые шесть
 
 inline std::vector<float> narrowMotion(const std::vector<Body>& bodies) {
     static_assert(sizeof(MotionState) == kMotionReals * sizeof(Real), "MotionState — только числа Real");

@@ -535,7 +535,9 @@ __device__ void solveAlone(const Bodies& bodies, SolverPair& stored, PairExtra* 
 }
 
 // Скорость тела на подшаге: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), скорость не больше maxSpeed — как в Box3D.
+// Ведомое тело (без массы, среди подвижных) идёт со скоростью, заданной снаружи: его здесь не трогают.
 __device__ void integrateVelocity(kp::gpu::SolverState& s, kp::Vector3 gravity, kp::Real h, kp::Real damping, kp::Real maxSpeed) {
+    if (s.inverseMass == 0) return;
     const kp::Real keep = 1 / (1 + h * damping);
     s.velocity = keep * (s.velocity + h * gravity), s.spin = keep * s.spin;
     if (const kp::Real squared = s.velocity.lengthSquare(); squared > maxSpeed * maxSpeed) s.velocity = (maxSpeed / kp::sqrt(squared)) * s.velocity;
@@ -1169,13 +1171,14 @@ __device__ void piecesOf(const kp::gpu::RigidArrays& b, int body, Visit&& visit)
 }
 
 // Число пар каждого подвижного тела — у слота его первого куска (у остальных кусков 0); слоты — порядок по ячейкам: префиксная
-// сумма даёт место пар тела.
+// сумма даёт место пар тела. Ведомое тело (без массы) пар не заводит: его номер больше номеров тел с массой, и пару с ним
+// заводит то тело; два тела без массы друг друга не толкают.
 extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, int* pairsOf) {
     const int slot = threadNumber();
     if (slot >= b.dynamicPieces) return;
     const int i = order[slot], body = b.bodyOf[i];
     int n = 0;
-    if (b.firstPiece[body] == i) piecesOf(b, body, [&](int q) { neighboursOf(b, k, start, count, order, q, [&](int) { ++n; }); });
+    if (b.firstPiece[body] == i && b.inverseMass[body] != 0) piecesOf(b, body, [&](int q) { neighboursOf(b, k, start, count, order, q, [&](int) { ++n; }); });
     pairsOf[slot] = n;
 }
 
@@ -1216,7 +1219,7 @@ extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeCo
         if (at < capacity) pairs[2 * at] = q, pairs[2 * at + 1] = j;
         ++at;
     };
-    if (b.firstPiece[body] != i) {
+    if (b.firstPiece[body] != i || b.inverseMass[body] == 0) {
     } else if (b.pieces == b.count) neighboursOf(b, k, start, count, order, i, [&](int j) { write(i, j); });
     else writeGrouped(b, k, start, count, order, body, write);
     pairCount[i] = (at < capacity ? at : capacity) - firstPair[i];
@@ -1613,18 +1616,6 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
                            memory.rows + kRow * start, memory.marks + 3 * start, memory.dv, memory.dw};
     orderIsland(island, lists.pairs + lists.pairStart[batch], lists.pairOfSlot, memory.used, colors);
     stepIsland(island, colors, k, [] {});
-}
-
-// Взрыв в точке center (окно gpu-show, щелчок мышью): подвижным телам ближе radius — прибавка скорости speed от центра и вверх,
-// к краю — до нуля. Скорость тела живёт между кадрами (SolverState::velocity): следующий кадр начнётся с неё.
-extern "C" __global__ void cubeBlast(kp::gpu::RigidArrays b, kp::Vector3 center, kp::Real radius, kp::Real speed) {
-    const int i = threadNumber();
-    if (i >= b.dynamic) return;
-    const kp::Vector3 d = b.position[i] - center;
-    const kp::Real r = d.length();
-    if (r >= radius) return;
-    const kp::Vector3 away = r > kp::Real(1e-6) ? (1 / r) * d : kp::Vector3{0, 1, 0};
-    b.state[i].velocity += (speed * (1 - r / radius)) * (away + kp::Vector3{0, kp::Real(0.6), 0});
 }
 
 // Нечисла в позициях подвижных тел.

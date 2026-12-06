@@ -88,13 +88,15 @@ const Entry kTable[] = {
     KERNEL(cubeIslandScatterBodies, 0)
     KERNEL(cubeIslandScatterPairs, 0)
     KERNEL(cubeSolveIslands, 1)
-    KERNEL(cubeBlast, 0)
     KERNEL(cubeBroken, 0)
     KERNEL(cubeLayout, 0)
     KERNEL(cubeSolveJoints, 0)
     KERNEL(cubeSolveDrivenJoints, 0)
     KERNEL(cubeIslandPin, 0)
     KERNEL(cubeJointLayout, 0)
+    KERNEL(cubeApplyForces, 0)
+    KERNEL(cubeForcePin, 0)
+    KERNEL(cubeBlast, 0)
 };
 
 } // namespace

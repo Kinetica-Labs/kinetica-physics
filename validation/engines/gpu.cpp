@@ -9,7 +9,7 @@
 #include "bodies.h"
 #include "common.h"
 
-#include "CubeSystem.h"
+#include "CubeBodies.h"
 
 #include <joints/FixedJoint.h>
 #include <joints/HingeJoint.h>
@@ -21,7 +21,7 @@
 
 using kp::gpu::CubeSystem;
 
-// Тела сцены для CubeSystem: трение 0,5, у подвижных — скорость сцены.
+// Тела сцены для CubeSystem: трение 0,5, у подвижных и ведомых — скорость сцены.
 std::vector<kp::Body> bodiesOf(const SceneSpec& s) {
     BodyMaker make;
     std::vector<kp::Body> bodies;
@@ -29,6 +29,7 @@ std::vector<kp::Body> bodiesOf(const SceneSpec& s) {
         kp::Body body = make(b);
         body.friction = 0.5;
         if (b.density != 0) body.linearMomentum = (1 / body.mass.inverseMass) * kp::Vector3{b.velocity.x, b.velocity.y, b.velocity.z};
+        else body.drivenVelocity = {b.velocity.x, b.velocity.y, b.velocity.z};
         bodies.push_back(body);
     }
     return bodies;
@@ -72,7 +73,10 @@ int main(int argc, char** argv) {
         const std::vector<kp::Body> bodies = asBodies ? bodiesOf(s) : std::vector<kp::Body>{};
         const std::unique_ptr<CubeSystem> system = asBodies ? std::make_unique<CubeSystem>(bodies, settings, jointsOf(s, bodies)) : std::make_unique<CubeSystem>(boxes, settings);
         CubeSystem& cubes = *system;
-        play([&](double dt) { cubes.step(float(dt)), cubes.finish(); }, [&] { // finish — кадр готов на карте: время честное
+        play([&](double dt) {
+            for (const PushSpec& p : s.pushes) cubes.bodies().applyForce(p.body, {{p.force.x, p.force.y, p.force.z}, {p.torque.x, p.torque.y, p.torque.z}});
+            cubes.step(float(dt)), cubes.finish(); // finish — кадр готов на карте: время честное
+        }, [&] {
             std::vector<State> st;
             for (const CubeSystem::State& o : cubes.states())
                 st.push_back({{o.position[0], o.position[1], o.position[2]}, {o.orientation[0], o.orientation[1], o.orientation[2], o.orientation[3]},

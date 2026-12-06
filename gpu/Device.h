@@ -53,6 +53,8 @@ public:
     // Только первые count чисел: массивы на карте берутся с запасом, а нужна их начальная часть.
     void upload(const std::vector<T>& from, size_t count) { cuda_.check(cuda_.memcpyHtoD(address_, from.data(), count * sizeof(T)), "cuMemcpyHtoD"); }
     void download(std::vector<T>& to, size_t count) const { to.resize(count), cuda_.check(cuda_.memcpyDtoH(to.data(), address_, count * sizeof(T)), "cuMemcpyDtoH"); }
+    // Часть массива: count чисел с места first — правка одной записи без пересылки всех.
+    void upload(const T* from, size_t first, size_t count) { cuda_.check(cuda_.memcpyHtoD(address_ + first * sizeof(T), from, count * sizeof(T)), "cuMemcpyHtoD"); }
     // Аргумент ядра: адрес поля, в котором лежит адрес массива.
     void* argument() { return &address_; }
     // Адрес массива на карте указателем — для полей структуры-аргумента ядра (HullArrays, RigidArrays); на CPU по нему не

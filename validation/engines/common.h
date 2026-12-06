@@ -34,7 +34,7 @@ inline V3 unrotate(Q q, V3 v) { return rotate({q.w, -q.x, -q.y, -q.z}, v); }
 inline Q aboutZ(double a) { return {std::cos(a / 2), 0, 0, std::sin(a / 2)}; }
 inline Q aboutY(double a) { return {std::cos(a / 2), 0, std::sin(a / 2), 0}; }
 
-// density 0 — неподвижное. hulls не пусто — тело составное: выпуклые оболочки по точкам в осях тела (начало — at, поворот —
+// density 0 — неподвижное, а со скоростью — ведомое: идёт с ней, сил не слушается (led). hulls не пусто — тело составное: выпуклые оболочки по точкам в осях тела (начало — at, поворот —
 // turn), half тогда не берётся.
 struct BoxSpec { V3 half, at; double density = 1000; Q turn; V3 velocity; std::vector<std::vector<V3>> hulls; };
 // Сочленение: шарнир вокруг axis, жёсткое или ползун вдоль axis (ось — в мире, в начале сцены). Привод по свободе держит скорость
@@ -43,7 +43,11 @@ struct BoxSpec { V3 half, at; double density = 1000; Q turn; V3 velocity; std::v
 enum class Link { Hinge, Weld, Slider };
 struct JointSpec { int a, b; V3 anchor; Link link; V3 axis{0, 0, 1}; double speed = 0, strength = 0, lower = 0, upper = 0; };
 // settle — с какой секунды сцена обязана стоять: с неё меряется дрожь.
-struct SceneSpec { const char* key; const char* name; std::vector<BoxSpec> boxes; std::vector<JointSpec> joints; double seconds; bool pendulum = false; double settle = 1; };
+// Сила в центре масс и момент, мир, Н и Н·м: прикладываются телу body перед каждым шагом, всю сцену.
+struct PushSpec { int body; V3 force, torque; };
+struct SceneSpec { const char* key; const char* name; std::vector<BoxSpec> boxes; std::vector<JointSpec> joints; double seconds; bool pendulum = false; double settle = 1;
+                   std::vector<PushSpec> pushes; };
+inline bool led(const BoxSpec& b) { return b.density == 0 && (b.velocity.x != 0 || b.velocity.y != 0 || b.velocity.z != 0); }
 struct State { V3 at; Q turn; V3 v, w; bool asleep = false; };
 
 constexpr int kVariants = 16;
@@ -479,6 +483,38 @@ inline SceneSpec lift() {
     return scene;
 }
 
+// --- Силы извне и ведомые тела: сцены с точным ответом (законы — validation/robots.py) ---
+
+// Брусок 40 × 10 × 40 см (16 кг) в воздухе под тягой thrust своих весов вверх и моментом torque, Н·м, вокруг отвеса.
+// Точный ответ: a = (thrust − 1) g, ω = torque t / I, I = m (0,2² + 0,2²) / 3.
+inline SceneSpec flight(const char* key, double thrust, double torque) {
+    SceneSpec scene{key, "брусок в воздухе под тягой и моментом", {BoxSpec{{0.2, 0.05, 0.2}, {0, 1, 0}}}, {}, 2};
+    scene.pushes.push_back({0, {0, thrust * massOf(scene.boxes[0]) * gravity(), 0}, {0, torque, 0}});
+    return scene;
+}
+
+// Куб 8 кг на полу под силой force, Н, вдоль x. Трение 0,5: до μ m g = 39,24 Н стоит, выше — a = force / m − μ g.
+inline SceneSpec shove(const char* key, double force) {
+    SceneSpec scene{key, "куб на полу под силой вбок", {BoxSpec{{0.1, 0.1, 0.1}, {-6, 0.1, 0}}, BoxSpec{{8, 0.25, 2}, {0, -0.25, 0}, 0}}, {}, 2};
+    scene.pushes.push_back({0, {force, 0, 0}, {}});
+    return scene;
+}
+
+// Ведомая площадка идёт со скоростью velocity, на ней count кубов по 8 кг решёткой через 0,3 м. Точный ответ: кубы идут с ней;
+// при ходе вбок на v сперва скользят и отстают на v² / (2 μ g).
+inline SceneSpec carrier(const char* key, V3 velocity, int count) {
+    const int across = int(std::ceil(std::sqrt(count)));
+    SceneSpec scene{key, "ведомая площадка с кубами", {BoxSpec{{0.15 * across + 0.3, 0.05, 0.15 * across + 0.3}, {0, 0.95, 0}, 0, {}, velocity}}, {}, 3};
+    for (int k = 0; k < count; ++k) scene.boxes.push_back({{0.1, 0.1, 0.1}, {0.3 * (k % across - 0.5 * (across - 1)), 1.1, 0.3 * (k / across - 0.5 * (across - 1))}});
+    return scene;
+}
+
+// Ведомый толкатель идёт над полом на 0,3 м/с и через 5 см упирается в куб 8 кг. Точный ответ: куб идёт перед ним с его скоростью.
+inline SceneSpec pusher() {
+    return {"pusher", "ведомый толкатель и куб на полу",
+            {BoxSpec{{0.1, 0.1, 0.1}, {0, 0.11, 0}, 0, {}, {0.3, 0, 0}}, BoxSpec{{0.1, 0.1, 0.1}, {0.25, 0.1, 0}}, BoxSpec{{4, 0.25, 2}, {2, -0.25, 0}, 0}}, {}, 3};
+}
+
 // Поле машинок: count машинок (car, 1 м/с, колёса зеркальны) на дорожках через 1,1 м, рядами через 6 м вдоль x, на общем полу;
 // поле примерно квадратное. Точный ответ у каждой — как у одной.
 inline SceneSpec carField(int count) {
@@ -495,13 +531,23 @@ inline SceneSpec carField(int count) {
 }
 
 // Сцена робота по имени (ROBOT): car — машинка с зеркальными колёсами, car_same — с одинаковыми, lift — подъёмник,
-// cars — поле из CARS машинок. CAR_SPEED — скорость одной машинки, м/с (по умолчанию 1).
+// cars — поле из CARS машинок. CAR_SPEED — скорость одной машинки, м/с (по умолчанию 1). Силы извне: drone — брусок под тягой
+// 1,1 веса и моментом 0,1 Н·м, hover — под тягой в свой вес, shove и hold — куб на полу под силой 60 и 30 Н. Ведомые тела:
+// belt — площадка с кубами идёт вбок на 0,5 м/с, hoist — вверх на 0,2 м/с (RIDERS — кубов на ней, по умолчанию 3), pusher —
+// толкатель с кубом.
 inline SceneSpec robot(const std::string& name) {
-    const char *speed = std::getenv("CAR_SPEED"), *count = std::getenv("CARS");
+    const char *speed = std::getenv("CAR_SPEED"), *count = std::getenv("CARS"), *riders = std::getenv("RIDERS");
     if (name == "lift") return lift();
     if (name == "cars") return carField(count ? std::atoi(count) : 100);
     if (name == "car" || name == "car_same") return car(speed ? std::atof(speed) : 1, name == "car");
-    throw std::runtime_error("ROBOT: car, car_same, lift или cars");
+    if (name == "drone") return flight("drone", 1.1, 0.1);
+    if (name == "hover") return flight("hover", 1, 0);
+    if (name == "shove") return shove("shove", 60);
+    if (name == "hold") return shove("hold", 30);
+    if (name == "belt") return carrier("belt", {0.5, 0, 0}, riders ? std::atoi(riders) : 3);
+    if (name == "hoist") return carrier("hoist", {0, 0.2, 0}, riders ? std::atoi(riders) : 3);
+    if (name == "pusher") return pusher();
+    throw std::runtime_error("ROBOT: car, car_same, lift, cars, drone, hover, shove, hold, belt, hoist или pusher");
 }
 
 // Наклон оси y тела от отвеса, °.
@@ -524,14 +570,18 @@ inline double freedomSpeed(const SceneSpec& scene, const JointSpec& j, const std
     return j.link == Link::Slider ? dot(b.v - a.v, axis) : dot(b.w - a.w, axis);
 }
 
-// Строка следа робота на кадр: место тела 0, его наклон от отвеса и поворот вокруг отвеса, °, наибольший разрыв сочленений, мм,
-// наибольший уход ездока от своего места на теле 0, мм, и скорость по свободе первого сочленения (freedomSpeed).
+// Строка следа робота на кадр: место тела 0, его скорость и вращение, наклон от отвеса и поворот вокруг отвеса, °, наибольший
+// разрыв сочленений, мм, наибольшие уход ездока от своего места на теле 0, мм, и его скорость относительно тела 0, м/с, и
+// скорость по свободе первого сочленения (freedomSpeed; без сочленений — 0).
 inline void printRobot(const SceneSpec& scene, const std::vector<size_t>& riders, int frame, const std::vector<State>& st) {
     const V3 forward = rotate(st[0].turn, {1, 0, 0});
-    double away = 0;
-    for (const size_t i : riders) away = std::fmax(away, len((st[i].at - st[0].at) - (scene.boxes[i].at - scene.boxes[0].at)));
-    std::printf("{\"frame\":%d,\"at\":[%.6f,%.6f,%.6f],\"tilt_deg\":%.4f,\"yaw_deg\":%.4f,\"gap_mm\":%.4f,\"riders_mm\":%.4f,\"drive\":%.5f}\n", frame, st[0].at.x, st[0].at.y, st[0].at.z,
-                tiltOf(st[0]), std::atan2(-forward.z, forward.x) * 180 / kScenePi, 1000 * jointGap(scene, st), 1000 * away, freedomSpeed(scene, scene.joints[0], st));
+    double away = 0, apart = 0;
+    for (const size_t i : riders)
+        away = std::fmax(away, len((st[i].at - st[0].at) - (scene.boxes[i].at - scene.boxes[0].at))), apart = std::fmax(apart, len(st[i].v - st[0].v));
+    std::printf("{\"frame\":%d,\"at\":[%.6f,%.6f,%.6f],\"v\":[%.6f,%.6f,%.6f],\"spin\":[%.6f,%.6f,%.6f],\"tilt_deg\":%.4f,\"yaw_deg\":%.4f,\"gap_mm\":%.4f,\"riders_mm\":%.4f,"
+                "\"riders_m_s\":%.6f,\"drive\":%.5f}\n", frame, st[0].at.x, st[0].at.y, st[0].at.z, st[0].v.x, st[0].v.y, st[0].v.z, st[0].w.x, st[0].w.y, st[0].w.z,
+                tiltOf(st[0]), std::atan2(-forward.z, forward.x) * 180 / kScenePi, 1000 * jointGap(scene, st), 1000 * away, apart,
+                scene.joints.empty() ? 0 : freedomSpeed(scene, scene.joints[0], st));
 }
 
 // Ведущие тела сочленений (тело a, а при неподвижном a — тело b: кузов, площадка) одной строкой JSON: место в кадре 60, место
