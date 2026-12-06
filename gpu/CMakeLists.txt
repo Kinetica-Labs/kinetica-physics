@@ -61,6 +61,11 @@ target_link_libraries(gpu-spheres PRIVATE kinetica-gpu)
 add_executable(gpu-cubes probe/CubeStudy.cpp)
 target_link_libraries(gpu-cubes PRIVATE kinetica-gpu)
 
+# Фильтр столкновений тел в массовом режиме: те же случаи, что у процессорного шага; с картой — на ней, без неё — на процессоре.
+add_executable(gpu-filter probe/FilterCheck.cpp)
+target_link_libraries(gpu-filter PRIVATE kinetica-gpu)
+add_test(NAME mass-mode-filter COMMAND gpu-filter)
+
 # A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU на сценах с точным ответом.
 add_executable(gpu-block probe/BlockStudy.cpp)
 target_link_libraries(gpu-block PRIVATE kinetica-gpu)

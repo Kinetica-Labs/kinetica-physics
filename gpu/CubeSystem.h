@@ -88,6 +88,8 @@ public:
     // Тела движка как есть: форма — выпуклая оболочка (не больше kHullVertices вершин и kHullFaces граней, kernels/Hulls.h) или
     // составное тело из таких частей (Body::parts: CompoundBodyBuilder, в том числе невыпуклая сетка, разрезанная
     // ConvexDecomposition). Части, общие у тел (копии одного тела), делят форму на карте. Движимых тел (isDriven) нет.
+    // Фильтр столкновений тела (Body::filter) действует как у процессора: пара тел, которым touches запрещает касаться,
+    // не рождается.
     CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const std::vector<Joint>& joints = {});
     ~CubeSystem();
     // Стадии кадра — для наблюдателя снаружи шага (замер времени по стадиям: ему достаточно finish()).
@@ -149,6 +151,7 @@ private:
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;
     std::unique_ptr<CubeJoints> joints_; // сочленения сцены; без них — пусто
+    std::unique_ptr<DeviceArray<CollisionFilter>> filters_; // фильтры столкновений тел на карте; без фильтров в сцене — пусто
 };
 
 } // namespace kp::gpu

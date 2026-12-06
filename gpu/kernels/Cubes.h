@@ -3,6 +3,7 @@
 // (CubeSystem.cpp). RigidArrays — только указатели и целые: раскладка одна у модулей double и float. CubeConstants
 // содержит Real: у CPU его зеркало во float — CubeSystem.cpp, раскладку сверяет ядро cubeLayout.
 
+#include <body/CollisionFilter.h>
 #include <math/Quaternion.h>
 
 namespace kp::gpu {
@@ -63,6 +64,7 @@ struct RigidArrays {
     // сталкиваются: сочленение держит их вплотную, а то и внахлёст.
     const long long* joined;
     int joinedCount;
+    const CollisionFilter* filter;  // фильтр столкновений тела (touches); нулевой указатель — в сцене фильтров нет
 };
 
 // Постоянные кадра: сетка по центрам тел и запасы контакта.

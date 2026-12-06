@@ -73,6 +73,7 @@ struct HostScene {
     std::vector<float> position, orientation, state, inverseMass, inverseInertia;                     // тела
     std::vector<float> placement, placementTurn, piecePosition, halfExtent, friction, restitution;     // куски
     std::vector<int> bodyOf, firstPiece, order; // тело куска; первый кусок тела; место тела сцены среди тел на карте
+    std::vector<CollisionFilter> filter; // фильтр столкновений тела
     std::vector<Body> parts;        // куски как тела — для таблицы форм
     ShapeTable table;
     int dynamic = 0, dynamicPieces = 0;
@@ -84,7 +85,7 @@ struct HostScene {
         std::vector<float> record(kStateFloats, 0.0f); // SolverState: скорость, вращение — остальное заполнит начало кадра
         std::copy_n(motion.velocity, 3, record.begin()), std::copy_n(motion.spin, 3, record.begin() + 3);
         state.insert(state.end(), record.begin(), record.end());
-        inverseMass.push_back(float(body.mass.inverseMass));
+        inverseMass.push_back(float(body.mass.inverseMass)), filter.push_back(body.filter);
         for (Real v : {body.mass.inverseInertia.x, body.mass.inverseInertia.y, body.mass.inverseInertia.z}) inverseInertia.push_back(float(v));
         firstPiece.push_back(int(bodyOf.size()));
         for (int k = 0; k < body.partCount(); ++k) addPiece(body.part(k), at);
@@ -353,6 +354,10 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     if (!joints.empty()) {
         joints_ = std::make_unique<CubeJoints>(device_, joints, bodies, scene.order, dynamic_);
         buffers_->rigid.joined = joints_->joined(), buffers_->rigid.joinedCount = joints_->joinedCount();
+    }
+    if (std::any_of(scene.filter.begin(), scene.filter.end(), [](const CollisionFilter& f) { return f.group > 0 || f.ignores != 0; })) {
+        filters_ = std::make_unique<DeviceArray<CollisionFilter>>(device_, scene.filter.size());
+        filters_->upload(scene.filter), buffers_->rigid.filter = filters_->pointer();
     }
     void* place[] = {&buffers_->rigid};
     device_.launch(kernels_->placePieces, pieces_, place);
