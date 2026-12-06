@@ -12,6 +12,9 @@
 4. Тела друг в друге (interpenetration.py) в куче сложных тел на трёх раскладках: пар брусков глубже 20 мм нет, глубже 5 мм —
    не больше трёх (H148, H149).
 5. Посадка куба на стопку из пяти при 2, 4, 6 и 7,5 м/с: вход до контакта не больше 1 мм, стопка стоит (H150).
+6. Жёсткое решение малых островов (KP_RIGID_PAIRS=32): хэш дождя в эталоне и не зависит от числа потоков; колонна из 31 куба
+   стоит с осадкой не больше 0,1 мм; дождь из 1 000 кубов за 900 кадров успокаивается до 0,001 мм/с с осадкой не больше 0,01 мм
+   (замерено 0,029 мм, 0,0002 мм/с и 0,0033 мм — docs/reports/gpu-rigid-repeat-2026-12-06.md).
 
 Время кадра печатается, но в вердикт не входит: его сравнивают парами кругов с прежней сборкой (validation/CLAUDE.md).
 """
@@ -26,8 +29,10 @@ sys.path.insert(0, str(ROOT / "validation/studies"))
 EXE = ".exe" if os.name == "nt" else ""
 CUBES, COMPARE, PROBE = (str(ROOT / f"build/{p}{EXE}") for p in ("gpu/gpu-cubes", "validation/engines/compare-gpu", "gpu/gpu-probe"))
 REFERENCE = ROOT / "docs/reports/data/gpu-state-hash.txt"
-SCENES = {"дождь 100 000 кубов": ("", "100000 300 8 10 60"), "сложные тела 2 000": ("shapes", "2000 300 8 4 60"), "сложные тела 10 000": ("shapes", "10000 300 8 4 60"),
-          "куча в 20 слоёв": ("", "100000 300 16 20 240 120")}
+RIGID = "дождь 20 000 кубов, жёсткие острова"
+# сцена: (KP_SCENE, ключи gpu-cubes, KP_RIGID_PAIRS)
+SCENES = {"дождь 100 000 кубов": ("", "100000 300 8 10 60", ""), "сложные тела 2 000": ("shapes", "2000 300 8 4 60", ""), "сложные тела 10 000": ("shapes", "10000 300 8 4 60", ""),
+          "куча в 20 слоёв": ("", "100000 300 16 20 240 120", ""), RIGID: ("", "20000 180 8 10 60", 32)}
 failures = []
 
 
@@ -38,14 +43,15 @@ def check(ok, text):
 
 
 def run(exe, arguments, **environment):
-    env = {k: v for k, v in os.environ.items() if k not in ("KP_SCENE", "KP_THREADS", "KP_POSES", "KP_SERIES", "TRACE", "LANDING", "LANDING_STACK", "FRAMES", "RAIN")}
+    env = {k: v for k, v in os.environ.items() if k not in ("KP_SCENE", "KP_THREADS", "KP_POSES", "KP_SERIES", "TRACE", "LANDING", "LANDING_STACK", "FRAMES", "RAIN", "RAIN_LAYERS", "RAIN_GAP_MM")}
     env.update({k: str(v) for k, v in environment.items() if v != ""})
     return subprocess.run([exe, *arguments.split()], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env).stdout.splitlines()
 
 
 def cubes(scene, **environment):
     """Итоговая строка gpu-cubes и хэш состояния."""
-    lines = run(CUBES, SCENES[scene][1], KP_SCENE=SCENES[scene][0], KP_HASH=1, **environment)
+    kind, arguments, rigid = SCENES[scene]
+    lines = run(CUBES, arguments, KP_SCENE=kind, KP_RIGID_PAIRS=rigid, KP_HASH=1, **environment)
     return json.loads(next(l for l in reversed(lines) if l.startswith("{"))), next(l for l in lines if "хэш" in l).split(":")[1].split()[0]
 
 
@@ -57,9 +63,9 @@ def hashes(accept):
         print(f"         {scene}: кадр {row['frame_ms']:.2f} мс, упавших {row['fallen']}, перекрытие {row['overlap_mm']} мм")
         if not accept:
             check(reference.get(scene) == found[scene], f"хэш «{scene}»: {found[scene]}, эталон {reference.get(scene)}")
-        if scene in ("дождь 100 000 кубов", "куча в 20 слоёв"):
+        if scene in ("дождь 100 000 кубов", "куча в 20 слоёв", RIGID):
             check(row["fallen"] == 0, f"«{scene}»: упавших {row['fallen']}")
-    for scene in ("дождь 100 000 кубов", "сложные тела 2 000"):
+    for scene in ("дождь 100 000 кубов", "сложные тела 2 000", RIGID):
         same = {cubes(scene, KP_THREADS=t)[1] for t in (1, 4, 12)} | {found[scene]}
         check(len(same) == 1, f"«{scene}»: ответ одинаков при 1, 4 и 12 потоках")
     if accept:
@@ -85,6 +91,17 @@ def landing():
         check(entry <= 1 and rows[-1]["tilt_deg"] < 10, f"куб на стопку, {speed} м/с: вход до контакта {entry:.2f} мм, наклон в конце {rows[-1]['tilt_deg']:.2f}°")
 
 
+def rigid():
+    """Жёсткое решение малых островов: высокая колонна стоит без осадки, дождь успокаивается."""
+    def sink(**environment):
+        return json.loads(next(l for l in reversed(run(COMPARE, "8 60", KP_RIGID_PAIRS=32, **environment)) if l.startswith("{")))
+    column = sink(RAIN=31, RAIN_LAYERS=31, RAIN_GAP_MM=1)
+    check(column["standing"] == 31 and column["top_sink_median_mm"] <= 0.1, f"жёсткие острова, колонна из 31 куба: стоят {column['standing']}, осадка {column['top_sink_median_mm']} мм")
+    rest = sink(RAIN=1000, FRAMES=900)
+    check(rest["speed_median_mm_s"] <= 0.001 and rest["top_sink_median_mm"] <= 0.01,
+          f"жёсткие острова, дождь 1 000 кубов за 900 кадров: скорость {rest['speed_median_mm_s']} мм/с, осадка {rest['top_sink_median_mm']} мм")
+
+
 if __name__ == "__main__":
     probe = run(PROBE, "")
     for name in ("Э1", "G1", "G2", "G3"):
@@ -92,5 +109,6 @@ if __name__ == "__main__":
     hashes("--accept" in sys.argv)
     locked()
     landing()
+    rigid()
     print("ХУЖЕ: " + "; ".join(failures) if failures else "НЕ ХУЖЕ")
     sys.exit(1 if failures else 0)
