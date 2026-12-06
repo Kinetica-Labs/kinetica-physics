@@ -22,17 +22,27 @@ void WorkerPool::stop() {
     }
     wake_.notify_all();
     for (std::thread& worker : workers_) worker.join();
-    workers_.clear(), stopping_ = false;
+    workers_.clear(), stopping_ = false, started_ = 0;
 }
 
+// Возвращается, когда каждый поток завёл свой запас памяти шага: остановка пула не должна застать поток на старте. У g++
+// MinGW 16.2 объект потока с деструктором портился, если одни потоки стартовали, пока другие выходили, — программа, менявшая
+// размер пула первым делом, падала с ошибкой кучи (проверка poolStopsRightAfterStart).
 void WorkerPool::resize(int threads) {
     stop();
     for (int k = 1; k < threads; ++k) workers_.emplace_back([this] { work(); });
+    std::unique_lock<std::mutex> lock(mutex_);
+    finished_.wait(lock, [&] { return started_ == workers_.size(); });
 }
 
 // Поток ждёт нового круга заданий и входит в него, только если круг ещё открыт.
 void WorkerPool::work() {
     StepMemory::serve();
+    {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        ++started_;
+    }
+    finished_.notify_one();
     size_t seen = 0;
     for (;;) {
         {

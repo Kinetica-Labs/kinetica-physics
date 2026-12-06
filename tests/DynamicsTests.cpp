@@ -15,6 +15,7 @@
 #include <dynamics/event_driven/ShockPropagation.h>
 #include <world/World.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -1617,6 +1618,16 @@ void contactLevelsKeepAnswer() {
     CHECK(differing == 0, "при четырёх потоках расходятся %zu чисел состояния из %zu", differing, one.size());
 }
 
+// Пул останавливают сразу после создания (так делает resize в начале программы): одни потоки ещё стартуют, другие уже выходят.
+// У g++ MinGW 16.2 объект потока с деструктором (запас StepMemory) при этом портился, и процесс падал с ошибкой кучи.
+void poolStopsRightAfterStart() {
+    for (int round = 0; round < 50; ++round) WorkerPool(20).resize(1);
+    WorkerPool pool(4);
+    std::vector<int> done(100, 0);
+    pool.run(done.size(), [&](size_t i) { done[i] = 1; });
+    CHECK(std::count(done.begin(), done.end(), 1) == 100, "после 50 остановок пул выполнил %d заданий из 100", int(std::count(done.begin(), done.end(), 1)));
+}
+
 // Нижний куб отрывается от пола и догоняет верхний. Единственный импульс — внутренний, вне центра.
 static void supportPairBalances() {
     CHECK(World{}.shockPropagation, "default support pass");
@@ -1692,6 +1703,7 @@ void dynamicsTests() {
     rayAndTether();
     filterLetsBodiesThrough();
     stepMemoryReturnsPerThread();
+    poolStopsRightAfterStart();
     forcesAct();
     drivenBodies();
 }

@@ -42,7 +42,7 @@ private:
     std::mutex mutex_;
     std::condition_variable wake_, finished_;
     const std::function<void(size_t)>* job_ = nullptr;
-    size_t count_ = 0, busy_ = 0, round_ = 0; // busy_ — потоков, разбирающих задания круга
+    size_t count_ = 0, busy_ = 0, round_ = 0, started_ = 0; // busy_ — потоков, разбирающих задания круга; started_ — вошедших в работу
     std::atomic<size_t> next_{0};
     bool open_ = false, stopping_ = false;     // open_ — круг ещё принимает потоки
 };

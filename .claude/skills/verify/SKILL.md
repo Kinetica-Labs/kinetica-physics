@@ -16,6 +16,8 @@ description: Run kinetica-physics on the free Windows stand to observe a change 
 - Ответ физики: `.\build\validation\studies\study-state-hash.exe 60` против сборки до правки на той же машине и против эталона
   `docs/reports/data/state-hash.txt` (переписан 2026-12-04 по ответу стенда). Перед отправкой — весь `ctest --test-dir build`:
   24 из 26, два теста `no-libm*` — сценарий `sh`, на Windows не запускаются (сверять `llvm-nm -u` вручную).
+  То же в сборке без видеокарты `build-gcc` (g++, `KP_GPU=OFF`): `ctest --test-dir build-gcc` — тоже 24 из 26; упавшую программу
+  запускать с пределом времени (окно ошибки Windows держит процесс), например `subprocess.run(..., timeout=…)`.
 - Ворота `gate.py --remote` в этом каталоге до итога не доходят: программ `ref` нет, мерки падают
   (`KeyError: 'scene'`). Вместо них — хэш против сборки до правки (clang при 1 и 12 потоках, `KP_STEP_MEMORY=check`, g++ —
   каталог `build-gcc`, компилятор `..\kinetica-physics\tools\gcc\mingw64\bin`), `case_table.py --check`,
