@@ -3,9 +3,13 @@
 // нет (-ffp-contract=off, в PTX команды .rn, которые ptxas не сливает), деление и корень округляются
 // правильно (div.rn.f64, sqrt.rn.f64), поэтому ответ ядра обязан совпасть с CPU бит в бит.
 
+#ifdef KP_HOST_KERNELS
+#include "../host/HostShim.h"
+#else
 #define __host__ __attribute__((host))
 #define __device__ __attribute__((device))
 #define __global__ __attribute__((global))
+#endif
 
 // Стандартная библиотека — до #pragma: внутри неё заголовки libc++ стали бы функциями карты и переопределили бы new.
 #include <algorithm>
@@ -14,7 +18,9 @@
 #include <initializer_list>
 #include <limits>
 
+#ifndef KP_HOST_KERNELS
 #include <__clang_cuda_builtin_vars.h>
+#endif
 
 #pragma clang force_cuda_host_device begin
 #include <collision/broadphase/ReachBounds.h>
@@ -217,6 +223,16 @@ extern "C" __global__ void gridCount(const kp::Vector3* x, int n, kp::Vector3 lo
 // Префиксная сумма счёта ячеек: блок из kScanBlock нитей (Хиллис — Стил в общей памяти), затем суммы блоков одной нитью,
 // затем прибавка суммы предыдущих блоков. Целые — ответ от порядка не зависит.
 extern "C" __global__ void gridScanBlocks(const int* count, int* start, int* blockSums, int cells) {
+#ifdef KP_HOST_KERNELS
+    int sum = 0; // на процессоре блок считает одна нить — сумма по порядку
+    for (int i = int(blockIdx.x) * kScanBlock; i < (int(blockIdx.x) + 1) * kScanBlock; ++i) {
+        const int value = i < cells ? count[i] : 0;
+        if (i < cells) start[i] = sum;
+        sum += value;
+    }
+    blockSums[blockIdx.x] = sum;
+    return;
+#endif
     __attribute__((shared)) int buffer[kScanBlock];
     const int t = int(threadIdx.x), i = int(blockIdx.x) * kScanBlock + t;
     const int value = i < cells ? count[i] : 0;

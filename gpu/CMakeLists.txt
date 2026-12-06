@@ -24,10 +24,19 @@ endfunction()
 kp_ptx(Kernels "")
 kp_ptx(KernelsFloat -DKP_REAL=float)
 
-add_library(kinetica-gpu STATIC CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
+# Те же ядра для процессора (Real = float) отдельной библиотекой — массовый режим без видеокарты, ключ запуска KP_DEVICE=cpu
+# (опытный путь, docs/reports/cpu-mass-mode-2026-12-06.md).
+add_library(kinetica-kernels-host SHARED host/HostKernels.cpp)
+target_compile_definitions(kinetica-kernels-host PRIVATE KP_REAL=float)
+target_compile_options(kinetica-kernels-host PRIVATE -O3 -ffp-contract=off -fno-math-errno -Wno-unknown-attributes -Wno-unknown-pragmas -Wno-ignored-attributes)
+target_include_directories(kinetica-kernels-host PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
+set_source_files_properties(host/HostKernels.cpp PROPERTIES OBJECT_DEPENDS "${shared_headers}")
+
+add_library(kinetica-gpu STATIC host/HostDriver.cpp CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp ${CMAKE_CURRENT_BINARY_DIR}/KernelsPtx.cpp
             ${CMAKE_CURRENT_BINARY_DIR}/KernelsFloatPtx.cpp)
 target_include_directories(kinetica-gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(kinetica-gpu PUBLIC kinetica-physics ${CMAKE_DL_LIBS})
+add_dependencies(kinetica-gpu kinetica-kernels-host)
 
 # Э0, Э1, G1–G3 плана research/gpu.md: цена запуска, арифметика, обмен; сдвиг тел, бруски досягаемости, GJK и точки контакта
 # многогранников бит в бит с CPU.

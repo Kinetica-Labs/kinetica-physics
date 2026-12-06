@@ -1,5 +1,6 @@
 #include "CudaDriver.h"
 
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 
@@ -51,8 +52,11 @@ CudaDriver loadDriver() {
 
 } // namespace
 
+CudaDriver hostDriver(); // host/HostDriver.cpp: процессор на месте драйвера
+
 const CudaDriver& CudaDriver::shared() {
-    static const CudaDriver driver = loadDriver();
+    const char* device = std::getenv("KP_DEVICE");
+    static const CudaDriver driver = device && std::string(device) == "cpu" ? hostDriver() : loadDriver();
     return driver;
 }
 

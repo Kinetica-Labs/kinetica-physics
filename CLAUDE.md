@@ -122,7 +122,9 @@ v ← v / (1 + h c), как в ReactPhysics3D и Box3D. Вязкое затух�
 `docs/reports/gpu-rigid-bodies.md`, этапы и итоги — `research/gpu.md`. Модуль `gpu/` (`-DKP_GPU=ON`, только
 clang): ядра — тот же C++ движка, собранный clang в PTX (`#pragma clang force_cuda_host_device`), драйвер CUDA
 грузится при запуске, SDK не нужен. Код, который идёт на карту, — простые данные без указателей
-(`MotionState`, `SolverBody`) в заголовках без `Body.h`; `gpu-probe` сверяет ответ карты с CPU побайтно.
+(`MotionState`, `SolverBody`) в заголовках без `Body.h`; `gpu-probe` сверяет ответ карты с CPU побайтно. Массовый режим идёт и без карты: `KP_DEVICE=cpu` ставит
+на место драйвера процессор (`gpu/host/`) — те же ядра во float отдельной библиотекой `kinetica-kernels-host` на потоках пула, хэш
+мягкого режима как у карты бит в бит; пока только в сборке с `KP_GPU` (`docs/reports/cpu-mass-mode-2026-12-06.md`).
 Попытки улучшить физику — `validation/attempts.jsonl` (гипотеза, прогноз, число, вердикт; только
 дописывать). Перед новой гипотезой — посмотреть там, не отклонена ли она уже. Правка быстрого шага
 проверяется и табло, и `KP_REALTIME=1 study-standard-scenes`: сцены сравнения не покрывают
