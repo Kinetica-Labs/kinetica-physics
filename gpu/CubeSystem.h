@@ -94,6 +94,7 @@ public:
     enum class Stage { Pairs, Manifolds, Coloring, Solve };
     void step(float dt, const std::function<void(Stage)>& after = nullptr);
     void finish() const { device_.synchronize(); }
+    std::string deviceName() const { return device_.name(); } // кто исполняет ядра: имя видеокарты или «процессор»
     Report report();
     std::vector<State> states() const; // в порядке тел сцены
     // Для рисования — без данных решателя: позы всех кусков в порядке карты (сначала куски подвижных тел, их dynamicPieces()),

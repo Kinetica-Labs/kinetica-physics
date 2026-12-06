@@ -14,6 +14,8 @@
 // KP_ISLAND_COLORS=0 — острова по цветам общей раскраски (ответ бит в бит с проходами по карте).
 // KP_RIGID_PAIRS — остров не больше стольких пар решает нормали одной жёсткой задачей (Settings::rigidPairs; от 32, без ключа — 0).
 // KP_SHOCK=1 — проход по опорам в малых островах (Settings::shockPropagation).
+// KP_BLAST=кадр — с этого кадра взрывы в куче с силой щелчка окна gpu-show (радиус 1,5 м, 8 м/с): разброс кубов без мыши;
+// KP_BLASTS — сколько их, через 10 кадров, со сдвигом на метр вдоль x (по умолчанию 1).
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // KP_POSES=файл — в конце позы всех кусков: по строке «номер, тело, подвижный ли, вершин формы, центр, поворот w x y z, полуразмеры
 // охвата»; тела друг в друге по ним ищет validation/studies/interpenetration.py — независимо от счётчиков движка (H149).
@@ -151,12 +153,25 @@ unsigned long long stateHash(const std::vector<CubeSystem::State>& states) {
     return hash;
 }
 
+// Взрыв number по счёту: в середине кучи со сдвигом на метр вдоль x на каждый следующий.
+void blastPile(CubeSystem& cubes, int number) {
+    std::vector<float> position, orientation;
+    cubes.poses(position, orientation);
+    const int pieces = cubes.dynamicPieces();
+    float centre[3] = {float(number), 0, 0};
+    for (int p = 0; p < pieces; ++p)
+        for (int k = 0; k < 3; ++k) centre[k] += position[3 * p + k] / float(pieces);
+    cubes.blast(centre, 1.5f, 8.0f);
+}
+
 int simulate(const Scene& scene, const char* name, int frames) {
     const std::unique_ptr<CubeSystem> system = systemOf(scene);
     CubeSystem& cubes = *system;
     Run run;
     const bool staged = std::getenv("KP_STAGES") != nullptr, series = std::getenv("KP_SERIES") != nullptr;
     if (const char* every = std::getenv("KP_REPORT_EVERY")) run.every = std::max(1, std::atoi(every));
+    const char* blast = std::getenv("KP_BLAST"), *count = std::getenv("KP_BLASTS");
+    const int firstBlast = blast ? std::atoi(blast) : 0, blasts = count ? std::atoi(count) : 1;
     if (staged) printResources();
     auto last = std::chrono::steady_clock::now();
     const auto after = [&](CubeSystem::Stage stage) {
@@ -165,6 +180,7 @@ int simulate(const Scene& scene, const char* name, int frames) {
         run.stages[int(stage)] += std::chrono::duration<double, std::milli>(now - last).count(), last = now;
     };
     for (int frame = 1; frame <= frames; ++frame) {
+        if (blast && frame >= firstBlast && frame < firstBlast + 10 * blasts && (frame - firstBlast) % 10 == 0) blastPile(cubes, (frame - firstBlast) / 10);
         const auto start = std::chrono::steady_clock::now();
         last = start;
         cubes.step(1.0f / 60, staged ? std::function<void(CubeSystem::Stage)>(after) : nullptr), cubes.finish();

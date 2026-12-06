@@ -272,12 +272,12 @@ struct Timing {
     Clock::time_point since = Clock::now();
 };
 
-void title(GLFWwindow* window, Timing& t, size_t cubes, int substeps) {
+void title(GLFWwindow* window, Timing& t, const std::string& device, size_t cubes, int substeps) {
     const double seconds = std::chrono::duration<double>(Clock::now() - t.since).count();
     if (seconds < 0.5) return;
     char text[320];
-    std::snprintf(text, sizeof text, "kinetica, карта: %zu тел, %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
-                  cubes, substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
+    std::snprintf(text, sizeof text, "kinetica, %s: %zu тел, %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
+                  device.c_str(), cubes, substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
     glfwSetWindowTitle(window, text);
     t = Timing{};
 }
@@ -370,6 +370,7 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
     glfwSetWindowUserPointer(window, &camera), glfwSetScrollCallback(window, onScroll);
     std::vector<float> position, orientation;
     Timing timing;
+    const std::string device = system->deviceName();
     for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window);) {
         if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = kp::gpu::scenes::systemOf(scene);
         system->step(1.0f / 60), system->finish(), timing.physics += since(mark);
@@ -383,7 +384,7 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
         glfwGetFramebufferSize(window, &width, &height);
         if (!presentThroughGdi(window, width, height)) glfwSwapBuffers(window);
         glfwPollEvents(), timing.draw += since(mark), ++timing.frames;
-        title(window, timing, scene.cubes, substeps);
+        title(window, timing, device, scene.cubes, substeps);
     }
     glfwTerminate();
 }
