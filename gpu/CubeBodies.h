@@ -14,15 +14,19 @@ public:
     struct Wrench {
         Vector3 linear, angular;
     };
-    // Массивы тел на карте: центр масс (3 числа на тело), главные оси (4), запись решателя (kStateFloats, FloatData.h).
+    // Массивы тел на карте: центр масс (3 числа на тело), главные оси (4), запись решателя (kStateFloats, FloatData.h); сон
+    // (CubeSleep) — счёт покоя и признак сна тел ряда подвижных, без сна — пусто.
     struct Arrays {
         DeviceArray<float> &position, &orientation, &state;
+        DeviceArray<float>* rest;
+        DeviceArray<int>* asleep;
     };
     // rigid — аргумент ядер с массивами тел (RigidArrays); bodies — тела сцены, order — их места на карте, dynamic — сколько
     // из них в ряду подвижных (с массой и ведомые).
     CubeBodies(const Device& device, Arrays arrays, void* rigid, const std::vector<Body>& bodies, const std::vector<int>& order, int dynamic);
     // Состояния тел в порядке сцены: читаются с карты после шага, дальше — из памяти процессора.
     const std::vector<CubeSystem::State>& states();
+    // Всё, что меняет тело, будит его спящий остров (перенос неподвижного тела — все острова): на ближайшем шаге.
     // Скорость центра масс и вращение, м/с и рад/с, — телу с массой или ведомому; неподвижному — отказ.
     void setVelocity(int body, Vector3 velocity, Vector3 spin);
     // Поза — любому телу, и неподвижному. Скорость остаётся; контакты найдутся на новом месте.
@@ -51,6 +55,7 @@ public:
 
 private:
     CubeSystem::State& mirror(int body) { return states(), states_.at(size_t(body)); }
+    void disturb(int body);
 
     const Device& device_;
     Arrays arrays_;

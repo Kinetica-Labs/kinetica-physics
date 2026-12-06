@@ -20,6 +20,7 @@
 #include "CubeScenes.h"
 #include "GdiPresent.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -257,7 +258,8 @@ void onScroll(GLFWwindow* window, double, double dy) {
 }
 
 // Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела, chains — цепи;
-// KP_RIGID_PAIRS=пар — жёсткое решение островов не больше стольких пар (Settings::rigidPairs).
+// KP_RIGID_PAIRS=пар — жёсткое решение островов не больше стольких пар (Settings::rigidPairs). Покоящиеся острова спят, как в
+// редакторе (порог Box3D, 5 см/с); KP_NO_SLEEP=1 — без сна: каждый кадр считается всё.
 kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift, float hertz) {
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
@@ -267,6 +269,7 @@ kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift
     scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
     scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) scene.settings.rigidPairs = std::atoi(rigid);
+    scene.settings.sleepSpeed = std::getenv("KP_NO_SLEEP") ? 0 : 0.05f;
     return scene;
 }
 
@@ -279,18 +282,20 @@ void fit(Camera& camera, const std::vector<float>& position) {
     camera.distance = 1.5f * reach, camera.pitch = 0.9f, camera.farthest = std::fmax(camera.farthest, 2 * camera.distance);
 }
 
-// Время кадра, мс: физика, чтение поз, рисование; в заголовок — средние раз в полсекунды.
+// Время кадра, мс: физика, чтение поз, рисование; в заголовок — средние раз в полсекунды и сколько тел спит.
 struct Timing {
     double physics = 0, poses = 0, draw = 0, frames = 0;
     Clock::time_point since = Clock::now();
 };
 
-void title(GLFWwindow* window, Timing& t, const std::string& device, size_t cubes, int substeps) {
+void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, size_t cubes, int substeps) {
     const double seconds = std::chrono::duration<double>(Clock::now() - t.since).count();
     if (seconds < 0.5) return;
-    char text[320];
-    std::snprintf(text, sizeof text, "kinetica, %s: %zu тел, %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
-                  device.c_str(), cubes, substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
+    const std::vector<kp::gpu::CubeSystem::State>& states = system.bodies().states();
+    const auto asleep = std::count_if(states.begin(), states.end(), [](const kp::gpu::CubeSystem::State& s) { return s.asleep; });
+    char text[360];
+    std::snprintf(text, sizeof text, "kinetica, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
+                  system.deviceName().c_str(), cubes, int(asleep), substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
     glfwSetWindowTitle(window, text);
     t = Timing{};
 }
@@ -384,9 +389,8 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
     std::vector<float> position, orientation;
     system->poses(position, orientation), fit(camera, position);
     Timing timing;
-    const std::string device = system->deviceName();
     int number = 0; // номер кадра сцены: с начала или с кнопки R
-    for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window); ++number) {
+    for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window); ++number, mark = Clock::now()) { // заголовок — вне замеров
         if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = kp::gpu::scenes::systemOf(scene), number = 0;
         if (scene.everyFrame) scene.everyFrame(*system, number);
         system->step(1.0f / 60), system->finish(), timing.physics += since(mark);
@@ -400,7 +404,7 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
         glfwGetFramebufferSize(window, &width, &height);
         if (!presentThroughGdi(window, width, height)) glfwSwapBuffers(window);
         glfwPollEvents(), timing.draw += since(mark), ++timing.frames;
-        title(window, timing, device, scene.cubes, substeps);
+        title(window, timing, *system, scene.cubes, substeps);
     }
     glfwTerminate();
 }

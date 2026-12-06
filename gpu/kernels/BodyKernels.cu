@@ -29,7 +29,8 @@ extern "C" __global__ void cubeForcePin(const BodyWrench* wrench, int dynamic, c
 }
 
 // Взрыв в точке center (окно gpu-show, щелчок мышью): телам с массой ближе radius — прибавка скорости speed от центра и вверх,
-// к краю — до нуля. Скорость тела живёт между кадрами (SolverState::velocity): следующий кадр начнётся с неё.
+// к краю — до нуля. Скорость тела живёт между кадрами (SolverState::velocity): следующий кадр начнётся с неё. Спящее тело
+// взрыв будит: счёт его покоя — меньше нуля (SleepKernels.cu).
 extern "C" __global__ void cubeBlast(kp::gpu::RigidArrays b, kp::Vector3 center, kp::Real radius, kp::Real speed) {
     const int i = threadNumber();
     if (i >= b.dynamic || b.inverseMass[i] == 0) return;
@@ -38,4 +39,5 @@ extern "C" __global__ void cubeBlast(kp::gpu::RigidArrays b, kp::Vector3 center,
     if (r >= radius) return;
     const kp::Vector3 away = r > kp::Real(1e-6) ? (1 / r) * d : kp::Vector3{0, 1, 0};
     b.state[i].velocity += (speed * (1 - r / radius)) * (away + kp::Vector3{0, kp::Real(0.6), 0});
+    if (b.rest) b.rest[i] = -1;
 }

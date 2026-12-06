@@ -18,6 +18,8 @@
 6. Жёсткое решение малых островов (KP_RIGID_PAIRS=32): хэш дождя в эталоне и не зависит от числа потоков; колонна из 31 куба
    стоит с осадкой не больше 0,1 мм; дождь из 1 000 кубов за 900 кадров успокаивается до 0,001 мм/с с осадкой не больше 0,01 мм
    (замерено 0,029 мм, 0,0002 мм/с и 0,0033 мм — docs/reports/gpu-rigid-repeat-2026-12-06.md).
+7. Сон островов (KP_SLEEP=1): дождь из 20 000 кубов засыпает, девять взрывов будят его, куча засыпает снова — хэш в эталоне
+   и не зависит от числа потоков; в конце спят не меньше 90 % кубов (остальные улетели за стенки).
 
 Время кадра печатается, но в вердикт не входит: его сравнивают парами кругов с прежней сборкой (validation/CLAUDE.md).
 """
@@ -33,11 +35,13 @@ EXE = ".exe" if os.name == "nt" else ""
 CUBES, COMPARE, PROBE = (str(ROOT / f"build/{p}{EXE}") for p in ("gpu/gpu-cubes", "validation/engines/compare-gpu", "gpu/gpu-probe"))
 REFERENCE = ROOT / "docs/reports/data/gpu-state-hash.txt"
 RIGID, CARS, FORCES = "дождь 20 000 кубов, жёсткие острова", "машинки и подъёмники, 300 тел", "силы и ведомые тела, 550 тел"
+SLEEP = "куча после взрывов со сном, 20 000 кубов"
 QUICK = ("сложные тела 2 000", CARS, FORCES)
-# сцена: (KP_SCENE, ключи gpu-cubes, KP_RIGID_PAIRS)
-SCENES = {"дождь 100 000 кубов": ("", "100000 300 8 10 60", ""), "сложные тела 2 000": ("shapes", "2000 300 8 4 60", ""), "сложные тела 10 000": ("shapes", "10000 300 8 4 60", ""),
-          "куча в 20 слоёв": ("", "100000 300 16 20 240 120", ""), RIGID: ("", "20000 180 8 10 60", 32),
-          "цепи 2 000 звеньев": ("chains", "2000 300 8", ""), CARS: ("cars", "300 600 8", ""), FORCES: ("forces", "550 600 4", "")}
+# сцена: (KP_SCENE, ключи gpu-cubes, ключи окружения)
+SCENES = {"дождь 100 000 кубов": ("", "100000 300 8 10 60", {}), "сложные тела 2 000": ("shapes", "2000 300 8 4 60", {}), "сложные тела 10 000": ("shapes", "10000 300 8 4 60", {}),
+          "куча в 20 слоёв": ("", "100000 300 16 20 240 120", {}), RIGID: ("", "20000 180 8 10 60", {"KP_RIGID_PAIRS": 32}),
+          "цепи 2 000 звеньев": ("chains", "2000 300 8", {}), CARS: ("cars", "300 600 8", {}), FORCES: ("forces", "550 600 4", {}),
+          SLEEP: ("", "20000 600 8 10 60", {"KP_SLEEP": 1, "KP_BLAST": 150, "KP_BLASTS": 9, "KP_BLAST_ROW": 3})}
 failures = []
 
 
@@ -55,8 +59,8 @@ def run(exe, arguments, **environment):
 
 def cubes(scene, **environment):
     """Итоговая строка gpu-cubes и хэш состояния."""
-    kind, arguments, rigid = SCENES[scene]
-    lines = run(CUBES, arguments, KP_SCENE=kind, KP_RIGID_PAIRS=rigid, KP_HASH=1, **environment)
+    kind, arguments, keys = SCENES[scene]
+    lines = run(CUBES, arguments, KP_SCENE=kind, KP_HASH=1, **keys, **environment)
     return json.loads(next(l for l in reversed(lines) if l.startswith("{"))), next(l for l in lines if "хэш" in l).split(":")[1].split()[0]
 
 
@@ -70,7 +74,9 @@ def hashes(accept):
             check(reference.get(scene) == found[scene], f"хэш «{scene}»: {found[scene]}, эталон {reference.get(scene)}")
         if scene in ("дождь 100 000 кубов", "куча в 20 слоёв", RIGID):
             check(row["fallen"] == 0, f"«{scene}»: упавших {row['fallen']}")
-    for scene in ("дождь 100 000 кубов", "сложные тела 2 000", RIGID, CARS):
+        if scene == SLEEP:
+            check(row["asleep"] >= 0.9 * row["cubes"], f"«{scene}»: в конце спят {row['asleep']} из {row['cubes']}")
+    for scene in ("дождь 100 000 кубов", "сложные тела 2 000", RIGID, CARS, SLEEP):
         same = {cubes(scene, KP_THREADS=t)[1] for t in (1, 4, 12)} | {found[scene]}
         check(len(same) == 1, f"«{scene}»: ответ одинаков при 1, 4 и 12 потоках")
     if accept:

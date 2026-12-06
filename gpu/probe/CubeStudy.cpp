@@ -17,7 +17,12 @@
 // KP_RIGID_PAIRS — остров не больше стольких пар решает нормали одной жёсткой задачей (Settings::rigidPairs; от 32, без ключа — 0).
 // KP_SHOCK=1 — проход по опорам в малых островах (Settings::shockPropagation).
 // KP_BLAST=кадр — с этого кадра взрывы в куче с силой щелчка окна gpu-show (радиус 1,5 м, 8 м/с): разброс кубов без мыши;
-// KP_BLASTS — сколько их, через 10 кадров, со сдвигом на метр вдоль x (по умолчанию 1).
+// KP_BLASTS — сколько их, через 10 кадров, со сдвигом на метр вдоль x (по умолчанию 1); KP_BLAST_ROW=в ряду — взрывы решёткой
+// с шагом 2 м по x и z, середина решётки — в середине кучи: 49 взрывов по 7 в ряду накрывают всю кучу дождя из 100 000 кубов.
+// KP_SPEEDS=1 — у каждого отчёта: сколько тел идёт быстрее 1 мм/с, 1 см/с и 5 см/с, сколько улетело ниже пола, сколько спит и
+// у скольких половина пути за последний кадр больше 5 см/с · кадр (их двигает выталкивание, а не скорость) — может ли куча
+// уснуть (порог сна Box3D — 5 см/с, SleepKernels.cu).
+// KP_SLEEP=1 — сон островов (порог 5 см/с, как у Box3D): покоящиеся острова не считаются.
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // KP_POSES=файл — в конце позы всех кусков: по строке «номер, тело, подвижный ли, вершин формы, центр, поворот w x y z, полуразмеры
 // охвата»; тела друг в друге по ним ищет validation/studies/interpenetration.py — независимо от счётчиков движка (H149).
@@ -32,6 +37,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -65,6 +71,7 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) s.rigidPairs = std::atoi(rigid);
     if (const char* colors = std::getenv("KP_ISLAND_COLORS")) s.islandColors = std::atoi(colors) != 0;
     s.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
+    if (std::getenv("KP_SLEEP")) s.sleepSpeed = 0.05f;
 }
 
 // Уход подвижных тел вбок от начальной позиции, как у табло сравнения (common.h): наибольший, м, и сколько тел ушло больше
@@ -108,10 +115,30 @@ void printJson(const char* scene, size_t cubes, const CubeSystem::Settings& s, i
     const CubeSystem::Report& r = run.last;
     std::printf("{\"scene\":\"%s\",\"cubes\":%zu,\"label\":\"%s\",\"substeps\":%d,\"hertz\":%g,\"static_hertz\":%g,\"frame\":%d,\"frame_ms\":%.3f,\"stages_ms\":[%.3f,%.3f,%.3f,%.3f],"
                 "\"overlap_mm\":%.3f,\"deep_points\":%.1f,\"speed\":%.4f,\"drift_mm\":%.3f,\"fallen\":%d,\"pairs\":%d,\"touching\":%d,\"reused\":%.3f,"
-                "\"colors\":%d,\"busiest\":%d,\"chain\":%d,\"broken\":%d,\"capacity\":%d,\"overflow_frames\":%d,\"peak_pairs\":%d}\n", scene, cubes, label ? label : "", s.substeps,
+                "\"colors\":%d,\"busiest\":%d,\"chain\":%d,\"broken\":%d,\"capacity\":%d,\"overflow_frames\":%d,\"peak_pairs\":%d,\"asleep\":%d}\n", scene, cubes, label ? label : "", s.substeps,
                 s.contactHertz, s.staticHertz, frame, run.total / frame, run.stages[0] / frame, run.stages[1] / frame, run.stages[2] / frame, run.stages[3] / frame,
                 1000 * r.deepest, double(r.deepPoints) / run.every, r.meanSpeed, 1000 * run.drift.most, run.drift.fallen, r.pairs, r.touching,
-                r.reused / (double(run.every) * std::max(r.pairs, 1)), r.colors, r.busiest, r.chain, r.broken, r.capacity, r.overflowFrames, r.peakPairs);
+                r.reused / (double(run.every) * std::max(r.pairs, 1)), r.colors, r.busiest, r.chain, r.broken, r.capacity, r.overflowFrames, r.peakPairs, r.asleep);
+}
+
+// Сколько тел быстрее порогов: скорость тела — наибольшая из скорости центра и вращения на плече 5 см (полуребро куба дождя); тела
+// ниже пола на метр (улетели за стенки и падают) считаются отдельно.
+// before — состояния кадром раньше: путь центра за кадр.
+void printSpeeds(const std::vector<CubeSystem::State>& states, const std::vector<CubeSystem::State>& before) {
+    const double limits[3] = {0.001, 0.01, 0.05};
+    int faster[3] = {}, gone = 0, pushed = 0;
+    double longest = 0;
+    for (size_t k = 0; k < states.size(); ++k) {
+        const CubeSystem::State& s = states[k];
+        const double path = std::hypot(s.position[0] - before[k].position[0], s.position[1] - before[k].position[1], s.position[2] - before[k].position[2]);
+        if (s.position[1] >= -1) pushed += 30 * path > limits[2], longest = std::max(longest, path);
+        const double speed = std::max<double>(std::hypot(s.velocity[0], s.velocity[1], s.velocity[2]), 0.05 * std::hypot(s.spin[0], s.spin[1], s.spin[2]));
+        gone += s.position[1] < -1;
+        for (int k = 0; k < 3 && s.position[1] >= -1; ++k) faster[k] += speed > limits[k];
+    }
+    const int asleep = int(std::count_if(states.begin(), states.end(), [](const CubeSystem::State& s) { return s.asleep; }));
+    std::printf("  скорости: быстрее 1 мм/с — %d тел, 1 см/с — %d, 5 см/с — %d; ниже пола (улетели) — %d; спит — %d; путь за кадр быстрее порога сна — у %d, "
+                "наибольший %.3f мм\n", faster[0], faster[1], faster[2], gone, asleep, pushed, 1000 * longest);
 }
 
 // Сколько пар в цветах раскраски: наименьший, средний по счёту и наибольший цвет; столько нитей получает запуск решателя.
@@ -151,17 +178,20 @@ void writePoses(const CubeSystem& cubes, const char* path) {
 
 unsigned long long stateHash(const std::vector<CubeSystem::State>& states) {
     unsigned long long hash = 1469598103934665603ull;
-    const auto* bytes = reinterpret_cast<const unsigned char*>(states.data());
-    for (size_t k = 0; k < states.size() * sizeof(CubeSystem::State); ++k) hash = (hash ^ bytes[k]) * 1099511628211ull;
+    for (const CubeSystem::State& state : states) { // поза и скорости: 13 чисел подряд
+        const auto* bytes = reinterpret_cast<const unsigned char*>(&state);
+        for (size_t k = 0; k < offsetof(CubeSystem::State, asleep); ++k) hash = (hash ^ bytes[k]) * 1099511628211ull;
+    }
     return hash;
 }
 
-// Взрыв number по счёту: в середине кучи со сдвигом на метр вдоль x на каждый следующий.
-void blastPile(CubeSystem& cubes, int number) {
+// Взрыв number по счёту из blasts: в середине кучи со сдвигом на метр вдоль x на каждый следующий; при row > 0 — решёткой по
+// row в ряду с шагом 2 м по x и z, середина решётки — в середине кучи.
+void blastPile(CubeSystem& cubes, int number, int blasts, int row) {
     std::vector<float> position, orientation;
     cubes.poses(position, orientation);
     const int pieces = cubes.dynamicPieces();
-    float centre[3] = {float(number), 0, 0};
+    float centre[3] = {row > 0 ? 2 * float(number % row) - float(row - 1) : float(number), 0, row > 0 ? 2 * float(number / row) - float((blasts - 1) / row) : 0};
     for (int p = 0; p < pieces; ++p)
         for (int k = 0; k < 3; ++k) centre[k] += position[3 * p + k] / float(pieces);
     cubes.bodies().blast({centre[0], centre[1], centre[2]}, 1.5, 8);
@@ -171,10 +201,11 @@ int simulate(const Scene& scene, const char* name, int frames) {
     const std::unique_ptr<CubeSystem> system = systemOf(scene);
     CubeSystem& cubes = *system;
     Run run;
-    const bool staged = std::getenv("KP_STAGES") != nullptr, series = std::getenv("KP_SERIES") != nullptr;
+    const bool staged = std::getenv("KP_STAGES") != nullptr, series = std::getenv("KP_SERIES") != nullptr, speeds = std::getenv("KP_SPEEDS") != nullptr;
+    std::vector<CubeSystem::State> before; // состояния кадром раньше отчёта
     if (const char* every = std::getenv("KP_REPORT_EVERY")) run.every = std::max(1, std::atoi(every));
-    const char* blast = std::getenv("KP_BLAST"), *count = std::getenv("KP_BLASTS");
-    const int firstBlast = blast ? std::atoi(blast) : 0, blasts = count ? std::atoi(count) : 1;
+    const char* blast = std::getenv("KP_BLAST"), *count = std::getenv("KP_BLASTS"), *row = std::getenv("KP_BLAST_ROW");
+    const int firstBlast = blast ? std::atoi(blast) : 0, blasts = count ? std::atoi(count) : 1, blastRow = row ? std::atoi(row) : 0;
     if (staged) printResources();
     auto last = std::chrono::steady_clock::now();
     const auto after = [&](CubeSystem::Stage stage) {
@@ -183,18 +214,21 @@ int simulate(const Scene& scene, const char* name, int frames) {
         run.stages[int(stage)] += std::chrono::duration<double, std::milli>(now - last).count(), last = now;
     };
     for (int frame = 1; frame <= frames; ++frame) {
-        if (blast && frame >= firstBlast && frame < firstBlast + 10 * blasts && (frame - firstBlast) % 10 == 0) blastPile(cubes, (frame - firstBlast) / 10);
+        if (blast && frame >= firstBlast && frame < firstBlast + 10 * blasts && (frame - firstBlast) % 10 == 0) blastPile(cubes, (frame - firstBlast) / 10, blasts, blastRow);
         if (scene.everyFrame) scene.everyFrame(cubes, frame - 1);
         const auto start = std::chrono::steady_clock::now();
         last = start;
         cubes.step(1.0f / 60, staged ? std::function<void(CubeSystem::Stage)>(after) : nullptr), cubes.finish();
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         run.total += ms, run.worst = std::max(run.worst, ms);
+        if (speeds && frame % run.every == run.every - 1) before = cubes.states();
         if (frame % run.every != 0) continue;
-        run.last = cubes.report(), run.drift = driftOf(scene, cubes.states());
+        const std::vector<CubeSystem::State> states = cubes.states();
+        run.last = cubes.report(), run.drift = driftOf(scene, states);
         if (series) printJson(name, scene.cubes, scene.settings, frame, run);
         else printLine(name, scene.cubes, scene.settings.substeps, frame, ms, run, staged);
         if (staged) printColors(run.last, scene.settings.substeps);
+        if (speeds) printSpeeds(states, before);
     }
     if (!series) printJson(name, scene.cubes, scene.settings, frames, run);
     if (std::getenv("KP_HASH")) std::printf("хэш состояния: %016llx (малых островов %d)\n", stateHash(cubes.states()), run.last.smallIslands);

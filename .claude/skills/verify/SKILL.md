@@ -15,9 +15,9 @@ description: Run kinetica-physics on the free Windows stand to observe a change 
   `build/remote/last-build.txt`. Отказ без строки `error` бывал от пересоздания проекта — повторить сборку цели.
 - Ответ физики: `.\build\validation\studies\study-state-hash.exe 60` против сборки до правки на той же машине и против эталона
   `docs/reports/data/state-hash.txt` (переписан 2026-12-04 по ответу стенда). Перед отправкой — весь `ctest --test-dir build`:
-  28 из 30, два теста `no-libm*` — сценарий `sh`, на Windows не запускаются (сверять `llvm-nm -u` вручную).
-  То же в сборке без видеокарты `build-gcc` (g++, `KP_GPU=OFF`): `ctest --test-dir build-gcc` — тоже 28 из 30 (в обеих идут
-  `mass-mode-hash` — массовый режим на процессоре против эталона карты — `mass-mode-joints` — сочленения роботов — и `mass-mode-bodies` — силы извне и ведомые тела); упавшую программу
+  29 из 31, два теста `no-libm*` — сценарий `sh`, на Windows не запускаются (сверять `llvm-nm -u` вручную).
+  То же в сборке без видеокарты `build-gcc` (g++, `KP_GPU=OFF`): `ctest --test-dir build-gcc` — тоже 29 из 31 (в обеих идут
+  `mass-mode-hash` — массовый режим на процессоре против эталона карты — `mass-mode-joints` — сочленения роботов — `mass-mode-bodies` — силы извне и ведомые тела — и `mass-mode-sleep` — сон островов); упавшую программу
   запускать с пределом времени (окно ошибки Windows держит процесс), например `subprocess.run(..., timeout=…)`.
 - Ворота `gate.py --remote` в этом каталоге до итога не доходят: программ `ref` нет, мерки падают
   (`KeyError: 'scene'`). Вместо них — хэш против сборки до правки (clang при 1 и 12 потоках, `KP_STEP_MEMORY=check`, g++ —

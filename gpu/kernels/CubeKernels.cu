@@ -13,6 +13,7 @@ constexpr int kSolverPoints = 4;
 constexpr int kOverflow = 64;
 constexpr int kMaxRounds = 255; // как в CubeSystem.cpp: раунд с этим номером отправляет неокрашенные пары в переполнение
 constexpr int kColorSlots = kOverflow + 1; // счётчики по цветам: 64 цвета и переполнение
+constexpr int kAsleep = 0x7fffffff;       // номер острова спящего тела (islandOf): ни малый остров, ни проходы по карте
 
 // Пара решателя (Box3D b3ManifoldConstraint) — две записи, как кадр видео: горячая — то, что нужно каждому проходу и нельзя
 // вывести; холодная — то, что нужно лишь началу кадра и отскоку. Выводимое (касательная, массы нормалей, касательных и
@@ -87,6 +88,11 @@ struct SolverStep {
 // Охватывающий радиус куска p от центра масс его тела: плечо точек куска при вращении тела.
 __device__ kp::Real reachOf(const kp::gpu::RigidArrays& b, int p) {
     return b.placement[p].length() + b.halfExtent[p].length();
+}
+
+// Стоит ли тело весь кадр наверняка: неподвижное или спящее и не тронутое снаружи (SleepKernels.cu).
+__device__ bool restsOf(const kp::gpu::RigidArrays& b, int body) {
+    return body >= b.dynamic || (b.asleep && b.asleep[body] != 0 && b.rest[body] >= 0);
 }
 
 // Соединены ли тела сочленением (RigidArrays::joined): двоичный поиск ключа пары; без сочленений — ни одного шага.
@@ -1299,6 +1305,10 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
     const int first = b.firstPiece[b.bodyOf[i]]; // пары тела — у его первого куска
     const int m = previousOf(previous.patches, previous.first[first], previous.count[first], i, j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
+    if (m >= 0 && touched < 0 && restsOf(b, b.bodyOf[i]) && restsOf(b, b.bodyOf[j])) { // тела стоят: точек нет и в этом кадре
+        out.patches[at] = previous.patches[m], out.inherited[at] = -1;
+        return;
+    }
     const kp::Transform A{b.piecePosition[i], b.pieceOrientation[i]}, B{b.piecePosition[j], b.pieceOrientation[j]}; // i, j — куски
     LocalPatch& local = out.patches[at];
     const kp::Real reachI = b.halfExtent[i].length(), reachJ = b.halfExtent[j].length();
@@ -1322,10 +1332,10 @@ extern "C" __global__ void cubeIntegratePositions(kp::gpu::RigidArrays b, const 
     if (i < b.dynamic && islandOf[i] < 0) integratePosition(b.state[i], h);
 }
 
-// Конец кадра: поза тела — поза начала кадра со сдвигом и поворотом за кадр.
+// Конец кадра: поза тела — поза начала кадра со сдвигом и поворотом за кадр. Поза спящего тела не меняется ни на бит.
 extern "C" __global__ void cubeFrameEnd(kp::gpu::RigidArrays b) {
     const int i = threadNumber();
-    if (i >= b.dynamic) return;
+    if (i >= b.dynamic || (b.asleep && b.asleep[i])) return;
     const kp::gpu::SolverState& s = b.state[i];
     b.position[i] += s.shift, b.orientation[i] = (s.turn * b.orientation[i]).unit();
 }
@@ -1558,15 +1568,16 @@ extern "C" __global__ void cubeIslandBodies(int* parent, const int* touched, int
     __atomic_fetch_add(&bodiesIn[r], 1, __ATOMIC_RELAXED);
 }
 
-// Шаг 4: пары каждого корня и признак малого острова у корней (для нумерации островов подряд — cubeCompact).
+// Шаг 4: пары каждого корня и признак малого острова у корней (для нумерации островов подряд — cubeCompact). Спящий остров
+// (asleep его корня, SleepKernels.cu; без сна — нулевой указатель) малым не считается: его не решает никто.
 extern "C" __global__ void cubeIslandPairs(const SolverPair* colored, int count, const int* parent, int* pairsIn) {
     const int k = threadNumber();
     if (k < count) __atomic_fetch_add(&pairsIn[parent[colored[k].a]], 1, __ATOMIC_RELAXED);
 }
 
-extern "C" __global__ void cubeIslandSmall(const int* bodiesIn, const int* pairsIn, int dynamic, int limit, int* small) {
+extern "C" __global__ void cubeIslandSmall(const int* bodiesIn, const int* pairsIn, int dynamic, int limit, const int* asleep, int* small) {
     const int i = threadNumber();
-    if (i < dynamic) small[i] = bodiesIn[i] > 0 && pairsIn[i] <= limit;
+    if (i < dynamic) small[i] = bodiesIn[i] > 0 && pairsIn[i] <= limit && !(asleep && asleep[i]);
 }
 
 // Шаг 5: размеры островов по их номерам (для префиксных сумм начал).
@@ -1587,13 +1598,15 @@ extern "C" __global__ void cubeIslandScatterBodies(const int* parent, const int*
 }
 
 // Шаг 7: места пар малых островов — подряд по островам (порядок внутри — в loadIsland), признак «решается островом», цвет места;
-// пар больших островов — счёт по цветам: по нему запускается проход по всей карте.
+// пар больших островов — счёт по цветам: по нему запускается проход по всей карте. Пара спящего острова (islandOf = kAsleep)
+// не идёт ни туда, ни туда.
 extern "C" __global__ void cubeIslandScatterPairs(const int* list, int count, const int* pairColor, const int* slotOf, const SolverPair* colored, const int* islandOf,
                                                   const int* pairStart, int* pairFill, int* pairs, int* inIsland, int* slotColor, int* bigCount) {
     const int t = threadNumber();
     if (t >= count) return;
     const int k = slotOf[list[t]], c = pairColor[list[t]], j = islandOf[colored[k].a];
     slotColor[k] = c, inIsland[k] = j >= 0;
+    if (j == kAsleep) return;
     if (j >= 0) pairs[pairStart[j] + __atomic_fetch_add(&pairFill[j], 1, __ATOMIC_RELAXED)] = k;
     else __atomic_fetch_add(&bigCount[c], 1, __ATOMIC_RELAXED);
 }

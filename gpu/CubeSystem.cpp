@@ -2,6 +2,7 @@
 
 #include "CubeBodies.h"
 #include "CubeJoints.h"
+#include "CubeSleep.h"
 #include "FloatData.h"
 #include "ShapeTable.h"
 #include "kernels/Cubes.h"
@@ -373,8 +374,14 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
         filters_ = std::make_unique<DeviceArray<CollisionFilter>>(device_, scene.filter.size());
         filters_->upload(scene.filter), buffers_->rigid.filter = filters_->pointer();
     }
-    bodies_ = std::make_unique<CubeBodies>(device_, CubeBodies::Arrays{buffers_->position, buffers_->orientation, buffers_->state}, &buffers_->rigid, bodies,
-                                           scene.order, dynamic_);
+    if (settings.sleepSpeed > 0) {
+        if (settings.islandPairs <= 0) throw std::runtime_error("CubeSystem: сон — по островам (islandPairs больше нуля)");
+        sleep_ = std::make_unique<CubeSleep>(device_, dynamic_, settings.sleepSpeed, settings.sleepTime);
+        buffers_->rigid.rest = sleep_->rest().pointer<Real>(), buffers_->rigid.asleep = sleep_->asleep().pointer();
+    }
+    bodies_ = std::make_unique<CubeBodies>(device_, CubeBodies::Arrays{buffers_->position, buffers_->orientation, buffers_->state,
+                                                                       sleep_ ? &sleep_->rest() : nullptr, sleep_ ? &sleep_->asleep() : nullptr},
+                                           &buffers_->rigid, bodies, scene.order, dynamic_);
     void* place[] = {&buffers_->rigid};
     device_.launch(kernels_->placePieces, pieces_, place);
 }
@@ -469,7 +476,8 @@ void CubeSystem::color(int active) {
     Buffers& b = *buffers_;
     // Кадр без пар с точками островов не строит, и номера островов тел остались бы прошлыми: тело прошлого малого острова не шло
     // бы ни островом, ни по карте — куб, слетевший с уступа, замирал в воздухе.
-    if (active == 0 && islands_ > 0) b.islandOf.upload(std::vector<int>(size_t(dynamic_), -1));
+    const bool slept = active == 0 && sleep_ && sleep_->wakeAll();
+    if (active == 0 && (islands_ > 0 || slept)) b.islandOf.upload(std::vector<int>(size_t(dynamic_), -1));
     colorCount_.clear(), bigCount_.clear(), islands_ = 0;
     if (active == 0) return;
     int groups = group(active);
@@ -506,7 +514,8 @@ void CubeSystem::color(int active) {
 }
 
 // Острова кадра (A2a): корни тел — объединением по парам с точками, тела и пары каждого корня, признак малого острова; остров
-// тела с сочленением или под внешней силой — большой (CubeJoints::pinIslands, CubeBodies::pinIslands).
+// тела с сочленением или под внешней силой — большой (CubeJoints::pinIslands, CubeBodies::pinIslands). По ним же решается, какие
+// острова кадра спят (CubeSleep::decide): спящий — не малый и не большой.
 void CubeSystem::uniteIslands(int active) {
     Buffers& b = *buffers_;
     void* reset[] = {b.parent.argument(), b.touched.argument(), b.bodiesIn.argument(), b.pairsIn.argument(), b.islandOf.argument(), b.bodyFill.argument(),
@@ -519,9 +528,11 @@ void CubeSystem::uniteIslands(int active) {
     void* pairs[] = {b.colored.argument(), &active, b.parent.argument(), b.pairsIn.argument()};
     device_.launch(kernels_->islandPairs, active, pairs);
     int limit = std::max(std::min(settings_.islandPairs, kWarpPairs), settings_.rigidPairs);
-    if (joints_) joints_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit);
+    Address awake = 0; // без сна ядрам — нулевые указатели вместо счёта покоя и признака сна
+    if (joints_) joints_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit, sleep_ ? sleep_->rest().argument() : &awake);
     bodies_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit);
-    void* small[] = {b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, &limit, b.small.argument()};
+    if (sleep_) sleep_->decide(&b.rigid, b.parent.argument(), b.touched.argument(), b.islandOf.argument());
+    void* small[] = {b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, &limit, sleep_ ? sleep_->asleep().argument() : &awake, b.small.argument()};
     device_.launch(kernels_->islandSmall, dynamic_, small);
 }
 
@@ -716,6 +727,7 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     touching_ = compact();
     color(touching_), mark(Stage::Coloring);
     substeps(dt);
+    if (sleep_) sleep_->count(&b.rigid, dt);
     device_.launch(kernels_->frameEnd, dynamic_, bodies), device_.launch(kernels_->placePieces, pieces_, bodies);
     bodies_->end();
     mark(Stage::Solve);
@@ -758,6 +770,7 @@ CubeSystem::Report CubeSystem::report() {
     std::vector<int> pairs, active;
     b.pairs.download(pairs), b.active.download(active);
     report.islandPairs = islandsOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;
+    report.asleep = sleep_ ? sleep_->sleepers() : 0;
     report.busiest = busiestOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_);
     std::vector<int> slots; // начало и число пар каждой группы, по цветам; пары переполнения — одна цепочка
     const size_t colors = colorCount_.size();

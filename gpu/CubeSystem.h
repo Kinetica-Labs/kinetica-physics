@@ -17,6 +17,7 @@ namespace kp::gpu {
 
 class CubeBodies;
 class CubeJoints;
+class CubeSleep;
 
 class CubeSystem {
 public:
@@ -38,6 +39,9 @@ public:
         int restitutionIterations = 2;
         float maxSpeed = 400;                       // м/с
         float damping = 0;                          // 1/с
+        float sleepSpeed = 0;                       // сон островов (CubeSleep): тело покоится, пока не быстрее этого, м/с (Box3D —
+                                                    // 0,05); 0 — сна нет, каждый кадр считается всё (режим для сравнения)
+        float sleepTime = 0.5f;                     // остров засыпает, когда все его тела покоятся дольше, с (Box3D B3_TIME_TO_SLEEP)
         float speculative = 0.01f;                  // запас точек у неподвижной пары, м
         float recycleDistance = 0.001f;             // площадка переносится без поиска до этого сдвига, м (H118)
         int pairsPerBody = 12;                      // ёмкость списка пар на тело: у пирамиды их 7,7
@@ -72,10 +76,12 @@ public:
         int chain;                    // длина очереди прохода в парах: сумма по цветам самой длинной группы цвета (пары одной пары тел
                                       // нить группы принимает подряд); не меньше busiest — настолько раскраска дальше от границы
         int smallIslands;             // из них решено в общей памяти (Settings::islandPairs)
+        int asleep;                   // тел спит (Settings::sleepSpeed)
     };
-    // Состояние тела: центр масс, поворот главных осей (w, x, y, z), скорости, мир.
+    // Состояние тела: центр масс, поворот главных осей (w, x, y, z), скорости, мир; спит ли оно (Settings::sleepSpeed).
     struct State {
         float position[3], orientation[4], velocity[3], spin[3];
+        bool asleep = false;
     };
     CubeSystem(const std::vector<Box>& boxes, const Settings& settings); // бруски — Body::box; бруски одного размера делят форму
     // Тела движка как есть: форма — выпуклая оболочка (не больше kHullVertices вершин и kHullFaces граней, kernels/Hulls.h) или
@@ -151,6 +157,7 @@ private:
     std::unique_ptr<Buffers> buffers_;
     std::unique_ptr<Kernels> kernels_;
     std::unique_ptr<CubeJoints> joints_; // сочленения сцены; без них — пусто
+    std::unique_ptr<CubeSleep> sleep_;   // сон островов; без него (sleepSpeed = 0) — пусто
     std::unique_ptr<CubeBodies> bodies_; // правки тел между шагами
     std::unique_ptr<DeviceArray<CollisionFilter>> filters_; // фильтры столкновений тел на карте; без фильтров в сцене — пусто
 };

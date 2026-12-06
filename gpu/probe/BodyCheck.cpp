@@ -33,16 +33,11 @@
 //     массой, ведомые тела при жёстком решении островов.
 // Код выхода — число отказов.
 
-#include "CubeBodies.h"
-#include "CubeSystem.h"
-#include "../../tests/Check.h"
+#include "Rig.h"
 
 #include <algorithm>
 #include <cmath>
-#include <functional>
-#include <memory>
 #include <stdexcept>
-#include <vector>
 
 using namespace kp;
 using kp::gpu::CubeBodies;
@@ -50,43 +45,11 @@ using kp::gpu::CubeSystem;
 
 namespace {
 
-constexpr double kMass = 8, kInertia = 8 * (0.04 + 0.04) / 12, kGravity = 9.81, kFriction = 0.6;
+constexpr double kInertia = kMass * (0.04 + 0.04) / 12;
 
-Vector3 vectorOf(const float v[3]) { return {v[0], v[1], v[2]}; }
-Quaternion turnOf(const float q[4]) { return {q[0], q[1], q[2], q[3]}; }
 double angleBetween(Quaternion a, Quaternion b) { // угол поворота от a к b, рад
     const Quaternion d = b * a.conjugate();
     return 2 * std::atan2(std::hypot(double(d.x), double(d.y), double(d.z)), std::fabs(double(d.w)));
-}
-
-// Сцена: тела движка, из них ведомые (led); после start() — система и её тела.
-struct Rig {
-    std::vector<Body> bodies;
-    std::vector<int> led;
-    CubeSystem::Settings settings;
-    std::unique_ptr<CubeSystem> cubes;
-
-    explicit Rig(bool gravity) { settings.gravity[1] = gravity ? -float(kGravity) : 0; }
-    int add(Body body) { return body.friction = kFriction, bodies.push_back(body), int(bodies.size()) - 1; }
-    int cube(Vector3 at) { return add(Body::box({0.1, 0.1, 0.1}, 1000, at)); }
-    int floor() { return add(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0})); } // верх пола — y = 0
-    int ledBox(Vector3 half, Vector3 at) { return led.push_back(add(Body::box(half, 0, at))), led.back(); }
-    CubeBodies& start() { return cubes = std::make_unique<CubeSystem>(bodies, settings, JointSet{}, led), cubes->bodies(); }
-    void run(int frames, const std::function<void()>& before = nullptr) {
-        for (int frame = 0; frame < frames; ++frame) {
-            if (before) before();
-            cubes->step(1.0f / 60);
-        }
-    }
-    Vector3 position(int body) const { return vectorOf(cubes->bodies().states()[size_t(body)].position); }
-    Vector3 velocity(int body) const { return vectorOf(cubes->bodies().states()[size_t(body)].velocity); }
-    Vector3 spin(int body) const { return vectorOf(cubes->bodies().states()[size_t(body)].spin); }
-    Quaternion orientation(int body) const { return turnOf(cubes->bodies().states()[size_t(body)].orientation); }
-};
-
-void expect(const char* what, double value, double exact, double tolerance) {
-    std::printf("  %-74s %12.7f   точно %10.7f ± %g\n", what, value, exact, tolerance);
-    CHECK_NEAR(value, exact, tolerance);
 }
 
 void forceAtCentre() {

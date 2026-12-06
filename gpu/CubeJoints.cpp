@@ -149,8 +149,8 @@ void CubeJoints::solve(void* rigid, int phase, const void* step, bool backward) 
     }
 }
 
-void CubeJoints::pinIslands(void* parent, void* touched, void* pairsIn, int limit) {
-    void* arguments[] = {jointed_.argument(), &bodies_, parent, touched, pairsIn, &limit};
+void CubeJoints::pinIslands(void* parent, void* touched, void* pairsIn, int limit, void* rest) {
+    void* arguments[] = {jointed_.argument(), &bodies_, parent, touched, pairsIn, &limit, rest};
     device_.launch(pin_, bodies_, arguments);
 }
 

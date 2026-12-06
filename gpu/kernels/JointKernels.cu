@@ -220,10 +220,13 @@ extern "C" __global__ void cubeSolveDrivenJoints(kp::gpu::RigidArrays b, SolverJ
 }
 
 // Тело с сочленением (jointed — их номера) делает свой остров большим: малый остров решается целиком своим ядром
-// (cubeSolveIslands), а сочленениям нужны проходы по карте. Запускается после cubeIslandPairs, до cubeIslandSmall.
-extern "C" __global__ void cubeIslandPin(const int* jointed, int count, const int* parent, const int* touched, int* pairsIn, int limit) {
+// (cubeSolveIslands), а сочленениям нужны проходы по карте. Запускается после cubeIslandPairs, до cubeIslandSmall. И не спит
+// (rest — счёт покоя тел, SleepKernels.cu; без сна — нулевой указатель): сочленения спящих тел никто бы не решал.
+extern "C" __global__ void cubeIslandPin(const int* jointed, int count, const int* parent, const int* touched, int* pairsIn, int limit, kp::Real* rest) {
     const int t = threadNumber();
-    if (t < count && touched[jointed[t]]) __atomic_fetch_add(&pairsIn[parent[jointed[t]]], limit + 1, __ATOMIC_RELAXED);
+    if (t >= count) return;
+    if (rest) rest[jointed[t]] = 0;
+    if (touched[jointed[t]]) __atomic_fetch_add(&pairsIn[parent[jointed[t]]], limit + 1, __ATOMIC_RELAXED);
 }
 
 // Размеры записи сочленения и записи привода у этого модуля — сверка раскладки с процессором.

@@ -27,8 +27,9 @@ public:
     // Привод сочленения joint (номер в наборе; шарнир или ползун): держать ли скорость driveSpeed, рад/с или м/с, и с какой
     // наибольшей силой driveStrength, Н·м или Н, — те же слова, что у SingleFreedomJoint.
     void setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength);
-    // Острова тел с сочленениями — большие: вызывается, когда пары островов сосчитаны, до признака малого острова.
-    void pinIslands(void* parent, void* touched, void* pairsIn, int limit);
+    // Острова тел с сочленениями — большие: вызывается, когда пары островов сосчитаны, до признака малого острова. Тела с
+    // сочленениями не спят: rest — счёт покоя тел (CubeSleep), без сна — нулевой указатель.
+    void pinIslands(void* parent, void* touched, void* pairsIn, int limit, void* rest);
     // Ключи соединённых пар тел по возрастанию (RigidArrays::joined) и их число: поиск пар такие тела пропускает.
     const long long* joined() const { return joined_.pointer(); }
     int joinedCount() const { return pairs_; }

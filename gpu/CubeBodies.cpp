@@ -33,16 +33,28 @@ CubeBodies::CubeBodies(const Device& device, Arrays arrays, void* rigid, const s
 const std::vector<CubeSystem::State>& CubeBodies::states() {
     if (fresh_) return states_;
     std::vector<float> position, orientation, state;
+    std::vector<int> asleep;
     arrays_.position.download(position), arrays_.orientation.download(orientation), arrays_.state.download(state);
+    if (arrays_.asleep) arrays_.asleep->download(asleep);
     states_.resize(order_.size());
     for (size_t k = 0; k < order_.size(); ++k) {
         const size_t i = size_t(order_[k]);
         CubeSystem::State& o = states_[k];
         std::copy_n(&position[3 * i], 3, o.position), std::copy_n(&orientation[4 * i], 4, o.orientation);
         std::copy_n(&state[kStateFloats * i], 3, o.velocity), std::copy_n(&state[kStateFloats * i + 3], 3, o.spin); // скорость и вращение — начало записи
+        o.asleep = i < asleep.size() && asleep[i] != 0;
     }
     fresh_ = true;
     return states_;
+}
+
+// Тело тронуто снаружи: счёт его покоя — меньше нуля, и ближайший шаг будит его остров (SleepKernels.cu). Неподвижное тело
+// опора кому угодно: тронуты все.
+void CubeBodies::disturb(int body) {
+    if (!arrays_.rest) return;
+    const size_t place = size_t(order_[size_t(body)]);
+    const std::vector<float> touched(place < size_t(dynamic_) ? 1 : size_t(dynamic_), -1.0f);
+    arrays_.rest->upload(touched.data(), place < size_t(dynamic_) ? place : 0, touched.size());
 }
 
 void CubeBodies::setVelocity(int body, Vector3 velocity, Vector3 spin) {
@@ -51,6 +63,7 @@ void CubeBodies::setVelocity(int body, Vector3 velocity, Vector3 spin) {
     store(s.velocity, velocity), store(s.spin, spin);
     const float record[6] = {s.velocity[0], s.velocity[1], s.velocity[2], s.spin[0], s.spin[1], s.spin[2]};
     arrays_.state.upload(record, size_t(kStateFloats) * size_t(order_[size_t(body)]), 6);
+    if (std::any_of(record, record + 6, [](float v) { return v != 0; })) disturb(body); // остановка стоящего никого не будит
 }
 
 void CubeBodies::setPose(int body, Vector3 position, Quaternion orientation) {
@@ -60,6 +73,7 @@ void CubeBodies::setPose(int body, Vector3 position, Quaternion orientation) {
     store(s.position, position), std::copy_n(turn, 4, s.orientation);
     const size_t i = size_t(order_[size_t(body)]);
     arrays_.position.upload(s.position, 3 * i, 3), arrays_.orientation.upload(s.orientation, 4 * i, 4), moved_ = true;
+    disturb(body);
 }
 
 void CubeBodies::leadTo(int body, Vector3 position, Quaternion orientation, Real dt) {
@@ -78,7 +92,7 @@ void CubeBodies::applyForce(int body, const Wrench& wrench) {
     float* sum = &wrench_[6 * size_t(order_[size_t(body)])];
     const Real add[6] = {wrench.linear.x, wrench.linear.y, wrench.linear.z, wrench.angular.x, wrench.angular.y, wrench.angular.z};
     for (int k = 0; k < 6; ++k) sum[k] += float(add[k]);
-    forced_ = true;
+    forced_ = true, disturb(body);
 }
 
 void CubeBodies::applyImpulse(int body, const Wrench& wrench) {

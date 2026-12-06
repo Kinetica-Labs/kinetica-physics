@@ -97,6 +97,9 @@ const Entry kTable[] = {
     KERNEL(cubeApplyForces, 0)
     KERNEL(cubeForcePin, 0)
     KERNEL(cubeBlast, 0)
+    KERNEL(cubeRest, 0)
+    KERNEL(cubeSleepMark, 0)
+    KERNEL(cubeSleep, 0)
 };
 
 } // namespace
