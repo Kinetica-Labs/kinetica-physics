@@ -8,7 +8,8 @@
 // малый остров. При 4 подшагах и 30 Гц (Box3D по умолчанию) колонны со сдвигом 5 мм валятся в кучу, и физика втрое дольше.
 // Подъём 3 — слои втрое выше: кубы падают и смешиваются в сплошную кучу (острова большие — медленный путь проходами по карте).
 // KP_SCENE=shapes — вместо кубов сложные тела: табуреты, ежи, уголки, торы из выпуклых кусков (CubeScenes.h);
-// KP_SCENE=chains — цепи на шарнирах под потолком (число тел — звеньев; слои и подъём не берутся).
+// KP_SCENE=chains — цепи на шарнирах под потолком (число тел — звеньев; слои и подъём не берутся);
+// KP_SCENE=cars — машинки на моторных колёсах едут на стенки из кубов, площадки на ползунах ходят вверх и вниз.
 // Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
 // сдвига) или правой кнопкой — взрыв у куска под курсором (CubeSystem::blast), R — заново.
 
@@ -166,6 +167,7 @@ void bindBatch(const Gl& gl, const Batch& batch, unsigned mesh, const Instances&
 // Камера вокруг кучи: поворот мышью, приближение колесом, медленный облёт сам.
 struct Camera {
     float yaw = 0.7f, pitch = 0.42f, distance = 19, target[3] = {0, 1.0f, 0};
+    float farthest = 80; // дальше колесо не отводит, м
     double lastX = 0, lastY = 0, pressX = 0, pressY = 0;
     bool dragging = false, rightDown = false, touched = false; // touched — мышью уже вращали: облёт сам больше не идёт
 };
@@ -205,7 +207,7 @@ void viewProjection(const Camera& c, float aspect, float out[16]) {
     const float *eye = b.eye, *f = b.f, *s = b.s, *u = b.u;
     const float view[16] = {s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0,
                             -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1};
-    const float t = 1 / std::tan(0.5f * kFieldOfView), nearPlane = 0.1f, farPlane = 200;
+    const float t = 1 / std::tan(0.5f * kFieldOfView), nearPlane = 0.1f, farPlane = std::fmax(200.0f, 3 * c.farthest);
     const float projection[16] = {t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (farPlane + nearPlane) / (nearPlane - farPlane), -1,
                                   0, 0, 2 * farPlane * nearPlane / (nearPlane - farPlane), 0};
     multiply(projection, view, out);
@@ -250,7 +252,7 @@ bool aim(GLFWwindow* window, const Camera& c, const double cursor[2], const std:
 
 void onScroll(GLFWwindow* window, double, double dy) {
     Camera& c = *static_cast<Camera*>(glfwGetWindowUserPointer(window));
-    c.distance = std::fmax(2.0f, std::fmin(80.0f, c.distance * float(std::pow(0.9, dy))));
+    c.distance = std::fmax(2.0f, std::fmin(c.farthest, c.distance * float(std::pow(0.9, dy))));
 }
 
 // Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела, chains — цепи;
@@ -258,12 +260,22 @@ void onScroll(GLFWwindow* window, double, double dy) {
 kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift, float hertz) {
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
-    kp::gpu::scenes::Scene scene = is("chains") ? kp::gpu::scenes::chains(count) : is("shapes") ? kp::gpu::scenes::shapes(count, layers) : kp::gpu::scenes::rain(count, layers);
+    using namespace kp::gpu::scenes;
+    Scene scene = is("chains") ? chains(count) : is("cars") ? cars(count) : is("shapes") ? shapes(count, layers) : rain(count, layers);
     for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
     scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
     scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) scene.settings.rigidPairs = std::atoi(rigid);
     return scene;
+}
+
+// Камера для сцены шире обычного вида (поле машинок): отъезжает на полтора наибольших удаления куска от отвесной оси сцены и
+// смотрит круче — поле видно целиком.
+void fit(Camera& camera, const std::vector<float>& position) {
+    float reach = 0;
+    for (size_t i = 0; i + 2 < position.size(); i += 3) reach = std::fmax(reach, std::hypot(position[i], position[i + 2]));
+    if (1.5f * reach <= camera.distance) return;
+    camera.distance = 1.5f * reach, camera.pitch = 0.9f, camera.farthest = std::fmax(camera.farthest, 2 * camera.distance);
 }
 
 // Время кадра, мс: физика, чтение поз, рисование; в заголовок — средние раз в полсекунды.
@@ -369,10 +381,13 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
     Camera camera;
     glfwSetWindowUserPointer(window, &camera), glfwSetScrollCallback(window, onScroll);
     std::vector<float> position, orientation;
+    system->poses(position, orientation), fit(camera, position);
     Timing timing;
     const std::string device = system->deviceName();
-    for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window);) {
-        if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = kp::gpu::scenes::systemOf(scene);
+    int number = 0; // номер кадра сцены: с начала или с кнопки R
+    for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window); ++number) {
+        if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = kp::gpu::scenes::systemOf(scene), number = 0;
+        if (scene.everyFrame) scene.everyFrame(*system, number);
         system->step(1.0f / 60), system->finish(), timing.physics += since(mark);
         system->poses(position, orientation), timing.poses += since(mark);
         double cursor[2];

@@ -6,7 +6,8 @@
 // Время кадра делится по стадиям шага (dynamics/StepStage.h): наблюдатель мира получает управление
 // после каждой стадии, и время с прошлого вызова идёт на её счёт. Печатает миллисекунды на кадр по
 // стадиям, а для одной названной сцены — ещё и доли кадра. «пары» — поиск пар вместе с точками
-// контакта; «прочее» — сон островов и всё, что вне стадий. KP_THREADS — число потоков пула.
+// контакта; «прочее» — сон островов и всё, что вне стадий. KP_THREADS — число потоков пула; KP_SLEEP=1 — сон островов
+// включён (порог 0,05 м/с, как у sleep программы compare-ours): на что уходит кадр, когда сцена спит.
 
 #include "common.h"
 #include <math/WorkerPool.h>
@@ -91,6 +92,7 @@ int main(int argc, char** argv) {
         World world = scene.build();
         StageClock clock;
         world.realtime = true, world.observer = &clock;
+        if (std::getenv("KP_SLEEP")) world.sleeping = true, world.sleepSpeed = Real(0.05);
         const int frames = int(60 * (argc > 2 ? std::atof(argv[2]) : scene.seconds));
         double total = 0;
         for (int frame = 0; frame < frames; ++frame) {

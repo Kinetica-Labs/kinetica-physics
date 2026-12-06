@@ -7,6 +7,7 @@
 #include "Device.h"
 
 #include <body/Body.h>
+#include <joints/JointSet.h>
 
 #include <functional>
 #include <memory>
@@ -23,15 +24,6 @@ public:
         float half[3] = {0.5f, 0.5f, 0.5f}, position[3] = {}, orientation[4] = {1, 0, 0, 0}, velocity[3] = {}, spin[3] = {};
         float density = 1000; // кг/м³
         float friction = 0.6f, restitution = 0;
-    };
-    // Сочленение двух тел сцены (a, b — номера в порядке тел; одно может быть неподвижным): общая точка anchor и ось шарнира
-    // axis — в мире, при начальных позах тел. Шаровое держит точку, шарнир — ещё и ось, сварка — весь поворот. Соединённые тела
-    // друг с другом не сталкиваются.
-    enum class JointKind { Ball, Hinge, Weld };
-    struct Joint {
-        int a, b;
-        JointKind kind;
-        float anchor[3], axis[3] = {0, 0, 1};
     };
     // Настройки шага; по умолчанию — как у Box3D (box3d/src/types.c, b3DefaultWorldDef), кроме числа подшагов.
     struct Settings {
@@ -89,8 +81,11 @@ public:
     // составное тело из таких частей (Body::parts: CompoundBodyBuilder, в том числе невыпуклая сетка, разрезанная
     // ConvexDecomposition). Части, общие у тел (копии одного тела), делят форму на карте. Движимых тел (isDriven) нет.
     // Фильтр столкновений тела (Body::filter) действует как у процессора: пара тел, которым touches запрещает касаться,
-    // не рождается.
-    CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const std::vector<Joint>& joints = {});
+    // не рождается. Сочленения — тоже движка как есть (в номерах тел сцены; одно из тел может быть неподвижным): шаровое,
+    // шарнир, ползун и жёсткое, по рамкам в осях тел, с приводом скорости и пределами хода (SingleFreedomJoint). Чего режим
+    // не считает — другой вид, пружина, трение, постоянная сила привода, — на то отказ со словами (std::runtime_error).
+    // Соединённые тела друг с другом не сталкиваются.
+    CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const JointSet& joints = {});
     ~CubeSystem();
     // Стадии кадра — для наблюдателя снаружи шага (замер времени по стадиям: ему достаточно finish()).
     enum class Stage { Pairs, Manifolds, Coloring, Solve };
@@ -109,6 +104,9 @@ public:
     const std::vector<int>& pieceBodies() const { return bodyOf_; } // тело каждого куска на карте
     // Взрыв в точке center (м): подвижным телам ближе radius — прибавка скорости до speed (м/с) от центра и вверх.
     void blast(const float center[3], float radius, float speed);
+    // Привод шарнира или ползуна joint (номер в наборе сочленений) на ходу: держать ли скорость driveSpeed, рад/с или м/с, тела b
+    // относительно тела a, и с какой наибольшей силой driveStrength, Н·м или Н, — как поля SingleFreedomJoint.
+    void setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength);
 
 private:
     struct Buffers;
@@ -116,7 +114,7 @@ private:
     struct Motion { // скорость и вращение тела сцены во float — у брусков как заданы, без пересчёта через импульс
         float velocity[3], spin[3];
     };
-    CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const std::vector<Joint>& joints);
+    CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints);
     void fitGrid();
     void sortByCell();
     void findPairs();

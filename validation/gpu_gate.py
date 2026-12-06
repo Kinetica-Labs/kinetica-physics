@@ -4,11 +4,12 @@
 Запускается на стенде из каталога сборки (нужны карта, numpy и build/gpu, build/validation/engines):
     python validation/gpu_gate.py            # сверка; код выхода 1 — что-то хуже
     python validation/gpu_gate.py --accept   # ответ изменён намеренно: переписать эталон хэшей
-    python validation/gpu_gate.py --quick путь/gpu-cubes   # без карты (ctest mass-mode-hash): хэш одной сцены на процессоре
+    python validation/gpu_gate.py --quick путь/gpu-cubes   # без карты (ctest mass-mode-hash): хэши двух сцен на процессоре
 
 Что проверяется:
 1. gpu-probe: сдвиг тел, бруски, GJK и точки контакта на карте бит в бит как на процессоре.
-2. Хэш состояния сцен против docs/reports/data/gpu-state-hash.txt и его совпадение при 1, 4 и 12 потоках.
+2. Хэш состояния сцен против docs/reports/data/gpu-state-hash.txt и его совпадение при 1, 4 и 12 потоках; среди сцен —
+   сочленения: цепи на шарнирах и машинки (моторные колёса, ползуны с пределами, приводы переключаются на ходу).
 3. Кучи: дождь 100 000 кубов и куча в 20 слоёв (16 подшагов, 240 и 120 Гц) — упавших нет.
 4. Тела друг в друге (interpenetration.py) в куче сложных тел на трёх раскладках: пар брусков глубже 20 мм нет, глубже 5 мм —
    не больше трёх (H148, H149).
@@ -30,10 +31,12 @@ sys.path.insert(0, str(ROOT / "validation/studies"))
 EXE = ".exe" if os.name == "nt" else ""
 CUBES, COMPARE, PROBE = (str(ROOT / f"build/{p}{EXE}") for p in ("gpu/gpu-cubes", "validation/engines/compare-gpu", "gpu/gpu-probe"))
 REFERENCE = ROOT / "docs/reports/data/gpu-state-hash.txt"
-RIGID, QUICK = "дождь 20 000 кубов, жёсткие острова", "сложные тела 2 000"
+RIGID, CARS = "дождь 20 000 кубов, жёсткие острова", "машинки и подъёмники, 300 тел"
+QUICK = ("сложные тела 2 000", CARS)
 # сцена: (KP_SCENE, ключи gpu-cubes, KP_RIGID_PAIRS)
 SCENES = {"дождь 100 000 кубов": ("", "100000 300 8 10 60", ""), "сложные тела 2 000": ("shapes", "2000 300 8 4 60", ""), "сложные тела 10 000": ("shapes", "10000 300 8 4 60", ""),
-          "куча в 20 слоёв": ("", "100000 300 16 20 240 120", ""), RIGID: ("", "20000 180 8 10 60", 32)}
+          "куча в 20 слоёв": ("", "100000 300 16 20 240 120", ""), RIGID: ("", "20000 180 8 10 60", 32),
+          "цепи 2 000 звеньев": ("chains", "2000 300 8", ""), CARS: ("cars", "300 600 8", "")}
 failures = []
 
 
@@ -66,7 +69,7 @@ def hashes(accept):
             check(reference.get(scene) == found[scene], f"хэш «{scene}»: {found[scene]}, эталон {reference.get(scene)}")
         if scene in ("дождь 100 000 кубов", "куча в 20 слоёв", RIGID):
             check(row["fallen"] == 0, f"«{scene}»: упавших {row['fallen']}")
-    for scene in ("дождь 100 000 кубов", "сложные тела 2 000", RIGID):
+    for scene in ("дождь 100 000 кубов", "сложные тела 2 000", RIGID, CARS):
         same = {cubes(scene, KP_THREADS=t)[1] for t in (1, 4, 12)} | {found[scene]}
         check(len(same) == 1, f"«{scene}»: ответ одинаков при 1, 4 и 12 потоках")
     if accept:
@@ -104,12 +107,13 @@ def rigid():
 
 
 def quick(program):
-    """Проверка ctest без карты: хэш одной сцены на процессоре против эталона карты."""
+    """Проверка ctest без карты: хэши сложных тел и сочленений на процессоре против эталона карты."""
     global CUBES
     CUBES, os.environ["KP_DEVICE"] = program, "cpu"
     reference = dict(l.rsplit(" ", 1) for l in REFERENCE.read_text(encoding="utf-8").splitlines())
-    found = cubes(QUICK)[1]
-    check(found == reference[QUICK], f"хэш «{QUICK}» на процессоре: {found}, эталон карты {reference[QUICK]}")
+    for scene in QUICK:
+        found = cubes(scene)[1]
+        check(found == reference[scene], f"хэш «{scene}» на процессоре: {found}, эталон карты {reference[scene]}")
 
 
 def full():

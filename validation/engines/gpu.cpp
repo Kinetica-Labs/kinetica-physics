@@ -11,6 +11,10 @@
 
 #include "CubeSystem.h"
 
+#include <joints/FixedJoint.h>
+#include <joints/HingeJoint.h>
+#include <joints/SliderJoint.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
@@ -30,11 +34,16 @@ std::vector<kp::Body> bodiesOf(const SceneSpec& s) {
     return bodies;
 }
 
-// Сочленения сцены для CubeSystem: сварка или шарнир вокруг оси z мира.
-std::vector<CubeSystem::Joint> jointsOf(const SceneSpec& s) {
-    std::vector<CubeSystem::Joint> joints;
-    for (const JointSpec& j : s.joints)
-        joints.push_back({j.a, j.b, j.weld ? CubeSystem::JointKind::Weld : CubeSystem::JointKind::Hinge, {float(j.anchor.x), float(j.anchor.y), float(j.anchor.z)}, {0, 0, 1}});
+// Сочленения сцены для CubeSystem — сочленения движка: жёсткое, шарнир или ползун с приводом и пределами.
+kp::JointSet jointsOf(const SceneSpec& s, const std::vector<kp::Body>& bodies) {
+    kp::JointSet joints;
+    for (const JointSpec& j : s.joints) {
+        const kp::Body &a = bodies[size_t(j.a)], &b = bodies[size_t(j.b)];
+        const kp::Vector3 anchor{j.anchor.x, j.anchor.y, j.anchor.z}, axis{j.axis.x, j.axis.y, j.axis.z};
+        if (j.link == Link::Weld) joints.add(kp::FixedJoint(j.a, a, j.b, b, anchor));
+        else if (j.link == Link::Slider) drive(joints.add(kp::SliderJoint(j.a, a, j.b, b, anchor, axis)), j);
+        else drive(joints.add(kp::HingeJoint(j.a, a, j.b, b, anchor, axis)), j);
+    }
     return joints;
 }
 
@@ -60,7 +69,8 @@ int main(int argc, char** argv) {
             boxes.push_back(box);
         }
         const bool asBodies = !s.joints.empty() || std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return !b.hulls.empty(); });
-        const std::unique_ptr<CubeSystem> system = asBodies ? std::make_unique<CubeSystem>(bodiesOf(s), settings, jointsOf(s)) : std::make_unique<CubeSystem>(boxes, settings);
+        const std::vector<kp::Body> bodies = asBodies ? bodiesOf(s) : std::vector<kp::Body>{};
+        const std::unique_ptr<CubeSystem> system = asBodies ? std::make_unique<CubeSystem>(bodies, settings, jointsOf(s, bodies)) : std::make_unique<CubeSystem>(boxes, settings);
         CubeSystem& cubes = *system;
         play([&](double dt) { cubes.step(float(dt)), cubes.finish(); }, [&] { // finish — кадр готов на карте: время честное
             std::vector<State> st;

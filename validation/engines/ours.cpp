@@ -45,9 +45,10 @@ int main(int argc, char** argv) {
             world.addBody(body);
         }
         for (const JointSpec& j : s.joints) {
-            const Vector3 at{j.anchor.x, j.anchor.y, j.anchor.z};
-            if (j.weld) addWeld(world, BodyId(j.a), BodyId(j.b), at);
-            else addHinge(world, BodyId(j.a), BodyId(j.b), at, {0, 0, 1});
+            const Vector3 at{j.anchor.x, j.anchor.y, j.anchor.z}, axis{j.axis.x, j.axis.y, j.axis.z};
+            if (j.link == Link::Weld) addWeld(world, BodyId(j.a), BodyId(j.b), at);
+            else if (j.link == Link::Slider) drive(addSlider(world, BodyId(j.a), BodyId(j.b), at, axis), j);
+            else drive(addHinge(world, BodyId(j.a), BodyId(j.b), at, axis), j);
         }
         play([&](double dt) {
             world.step(Real(dt));

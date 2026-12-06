@@ -92,6 +92,7 @@ const Entry kTable[] = {
     KERNEL(cubeBroken, 0)
     KERNEL(cubeLayout, 0)
     KERNEL(cubeSolveJoints, 0)
+    KERNEL(cubeSolveDrivenJoints, 0)
     KERNEL(cubeIslandPin, 0)
     KERNEL(cubeJointLayout, 0)
 };

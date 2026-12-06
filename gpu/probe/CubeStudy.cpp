@@ -3,7 +3,9 @@
 //   по умолчанию — N кубов с ребром 10 см падают решёткой в ящик и ложатся кучей;
 //   BENCH=сторона — трёхмерная пирамида кубов с ребром 40 см, как у сравнения с Box3D (validation/engines/common.h);
 //   KP_SCENE=column — одна колонна из N кубов дождя на полу: падает ли она без соседей;
-//   KP_SCENE=shapes — дождь N сложных тел (табурет, ёж, уголок, тор — составные из выпуклых кусков, CubeScenes.h).
+//   KP_SCENE=shapes — дождь N сложных тел (табурет, ёж, уголок, тор — составные из выпуклых кусков, CubeScenes.h);
+//   KP_SCENE=chains — N звеньев цепей на шарнирах под потолком; KP_SCENE=cars — N тел: машинки на моторных колёсах и площадки
+//   на ползунах, приводы переключаются на ходу.
 // KP_JITTER_MM — размах начального сдвига кубов дождя и колонны вбок (по умолчанию 5 мм). KP_SERIES=1 — строка JSON на
 // каждом отчёте (ряд по времени), KP_REPORT_EVERY — отчёт раз в столько кадров (по умолчанию 60).
 // KP_STAGES=1 — ещё время стадий кадра (с ожиданием карты после каждой: кадр от этого дольше).
@@ -181,6 +183,7 @@ int simulate(const Scene& scene, const char* name, int frames) {
     };
     for (int frame = 1; frame <= frames; ++frame) {
         if (blast && frame >= firstBlast && frame < firstBlast + 10 * blasts && (frame - firstBlast) % 10 == 0) blastPile(cubes, (frame - firstBlast) / 10);
+        if (scene.everyFrame) scene.everyFrame(cubes, frame - 1);
         const auto start = std::chrono::steady_clock::now();
         last = start;
         cubes.step(1.0f / 60, staged ? std::function<void(CubeSystem::Stage)>(after) : nullptr), cubes.finish();
@@ -204,10 +207,10 @@ int main(int argc, char** argv) {
     const int count = argc > 1 ? std::atoi(argv[1]) : 100000, frames = argc > 2 ? std::atoi(argv[2]) : 300;
     const char* bench = std::getenv("BENCH");
     const char* kind = std::getenv("KP_SCENE");
-    const bool single = kind && std::strcmp(kind, "column") == 0, complex = kind && std::strcmp(kind, "shapes") == 0;
+    const auto is = [&](const char* name) { return !bench && kind && std::strcmp(kind, name) == 0; };
     const int layers = argc > 4 ? std::atoi(argv[4]) : int(std::ceil(std::cbrt(double(count))));
-    Scene scene = bench ? pyramid(std::atoi(bench)) : single ? column(count) : complex ? shapes(count, layers) : rain(count, layers);
-    const char* name = bench ? "pyramid" : single ? "column" : complex ? "shapes" : "rain";
+    Scene scene = bench ? pyramid(std::atoi(bench)) : is("column") ? column(count) : is("shapes") ? shapes(count, layers) : is("chains") ? chains(count) : is("cars") ? cars(count) : rain(count, layers);
+    const char* name = bench ? "pyramid" : is("column") || is("shapes") || is("chains") || is("cars") ? kind : "rain";
     CubeSystem::Settings& s = scene.settings;
     if (argc > 3) s.substeps = std::atoi(argv[3]);
     if (argc > 5) s.contactHertz = float(std::atof(argv[5])), s.staticHertz = argc > 6 ? float(std::atof(argv[6])) : 2 * s.contactHertz;

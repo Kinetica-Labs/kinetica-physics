@@ -1,16 +1,20 @@
 #pragma once
 // Сцены массового режима M2 — общие для прибора gpu-cubes и окна gpu-show: дождь кубов в ящик, одна колонна, пирамида
-// сравнения с Box3D, дождь сложных тел (KP_SCENE=shapes), цепи на шарнирах (KP_SCENE=chains, только окно). Сдвиг кубов вбок —
+// сравнения с Box3D, дождь сложных тел (KP_SCENE=shapes), цепи на шарнирах (KP_SCENE=chains, только окно), машинки на
+// моторных колёсах и подъёмники на ползунах (KP_SCENE=cars, только окно). Сдвиг кубов вбок —
 // KP_JITTER_MM (по умолчанию 5 мм).
 
 #include "CubeSystem.h"
 
 #include <body/CompoundBodyBuilder.h>
+#include <joints/HingeJoint.h>
+#include <joints/SliderJoint.h>
 #include <math/math_functions.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -20,9 +24,10 @@ namespace kp::gpu::scenes {
 struct Scene {
     std::vector<CubeSystem::Box> boxes;
     std::vector<Body> bodies;
-    std::vector<CubeSystem::Joint> joints;
+    JointSet joints;
     CubeSystem::Settings settings;
     size_t cubes = 0;
+    std::function<void(CubeSystem&, int)> everyFrame; // что сцена делает перед кадром с этим номером (приводы на ходу); пусто — ничего
 };
 
 inline std::unique_ptr<CubeSystem> systemOf(const Scene& scene) {
@@ -155,18 +160,93 @@ inline Scene chains(int count) {
     const Real reach = Real(0.25) * side / 2 + Real(1.5), top = 0.95, angle = kPi / 6;
     const SinCos tilt = sinCos(angle);
     const Vector3 along{tilt.sin, -tilt.cos, 0};
+    std::vector<Vector3> anchors; // верхний конец каждого звена: шарнир к прошлому звену, у первого — к потолку
     for (int c = 0; c < side * side; ++c) {
         const Vector3 hook{Real(0.25) * (c % side - side / 2), top, Real(0.12) * (c / side - side / 2)};
         for (int k = 0; k < links; ++k) {
-            const int body = int(scene.bodies.size());
-            const Vector3 anchor = hook + (Real(0.2) * k) * along;
-            scene.bodies.push_back(Body::box({0.1, 0.03, 0.03}, 1000, anchor + Real(0.1) * along));
+            anchors.push_back(hook + (Real(0.2) * k) * along);
+            scene.bodies.push_back(Body::box({0.1, 0.03, 0.03}, 1000, anchors.back() + Real(0.1) * along));
             scene.bodies.back().orientation = Quaternion::fromRotationVector({0, 0, angle - kPi / 2});
-            scene.joints.push_back({k == 0 ? ceiling : body - 1, body, CubeSystem::JointKind::Hinge, {float(anchor.x), float(anchor.y), float(anchor.z)}, {0, 0, 1}});
         }
     }
     scene.cubes = scene.bodies.size();
     scene.bodies.push_back(Body::box({reach, 0.25, reach}, 0, {0, -0.25, 0})), scene.bodies.push_back(Body::box({reach, 0.05, reach}, 0, {0, top + Real(0.05), 0}));
+    for (int body = 0; body < int(scene.cubes); ++body) {
+        const int above = body % links == 0 ? ceiling : body - 1;
+        scene.joints.add(HingeJoint(above, scene.bodies[size_t(above)], body, scene.bodies[size_t(body)], anchors[size_t(body)], {0, 0, 1}));
+    }
+    return scene;
+}
+
+// Колесо вокруг оси z: радиус 15 см, ширина 10 см. Оболочка массового режима — до 16 вершин (kHullVertices), то есть
+// восьмигранная призма: на таких колёсах машинка быстрее √(g R) = 1,2 м/с прыгает с грани на грань и едет на 20 % медленнее
+// заданного. Пять призм рядом, повёрнутые на 0°, 15°, 30°, 15°, 0°, катятся как 24-гранник: уступ грани 1,3 мм вместо 11.
+// Призмы записаны от наружной стороны колеса (outward = ±1 — куда она смотрит по z) к середине машинки: решатель обходит
+// контакты одного тела в порядке записи, и опора колеса смещается к первым. У колёс, записанных одинаково, это уводит
+// машинку вбок на 14 мм за метр (8 подшагов; 16 — 1,7 мм), у записанных зеркально — на 2 мм.
+inline Body wheel(int outward) {
+    std::vector<Body> slices;
+    for (int k = 2; k >= -2; --k) {
+        std::vector<Vector3> points;
+        for (int corner = 0; corner < 8; ++corner) {
+            const SinCos turn = sinCos(kPi / 12 * (2 - std::abs(k)) + kPi / 4 * corner);
+            for (const Real side : {Real(-0.01), Real(0.01)}) points.push_back({Real(0.15) * turn.cos, Real(0.15) * turn.sin, side});
+        }
+        slices.push_back(Body::hull(points, 1000, {0, 0, Real(0.02) * outward * k}));
+    }
+    return CompoundBodyBuilder::compound(slices);
+}
+
+// Колёса двух бортов машинки: левый борт — со стороны −z.
+struct Wheels {
+    Body left = wheel(-1), right = wheel(1);
+};
+
+// Машинка в точке at: кузов и четыре колеса на шарнирах, привод держит скорость speed, м/с вдоль x, моментом до 20 Н·м.
+inline void addCar(Scene& scene, const Wheels& wheels, Vector3 at, Real speed) {
+    const size_t chassis = scene.bodies.size();
+    scene.bodies.push_back(Body::box({0.4, 0.08, 0.2}, 500, at + Vector3{0, 0.25, 0}));
+    for (const Real x : {Real(-0.28), Real(0.28)})
+        for (const Real z : {Real(-0.27), Real(0.27)}) {
+            scene.bodies.push_back(z < 0 ? wheels.left : wheels.right), scene.bodies.back().position = at + Vector3{x, 0.15, z};
+            HingeJoint& axle = scene.joints.add(HingeJoint(int(chassis), scene.bodies[chassis], int(scene.bodies.size()) - 1, scene.bodies.back(), scene.bodies.back().position, {0, 0, 1}));
+            axle.holdSpeed = true, axle.driveSpeed = -speed / Real(0.15), axle.driveStrength = 20;
+        }
+}
+
+// Машинки и подъёмники — сочленения роботов: count / 15 дорожек, на каждой машинка едет на стенку из девяти лёгких кубов и
+// каждые четыре секунды даёт задний ход (сзади — упор); у каждой четвёртой дорожки — площадка с кубами на ползуне по отвесу
+// (ход 0…1,5 м), её привод меняет направление каждые три секунды. Приводы переключаются на ходу — CubeSystem::setDrive.
+// Дорожки идут рядами через 26 м вдоль x, рядов столько, чтобы поле было примерно квадратным.
+inline Scene cars(int count) {
+    Scene scene;
+    const Wheels wheels;
+    const int lanes = std::max(1, count / 15), rows = std::max(1, int(std::sqrt(lanes / 24.0) + 0.5)), across = (lanes + rows - 1) / rows;
+    std::vector<size_t> platforms;
+    for (int lane = 0; lane < lanes; ++lane) {
+        const Vector3 at{Real(26) * (lane / across - rows / 2), 0, Real(1.1) * (lane % across - across / 2)};
+        addCar(scene, wheels, at + Vector3{-4, 0, 0}, Real(1.5) + Real(0.25) * (lane % 5));
+        for (int k = 0; k < 9; ++k) scene.bodies.push_back(Body::box({0.1, 0.1, 0.1}, 200, at + Vector3{0, Real(0.1) + Real(0.2) * (k / 3), Real(0.2) * (k % 3 - 1)}));
+        if (lane % 4 != 0) continue;
+        platforms.push_back(scene.bodies.size()), scene.bodies.push_back(Body::box({0.4, 0.05, 0.4}, 500, at + Vector3{8.5, 0.1, 0}));
+        for (int k = 0; k < 3; ++k) scene.bodies.push_back(Body::box({0.1, 0.1, 0.1}, 1000, at + Vector3{8.5, Real(0.25) + Real(0.2) * k, 0}));
+    }
+    scene.cubes = scene.bodies.size();
+    scene.bodies.push_back(Body::box({Real(13) * rows, 0.25, Real(0.55) * across + 3}, 0, {Real(13) * (rows - 1 - 2 * (rows / 2)), -0.25, 0}));
+    for (int row = 0; row < rows; ++row) // упор за каждым рядом: дальше назад машинки не уедут
+        scene.bodies.push_back(Body::box({0.1, 0.2, Real(0.55) * across + 1}, 0, {Real(26) * (row - rows / 2) - Real(5.3), 0.2, 0}));
+    std::vector<float> spins; // скорости приводов колёс, рад/с, в порядке сочленений; за ними в наборе идут ползуны площадок
+    for (const Joint& axle : scene.joints) spins.push_back(float(axle.singleFreedom()->driveSpeed));
+    for (const size_t platform : platforms) {
+        SliderJoint& rail = scene.joints.add(SliderJoint(int(scene.cubes), scene.bodies[scene.cubes], int(platform), scene.bodies[platform], scene.bodies[platform].position, {0, 1, 0}));
+        rail.lower = 0, rail.upper = 1.5, rail.holdSpeed = true, rail.driveSpeed = 0.5, rail.driveStrength = 3000;
+    }
+    scene.everyFrame = [spins, joints = int(scene.joints.size())](CubeSystem& system, int frame) {
+        const int axles = int(spins.size());
+        for (int joint = 0; frame % 240 == 0 && joint < axles; ++joint) system.setDrive(joint, true, frame / 240 % 2 ? -spins[size_t(joint)] : spins[size_t(joint)], 20);
+        for (int joint = axles; frame % 180 == 0 && joint < joints; ++joint) system.setDrive(joint, true, frame / 180 % 2 ? -0.5f : 0.5f, 3000);
+    };
+    scene.settings.substeps = 8, scene.settings.contactHertz = 60, scene.settings.staticHertz = 120;
     return scene;
 }
 

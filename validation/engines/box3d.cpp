@@ -8,7 +8,7 @@
 //   compare-box3d [ПОДШАГОВ [ГЦ_КОНТАКТА ГЦ_СОЧЛЕНЕНИЙ]]     по умолчанию 4 подшага, 30 и 60 Гц, как в Box3D
 //   KP_THREADS=N (N > 1) — встроенный планировщик Box3D на N потоках; без ключа — один поток
 //   B3_RECYCLE=метров — сдвиг пары, до которого Box3D не ищет площадку заново (b3World_SetContactRecycleDistance; у него 5 см,
-//   0 — искать каждый кадр)
+//   0 — искать каждый кадр); B3_SLEEP=1 — сон островов Box3D (0,05 м/с дольше 0,5 с), без ключа выключен
 #include "stress/Stress1000.h"
 #include <box3d/box3d.h>
 
@@ -18,18 +18,38 @@
 
 static b3Vec3 toBox3d(V3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 
+// Рамка сочленения в осях тела: начало — точка сочленения, главная ось Box3D (z у шарнира, x у ползуна) — вдоль оси сцены.
+// Рамки двух тел в начале сцены совпадают в мире: от этого положения Box3D считает угол шарнира и ход ползуна.
+static b3Transform frameOf(const BoxSpec& body, const JointSpec& j) {
+    const b3Quat turn{{float(body.turn.x), float(body.turn.y), float(body.turn.z)}, float(body.turn.w)};
+    const b3Vec3 main = j.link == Link::Slider ? b3Vec3{1, 0, 0} : b3Vec3{0, 0, 1};
+    const b3Quat frame = j.link == Link::Weld ? b3Quat_identity : b3ComputeQuatBetweenUnitVectors(main, toBox3d(j.axis));
+    return {toBox3d(unrotate(body.turn, j.anchor - body.at)), b3InvMulQuat(turn, frame)};
+}
+
+static b3JointDef baseOf(b3JointDef base, const std::vector<b3BodyId>& ids, const SceneSpec& s, const JointSpec& j, float hertz) {
+    base.bodyIdA = ids[size_t(j.a)], base.bodyIdB = ids[size_t(j.b)], base.constraintHertz = hertz;
+    base.localFrameA = frameOf(s.boxes[size_t(j.a)], j), base.localFrameB = frameOf(s.boxes[size_t(j.b)], j);
+    return base;
+}
+
 static void addJoint(b3WorldId world, const std::vector<b3BodyId>& ids, const SceneSpec& s, const JointSpec& j, float hertz) {
-    const BoxSpec &a = s.boxes[size_t(j.a)], &b = s.boxes[size_t(j.b)];
-    const V3 la = unrotate(a.turn, j.anchor - a.at), lb = unrotate(b.turn, j.anchor - b.at);
-    if (j.weld) {
+    const bool driven = j.strength > 0, limited = j.lower < j.upper;
+    if (j.link == Link::Weld) {
         b3WeldJointDef d = b3DefaultWeldJointDef();
-        d.base.bodyIdA = ids[size_t(j.a)], d.base.bodyIdB = ids[size_t(j.b)];
-        d.base.localFrameA.p = toBox3d(la), d.base.localFrameB.p = toBox3d(lb), d.base.constraintHertz = hertz;
+        d.base = baseOf(d.base, ids, s, j, hertz);
         b3CreateWeldJoint(world, &d);
+    } else if (j.link == Link::Slider) {
+        b3PrismaticJointDef d = b3DefaultPrismaticJointDef();
+        d.base = baseOf(d.base, ids, s, j, hertz);
+        d.enableMotor = driven, d.motorSpeed = float(j.speed), d.maxMotorForce = float(j.strength);
+        d.enableLimit = limited, d.lowerTranslation = float(j.lower), d.upperTranslation = float(j.upper);
+        b3CreatePrismaticJoint(world, &d);
     } else {
         b3RevoluteJointDef d = b3DefaultRevoluteJointDef();
-        d.base.bodyIdA = ids[size_t(j.a)], d.base.bodyIdB = ids[size_t(j.b)];
-        d.base.localFrameA.p = toBox3d(la), d.base.localFrameB.p = toBox3d(lb), d.base.constraintHertz = hertz;
+        d.base = baseOf(d.base, ids, s, j, hertz);
+        d.enableMotor = driven, d.motorSpeed = float(j.speed), d.maxMotorTorque = float(j.strength);
+        d.enableLimit = limited, d.lowerAngle = float(j.lower), d.upperAngle = float(j.upper);
         b3CreateRevoluteJoint(world, &d);
     }
 }
@@ -60,7 +80,7 @@ int main(int argc, char** argv) {
         if (const char* threads = std::getenv("KP_THREADS")) wd.workerCount = std::atoi(threads); // > 1 — встроенный планировщик Box3D
         wd.contactHertz = contactHertz;
         wd.gravity = {0, -float(gravity()), 0};
-        wd.enableSleep = false;
+        wd.enableSleep = std::getenv("B3_SLEEP") != nullptr;
         const b3WorldId world = b3CreateWorld(&wd);
         if (const char* recycle = std::getenv("B3_RECYCLE")) b3World_SetContactRecycleDistance(world, float(std::atof(recycle)));
         if (stressRun) b3World_EnableWarmStarting(world, true);

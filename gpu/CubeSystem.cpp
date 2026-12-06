@@ -312,7 +312,7 @@ CubeSystem::CubeSystem(const std::vector<Box>& boxes, const Settings& settings)
           return motion;
       }(), settings, {}) {}
 
-CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const std::vector<Joint>& joints)
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings, const JointSet& joints)
     : CubeSystem(bodies, [&] {
           std::vector<Motion> motion;
           for (const Body& body : bodies) {
@@ -322,7 +322,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings
           return motion;
       }(), settings, joints) {}
 
-CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const std::vector<Joint>& joints)
+CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints)
     : device_(kKernelsFloatPtx), settings_(settings), kernels_(std::make_unique<Kernels>(device_)) {
     const HostScene scene = hostScene(bodies, motion);
     if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных тел нет");
@@ -640,13 +640,21 @@ void CubeSystem::substeps(float dt) {
     Float3 gravity{settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]};
     void* velocities[] = {&b.rigid, b.islandOf.argument(), &gravity, &h, &settings_.damping, &settings_.maxSpeed};
     void* positions[] = {&b.rigid, b.islandOf.argument(), &h};
-    const SoftnessF joint = softness(std::min(settings_.jointHertz, 0.25f / h), settings_.jointDampingRatio, h);
-    const auto pass = [&](int phase) { // сочленения — перед контактами: последнее слово у контактов, тела не входят друг в друга
-        if (joints_) joints_->solve(&b.rigid, phase, &joint.biasRate);
+    const struct {
+        SoftnessF soft;
+        float h;
+    } joint{softness(std::min(settings_.jointHertz, 0.25f / h), settings_.jointDampingRatio, h), h}; // JointStep ядра
+    // Сочленения — перед контактами: последнее слово у контактов, тела не входят друг в друга. На нечётном подшаге цвета
+    // сочленений идут с конца: первое в обходе сочленение тела берёт больше нагрузки, и при одном порядке перекос копится —
+    // машинку на четырёх шарнирах уводило вбок на 6 мм за метр, с чередованием — на 1 (опыт sweep_order, 100 машинок).
+    bool backward = false;
+    const auto pass = [&](int phase) {
+        if (joints_) joints_->solve(&b.rigid, phase, &joint, backward);
         solve(phase, &step);
     };
     if (islands_ > 0) solveIslands(&step, h);
     for (int s = 0; s < settings_.substeps; ++s) {
+        backward = s % 2 == 1;
         device_.launch(kernels_->integrateVelocities, dynamic_, velocities);
         if (settings_.warmStart) pass(0);
         pass(1);
@@ -696,6 +704,11 @@ void CubeSystem::blast(const float center[3], float radius, float speed) {
     Float3 at{center[0], center[1], center[2]};
     void* args[] = {&buffers_->rigid, &at, &radius, &speed};
     device_.launch(device_.function("cubeBlast"), dynamic_, args);
+}
+
+void CubeSystem::setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength) {
+    if (!joints_) throw std::runtime_error("CubeSystem: в сцене нет сочленений");
+    joints_->setDrive(joint, holdSpeed, driveSpeed, driveStrength);
 }
 
 void CubeSystem::poses(std::vector<float>& position, std::vector<float>& orientation) const {

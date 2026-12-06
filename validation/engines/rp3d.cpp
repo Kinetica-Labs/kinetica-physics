@@ -10,6 +10,7 @@
 #include "RpWindowsAllocator.h"
 
 #include <cstdlib>
+#include <stdexcept>
 
 using namespace reactphysics3d;
 
@@ -46,12 +47,13 @@ int main(int argc, char** argv) {
         std::vector<RigidBody*> bodies;
         for (const BoxSpec& b : s.boxes) bodies.push_back(addBox(common, world, b));
         for (const JointSpec& j : s.joints) {
-            if (j.weld) {
+            if (j.link == Link::Slider || j.strength > 0 || j.lower < j.upper) throw std::runtime_error("compare-rp3d: ползун, привод и пределы сочленения не описаны");
+            if (j.link == Link::Weld) {
                 FixedJointInfo info(bodies[size_t(j.a)], bodies[size_t(j.b)], toRp3d(j.anchor));
                 info.isCollisionEnabled = false;
                 world->createJoint(info);
             } else {
-                HingeJointInfo info(bodies[size_t(j.a)], bodies[size_t(j.b)], toRp3d(j.anchor), Vector3(0, 0, 1));
+                HingeJointInfo info(bodies[size_t(j.a)], bodies[size_t(j.b)], toRp3d(j.anchor), toRp3d(j.axis));
                 info.isCollisionEnabled = false;
                 world->createJoint(info);
             }

@@ -65,6 +65,10 @@ target_link_libraries(gpu-cubes PRIVATE kinetica-gpu)
 add_executable(gpu-filter probe/FilterCheck.cpp)
 target_link_libraries(gpu-filter PRIVATE kinetica-gpu)
 add_test(NAME mass-mode-filter COMMAND gpu-filter)
+# Сочленения роботов в массовом режиме против точных ответов: привод, пределы хода, ползун, рамки в осях тел.
+add_executable(gpu-joints probe/JointCheck.cpp)
+target_link_libraries(gpu-joints PRIVATE kinetica-gpu)
+add_test(NAME mass-mode-joints COMMAND gpu-joints)
 
 # A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU на сценах с точным ответом.
 add_executable(gpu-block probe/BlockStudy.cpp)

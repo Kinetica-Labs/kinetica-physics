@@ -5,8 +5,15 @@
 #include "common.h"
 
 #include <body/CompoundBodyBuilder.h>
+#include <joints/SingleFreedomJoint.h>
 
 #include <map>
+
+// Привод и пределы сочленения сцены (JointSpec) — в поля сочленения движка.
+inline void drive(kp::SingleFreedomJoint& joint, const JointSpec& j) {
+    if (j.strength > 0) joint.holdSpeed = true, joint.driveSpeed = j.speed, joint.driveStrength = j.strength;
+    if (j.lower < j.upper) joint.lower = j.lower, joint.upper = j.upper;
+}
 
 class BodyMaker {
 public:
