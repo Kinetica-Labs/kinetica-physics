@@ -2,7 +2,8 @@
 """Рисунки отчёта docs/reports/gpu-bodies-2026-12-06.md: силы извне и ведомые тела — Box3D, наш шаг, массовый режим
 
 Числа — docs/reports/data/gpu-robot-bodies-2026-12-06.jsonl: законы семи сцен (robot_law, validation/robots.py --scenes …),
-ведомая площадка с N кубами (led_platform, validation/studies/led_platform.py) и те же кубы на неподвижном полу (floor_control).
+ведомая площадка с N кубами до правки раскраски и после неё (led_platform, led_platform_after — validation/studies/led_platform.py)
+и те же кубы на неподвижном полу (floor_control, floor_control_after).
 Допуски законов — validation/robots.py. Запуск без ключей переписывает docs/reports/figures/gpu-bodies-laws.svg и
 gpu-bodies-platform.svg. Оформление — status_figures.py.
 """
@@ -17,9 +18,9 @@ from status_figures import BETTER, INK, MUTED, WAS, frame, plt, ru, save
 
 DATA = Path(__file__).resolve().parents[2] / "docs/reports/data/gpu-robot-bodies-2026-12-06.jsonl"
 SCENES = ("drone", "hover", "shove", "hold", "belt", "hoist", "pusher")
-# движок: (подпись, цвет, значок, сдвиг подписи последней точки по высоте, пт)
-ENGINES = {"Box3D": ("Box3D", INK, "s", -3), "наш быстрый шаг": ("наш быстрый шаг", WAS, "^", 5), "наш точный шаг": ("наш точный шаг", MUTED, "D", 0),
-           "массовый режим, процессор": ("массовый режим, процессор", MUTED, "D", -10), "массовый режим, карта": ("массовый режим, карта", BETTER, "o", -3)}
+# движок: (подпись, цвет, значок)
+ENGINES = {"Box3D": ("Box3D", INK, "s"), "наш быстрый шаг": ("наш быстрый шаг", WAS, "^"), "наш точный шаг": ("наш точный шаг", MUTED, "D"),
+           "массовый режим, процессор": ("массовый режим, процессор", MUTED, "D"), "массовый режим, карта": ("массовый режим, карта", BETTER, "o")}
 LAWS = ("Box3D", "наш быстрый шаг", "наш точный шаг", "массовый режим, карта")  # карта и процессор дают одни числа
 PLATFORM = ("Box3D", "наш быстрый шаг", "массовый режим, процессор", "массовый режим, карта")
 CLIP = 1.6  # доля допуска, дальше которой точка рисуется у края с числом
@@ -32,7 +33,7 @@ def laws(rows):
     lines = [(scene, law, exact, tolerance) for scene in SCENES for law, (exact, tolerance) in robots.SCENES[scene][2].items()]
     fig, ax = plt.subplots(figsize=(10.4, 0.27 * len(lines) + 1.2))
     for k, engine in enumerate(LAWS):
-        label, color, marker, _ = ENGINES[engine]
+        label, color, marker = ENGINES[engine]
         level = [row + 0.18 * (k - 1.5) for row in range(len(lines))]
         share = [abs(numbers[engine, scene][law] - exact) / tolerance for scene, law, exact, tolerance in lines]
         ax.scatter([min(s, CLIP) for s in share], level, color=color, marker=marker, s=20, edgecolors="white", linewidths=0.4, zorder=3,
@@ -52,24 +53,38 @@ def laws(rows):
     save(fig, "gpu-bodies-laws")
 
 
+def spread(ax, labels, gap=10):
+    """Подписи концов линий (x, y, текст, цвет) — справа от точки, раздвинутые по высоте не ближе gap пунктов."""
+    points = sorted((ax.transData.transform((x, y))[1] * 72 / ax.figure.dpi, x, y, text, color) for x, y, text, color in labels)
+    level = -1e9
+    for at, x, y, text, color in points:
+        level = max(at, level + gap)
+        ax.annotate(text, (x, y), textcoords="offset points", xytext=(7, level - at - 3), fontsize=8, color=color)
+
+
 def platform(rows):
-    """Время кадра от числа кубов на ведомой площадке; штрих — те же кубы массового режима на неподвижном полу."""
-    runs, floor = [r for r in rows if r["kind"] == "led_platform"], next(r for r in rows if r["kind"] == "floor_control")["ms_frame"]
-    fig, ax = plt.subplots(figsize=(10.4, 4.3))
-    for engine in PLATFORM:
-        label, color, marker, shift = ENGINES[engine]
-        mine = sorted((r for r in runs if r["engine"] == engine), key=lambda r: r["riders"])
-        ax.plot([r["riders"] for r in mine], [r["ms_frame"] for r in mine], color=color, marker=marker, markersize=6, linewidth=2, markeredgecolor="white", label=label)
-        ax.annotate(f"{ru(mine[-1]['ms_frame'], 1)} мс", (mine[-1]["riders"], mine[-1]["ms_frame"]), textcoords="offset points", xytext=(7, shift), fontsize=8, color=color)
-        if engine.startswith("массовый"):
-            counts = sorted(floor, key=int)
-            ax.plot([int(c) for c in counts], [floor[c][engine] for c in counts], color=color, marker=marker, markersize=4, linewidth=1.2, linestyle="--", markeredgecolor="white",
-                    label=f"{label}: кубы на неподвижном полу")
-            ax.annotate(f"{ru(floor[counts[-1]][engine], 1)} мс", (int(counts[-1]), floor[counts[-1]][engine]), textcoords="offset points", xytext=(7, 4 if engine.endswith("процессор") else -9),
-                        fontsize=8, color=color)
-    ax.set_xscale("log"), ax.set_yscale("log"), ax.set_xlim(2.4, 2600), ax.set_xlabel("кубов на одной ведомой площадке (логарифмическая ось)", fontsize=8)
-    ax.set_title("Ведомая площадка с кубами: время кадра, мс (логарифмическая ось); закон отставания держат все", loc="left", fontsize=9, fontweight="bold")
-    frame(ax), ax.legend(fontsize=8, frameon=False, loc="center left", bbox_to_anchor=(1.01, 0.5))
+    """Время кадра от числа кубов на ведомой площадке — до правки раскраски (ведомое тело занимало по цвету на пару) и после неё;
+    штрих — те же кубы массового режима на неподвижном полу."""
+    fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.6), sharey=True)
+    ends = []  # подписи концов линий каждой панели: расставляются после вёрстки, когда известна высота осей
+    for ax, kind, control, title in zip(axes, ("led_platform", "led_platform_after"), ("floor_control", "floor_control_after"), ("до правки: ведомое тело занимает по цвету на пару", "после правки: ведомое тело цвета не занимает")):
+        floor = next(r for r in rows if r["kind"] == control)["ms_frame"]
+        counts, labels = sorted(floor, key=int), []
+        for engine in PLATFORM:
+            label, color, marker = ENGINES[engine]
+            mine = sorted((r for r in rows if r["kind"] == kind and r["engine"] == engine), key=lambda r: r["riders"])
+            ax.plot([r["riders"] for r in mine], [r["ms_frame"] for r in mine], color=color, marker=marker, markersize=6, linewidth=2, markeredgecolor="white", label=label)
+            labels.append((mine[-1]["riders"], mine[-1]["ms_frame"], f"{ru(mine[-1]['ms_frame'], 1)} мс", color))
+            if engine.startswith("массовый"):
+                ax.plot([int(c) for c in counts], [floor[c][engine] for c in counts], color=color, marker=marker, markersize=4, linewidth=1.2, linestyle="--", markeredgecolor="white",
+                        label=f"{label}: кубы на неподвижном полу")
+        ax.set_xscale("log"), ax.set_yscale("log"), ax.set_xlim(2.4, 4200), ax.set_ylim(0.03, 150), ax.set_xlabel("кубов на одной ведомой площадке (логарифмическая ось)", fontsize=8)
+        ax.set_title(title, loc="left", fontsize=8, fontweight="normal", color=MUTED), frame(ax), ends.append(labels)
+    fig.suptitle("Ведомая площадка с кубами: время кадра, мс (логарифмическая ось); закон отставания держат все", x=0.01, ha="left", fontsize=9, fontweight="bold")
+    fig.legend(*axes[0].get_legend_handles_labels(), fontsize=8, frameon=False, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.09))
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    for ax, labels in zip(axes, ends):
+        spread(ax, labels)
     save(fig, "gpu-bodies-platform")
 
 

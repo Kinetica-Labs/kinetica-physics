@@ -136,7 +136,7 @@ private:
 
     Device device_;
     Settings settings_;
-    int dynamic_, count_, dynamicPieces_, pieces_, capacity_, cells_, touching_ = 0, pairWords_ = 0, extraWords_ = 0; // слов по четыре
+    int dynamic_, massive_, count_, dynamicPieces_, pieces_, capacity_, cells_, touching_ = 0, pairWords_ = 0, extraWords_ = 0; // слов по четыре
                                                                                              // байта в горячей и холодной записях пары решателя
     bool restitution_ = false;                 // есть ли в сцене отскок: без него его стадия не запускается
     std::vector<int> bodyOf_;                  // тело каждого куска на карте

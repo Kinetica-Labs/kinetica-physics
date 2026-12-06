@@ -22,6 +22,8 @@
 //     угол ω t — 10⁻⁴ рад, скорость та же — 10⁻⁷; тело без массы, заданное сразу со скоростью (drivenVelocity), идёт так же;
 //   ведомая площадка идёт вверх 0,2 м/с с кубом на ней, 2 с: куб стоит на площадке — 2 мм, его скорость 0,2 м/с — 1 %;
 //   площадка идёт вбок 0,5 м/с, трение 0,6: куб разгоняется трением и едет с ней — 1 %, отстав на v² / 2μg = 21,2 мм — 5 мм;
+//   та же площадка 4 × 4 м с сотней кубов (все пары сходятся на одном ведомом теле): у каждого куба тот же закон —
+//     скорость самого медленного 0,5 м/с — 1 %, наименьшее и наибольшее отставание 21,2 мм — 5 мм;
 //   ведомый толкатель 0,3 м/с толкает куб по полу, 3 с: скорость куба 0,3 м/с — 2 %, куб вплотную к толкателю — 3 мм;
 //   ведомая площадка без скорости под упавшим кубом стоит на месте точно; куб лежит на ней — 2 мм;
 //   привод в позу (leadTo) за кадр: место — 10⁻⁵ м; поворот на 0,4 рад за кадр (24 рад/с) — 10⁻³ рад (поворот тела на
@@ -35,10 +37,12 @@
 #include "CubeSystem.h"
 #include "../../tests/Check.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 
 using namespace kp;
 using kp::gpu::CubeBodies;
@@ -254,6 +258,25 @@ void ledCarries() {
     expect("  куб лежит на ней: высота, м", double(still.rig.position(still.cube).y), 1.1, 0.002);
 }
 
+// Сто кубов на одной ведомой площадке: пары всех кубов сходятся на одном теле.
+void ledCarriesMany() {
+    Rig rig(true);
+    const int deck = rig.ledBox({2, 0.05, 2}, {0, 0.95, 0});
+    const auto place = [](int k) { return Vector3{0.3 * (k % 10) - 1.35, 1.1, 0.3 * (k / 10) - 1.35}; };
+    std::vector<int> riders;
+    for (int k = 0; k < 100; ++k) riders.push_back(rig.cube(place(k)));
+    rig.start().setVelocity(deck, {0.5, 0, 0}, {});
+    rig.run(120);
+    double slowest = 1e9, least = 1e9, most = -1e9;
+    for (int k = 0; k < 100; ++k) {
+        const double lag = double(rig.position(deck).x - rig.position(riders[size_t(k)]).x + place(k).x);
+        slowest = std::min(slowest, double(rig.velocity(riders[size_t(k)]).x)), least = std::min(least, lag), most = std::max(most, lag);
+    }
+    expect("площадка идёт вбок 0,5 м/с с сотней кубов, 2 с: скорость самого медленного, м/с", slowest, 0.5, 0.005);
+    expect("  наименьшее отставание, м", least, 0.25 / (2 * kFriction * kGravity), 0.005);
+    expect("  наибольшее отставание, м", most, 0.25 / (2 * kFriction * kGravity), 0.005);
+}
+
 void ledPushes() {
     Rig rig(true);
     rig.floor();
@@ -312,7 +335,7 @@ void refusals() {
 } // namespace
 
 int main() {
-    forceAtCentre(), forceAtPoint(), torqueOnBrick(), hover(), forceOnResting(), impulses(), stateWrites(), ledMotion(), ledCarries(), ledPushes(), leadToPose(), refusals();
+    forceAtCentre(), forceAtPoint(), torqueOnBrick(), hover(), forceOnResting(), impulses(), stateWrites(), ledMotion(), ledCarries(), ledCarriesMany(), ledPushes(), leadToPose(), refusals();
     std::printf("тела массового режима: проверок %d, отказов %d\n", kp::test::checks, kp::test::failures);
     return kp::test::failures;
 }

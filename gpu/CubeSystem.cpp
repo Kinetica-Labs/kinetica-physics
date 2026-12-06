@@ -77,7 +77,7 @@ struct HostScene {
     std::vector<CollisionFilter> filter; // фильтр столкновений тела
     std::vector<Body> parts;        // куски как тела — для таблицы форм
     ShapeTable table;
-    int dynamic = 0, dynamicPieces = 0;
+    int dynamic = 0, dynamicPieces = 0, massive = 0; // подвижных тел и их кусков; тел с массой
 
     template <class Motion> void add(const Body& body, const Motion& motion, bool moves) {
         const int at = int(inverseMass.size());
@@ -90,7 +90,7 @@ struct HostScene {
         for (Real v : {body.mass.inverseInertia.x, body.mass.inverseInertia.y, body.mass.inverseInertia.z}) inverseInertia.push_back(float(v));
         firstPiece.push_back(int(bodyOf.size()));
         for (int k = 0; k < body.partCount(); ++k) addPiece(body.part(k), at);
-        dynamic += moves, dynamicPieces += moves ? body.partCount() : 0;
+        dynamic += moves, dynamicPieces += moves ? body.partCount() : 0, massive += !body.isStatic();
     }
 
 private:
@@ -303,7 +303,7 @@ struct CubeSystem::Buffers {
                 inverseInertia.pointer<Vector3>(), bodyOf.pointer(), firstPiece.pointer(), placement.pointer<Vector3>(), placementTurn.pointer<Quaternion>(),
                 piecePosition.pointer<Vector3>(), pieceOrientation.pointer<Quaternion>(), halfExtent.pointer<Vector3>(), friction.pointer<Real>(),
                 restitution.pointer<Real>(), extent.pointer<Vector3>(), shapeOf.pointer(), s.dynamic, int(s.inverseMass.size()), s.dynamicPieces,
-                int(s.bodyOf.size())},
+                int(s.bodyOf.size()), s.massive},
           hullArrays{shapes.pointer<ShapeData>(), hulls.pointer(), vertices.pointer<Vector3>(), faces.pointer<HullFace>(), loops.pointer(), edges.pointer()},
           constants(k) {
         position.upload(s.position), orientation.upload(s.orientation), inverseMass.upload(s.inverseMass), inverseInertia.upload(s.inverseInertia);
@@ -353,7 +353,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     sizes.download(got);
     if (got[1] != int(sizeof(ConstantsF)) || got[2] != kStateFloats * int(sizeof(float)) || got[4] != int(sizeof(StepF)) || got[5] != int(sizeof(IslandStepF)))
         throw std::runtime_error("CubeSystem: раскладка модуля float не та");
-    dynamic_ = scene.dynamic, count_ = int(scene.inverseMass.size()), dynamicPieces_ = scene.dynamicPieces, pieces_ = int(scene.bodyOf.size());
+    dynamic_ = scene.dynamic, massive_ = scene.massive, count_ = int(scene.inverseMass.size()), dynamicPieces_ = scene.dynamicPieces, pieces_ = int(scene.bodyOf.size());
     capacity_ = settings.pairsPerBody * dynamicPieces_, bodyOf_ = scene.bodyOf;
     for (const Body& part : scene.parts) pieceShapes_.push_back(part.shape);
     cells_ = constants.nx * constants.ny * constants.nz, smallestCell_ = constants.cell, gridCells_[0] = constants.nx, gridCells_[1] = constants.ny, gridCells_[2] = constants.nz;
@@ -476,12 +476,12 @@ void CubeSystem::color(int active) {
     void* clear[] = {b.claim.argument(), b.used.argument(), &dynamic_};
     device_.launch(kernels_->clearClaims, dynamic_, clear);
     int keep = pieces_ == count_ ? 1 : 0; // у составных тел — заново каждый кадр, длинные цепочки первыми (cubeInheritColors, claimKey)
-    void* inherit[] = {b.leader->argument(), &groups, b.inherited.argument(), b.found.argument(), &dynamic_, &keep, b.color.argument(), b.used.argument()};
+    void* inherit[] = {b.leader->argument(), &groups, b.inherited.argument(), b.found.argument(), &massive_, &keep, b.color.argument(), b.used.argument()};
     device_.launch(kernels_->inherit, groups, inherit);
     int rounds = 0;
-    void* claim[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
+    void* claim[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &massive_, &rounds, b.head->argument(), &active,
                      b.claim.argument(), b.used.argument(), b.chosen.argument()};
-    void* take[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &dynamic_, &rounds, b.head->argument(), &active,
+    void* take[] = {b.leader->argument(), &groups, b.color.argument(), b.found.argument(), &massive_, &rounds, b.head->argument(), &active,
                     b.claim.argument(), b.used.argument(), b.chosen.argument(), b.uncolored.argument()};
     for (int remaining = groups; remaining > 0;) {
         // Раунды кончились: тела вдавлены друг в друга, у тела сотни пар, а красит оно одну за раунд. Остаток — в переполнение

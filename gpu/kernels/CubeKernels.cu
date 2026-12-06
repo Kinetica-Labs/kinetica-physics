@@ -468,10 +468,12 @@ __device__ __attribute__((always_inline)) void restitute(PairBodies& s, SolverPa
     }
 }
 
-// Тела для solvePair: запись тела по номеру и число подвижных (номер не меньше — неподвижное тело: его только читают).
+// Тела для solvePair: запись тела по номеру, число подвижных (номер не меньше — неподвижное тело: контакт с ним жёстче) и число
+// тел с массой (номер не меньше — тело только читают: ведомому и неподвижному решатель скорость не пишет, поэтому пары разных
+// тел с одним ведомым идут одним цветом).
 struct MapBodies { // в памяти карты
     kp::gpu::SolverState* state;
-    int dynamic;
+    int dynamic, massive;
     __device__ kp::gpu::SolverState& operator[](int i) const { return state[i]; }
 };
 
@@ -506,7 +508,7 @@ __device__ void solvePair(const Bodies& bodies, SolverPair& stored, PairExtra* e
     solvePhase(s, p, extra, phase, step, p.b >= bodies.dynamic);
     if (phase != 0) keepImpulses(stored, p);
     bodies[p.a].velocity = s.a.velocity, bodies[p.a].spin = s.a.spin;
-    if (p.b < bodies.dynamic) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin;
+    if (p.b < bodies.massive) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin;
 }
 
 // Что пара группы сделала бы одна: приращения скоростей двух тел и её импульсов (нормальных по точкам, трения, кручения).
@@ -601,9 +603,9 @@ struct PaddedState {
     std::uint32_t pad;
 };
 
-struct IslandBodies { // в общей памяти острова
+struct IslandBodies { // в общей памяти острова: ведомое тело — член острова, свои цвета ему даёт recolor
     PaddedState* body;
-    int dynamic;
+    int dynamic, massive;
     __device__ kp::gpu::SolverState& operator[](int i) const { return body[i].state; }
 };
 
@@ -751,7 +753,7 @@ struct SharedIsland { // пачка малых островов в общей п
     __device__ SolverPair& pair(int i) const { return isle.pair[isle.order[i]]; }
     __device__ PairExtra* cold(int i) const { return extra + isle.slot[isle.order[i]]; }
     __device__ int color(int i) const { return isle.color[isle.order[i]]; }
-    __device__ IslandBodies bodies() const { return {isle.body, isle.bodies}; }
+    __device__ IslandBodies bodies() const { return {isle.body, isle.bodies, isle.bodies}; }
     __device__ int moving() const { return isle.bodies; }
     __device__ int body(int k) const { return k; }
     __device__ kp::Real* row(int i) const { return memory.rows[i]; }
@@ -772,7 +774,7 @@ struct MapIsland { // большой остров: пары и тела — на
     __device__ int pairs() const { return count; }
     __device__ SolverPair& pair(int i) const { return colored[marks[3 * i + 2]]; }
     __device__ PairExtra* cold(int i) const { return extra + marks[3 * i + 2]; }
-    __device__ MapBodies bodies() const { return {state, dynamic}; }
+    __device__ MapBodies bodies() const { return {state, dynamic, dynamic}; } // ведомых тел жёсткое решение не принимает
     __device__ int moving() const { return total; }
     __device__ int body(int k) const { return members[k]; }
     __device__ kp::Real* row(int i) const { return rows + kRow * i; }
@@ -1345,7 +1347,8 @@ __device__ int groupSize(const int* head, int g, int groups, int active) {
 // в прошлом кадре, берёт прошлый цвет и занимает его у своих тел. Прошлая раскраска была верной, поэтому у двух таких пар
 // одного тела цвета разные; новые пары (−1) красятся раундами вокруг занятых цветов. keep = 0 — все группы красятся заново:
 // у составных тел цепочки групп растут и тают с каждым кадром, и держать прежний цвет значит держать длинные врозь (H138).
-extern "C" __global__ void cubeInheritColors(const int* list, int count, const int* inherited, const void* solverPairs, int dynamic, int keep, int* color,
+// Цвет занимают только тела с массой (их massive): ведомому телу решатель скорость не пишет, и его пары цветом не спорят.
+extern "C" __global__ void cubeInheritColors(const int* list, int count, const int* inherited, const void* solverPairs, int massive, int keep, int* color,
                                              unsigned long long* used) {
     const int p = threadNumber();
     if (p >= count) return;
@@ -1354,7 +1357,7 @@ extern "C" __global__ void cubeInheritColors(const int* list, int count, const i
     if (c < 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
     __atomic_fetch_or(&used[pair.a], 1ull << c, __ATOMIC_RELAXED);
-    if (pair.b < dynamic) __atomic_fetch_or(&used[pair.b], 1ull << c, __ATOMIC_RELAXED);
+    if (pair.b < massive) __atomic_fetch_or(&used[pair.b], 1ull << c, __ATOMIC_RELAXED);
 }
 
 // Заявки и занятые цвета тел — с начала кадра: ключи прошлого кадра с большими раундами иначе перебивали бы новые.
@@ -1378,35 +1381,35 @@ __device__ unsigned long long claimKey(int round, int size, int a, int b, int p)
            static_cast<unsigned long long>(p);
 }
 
-// Раунд раскраски, ход 1: неокрашенная пара выбирает наименьший цвет, свободный у обоих её подвижных тел (used — маски
+// Раунд раскраски, ход 1: неокрашенная пара выбирает наименьший цвет, свободный у обоих её тел с массой (used — маски
 // занятых цветов), и заявляет тела. Раунды решают только, кто из соседей ходит; цвет — жадный, поэтому цветов не больше
 // наибольшего числа пар у тела плюс один, а не столько, сколько раундов (Gebremedhin, Manne, 2000).
-extern "C" __global__ void cubeClaim(const int* list, int count, const int* color, const void* solverPairs, int dynamic, int round, const int* head, int active,
+extern "C" __global__ void cubeClaim(const int* list, int count, const int* color, const void* solverPairs, int massive, int round, const int* head, int active,
                                      unsigned long long* claim, const unsigned long long* used, int* chosen) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
-    const unsigned long long taken = used[pair.a] | (pair.b < dynamic ? used[pair.b] : 0ull);
+    const unsigned long long taken = used[pair.a] | (pair.b < massive ? used[pair.b] : 0ull);
     chosen[p] = ~taken == 0 ? 64 : __builtin_ctzll(~taken);
     const unsigned long long key = claimKey(round, groupSize(head, p, count, active), pair.a, pair.b, p);
     __atomic_fetch_max(&claim[pair.a], key, __ATOMIC_RELAXED);
-    if (pair.b < dynamic) __atomic_fetch_max(&claim[pair.b], key, __ATOMIC_RELAXED);
+    if (pair.b < massive) __atomic_fetch_max(&claim[pair.b], key, __ATOMIC_RELAXED);
 }
 
 // Ход 2: пара, чей ключ остался у обоих тел, получает выбранный цвет и занимает его у тел; остальные — в uncolored. Два
 // победителя раунда общих тел не имеют, поэтому их цвета не спорят. Шестьдесят четыре занятых цвета — переполнение (kOverflow):
 // маски только растут, так что пара уйдёт туда в любом раунде. Туда же — все, кто не окрашен к раунду kMaxRounds.
-extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color, const void* solverPairs, int dynamic, int round, const int* head, int active,
+extern "C" __global__ void cubeTakeColor(const int* list, int count, int* color, const void* solverPairs, int massive, int round, const int* head, int active,
                                          const unsigned long long* claim, unsigned long long* used, const int* chosen, int* uncolored) {
     const int p = threadNumber();
     if (p >= count || color[p] >= 0) return;
     const SolverPair& pair = static_cast<const SolverPair*>(solverPairs)[list[p]];
     const unsigned long long key = claimKey(round, groupSize(head, p, count, active), pair.a, pair.b, p);
     if (chosen[p] == kOverflow || round == kMaxRounds) color[p] = kOverflow;
-    else if (claim[pair.a] == key && (pair.b >= dynamic || claim[pair.b] == key)) {
+    else if (claim[pair.a] == key && (pair.b >= massive || claim[pair.b] == key)) {
         color[p] = chosen[p];
         __atomic_fetch_or(&used[pair.a], 1ull << chosen[p], __ATOMIC_RELAXED);
-        if (pair.b < dynamic) __atomic_fetch_or(&used[pair.b], 1ull << chosen[p], __ATOMIC_RELAXED);
+        if (pair.b < massive) __atomic_fetch_or(&used[pair.b], 1ull << chosen[p], __ATOMIC_RELAXED);
     } else __atomic_fetch_add(uncolored, 1, __ATOMIC_RELAXED);
 }
 
@@ -1475,7 +1478,7 @@ extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* 
 extern "C" __global__ void cubeSolveOverflow(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, int first, int count, int phase, SolverStep step) {
     if (threadNumber() != 0) return;
     for (int t = 0; t < count; ++t)
-        solvePair(MapBodies{b.state, b.dynamic}, static_cast<SolverPair*>(colored)[first + t], static_cast<PairExtra*>(coloredExtra) + first + t, phase, step);
+        solvePair(MapBodies{b.state, b.dynamic, b.massive}, static_cast<SolverPair*>(colored)[first + t], static_cast<PairExtra*>(coloredExtra) + first + t, phase, step);
 }
 
 // Одна фаза для пар одного цвета — с места first, count штук, нить на пару; пары малых островов (inIsland) — пропуск. Пара,
@@ -1487,7 +1490,7 @@ extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored,
     if (slot >= first + count || inIsland[slot]) return;
     SolverPair& p = static_cast<SolverPair*>(colored)[slot];
     PairExtra* extra = static_cast<PairExtra*>(coloredExtra) + slot;
-    const MapBodies bodies{b.state, b.dynamic};
+    const MapBodies bodies{b.state, b.dynamic, b.massive};
     if (chain[slot] == 1) solvePair(bodies, p, extra, phase, step);
     else solveAlone(bodies, p, extra, phase, step, change[slot]);
 }
@@ -1528,7 +1531,7 @@ extern "C" __global__ void cubeSumGroups(kp::gpu::RigidArrays b, void* colored, 
     }
     const SolverPair& head = pairs[start];
     b.state[head.a].velocity += velocityA, b.state[head.a].spin += spinA;
-    if (head.b < b.dynamic) b.state[head.b].velocity += velocityB, b.state[head.b].spin += spinB;
+    if (head.b < b.massive) b.state[head.b].velocity += velocityB, b.state[head.b].spin += spinB;
 }
 
 // Острова кадра, шаг 1: каждое тело — свой корень; счётчики — с нуля.

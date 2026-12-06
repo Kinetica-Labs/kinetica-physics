@@ -39,9 +39,10 @@ struct SolverState {
     WorldInertia inverseInertia;
 };
 
-// Тела массивами: [0, dynamic) — подвижные, [dynamic, count) — неподвижные (пол, стенки). Форма тела — куски: выпуклые
-// оболочки в осях тела, как Body::parts у CPU (составное тело, CompoundBodyBuilder); у простого тела один кусок в его осях.
-// Сетка, пары и точки контакта — по кускам, решатель — по телам: пара кусков даёт пару решателя их тел.
+// Тела массивами: [0, dynamic) — подвижные (из них [0, massive) — с массой, за ними ведомые), [dynamic, count) — неподвижные
+// (пол, стенки). Форма тела — куски: выпуклые оболочки в осях тела, как Body::parts у CPU (составное тело,
+// CompoundBodyBuilder); у простого тела один кусок в его осях. Сетка, пары и точки контакта — по кускам, решатель — по телам:
+// пара кусков даёт пару решателя их тел.
 struct RigidArrays {
     Vector3* position;              // центр масс тела в начале кадра; меняется в его конце
     Quaternion* orientation;        // главные оси тела
@@ -59,7 +60,7 @@ struct RigidArrays {
     const Real *friction, *restitution; // материал куска: у пары — как у Box3D, √(μA μB) и max(eA, eB)
     Vector3* extent;                // полуразмеры мирового бруска куска (AABB) с половиной запаса, кадр
     const int* shapeOf;             // номер формы куска в HullArrays
-    int dynamic, count, dynamicPieces, pieces;
+    int dynamic, count, dynamicPieces, pieces, massive;
     // Пары тел, соединённых сочленением (CubeJoints): ключи «меньший номер тела · 2³² + больший» по возрастанию. Такие тела не
     // сталкиваются: сочленение держит их вплотную, а то и внахлёст.
     const long long* joined;
