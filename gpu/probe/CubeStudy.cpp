@@ -24,8 +24,10 @@
 // у скольких половина пути за последний кадр больше 5 см/с · кадр (их двигает выталкивание, а не скорость) — может ли куча
 // уснуть (порог сна Box3D — 5 см/с, SleepKernels.cu).
 // KP_RESTLESS=число — у каждого отчёта столько самых быстрых тел: номер, скорость центра, вращение, высота, спит ли — кто не
-// даёт куче уснуть (в сцене shapes вид тела — номер mod 4: табурет, ёж, уголок, тор).
+// даёт куче уснуть (в сцене shapes вид тела — номер mod 4: табурет, ёж, уголок, тор); у тел сцены из Body — ещё энергия:
+// кинетическая ½ m v² + ½ ω·I ω и полная с высотой m g y, мДж: растёт ли она сама.
 // KP_SLEEP=1 — сон островов (порог 5 см/с, как у Box3D): покоящиеся острова не считаются.
+// KP_DAMPING=1/с — вязкое затухание скорости и вращения (Settings::damping; без ключа — ноль): гаснет ли качание тел кучи.
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // KP_POSES=файл — в конце позы всех кусков: по строке «номер, тело, подвижный ли, вершин формы, центр, поворот w x y z, полуразмеры
 // охвата»; тела друг в друге по ним ищет validation/studies/interpenetration.py — независимо от счётчиков движка (H149).
@@ -75,6 +77,7 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* colors = std::getenv("KP_ISLAND_COLORS")) s.islandColors = std::atoi(colors) != 0;
     s.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     if (std::getenv("KP_SLEEP")) s.sleepSpeed = 0.05f;
+    if (const char* damping = std::getenv("KP_DAMPING")) s.damping = float(std::atof(damping));
 }
 
 // Уход подвижных тел вбок от начальной позиции, как у табло сравнения (common.h): наибольший, м, и сколько тел ушло больше
@@ -144,8 +147,18 @@ void printSpeeds(const std::vector<CubeSystem::State>& states, const std::vector
                 "наибольший %.3f мм\n", faster[0], faster[1], faster[2], gone, asleep, pushed, 1000 * longest);
 }
 
-// Самые быстрые count тел (KP_RESTLESS): скорость — как в printSpeeds.
-void printRestless(const std::vector<CubeSystem::State>& states, size_t count) {
+// Кинетическая энергия тела и его высота над нулём в единицах энергии, Дж: ½ m v² + ½ Σ I_k (ω·e_k)², m g y; e_k — главные
+// оси тела в мире (поворот состояния), I_k — главные моменты.
+std::pair<double, double> energyOf(const kp::Body& body, const CubeSystem::State& s) {
+    const kp::Quaternion turn{s.orientation[0], s.orientation[1], s.orientation[2], s.orientation[3]};
+    const kp::Vector3 spin = turn.rotateInverse({s.spin[0], s.spin[1], s.spin[2]}), inverse = body.mass.inverseInertia;
+    const double mass = 1 / body.mass.inverseMass, speed = std::hypot(s.velocity[0], s.velocity[1], s.velocity[2]);
+    const double turning = spin.x * spin.x / inverse.x + spin.y * spin.y / inverse.y + spin.z * spin.z / inverse.z;
+    return {0.5 * mass * speed * speed + 0.5 * turning, mass * 9.81 * s.position[1]};
+}
+
+// Самые быстрые count тел (KP_RESTLESS): скорость — как в printSpeeds; bodies — тела сцены, если она из Body.
+void printRestless(const std::vector<CubeSystem::State>& states, size_t count, const std::vector<kp::Body>& bodies) {
     const auto speedOf = [&](size_t k) {
         const CubeSystem::State& s = states[k];
         return std::max<double>(std::hypot(s.velocity[0], s.velocity[1], s.velocity[2]), 0.05 * std::hypot(s.spin[0], s.spin[1], s.spin[2]));
@@ -156,8 +169,11 @@ void printRestless(const std::vector<CubeSystem::State>& states, size_t count) {
     std::partial_sort(order.begin(), order.begin() + std::ptrdiff_t(count), order.end(), [&](size_t a, size_t b) { return speedOf(a) > speedOf(b) || (speedOf(a) == speedOf(b) && a < b); });
     for (size_t n = 0; n < count; ++n) {
         const CubeSystem::State& s = states[order[n]];
-        std::printf("  неспокойное тело %zu: центр %.4f м/с, вращение %.3f рад/с, место (%.2f, %.3f, %.2f) м, %s\n", order[n], std::hypot(s.velocity[0], s.velocity[1], s.velocity[2]),
+        std::printf("  неспокойное тело %zu: центр %.4f м/с, вращение %.3f рад/с, место (%.2f, %.4f, %.2f) м, %s", order[n], std::hypot(s.velocity[0], s.velocity[1], s.velocity[2]),
                     std::hypot(s.spin[0], s.spin[1], s.spin[2]), s.position[0], s.position[1], s.position[2], s.asleep ? "спит" : "не спит");
+        const std::pair<double, double> energy = order[n] < bodies.size() && bodies[order[n]].mass.inverseMass > 0 ? energyOf(bodies[order[n]], s) : std::pair<double, double>{};
+        if (order[n] < bodies.size()) std::printf(", энергия: движения %.4f мДж, полная %.4f мДж", 1000 * energy.first, 1000 * (energy.first + energy.second));
+        std::printf("\n");
     }
 }
 
@@ -249,7 +265,7 @@ int simulate(const Scene& scene, const char* name, int frames) {
         else printLine(name, scene.cubes, scene.settings.substeps, frame, ms, run, staged);
         if (staged) printColors(run.last, scene.settings.substeps);
         if (speeds) printSpeeds(states, before);
-        if (const char* restless = std::getenv("KP_RESTLESS")) printRestless(states, size_t(std::atoi(restless)));
+        if (const char* restless = std::getenv("KP_RESTLESS")) printRestless(states, size_t(std::atoi(restless)), scene.bodies);
     }
     if (!series) printJson(name, scene.cubes, scene.settings, frames, run);
     if (std::getenv("KP_HASH")) std::printf("хэш состояния: %016llx (малых островов %d)\n", stateHash(cubes.states()), run.last.smallIslands);
