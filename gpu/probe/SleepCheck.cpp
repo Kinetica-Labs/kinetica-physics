@@ -27,6 +27,15 @@
 //     правый спит: скорости его тел — точно нули, позы не меняются ни на бит;
 //   сложные тела затихают: двенадцать тел из кусков — табурет, ёж, уголок, тор, по три разных поворота, — падают порознь с
 //     0,4 м; через 6 с спят все (в куче из 10 000 таких тел один уголок вращался на полу около 1 рад/с, не затухая);
+//   сон по телам (wakeDepth = 2 — будят два слоя касания вокруг движущегося тела): столб из шести спящих кубов, импульс 4 Н·с
+//     вверх верхнему — на следующем кадре не спят три верхних, три нижних спят; через 4 с спят все, высоты — как при пробуждении
+//     острова целиком (wakeDepth = 0), 3 мм (спящие нижние кубы не доседают: осадка столба — 2,8 мм), и ни один куб не висит и
+//     не вдавлен: зазор между соседями 197…200,5 мм;
+//     нижний куб такого столба унесён на 3 м вбок — через 2 с остальные лежат столбом на полу, высоты — как у близнеца, 3 мм;
+//     на спящую кучу из ста кубов с 5 см падает куб — через 4 с спят все, места — как у близнеца, 5 мм;
+//     ряд из восьми кубов без трения, первому — 1 м/с вдоль ряда: импульс сохраняется, средняя скорость ряда 0,125 м/с — 2 %,
+//     когда остров будят целиком; при двух слоях — известная дыра приближения: спящий куб стоит как неподвижный, и ряд от
+//     него отскакивает (печатается; закроет пробуждение спящего по давлению соседа, docs/ROADMAP.md, Д3);
 //   тело с сочленением не спит: два куба на полу, связанные шаровым сочленением, через 3 с не спят; свободный куб рядом спит;
 //   отказ со словами: сон без островов (islandPairs = 0).
 // Код выхода — число отказов.
@@ -48,10 +57,10 @@ using kp::gpu::CubeSystem;
 
 namespace {
 
-// Сцена со сном (порог и время Box3D) или её близнец без сна.
-Rig rigOf(bool sleeping) {
+// Сцена со сном (порог и время Box3D) или её близнец без сна; depth — сколько слоёв касания будит движущееся тело (0 — остров).
+Rig rigOf(bool sleeping, int depth = 0) {
     Rig rig(true);
-    rig.settings.sleepSpeed = sleeping ? 0.05f : 0;
+    rig.settings.sleepSpeed = sleeping ? 0.05f : 0, rig.settings.wakeDepth = depth;
     return rig;
 }
 
@@ -316,6 +325,95 @@ void compoundsSettle() {
         CHECK(asleep(rig, k), "тело %d за 6 с не уснуло: центр %.4f м/с, вращение %.3f рад/с", k, double(rig.velocity(k).length()), double(rig.spin(k).length()));
 }
 
+// Столб из count кубов на полу — тела 1…count снизу вверх, — простоявший frames кадров.
+CubeBodies& columnOf(Rig& rig, int count, int frames) {
+    rig.floor();
+    for (int k = 0; k < count; ++k) rig.cube({0, 0.1 + 0.2 * k, 0});
+    CubeBodies& bodies = rig.start();
+    return rig.run(frames), bodies;
+}
+std::array<double, 6> heightsOf(const Rig& rig) {
+    std::array<double, 6> heights;
+    for (int k = 0; k < 6; ++k) heights[size_t(k)] = rig.position(k + 1).y;
+    return heights;
+}
+
+void wakeSpreads() {
+    std::printf("сон по телам: волна пробуждения в два слоя\n");
+    // Импульс верхнему кубу столба из шести: кто не спит на следующем кадре и высоты через 4 с.
+    const auto toss = [](Rig& r) {
+        CubeBodies& bodies = columnOf(r, 6, 180);
+        bodies.applyImpulse(6, {{0, 4, 0}, {}}), r.run(1);
+        std::array<bool, 6> awake;
+        for (int k = 0; k < 6; ++k) awake[size_t(k)] = !asleep(r, k + 1);
+        return r.run(240), std::pair{awake, heightsOf(r)};
+    };
+    Rig exact = rigOf(true); // тот же сон, но остров будят целиком: от него и мерится приближение
+    const std::array<double, 6> twin = toss(exact).second;
+    Rig rig = rigOf(true, 2);
+    const auto [awake, heights] = toss(rig);
+    CHECK(awake == (std::array<bool, 6>{false, false, false, true, true, true}), "после импульса верхнему кубу не спят не три верхних");
+    CHECK(sleepers(rig) == 6, "через 4 с спят %d из 6", sleepers(rig));
+    for (int k = 0; k < 6; ++k) expect("высота куба столба против пробуждения острова целиком, м", heights[size_t(k)], twin[size_t(k)], 0.003);
+    for (int k = 1; k < 6; ++k) expect("зазор между соседними кубами столба, м", heights[size_t(k)] - heights[size_t(k - 1)], 0.19875, 0.00175);
+}
+
+void supportLeaves() {
+    std::printf("сон по телам: выбитая опора\n");
+    // Нижний куб столба из шести унесён на 3 м вбок: высоты через 2 с.
+    const auto pull = [](Rig& r) {
+        CubeBodies& bodies = columnOf(r, 6, 180);
+        bodies.setPose(1, {3, 0.1, 0}, {});
+        return r.run(120), heightsOf(r);
+    };
+    const std::array<double, 6> twin = twinOf(pull);
+    Rig rig = rigOf(true, 2);
+    const std::array<double, 6> heights = pull(rig);
+    for (int k = 1; k < 6; ++k) expect("высота куба столба без опоры против близнеца без сна, м", heights[size_t(k)], twin[size_t(k)], 0.003);
+}
+
+void pileTakesHit() {
+    std::printf("сон по телам: удар по куче\n");
+    // Куча 5 × 5 × 4 спит, куб висит на силе m g в 5 см над её серединой; отпущен — места всех тел через 4 с.
+    const auto hit = [](Rig& r) {
+        r.floor();
+        for (int k = 0; k < 100; ++k) r.cube({0.205 * (k % 5 - 2), 0.1 + 0.2 * (k / 25), 0.205 * (k / 5 % 5 - 2)});
+        const int ball = r.cube({0, 0.95, 0});
+        CubeBodies& bodies = r.start();
+        r.run(240, [&] { bodies.applyForce(ball, {{0, kMass * kGravity, 0}, {}}); });
+        r.run(240);
+        std::vector<Vector3> places;
+        for (int k = 1; k <= 101; ++k) places.push_back(r.position(k));
+        return places;
+    };
+    const std::vector<Vector3> twin = twinOf(hit);
+    Rig rig = rigOf(true, 2);
+    const std::vector<Vector3> places = hit(rig);
+    double apart = 0;
+    for (size_t k = 0; k < places.size(); ++k) apart = std::max(apart, double((places[k] - twin[k]).length()));
+    CHECK(sleepers(rig) == 101, "через 4 с после удара спят %d из 101", sleepers(rig));
+    expect("наибольшее расхождение мест с близнецом без сна, м", apart, 0, 0.005);
+}
+
+void rowPushed() {
+    std::printf("сон по телам: ряд кубов\n");
+    // Восемь спящих кубов без трения вплотную в ряд, первому — 1 м/с вдоль ряда: средняя скорость ряда через полсекунды, м/с.
+    const auto push = [](int depth) {
+        Rig rig = rigOf(true, depth);
+        rig.floor();
+        for (int k = 0; k < 8; ++k) rig.bodies[size_t(rig.cube({0.2 * k, 0.1, 0}))].friction = 0;
+        CubeBodies& bodies = rig.start();
+        rig.run(120);
+        bodies.setVelocity(1, {1, 0, 0}, {});
+        rig.run(30);
+        double mean = 0;
+        for (int k = 1; k <= 8; ++k) mean += rig.velocity(k).x / 8;
+        return mean;
+    };
+    expect("средняя скорость ряда, остров будят целиком, м/с", push(0), 0.125, 0.0025);
+    std::printf("  %-74s %12.7f   дыра: точно 0,1250000 — толчок дальше двух слоёв гаснет\n", "средняя скорость ряда, будят два слоя, м/с", push(2));
+}
+
 void jointedStaysAwake() {
     std::printf("тело с сочленением не спит\n");
     Rig rig = rigOf(true);
@@ -343,7 +441,7 @@ void refusals() {
 } // namespace
 
 int main() {
-    fallsAsleep(), impulseWakes(), forceWakes(), poseWakes(), touchWakes(), ledWakes(), slowLedStaysAwake(), floorWakes(), heapSleeps(), steadyMotion(), overflowNeighbourSleeps(), compoundsSettle(), jointedStaysAwake(), refusals();
+    fallsAsleep(), impulseWakes(), forceWakes(), poseWakes(), touchWakes(), ledWakes(), slowLedStaysAwake(), floorWakes(), heapSleeps(), steadyMotion(), overflowNeighbourSleeps(), compoundsSettle(), wakeSpreads(), supportLeaves(), pileTakesHit(), rowPushed(), jointedStaysAwake(), refusals();
     std::printf("сон массового режима: проверок %d, отказов %d\n", kp::test::checks, kp::test::failures);
     return kp::test::failures;
 }

@@ -99,6 +99,7 @@ const Entry kTable[] = {
     KERNEL(cubeForcePin, 0)
     KERNEL(cubeBlast, 0)
     KERNEL(cubeRest, 0)
+    KERNEL(cubeWakeSpread, 0)
     KERNEL(cubeSleepMark, 0)
     KERNEL(cubeSleep, 0)
 };

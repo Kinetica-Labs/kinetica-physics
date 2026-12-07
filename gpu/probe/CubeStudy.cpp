@@ -26,7 +26,8 @@
 // KP_RESTLESS=число — у каждого отчёта столько самых быстрых тел: номер, скорость центра, вращение, высота, спит ли — кто не
 // даёт куче уснуть (в сцене shapes вид тела — номер mod 4: табурет, ёж, уголок, тор); у тел сцены из Body — ещё энергия:
 // кинетическая ½ m v² + ½ ω·I ω и полная с высотой m g y, мДж: растёт ли она сама.
-// KP_SLEEP=1 — сон островов (порог 5 см/с, как у Box3D): покоящиеся острова не считаются.
+// KP_SLEEP=1 — сон островов (порог 5 см/с, как у Box3D): покоящиеся острова не считаются; KP_WAKE_DEPTH=слоёв — сон по телам:
+// рядом с движущимся телом не спят столько слоёв касания (Settings::wakeDepth; без ключа — остров целиком).
 // KP_DAMPING=1/с — вязкое затухание скорости и вращения (Settings::damping; без ключа — ноль): гаснет ли качание тел кучи.
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // KP_POSES=файл — в конце позы всех кусков: по строке «номер, тело, подвижный ли, вершин формы, центр, поворот w x y z, полуразмеры
@@ -77,6 +78,7 @@ void applyKeys(CubeSystem::Settings& s) {
     if (const char* colors = std::getenv("KP_ISLAND_COLORS")) s.islandColors = std::atoi(colors) != 0;
     s.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     if (std::getenv("KP_SLEEP")) s.sleepSpeed = 0.05f;
+    if (const char* depth = std::getenv("KP_WAKE_DEPTH")) s.wakeDepth = std::atoi(depth);
     if (const char* damping = std::getenv("KP_DAMPING")) s.damping = float(std::atof(damping));
 }
 

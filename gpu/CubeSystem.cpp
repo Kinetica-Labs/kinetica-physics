@@ -385,7 +385,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     }
     if (settings.sleepSpeed > 0) {
         if (settings.islandPairs <= 0) throw std::runtime_error("CubeSystem: сон — по островам (islandPairs больше нуля)");
-        sleep_ = std::make_unique<CubeSleep>(device_, dynamic_, settings.sleepSpeed, settings.sleepTime);
+        sleep_ = std::make_unique<CubeSleep>(device_, dynamic_, settings.sleepSpeed, settings.sleepTime, settings.wakeDepth);
         buffers_->rigid.rest = sleep_->rest().pointer<Real>(), buffers_->rigid.asleep = sleep_->asleep().pointer();
     }
     bodies_ = std::make_unique<CubeBodies>(device_, CubeBodies::Arrays{buffers_->position, buffers_->orientation, buffers_->state,
@@ -496,6 +496,8 @@ void CubeSystem::color(int active) {
     // Кадр без пар с точками островов не строит, и номера островов тел остались бы прошлыми: тело прошлого малого острова не шло
     // бы ни островом, ни по карте — куб, слетевший с уступа, замирал в воздухе.
     const bool slept = active == 0 && sleep_ && sleep_->wakeAll();
+    void* bodies[] = {&b.rigid};
+    if (slept) device_.launch(kernels_->frameStart, count_, bodies); // проснувшимся — масса в записи решателя
     if (active == 0 && (islands_ > 0 || slept)) b.islandOf.upload(std::vector<int>(size_t(dynamic_), -1));
     colorCount_.clear(), bigCount_.clear(), islands_ = 0;
     if (active == 0) return;
@@ -540,17 +542,17 @@ void CubeSystem::uniteIslands(int active) {
     void* reset[] = {b.parent.argument(), b.touched.argument(), b.bodiesIn.argument(), b.pairsIn.argument(), b.islandOf.argument(), b.bodyFill.argument(),
                      b.pairFill.argument(), &dynamic_};
     device_.launch(kernels_->islandReset, dynamic_, reset);
-    void* unite[] = {b.colored.argument(), &active, &dynamic_, b.parent.argument(), b.touched.argument()};
+    Address awake = 0; // без сна ядрам — нулевые указатели вместо счёта покоя, признака сна и счёта пар с нагрузкой
+    void* unite[] = {b.colored.argument(), &active, &dynamic_, b.parent.argument(), b.touched.argument(), sleep_ ? sleep_->loaded().argument() : &awake};
     device_.launch(kernels_->islandUnite, active, unite);
     void* bodies[] = {b.parent.argument(), b.touched.argument(), b.bodiesIn.argument(), &dynamic_};
     device_.launch(kernels_->islandBodies, dynamic_, bodies);
     void* pairs[] = {b.colored.argument(), &active, b.parent.argument(), b.pairsIn.argument()};
     device_.launch(kernels_->islandPairs, active, pairs);
     int limit = std::max(std::min(settings_.islandPairs, kWarpPairs), settings_.rigidPairs);
-    Address awake = 0; // без сна ядрам — нулевые указатели вместо счёта покоя и признака сна
     if (joints_) joints_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit, sleep_ ? sleep_->rest().argument() : &awake);
     bodies_->pinIslands(b.parent.argument(), b.touched.argument(), b.pairsIn.argument(), limit);
-    if (sleep_) sleep_->decide(&b.rigid, b.parent.argument(), b.touched.argument(), b.islandOf.argument());
+    if (sleep_) sleep_->decide(&b.rigid, b.parent.argument(), b.touched.argument(), b.islandOf.argument(), b.colored.argument(), active);
     void* small[] = {b.bodiesIn.argument(), b.pairsIn.argument(), &dynamic_, &limit, sleep_ ? sleep_->asleep().argument() : &awake, b.small.argument()};
     device_.launch(kernels_->islandSmall, dynamic_, small);
 }
@@ -571,7 +573,7 @@ void CubeSystem::listIslands(int active) {
     device_.launch(kernels_->islandScatterBodies, dynamic_, bodies);
     b.bigCount.upload(std::vector<int>(kColorSlots, 0));
     void* pairs[] = {b.list.argument(), &active, b.pairColor[b.current].argument(), b.slotOf[b.current].argument(), b.colored.argument(), b.islandOf.argument(),
-                     b.pairStartIsland.argument(), b.pairFill.argument(), b.islandPairs.argument(), b.inIsland.argument(), b.slotColor.argument(), b.bigCount.argument()};
+                     &dynamic_, b.pairStartIsland.argument(), b.pairFill.argument(), b.islandPairs.argument(), b.inIsland.argument(), b.slotColor.argument(), b.bigCount.argument()};
     device_.launch(kernels_->islandScatterPairs, active, pairs);
     std::vector<int> total;
     b.islandTotal.download(total), b.bigCount.download(bigCount_);

@@ -505,6 +505,7 @@ struct MapBodies { // в памяти карты
 // острова: 4 — кручение и трение, 5 — выталкивание глубоких точек; fixed — второе тело неподвижно.
 // extra — холодная запись пары в памяти карты: её читают только расслабление пар с отскоком и отскок.
 __device__ __attribute__((always_inline)) void solvePhase(PairBodies& s, SolverPair& p, PairExtra* extra, int phase, const SolverStep& step, bool fixed) {
+    if (s.a.inverseMass == 0 && s.b.inverseMass == 0) return; // оба тела без массы (спят или неподвижны): решать нечего
     if (phase == 0) warmStart(s, p);
     else if (phase == 1) push(s, p, fixed ? step.fixed : step.contact, step.inverseH, step.contactSpeed);
     else if (phase == 2) relax(s, p, extra, step.inverseH);
@@ -1144,12 +1145,15 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
 
 } // namespace
 
-// Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях.
+// Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях. Спящее тело решателю — тело без массы
+// (SleepKernels.cu): массу ему вернёт решение кадра, если оно проснётся.
 extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b) {
     const int i = threadNumber();
     if (i >= b.count) return;
     kp::gpu::SolverState& s = b.state[i];
-    s.shift = {}, s.turn = {}, s.inverseMass = b.inverseMass[i], s.inverseInertia = kp::gpu::worldInertiaOf(b.orientation[i], b.inverseInertia[i]);
+    s.shift = {}, s.turn = {};
+    if (i < b.dynamic && b.asleep && b.asleep[i]) s.inverseMass = 0, s.inverseInertia = {};
+    else s.inverseMass = b.inverseMass[i], s.inverseInertia = kp::gpu::worldInertiaOf(b.orientation[i], b.inverseInertia[i]);
 }
 
 // Поза куска в мире (Body::pose у CPU): поза тела, затем placement. Кусок простого тела стоит в осях тела — его поза
@@ -1598,13 +1602,21 @@ extern "C" __global__ void cubeIslandReset(int* parent, int* touched, int* bodie
     if (i < dynamic) parent[i] = i, touched[i] = 0, bodiesIn[i] = 0, pairsIn[i] = 0, islandOf[i] = -1, bodyFill[i] = 0, pairFill[i] = 0;
 }
 
-// Шаг 2: пары с точками связывают свои подвижные тела.
-extern "C" __global__ void cubeIslandUnite(const SolverPair* colored, int count, int dynamic, int* parent, int* touched) {
+// Шаг 2: пары с точками связывают свои подвижные тела; touched — сколько таких пар у тела, loaded (со сном) — сколько из них
+// несут нагрузку: с импульсом, перенесённым из прошлого кадра.
+extern "C" __global__ void cubeIslandUnite(const SolverPair* colored, int count, int dynamic, int* parent, int* touched, int* loaded) {
     const int k = threadNumber();
     if (k >= count) return;
-    const int a = colored[k].a, b = colored[k].b;
-    touched[a] = 1;
-    if (b < dynamic) touched[b] = 1, unite(parent, a, b);
+    const SolverPair& p = colored[k];
+    kp::Real pressed = 0;
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q) pressed += q < p.count ? p.points[q].normalImpulse : kp::Real(0);
+    const int carries = loaded && pressed > 0;
+    __atomic_fetch_add(&touched[p.a], 1, __ATOMIC_RELAXED);
+    if (carries) __atomic_fetch_add(&loaded[p.a], 1, __ATOMIC_RELAXED);
+    if (p.b >= dynamic) return;
+    __atomic_fetch_add(&touched[p.b], 1, __ATOMIC_RELAXED), unite(parent, p.a, p.b);
+    if (carries) __atomic_fetch_add(&loaded[p.b], 1, __ATOMIC_RELAXED);
 }
 
 // Шаг 3: корень тела — сразу в parent (он и так предок: гонки безвредны); тела каждого корня.
@@ -1646,13 +1658,14 @@ extern "C" __global__ void cubeIslandScatterBodies(const int* parent, const int*
 }
 
 // Шаг 7: места пар малых островов — подряд по островам (порядок внутри — в loadIsland), признак «решается островом», цвет места;
-// пар больших островов — счёт по цветам: по нему запускается проход по всей карте. Пара спящего острова (islandOf = kAsleep)
-// не идёт ни туда, ни туда.
+// пар больших островов — счёт по цветам: по нему запускается проход по всей карте. Пара двух спящих тел или спящего с
+// неподвижным (islandOf = kAsleep) не идёт ни туда, ни туда; у пары спящего тела с бодрствующим остров — бодрствующего.
 extern "C" __global__ void cubeIslandScatterPairs(const int* list, int count, const int* pairColor, const int* slotOf, const SolverPair* colored, const int* islandOf,
-                                                  const int* pairStart, int* pairFill, int* pairs, int* inIsland, int* slotColor, int* bigCount) {
+                                                  int dynamic, const int* pairStart, int* pairFill, int* pairs, int* inIsland, int* slotColor, int* bigCount) {
     const int t = threadNumber();
     if (t >= count) return;
-    const int k = slotOf[list[t]], c = pairColor[list[t]], j = islandOf[colored[k].a];
+    const int k = slotOf[list[t]], c = pairColor[list[t]], second = colored[k].b;
+    const int first = islandOf[colored[k].a], j = first == kAsleep && second < dynamic ? islandOf[second] : first;
     slotColor[k] = c, inIsland[k] = j >= 0;
     if (j == kAsleep) return;
     if (j >= 0) pairs[pairStart[j] + __atomic_fetch_add(&pairFill[j], 1, __ATOMIC_RELAXED)] = k;
