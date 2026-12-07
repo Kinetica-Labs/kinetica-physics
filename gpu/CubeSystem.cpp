@@ -32,6 +32,15 @@ constexpr int kRoundBatch = 8;   // раундов между проверкам
 constexpr int kWarpPairs = 32, kWarpBodies = 64; // пачка островов на варп: пар и подвижных тел не больше (как в CubeKernels.cu)
 constexpr int kRigidTurns = 256;                 // шагов жёсткого решения нормалей острова на подшаг — не больше
 constexpr int kRowFloats = 12;                   // чисел на пару в жёстком решении (kRow в CubeKernels.cu)
+constexpr int kStripes = 64, kStripe = 16;       // счётчик площадок без поиска — по полосам (как в CubeKernels.cu)
+constexpr int kReusedInts = kStripe * (kStripes + 1); // первая строка — три общих числа, дальше полосы
+
+// Площадок без поиска с прошлого отчёта: общее число (кадры без пересчёта) и полосы.
+int reusedOf(const std::vector<int>& counters) {
+    int total = counters[0];
+    for (int stripe = 1; stripe <= kStripes; ++stripe) total += counters[size_t(kStripe * stripe)];
+    return total;
+}
 constexpr float kTwoPi = 6.28318530717958647f;
 
 struct Float3 {
@@ -289,7 +298,7 @@ struct CubeSystem::Buffers {
           pairCount{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
           active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), overflowRank(d, size_t(capacity)), total(d, 1), uncolored(d, 1),
-          reused(d, 3), live(d, 1), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots), colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)),
+          reused(d, kReusedInts), live(d, 1), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots), colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)),
           groupRank(d, size_t(capacity)), groupHead(d, size_t(capacity)), groupLeader(d, size_t(capacity)), groupTotal(d, 1), groupSlots(d, 2 * size_t(capacity)),
           identity(d, size_t(capacity)), pairOfSlot(d, size_t(capacity)), chain(d, size_t(capacity)),
           change(d, 19 * (s.bodyOf.size() == s.inverseMass.size() ? 1 : size_t(capacity))), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
@@ -311,7 +320,7 @@ struct CubeSystem::Buffers {
         bodyOf.upload(s.bodyOf), firstPiece.upload(s.firstPiece), placement.upload(s.placement), placementTurn.upload(s.placementTurn), halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
         vertices.upload(narrow(s.table.vertices, 3)), faces.upload(narrowFaces(s.table.faces)), loops.upload(s.table.loops), edges.upload(s.table.edges);
         state.upload(s.state), friction.upload(s.friction), restitution.upload(s.restitution);
-        deepest.upload({0u, 0u}), reused.upload({0, 0, 0}), live.upload({0});
+        deepest.upload({0u, 0u}), reused.upload(std::vector<int>(kReusedInts, 0)), live.upload({0});
         for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamicPieces), 0));
         islandOf.upload(std::vector<int>(size_t(s.dynamic), -1)), inIsland.upload(std::vector<int>(size_t(capacity), 0)); // без островов — всё по карте
         std::vector<int> iota(static_cast<size_t>(capacity));
@@ -781,13 +790,13 @@ CubeSystem::Report CubeSystem::report() {
     std::vector<float> state;
     b.deepest.download(bits), b.broken.download(broken), b.pairStart.download(starts), b.pairsOf.download(counts), b.state.download(state);
     b.reused.download(reused);
-    b.deepest.upload({0u, 0u}), b.reused.upload({0, 0, 0});
+    b.deepest.upload({0u, 0u}), b.reused.upload(std::vector<int>(kReusedInts, 0));
     Report report{};
     std::memcpy(&report.deepest, bits.data(), sizeof(float));
     report.deepPoints = int(bits[1]);
     report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = std::min(int(colorCount_.size()), kMaxColors), report.capacity = capacity_;
     report.overflowPairs = colorCount_.size() > size_t(kOverflow) ? colorCount_[size_t(kOverflow)] : 0;
-    report.broken = broken[0], report.reused = reused[0], report.overflowFrames = reused[1], report.peakPairs = std::max(reused[2], report.pairs), report.colorSizes = colorCount_;
+    report.broken = broken[0], report.reused = reusedOf(reused), report.overflowFrames = reused[1], report.peakPairs = std::max(reused[2], report.pairs), report.colorSizes = colorCount_;
     std::vector<int> pairs, active;
     b.pairs.download(pairs), b.active.download(active);
     report.islandPairs = islandsOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;

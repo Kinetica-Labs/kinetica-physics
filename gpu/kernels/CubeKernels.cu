@@ -255,13 +255,21 @@ __device__ __attribute__((always_inline)) FrictionMass frictionMassOf(const Pair
     return {{inverse * k22, -inverse * k12, inverse * k11}, twist > 0 ? 1 / twist : 0};
 }
 
+// Счётчик площадок без поиска — по полосам: нити одного блока (128 подряд) пишут в свою полосу, полосы лежат в разных строках
+// кэша — на процессоре потоки иначе толкаются на одном слове. Полоса пары at — в counters после первой строки; сумму полос
+// берёт отчёт (CubeSystem::report).
+constexpr int kStripes = 64, kStripe = 16; // полос и чисел в полосе
+__device__ __attribute__((always_inline)) int* stripeOf(int* counters, int at) {
+    return counters + kStripe * (1 + (at >> 7 & (kStripes - 1)));
+}
+
 // Перекрытие точки depth — в счёт отчёта: deepest[0] — наибольшее (биты float), deepest[1] — число точек глубже 5 мм; frames —
 // за сколько кадров точка идёт в счёт.
 __device__ __attribute__((always_inline)) void noteDepth(unsigned* deepest, kp::Real depth, unsigned frames = 1) {
     if (depth <= 0) return;
     unsigned bits;
     __builtin_memcpy(&bits, &depth, sizeof(bits));
-    __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
+    if (bits > __atomic_load_n(deepest, __ATOMIC_RELAXED)) __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED); // запись — только у рекорда
     if (depth > kp::Real(0.005)) __atomic_fetch_add(deepest + 1, frames, __ATOMIC_RELAXED);
 }
 
@@ -1179,7 +1187,7 @@ extern "C" __global__ void cubePieceExtent(kp::gpu::RigidArrays b, kp::gpu::Cube
     const kp::Real widest = e.x > e.y ? (e.x > e.z ? e.x : e.z) : (e.y > e.z ? e.y : e.z);
     unsigned bits;
     __builtin_memcpy(&bits, &widest, sizeof(bits));
-    __atomic_fetch_max(reach, bits, __ATOMIC_RELAXED);
+    if (bits > __atomic_load_n(reach, __ATOMIC_RELAXED)) __atomic_fetch_max(reach, bits, __ATOMIC_RELAXED); // запись — только у рекорда: общее слово
 }
 
 // Куски тела body по порядку: с firstPiece, пока кусок того же тела.
@@ -1287,7 +1295,7 @@ __device__ __attribute__((always_inline)) void keepPair(const PreviousFrame& pre
     if (!touched) return;
     const SolverPair pair = previous.solved[previous.slotOf[m]];
     out.found[at] = pair, out.foundExtra[at] = previous.solvedExtra[previous.slotOf[m]], out.active[at] = pair.count > 0;
-    __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
+    __atomic_fetch_add(stripeOf(counters, at), 1, __ATOMIC_RELAXED); // площадок без поиска
 #pragma unroll
     for (int q = 0; q < kSolverPoints; ++q)
         if (q < pair.count) noteDepth(out.deepest, depthOf(pair, q));
@@ -1351,7 +1359,7 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     LocalPatch& local = out.patches[at];
     const kp::Real reachI = b.halfExtent[i].length(), reachJ = b.halfExtent[j].length();
     if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle, reachI < reachJ ? reachI : reachJ)) { // у каждой ветки своя площадка: перенос — в регистрах
-        __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
+        __atomic_fetch_add(stripeOf(counters, at), 1, __ATOMIC_RELAXED); // площадок без поиска
         local = previous.patches[m];
         finishPair(b, k, previous, out, at, i, j, touched, worldOf(local, A, B));
     } else
