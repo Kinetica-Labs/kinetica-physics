@@ -1485,6 +1485,30 @@ extern "C" __global__ void cubeCompact(const int* flag, const int* start, int ca
     if (k == capacity - 1) *total = start[k] + flag[k];
 }
 
+#ifdef KP_HOST_KERNELS
+// У процессора блок считает одна нить по очереди, поэтому счёт по общим счётчикам первая нить блока копит у себя и прибавляет
+// разом: у летящей кучи остров один, и атомарное сложение каждой пары в один счётчик с 12 потоков шло дольше, чем с одного (строка
+// кэша переходит между ядрами). Отрезок блока — [first, last) из count; остальные нити блока — ничего.
+__device__ bool blockRange(int count, int& first, int& last) {
+    first = int(blockIdx.x * blockDim.x), last = first + int(blockDim.x) < count ? first + int(blockDim.x) : count;
+    return threadIdx.x == 0 && first < last;
+}
+
+// Подряд идущие прибавки к одному счётчику — одной: add(key, 1) копит, flush() отдаёт остаток.
+struct RunSum {
+    int* counters;
+    int key = -1, run = 0;
+    void add(int at, int amount) {
+        if (at != key) flush(), key = at;
+        run += amount;
+    }
+    void flush() {
+        if (run != 0) __atomic_fetch_add(&counters[key], run, __ATOMIC_RELAXED);
+        run = 0;
+    }
+};
+#endif
+
 // Пар в группе g: группы — куски списка пар с точками подряд, head — их начала.
 __device__ int groupSize(const int* head, int g, int groups, int active) {
     return (g + 1 < groups ? head[g + 1] : active) - head[g];
@@ -1578,10 +1602,19 @@ extern "C" __global__ void cubeGroupLeaders(const int* list, const int* head, in
 
 // Пар и групп каждого цвета: colorCount[c] — пар, colorCount[kColorSlots + c] — групп.
 extern "C" __global__ void cubeColorCount(int groups, int active, const int* head, const int* color, int* colorCount) {
+#ifdef KP_HOST_KERNELS
+    int first, last;
+    if (!blockRange(groups, first, last)) return;
+    int pairs[kColorSlots] = {}, count[kColorSlots] = {};
+    for (int g = first; g < last; ++g) pairs[color[g]] += groupSize(head, g, groups, active), ++count[color[g]];
+    for (int c = 0; c < kColorSlots; ++c)
+        if (count[c] > 0) __atomic_fetch_add(&colorCount[c], pairs[c], __ATOMIC_RELAXED), __atomic_fetch_add(&colorCount[kColorSlots + c], count[c], __ATOMIC_RELAXED);
+#else
     const int g = threadNumber();
     if (g >= groups) return;
     __atomic_fetch_add(&colorCount[color[g]], groupSize(head, g, groups, active), __ATOMIC_RELAXED);
     __atomic_fetch_add(&colorCount[kColorSlots + color[g]], 1, __ATOMIC_RELAXED);
+#endif
 }
 
 // Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
@@ -1590,20 +1623,42 @@ extern "C" __global__ void cubeColorCount(int groups, int active, const int* hea
 // Группа — кусок мест подряд длиной в её пары; groupSlots — начало и число пар групп, по цветам (colorStart[kColorSlots + c] —
 // первая группа цвета c), — по ним cubeSumGroups берёт группу; chain — число пар группы у каждого её места (cubeSolvePairs). Группы переполнения решаются по очереди — их места по порядку
 // номеров: overflowRank — префиксная сумма их пар.
-extern "C" __global__ void cubeColorScatter(const int* list, int groups, int active, const int* head, const int* color, const int* colorStart, int* colorFill,
-                                            const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots, int* pairOfSlot, int* chain) {
-    const int g = threadNumber();
-    if (g >= groups) return;
-    const int c = color[g], size = groupSize(head, g, groups, active);
-    const int first = colorStart[c] + (c == kOverflow ? overflowRank[g] : __atomic_fetch_add(&colorFill[c], size, __ATOMIC_RELAXED));
-    if (c != kOverflow) {
-        const int at = colorStart[kColorSlots + c] + __atomic_fetch_add(&colorFill[kColorSlots + c], 1, __ATOMIC_RELAXED);
-        groupSlots[2 * at] = first, groupSlots[2 * at + 1] = size;
-    }
+// Группа g — на места first … first + size − 1 цвета c, её запись в groupSlots — на место at (у переполнения записи нет: at < 0).
+__device__ void placeGroup(const int* list, const int* head, int g, int c, int size, int first, int at, int* slotOf, int* pairColor, int* groupSlots,
+                           int* pairOfSlot, int* chain) {
+    if (at >= 0) groupSlots[2 * at] = first, groupSlots[2 * at + 1] = size;
     for (int k = 0; k < size; ++k) {
         const int pair = list[head[g] + k];
         slotOf[pair] = first + k, pairColor[pair] = c, pairOfSlot[first + k] = pair, chain[first + k] = size;
     }
+}
+
+// У процессора блок сперва считает пары и группы своих цветов, берёт места каждого цвета одной прибавкой и раздаёт их по порядку.
+extern "C" __global__ void cubeColorScatter(const int* list, int groups, int active, const int* head, const int* color, const int* colorStart, int* colorFill,
+                                            const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots, int* pairOfSlot, int* chain) {
+#ifdef KP_HOST_KERNELS
+    int from, last;
+    if (!blockRange(groups, from, last)) return;
+    int pairs[kColorSlots] = {}, count[kColorSlots] = {};
+    for (int g = from; g < last; ++g)
+        if (color[g] != kOverflow) pairs[color[g]] += groupSize(head, g, groups, active), ++count[color[g]];
+    for (int c = 0; c < kColorSlots; ++c)
+        if (count[c] > 0)
+            pairs[c] = colorStart[c] + __atomic_fetch_add(&colorFill[c], pairs[c], __ATOMIC_RELAXED),
+            count[c] = colorStart[kColorSlots + c] + __atomic_fetch_add(&colorFill[kColorSlots + c], count[c], __ATOMIC_RELAXED);
+    for (int g = from; g < last; ++g) {
+        const int c = color[g], size = groupSize(head, g, groups, active);
+        if (c == kOverflow) placeGroup(list, head, g, c, size, colorStart[c] + overflowRank[g], -1, slotOf, pairColor, groupSlots, pairOfSlot, chain);
+        else placeGroup(list, head, g, c, size, pairs[c], count[c]++, slotOf, pairColor, groupSlots, pairOfSlot, chain), pairs[c] += size;
+    }
+#else
+    const int g = threadNumber();
+    if (g >= groups) return;
+    const int c = color[g], size = groupSize(head, g, groups, active);
+    const int first = colorStart[c] + (c == kOverflow ? overflowRank[g] : __atomic_fetch_add(&colorFill[c], size, __ATOMIC_RELAXED));
+    const int at = c == kOverflow ? -1 : colorStart[kColorSlots + c] + __atomic_fetch_add(&colorFill[kColorSlots + c], 1, __ATOMIC_RELAXED);
+    placeGroup(list, head, g, c, size, first, at, slotOf, pairColor, groupSlots, pairOfSlot, chain);
+#endif
 }
 
 // Пар группы в переполнении (иначе 0) — для мест по порядку (cubeColorScatter).
@@ -1775,20 +1830,38 @@ extern "C" __global__ void cubeIslandUnite(const SolverPair* colored, int count,
     if (carries) __atomic_fetch_add(&loaded[p.b], 1, __ATOMIC_RELAXED);
 }
 
+
 // Шаг 3: корень тела — сразу в parent (он и так предок: гонки безвредны); тела каждого корня.
 extern "C" __global__ void cubeIslandBodies(int* parent, const int* touched, int* bodiesIn, int dynamic) {
+#ifdef KP_HOST_KERNELS
+    int first, last;
+    if (!blockRange(dynamic, first, last)) return;
+    RunSum sum{bodiesIn};
+    for (int i = first; i < last; ++i)
+        if (touched[i]) parent[i] = rootOf(parent, i), sum.add(parent[i], 1);
+    sum.flush();
+#else
     const int i = threadNumber();
     if (i >= dynamic || !touched[i]) return;
     const int r = rootOf(parent, i);
     parent[i] = r;
     __atomic_fetch_add(&bodiesIn[r], 1, __ATOMIC_RELAXED);
+#endif
 }
 
 // Шаг 4: пары каждого корня и признак малого острова у корней (для нумерации островов подряд — cubeCompact). Спящий остров
 // (asleep его корня, SleepKernels.cu; без сна — нулевой указатель) малым не считается: его не решает никто.
 extern "C" __global__ void cubeIslandPairs(const SolverPair* colored, int count, const int* parent, int* pairsIn) {
+#ifdef KP_HOST_KERNELS
+    int first, last;
+    if (!blockRange(count, first, last)) return;
+    RunSum sum{pairsIn};
+    for (int k = first; k < last; ++k) sum.add(parent[colored[k].a], 1);
+    sum.flush();
+#else
     const int k = threadNumber();
     if (k < count) __atomic_fetch_add(&pairsIn[parent[colored[k].a]], 1, __ATOMIC_RELAXED);
+#endif
 }
 
 extern "C" __global__ void cubeIslandSmall(const int* bodiesIn, const int* pairsIn, int dynamic, int limit, const int* asleep, int* small) {
@@ -1818,14 +1891,26 @@ extern "C" __global__ void cubeIslandScatterBodies(const int* parent, const int*
 // неподвижным (islandOf = kAsleep) не идёт ни туда, ни туда; у пары спящего тела с бодрствующим остров — бодрствующего.
 extern "C" __global__ void cubeIslandScatterPairs(const int* list, int count, const int* pairColor, const int* slotOf, const SolverPair* colored, const int* islandOf,
                                                   int dynamic, const int* pairStart, int* pairFill, int* pairs, int* inIsland, int* slotColor, int* bigCount) {
+    const auto scatter = [&](int t, int* big) {
+        const int k = slotOf[list[t]], c = pairColor[list[t]], second = colored[k].b;
+        const int first = islandOf[colored[k].a], j = first == kAsleep && second < dynamic ? islandOf[second] : first;
+        slotColor[k] = c, inIsland[k] = j >= 0;
+        if (j == kAsleep) return;
+        if (j >= 0) pairs[pairStart[j] + __atomic_fetch_add(&pairFill[j], 1, __ATOMIC_RELAXED)] = k;
+        else if (big) ++big[c];
+        else __atomic_fetch_add(&bigCount[c], 1, __ATOMIC_RELAXED);
+    };
+#ifdef KP_HOST_KERNELS
+    int from, last;
+    if (!blockRange(count, from, last)) return;
+    int big[kColorSlots] = {};
+    for (int t = from; t < last; ++t) scatter(t, big);
+    for (int c = 0; c < kColorSlots; ++c)
+        if (big[c] > 0) __atomic_fetch_add(&bigCount[c], big[c], __ATOMIC_RELAXED);
+#else
     const int t = threadNumber();
-    if (t >= count) return;
-    const int k = slotOf[list[t]], c = pairColor[list[t]], second = colored[k].b;
-    const int first = islandOf[colored[k].a], j = first == kAsleep && second < dynamic ? islandOf[second] : first;
-    slotColor[k] = c, inIsland[k] = j >= 0;
-    if (j == kAsleep) return;
-    if (j >= 0) pairs[pairStart[j] + __atomic_fetch_add(&pairFill[j], 1, __ATOMIC_RELAXED)] = k;
-    else __atomic_fetch_add(&bigCount[c], 1, __ATOMIC_RELAXED);
+    if (t < count) scatter(t, nullptr);
+#endif
 }
 
 // Все подшаги и отскок малого острова — блок из одного варпа на остров, данные — в общей памяти.
