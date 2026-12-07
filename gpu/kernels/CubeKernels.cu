@@ -1143,6 +1143,10 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
     for (int r = 0; r < k.restitutionIterations; ++r) islandPhase(island, colors, 3, k.step);
 }
 
+#ifdef KP_HOST_KERNELS
+#include "../host/WidePairs.h" // stepWide: тот же шаг острова на пружинах, пары цвета — пачками на широких числах
+#endif
+
 } // namespace
 
 // Начало кадра: сдвиг и поворот тела с начала кадра — нули, инерция — в мировых осях. Спящее тело решателю — тело без массы
@@ -1685,7 +1689,11 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
         const SharedIsland island{isle, *reinterpret_cast<SharedRows*>(rawRows), coloredExtra};
         markColors(island, colors);
         if (k.supportBand > 0 && blockLane() == 0) rankSupports(b, isle, k.gravity);
-        stepIsland(island, colors, k, [&] { if (k.supportBand > 0) sweepSupports(island, k.step.inverseH, k.supportBand); });
+#ifdef KP_HOST_KERNELS
+        if (k.rigidTurns == 0 && k.supportBand <= 0) stepWide(island, colors, k);
+        else
+#endif
+            stepIsland(island, colors, k, [&] { if (k.supportBand > 0) sweepSupports(island, k.step.inverseH, k.supportBand); });
         storeIsland(b, colored, isle);
         return;
     }

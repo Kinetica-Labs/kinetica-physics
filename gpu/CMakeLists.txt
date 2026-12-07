@@ -39,6 +39,12 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(kinetica-kernels-host PRIVATE --param=inline-unit-growth=2000 --param=max-inline-insns-auto=400)
 endif()
 target_include_directories(kinetica-kernels-host PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
+# Решатель малых островов считает восемь пар разом (host/WidePairs.h): с командами AVX2 — одним регистром, без них — двумя
+# половинами; ответ тот же бит в бит. Программа с этим ключом идёт только на процессорах с AVX2 (с 2013 года).
+option(KP_HOST_AVX2 "Ядра процессора — с командами AVX2" OFF)
+if(KP_HOST_AVX2)
+  target_compile_options(kinetica-kernels-host PRIVATE -mavx2)
+endif()
 set_source_files_properties(host/HostKernels.cpp PROPERTIES OBJECT_DEPENDS "${shared_headers}")
 
 add_library(kinetica-gpu STATIC host/HostDriver.cpp CudaDriver.cpp Device.cpp ShapeTable.cpp SphereSystem.cpp CubeSystem.cpp CubeJoints.cpp CubeBodies.cpp CubeSleep.cpp ${card_modules})
