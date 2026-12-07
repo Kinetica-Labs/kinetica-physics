@@ -98,6 +98,7 @@ const Entry kTable[] = {
     KERNEL(cubeWidePrepare, 0)
     KERNEL(cubeWidePlace, 0)
     KERNEL(cubeWideSolve, 0)
+    KERNEL(cubeWideSolveColors, 1)
     KERNEL(cubeWideKeep, 0)
     KERNEL(cubeBroken, 0)
     KERNEL(cubeLayout, 0)

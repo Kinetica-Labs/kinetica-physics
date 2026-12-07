@@ -682,11 +682,25 @@ void CubeSystem::groupByColor(int active, int groups) {
 
 // Фаза по цветам, цвет за цветом: пары цвета разом (cubeSolvePairs), затем группа принимает приращения своих пар (cubeSumGroups);
 // только цвета с парами больших островов; step — постоянные подшага (StepF).
+// Проход фазы phase по цветам больших островов. У процессора цвета с пачками подряд идут одним запуском (CubeWide::solveColors) —
+// ответ тот же, что у запуска на цвет; у составных тел после каждого цвета — суммы групп, поэтому там цвет за цветом.
 void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *buffers_;
+    const bool together = wide_ && phase <= 2 && pieces_ == count_;
+    const auto flush = [&] {
+        if (!wideColors_.empty())
+            wide_->solveColors(wideColors_, colorStart_, colorCount_, &b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(),
+                               b.chain.argument(), b.change.argument(), phase, step);
+        wideColors_.clear();
+    };
     for (size_t c = 0; c < colorCount_.size(); ++c) {
         int first = colorStart_[c], count = colorCount_[c], firstGroup = groupStart_[c], groups = groupCount_[c];
         if (bigCount_[c] == 0) continue;
+        if (together && c != size_t(kOverflow) && wide_->has(c)) {
+            wideColors_.push_back(int(c));
+            continue;
+        }
+        flush();
         void* pairs[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(), b.change.argument(), &first, &count,
                          &phase, const_cast<void*>(step)};
         void* sums[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), b.groupSlots.argument(), b.change.argument(), &firstGroup, &groups, &phase};
@@ -697,6 +711,7 @@ void CubeSystem::solve(int phase, const void* step) {
             device_.launch(kernels_->solvePairs, count, pairs);
         if (c != size_t(kOverflow) && pieces_ != count_) device_.launch(kernels_->sumGroups, groups, sums); // у простых тел групп нет
     }
+    flush();
 }
 
 // Подшаги мягкого шага Box3D: скорости, тёплый старт, толкание, позиции, расслабление; после них — отскок. Малые острова решаются

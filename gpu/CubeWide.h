@@ -24,16 +24,23 @@ public:
     // Фаза 0–2 цвета color пачками; false — у цвета нет пачек (решает cubeSolvePairs).
     bool solve(size_t color, void* rigid, void* colored, void* coloredExtra, void* inIsland, void* chain, void* change, int first, int count, int phase,
                const void* step);
+    // Фаза 0–2 цветов colors (у каждого есть пачки, has) одним запуском: потоки идут по цветам по очереди, не засыпая между ними.
+    void solveColors(const std::vector<int>& colors, const std::vector<int>& starts, const std::vector<int>& counts, void* rigid, void* colored, void* coloredExtra,
+                     void* inIsland, void* chain, void* change, int phase, const void* step);
+    bool has(size_t color) const { return color < base_.size() && base_[color] >= 0; }
     void keep(void* colored); // импульсы пачек — в записи пар: их читают отскок и следующий кадр
 
 private:
     const Device& device_;
-    Function prepare_, place_, solve_, keep_;
+    Function prepare_, place_, solve_, solveColors_, keep_;
     int width_, packBytes_;
     std::unique_ptr<DeviceArray<std::uint8_t>> packs_;
     size_t capacity_ = 0; // пачек, под которые отведена память
     std::vector<int> base_; // первая пачка каждого цвета; −1 — у цвета пачек нет
     int total_ = 0;         // пачек кадра
+    std::vector<int> runs_; // цвета запуска solveColors — по четыре числа (CubeKernels.cu, cubeWideSolveColors)
+    std::vector<int> zeros_; // нули для счётчиков claims_ — без новой памяти на каждый запуск
+    std::unique_ptr<DeviceArray<int>> runArray_, claims_;
 };
 
 } // namespace kp::gpu
