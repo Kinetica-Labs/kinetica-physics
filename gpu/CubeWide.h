@@ -20,7 +20,9 @@ public:
     // Аргументы — адреса аргументов ядер, как у CubeSystem; step — постоянные подшага.
     void prepare(void* rigid, void* colored, void* coloredExtra, void* inIsland, void* chain, const std::vector<int>& starts, const std::vector<int>& counts,
                  const std::vector<int>& big, int overflow, const void* step);
-    void place(); // плечи, зазоры и массы вдоль нормали всех пачек — по нынешним позам тел
+    // Позы тел сдвинулись: плечи, зазоры и массы вдоль нормали пачек — пересчитать до их решения. Сам пересчёт — в первом решении
+    // после правки (solveColors, если запуск берёт все пачки, иначе placeNow): позы меняет только cubeIntegratePositions.
+    void place();
     // Фаза 0–2 цвета color пачками; false — у цвета нет пачек (решает cubeSolvePairs).
     bool solve(size_t color, void* rigid, void* colored, void* coloredExtra, void* inIsland, void* chain, void* change, int first, int count, int phase,
                const void* step);
@@ -38,6 +40,8 @@ private:
     size_t capacity_ = 0; // пачек, под которые отведена память
     std::vector<int> base_; // первая пачка каждого цвета; −1 — у цвета пачек нет
     int total_ = 0;         // пачек кадра
+    bool stale_ = false;    // позы сдвинулись после размещения пачек (place)
+    void placeNow();        // размещение всех пачек отдельным проходом, если оно нужно
     std::vector<int> runs_; // цвета запуска solveColors — по четыре числа (CubeKernels.cu, cubeWideSolveColors)
     std::vector<int> zeros_; // нули для счётчиков claims_ — без новой памяти на каждый запуск
     std::unique_ptr<DeviceArray<int>> runArray_, claims_;

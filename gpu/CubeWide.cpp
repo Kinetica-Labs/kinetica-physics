@@ -33,15 +33,18 @@ void CubeWide::prepare(void* rigid, void* colored, void* coloredExtra, void* inI
     }
 }
 
-void CubeWide::place() {
-    if (total_ == 0) return;
+void CubeWide::place() { stale_ = total_ > 0; }
+
+void CubeWide::placeNow() {
+    if (!stale_) return;
     void* args[] = {packs_->argument(), &total_};
-    device_.launch(place_, total_, args, kBlock);
+    device_.launch(place_, total_, args, kBlock), stale_ = false;
 }
 
 bool CubeWide::solve(size_t color, void* rigid, void* colored, void* coloredExtra, void* inIsland, void* chain, void* change, int first, int count, int phase,
                      const void* step) {
     if (color >= base_.size() || base_[color] < 0) return false;
+    placeNow();
     int packBase = base_[color];
     void* args[] = {rigid, colored, coloredExtra, inIsland, chain, change, &first, &count, packs_->argument(), &packBase, &phase, const_cast<void*>(step)};
     device_.launch(solve_, (count + width_ - 1) / width_, args, kBlock);
@@ -52,8 +55,9 @@ void CubeWide::solveColors(const std::vector<int>& colors, const std::vector<int
                            void* coloredExtra, void* inIsland, void* chain, void* change, int phase, const void* step) {
     constexpr int kChunk = 32; // запас мест в массивах запуска
     runs_.clear();
-    int chunks = 0;
+    int chunks = 0, packs = 0;
     for (const int c : colors) {
+        packs += (counts[size_t(c)] + width_ - 1) / width_;
         runs_.insert(runs_.end(), {starts[size_t(c)], counts[size_t(c)], base_[size_t(c)], chunks});
         chunks += (counts[size_t(c)] + 4 * width_ - 1) / (4 * width_); // кусок — 4 пачки (kWideChunk в CubeKernels.cu)
     }
@@ -61,9 +65,11 @@ void CubeWide::solveColors(const std::vector<int>& colors, const std::vector<int
     if (!runArray_ || runArray_->bytes() < runs_.size() * sizeof(int)) runArray_ = std::make_unique<DeviceArray<int>>(device_, runs_.size() + kChunk);
     if (zeros_.size() < colors.size() + 1) zeros_.assign(colors.size() + kChunk, 0), claims_ = std::make_unique<DeviceArray<int>>(device_, zeros_.size());
     runArray_->upload(runs_, runs_.size()), claims_->upload(zeros_, colors.size() + 1);
-    int runCount = int(colors.size());
+    if (packs != total_) placeNow(); // запуск размещает только свои пачки — остальным нужен отдельный проход
+    int runCount = int(colors.size()), fresh = stale_;
+    stale_ = false;
     void* args[] = {rigid, colored, coloredExtra, inIsland, chain, change, packs_->argument(), runArray_->argument(), &runCount, claims_->argument(), &phase,
-                    const_cast<void*>(step)};
+                    const_cast<void*>(step), &fresh};
     device_.launch(solveColors_, std::min(chunks, WorkerPool::shared().threads()), args, 1);
 }
 

@@ -1740,10 +1740,12 @@ extern "C" __global__ void cubeWideSolve(kp::gpu::RigidArrays b, void* colored, 
 // запусков по цвету, пачки одного цвета не делят тел — ответ тот же бит в бит. Потоки ждут друг друга на счётчике, не засыпая, как
 // стадии решателя Box3D (b3ExecuteMainStage): запуск на цвет будил пул и стоил около 50 мкс на 12 потоках — 812 запусков за кадр
 // летящей кучи. Взятый кусок ждёт только уже взятые куски прошлых цветов, поэтому ожидание кончается при любом числе потоков.
-// runs — по четыре числа на цвет (первая пара, пар, первая пачка, первый кусок) и строка-ограничитель с числом кусков.
+// runs — по четыре числа на цвет (первая пара, пар, первая пачка, первый кусок) и строка-ограничитель с числом кусков. fresh ≠ 0 —
+// позы тел сдвинулись: пачка сперва размещается (place) — тот же счёт, что у cubeWidePlace, но без отдельного прохода по всем
+// пачкам (у летящей кучи это десятки мегабайт — больше кэша).
 constexpr int kWideChunk = 4;
 extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, PairChange* change,
-                                               void* packs, const int* runs, int runCount, int* claims, int phase, SolverStep step) {
+                                               void* packs, const int* runs, int runCount, int* claims, int phase, SolverStep step, int fresh) {
     const MapBodies bodies{b.state, b.dynamic, b.massive};
     const MapSlots slots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)};
     for (int r = 0, k = __atomic_fetch_add(claims, 1, __ATOMIC_RELAXED);; k = __atomic_fetch_add(claims, 1, __ATOMIC_RELAXED)) {
@@ -1755,9 +1757,11 @@ extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* col
 #endif
         }
         const int first = runs[4 * r], count = runs[4 * r + 1], packBase = runs[4 * r + 2];
-        for (int t = (k - runs[4 * r + 3]) * kWideChunk, end = t + kWideChunk; t < end && t * kWide < count; ++t)
+        for (int t = (k - runs[4 * r + 3]) * kWideChunk, end = t + kWideChunk; t < end && t * kWide < count; ++t) {
+            if (fresh && packsOf(packs)[packBase + t].points > 0) place(packsOf(packs)[packBase + t]);
             solveBigPack(packsOf(packs)[packBase + t], bodies, slots, inIsland, chain, change, first + t * kWide, count - t * kWide < kWide ? count - t * kWide : kWide,
                          phase, step);
+        }
         __atomic_fetch_add(claims + 1 + r, 1, __ATOMIC_RELEASE);
     }
 }
