@@ -727,8 +727,8 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     touching_ = compact();
     color(touching_), mark(Stage::Coloring);
     substeps(dt);
-    if (sleep_) sleep_->count(&b.rigid, dt);
     device_.launch(kernels_->frameEnd, dynamic_, bodies), device_.launch(kernels_->placePieces, pieces_, bodies);
+    if (sleep_) sleep_->count(&b.rigid, dt);
     bodies_->end();
     mark(Stage::Solve);
 }

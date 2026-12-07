@@ -1,6 +1,6 @@
 // --- Сон островов массового режима M2. Включается в конец Kernels.cu после CubeKernels.cu ---
-// Как у Box3D (solver.c, b3FinalizeBodiesTask; solver_set.c, b3TrySleepIsland и b3WakeSolverSet): тело покоится, пока его
-// скорость сна не выше порога; остров (тела, связанные парами с точками) засыпает целиком, когда все его тела покоятся дольше
+// Острова — как у Box3D (solver_set.c, b3TrySleepIsland и b3WakeSolverSet), покой тела — как у Jolt (cubeRest): тело покоится,
+// пока не ушло от опорной позы; остров (тела, связанные парами с точками) засыпает целиком, когда все его тела покоятся дольше
 // времени сна, и целиком просыпается, когда его коснулось неспящее тело или одно из его тел тронули снаружи (CubeBodies:
 // скорость, поза, сила, взрыв — счёт покоя такого тела меньше нуля). Спящий остров кадру почти ничего не стоит: его тела
 // стоят, пары не решаются, точки пар без касания не ищутся (cubeManifolds). Тело без пар с точками и тело с сочленением
@@ -15,23 +15,23 @@ struct SleepRule {
 
 } // namespace
 
-// Конец кадра: счёт покоя тела b.rest, с. Скорость сна — наибольшая из скорости самой быстрой точки тела |v| + |ω| r и половины
-// её пути за кадр (|shift| + 2 |turn.xyz| r) / dt: толкание из перекрытия двигает тело без скорости (Box3D: «Sleep needs to
-// observe position correction as well as true velocity»); r — охват тела от центра масс. Ведомое тело (без массы) покоится,
-// только когда стоит: спящему скорость обнуляют, и медленная площадка встала бы. Отметки островов mark — с нуля к решению
-// следующего кадра.
-extern "C" __global__ void cubeRest(kp::gpu::RigidArrays b, SleepRule rule, int* mark) {
+// Конец кадра (позы тел уже новые): счёт покоя тела b.rest, с. Тело покоится, пока самая дальняя его точка не ушла от опорной
+// позы (fromPosition, fromOrientation) дальше speed · time: |x − x₀| + 2 |(q q₀⁻¹).xyz| r, r — охват тела от центра масс; ушла —
+// опорной становится нынешняя поза, счёт с нуля. Так у Jolt (Body::UpdateSleepStateInternal: точки тела в сфере радиуса
+// mPointVelocitySleepThreshold · mTimeBeforeSleep): тело, идущее ровно, покоится при скорости ниже speed — как по порогу скорости
+// у Box3D, — а тело, дрожащее на месте, не держит весь остров бодрствующим. Ведомое тело (без массы) покоится, только когда
+// стоит: спящему скорость обнуляют, и медленная площадка встала бы. Отметки островов mark — с нуля к решению следующего кадра.
+extern "C" __global__ void cubeRest(kp::gpu::RigidArrays b, SleepRule rule, kp::Vector3* fromPosition, kp::Quaternion* fromOrientation, int* mark) {
     const int i = threadNumber();
     if (i >= b.dynamic) return;
     mark[i] = 0;
     if (b.asleep[i]) return;
-    const kp::gpu::SolverState& s = b.state[i];
     kp::Real reach = 0;
     piecesOf(b, i, [&](int p) { reach = reachOf(b, p) > reach ? reachOf(b, p) : reach; });
-    const kp::Real fastest = s.velocity.length() + s.spin.length() * reach;
-    const kp::Real pushed = (s.shift.length() + 2 * kp::Vector3{s.turn.x, s.turn.y, s.turn.z}.length() * reach) / (2 * rule.dt);
-    const kp::Real rested = b.rest[i] > 0 ? b.rest[i] : 0;
-    b.rest[i] = (fastest > pushed ? fastest : pushed) <= (b.inverseMass[i] == 0 ? 0 : rule.speed) ? rested + rule.dt : 0;
+    const kp::Quaternion turn = b.orientation[i] * fromOrientation[i].conjugate();
+    const kp::Real moved = (b.position[i] - fromPosition[i]).length() + 2 * kp::Vector3{turn.x, turn.y, turn.z}.length() * reach;
+    if (moved <= (b.inverseMass[i] == 0 ? 0 : rule.speed * rule.time)) b.rest[i] = (b.rest[i] > 0 ? b.rest[i] : 0) + rule.dt;
+    else b.rest[i] = 0, fromPosition[i] = b.position[i], fromOrientation[i] = b.orientation[i];
 }
 
 // Решение кадра, шаг 1 (после cubeIslandPairs и закреплений, до cubeIslandSmall): тело, не покоившееся время сна, отмечает

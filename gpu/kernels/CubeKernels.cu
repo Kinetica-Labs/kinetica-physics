@@ -255,8 +255,17 @@ __device__ __attribute__((always_inline)) FrictionMass frictionMassOf(const Pair
     return {{inverse * k22, -inverse * k12, inverse * k11}, twist > 0 ? 1 / twist : 0};
 }
 
-// Точки пары из площадки c: плечи, скорость сближения в начале кадра (холодная запись); deepest[0] — наибольшее
-// перекрытие (биты float), deepest[1] — число точек глубже 5 мм. Центр трения — среднее плеч с
+// Перекрытие точки depth — в счёт отчёта: deepest[0] — наибольшее (биты float), deepest[1] — число точек глубже 5 мм.
+__device__ __attribute__((always_inline)) void noteDepth(unsigned* deepest, kp::Real depth) {
+    if (depth <= 0) return;
+    unsigned bits;
+    __builtin_memcpy(&bits, &depth, sizeof(bits));
+    __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
+    if (depth > kp::Real(0.005)) __atomic_fetch_add(deepest + 1, 1u, __ATOMIC_RELAXED);
+}
+
+// Точки пары из площадки c: плечи, скорость сближения в начале кадра (холодная запись); перекрытия — в счёт отчёта
+// (noteDepth). Центр трения — среднее плеч с
 // весом clamp(2 − s / τ, 1e-10, 1): точки дальше двух запасов почти не сдвигают его (Box3D, «C0 friction center decay»).
 __device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 xA, kp::Vector3 xB, kp::Real tau, SolverPair& p,
                                                               PairExtra& extra, unsigned* deepest) {
@@ -273,12 +282,7 @@ __device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s
         point.normalImpulse = cold.totalNormalImpulse = cold.restitutionImpulse = 0, cold.id = c.id[q];
         const kp::Real raw = 2 - c.separation[q] / tau, weight = raw > 1 ? kp::Real(1) : raw < kp::Real(1e-10) ? kp::Real(1e-10) : raw;
         p.centerA += weight * point.anchorA, p.centerB += weight * point.anchorB, total += weight;
-        if (const kp::Real depth = -c.separation[q]; depth > 0) {
-            unsigned bits;
-            __builtin_memcpy(&bits, &depth, sizeof(bits));
-            __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
-            if (depth > kp::Real(0.005)) __atomic_fetch_add(deepest + 1, 1u, __ATOMIC_RELAXED); // точек глубже 5 мм
-        }
+        noteDepth(deepest, -c.separation[q]);
     }
     p.centerA = (1 / total) * p.centerA, p.centerB = (1 / total) * p.centerB;
 }
@@ -1264,6 +1268,19 @@ __device__ __attribute__((always_inline)) void finishPair(const kp::gpu::RigidAr
     out.active[at] = pair.count > 0, out.inherited[at] = m >= 0 ? previous.color[m] : -1;
 }
 
+// Пара двух стоящих тел (спят или неподвижны): позы те же, что в прошлом кадре, — её площадка, а у касавшейся (touched) и
+// решённая пара с импульсами, копией: пересчёт дал бы те же числа, а импульс трения уплывал бы от проекции на касательные.
+__device__ __attribute__((always_inline)) void keepPair(const PreviousFrame& previous, const PairOutput& out, int at, int m, bool touched, int* counters) {
+    out.patches[at] = previous.patches[m], out.inherited[at] = touched ? previous.color[m] : -1;
+    if (!touched) return;
+    const SolverPair pair = previous.solved[previous.slotOf[m]];
+    out.found[at] = pair, out.foundExtra[at] = previous.solvedExtra[previous.slotOf[m]], out.active[at] = pair.count > 0;
+    __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q)
+        if (q < pair.count) noteDepth(out.deepest, -pair.points[q].baseSeparation - pair.normal.dot(pair.points[q].anchorB - pair.points[q].anchorA));
+}
+
 // Скорость, с которой куски i и j могут сойтись за кадр, м/с: скорость сближения в начале кадра |v_j − v_i| или, если она больше,
 // сумма движений каждого тела в сторону другого (between — от центра куска i к центру j) — другое тело может встать внутри
 // кадра. Кубы колонны падают с одной скоростью: скорость сближения нулевая, нижний встаёт на стопку, и следующий входил в него без
@@ -1305,10 +1322,8 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
     const int first = b.firstPiece[b.bodyOf[i]]; // пары тела — у его первого куска
     const int m = previousOf(previous.patches, previous.first[first], previous.count[first], i, j), touched = m >= 0 && previous.slotOf[m] >= 0 ? m : -1;
-    if (m >= 0 && touched < 0 && restsOf(b, b.bodyOf[i]) && restsOf(b, b.bodyOf[j])) { // тела стоят: точек нет и в этом кадре
-        out.patches[at] = previous.patches[m], out.inherited[at] = -1;
-        return;
-    }
+    if (m >= 0 && restsOf(b, b.bodyOf[i]) && restsOf(b, b.bodyOf[j])) // тела стоят: пара — как в прошлом кадре, без счёта
+        return keepPair(previous, out, at, m, touched >= 0, counters);
     const kp::Transform A{b.piecePosition[i], b.pieceOrientation[i]}, B{b.piecePosition[j], b.pieceOrientation[j]}; // i, j — куски
     LocalPatch& local = out.patches[at];
     const kp::Real reachI = b.halfExtent[i].length(), reachJ = b.halfExtent[j].length();

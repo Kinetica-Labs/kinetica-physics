@@ -39,7 +39,8 @@ public:
         int restitutionIterations = 2;
         float maxSpeed = 400;                       // м/с
         float damping = 0;                          // 1/с
-        float sleepSpeed = 0;                       // сон островов (CubeSleep): тело покоится, пока не быстрее этого, м/с (Box3D —
+        float sleepSpeed = 0;                       // сон островов (CubeSleep), м/с: тело покоится, пока не ушло от опорной позы дальше
+                                                    // sleepSpeed · sleepTime (Jolt), — при ровном ходе это скорость ниже sleepSpeed (Box3D —
                                                     // 0,05); 0 — сна нет, каждый кадр считается всё (режим для сравнения)
         float sleepTime = 0.5f;                     // остров засыпает, когда все его тела покоятся дольше, с (Box3D B3_TIME_TO_SLEEP)
         float speculative = 0.01f;                  // запас точек у неподвижной пары, м
