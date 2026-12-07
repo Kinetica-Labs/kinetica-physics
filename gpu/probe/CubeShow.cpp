@@ -259,7 +259,8 @@ void onScroll(GLFWwindow* window, double, double dy) {
 
 // Дождь в ящик: зазор между слоями растёт в lift раз (1 — как в замере); KP_SCENE=shapes — сложные тела, chains — цепи;
 // KP_RIGID_PAIRS=пар — жёсткое решение островов не больше стольких пар (Settings::rigidPairs). Покоящиеся острова спят, как в
-// редакторе (порог Box3D, 5 см/с); KP_NO_SLEEP=1 — без сна: каждый кадр считается всё.
+// редакторе (порог Box3D, 5 см/с); KP_NO_SLEEP=1 — без сна: каждый кадр считается всё. У куч — вязкое затухание 0,1 1/с, как у
+// окна процессора (KP_DAMPING=1/с — своё, 0 — без него): зацепившиеся тела качаются маятником без потерь и не дают куче уснуть.
 kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift, float hertz) {
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
@@ -270,6 +271,8 @@ kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift
     scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) scene.settings.rigidPairs = std::atoi(rigid);
     scene.settings.sleepSpeed = std::getenv("KP_NO_SLEEP") ? 0 : 0.05f;
+    const char* damping = std::getenv("KP_DAMPING");
+    scene.settings.damping = damping ? float(std::atof(damping)) : is("chains") || is("cars") || is("forces") ? 0 : 0.1f;
     return scene;
 }
 
