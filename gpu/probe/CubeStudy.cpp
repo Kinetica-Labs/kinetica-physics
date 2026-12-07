@@ -23,6 +23,8 @@
 // KP_SPEEDS=1 — у каждого отчёта: сколько тел идёт быстрее 1 мм/с, 1 см/с и 5 см/с, сколько улетело ниже пола, сколько спит и
 // у скольких половина пути за последний кадр больше 5 см/с · кадр (их двигает выталкивание, а не скорость) — может ли куча
 // уснуть (порог сна Box3D — 5 см/с, SleepKernels.cu).
+// KP_RESTLESS=число — у каждого отчёта столько самых быстрых тел: номер, скорость центра, вращение, высота, спит ли — кто не
+// даёт куче уснуть (в сцене shapes вид тела — номер mod 4: табурет, ёж, уголок, тор).
 // KP_SLEEP=1 — сон островов (порог 5 см/с, как у Box3D): покоящиеся острова не считаются.
 // KP_HASH=1 — в конце хэш состояния всех тел (FNV-1a по байтам позы и скоростей): одинаков ли ответ бит в бит.
 // KP_POSES=файл — в конце позы всех кусков: по строке «номер, тело, подвижный ли, вершин формы, центр, поворот w x y z, полуразмеры
@@ -142,6 +144,23 @@ void printSpeeds(const std::vector<CubeSystem::State>& states, const std::vector
                 "наибольший %.3f мм\n", faster[0], faster[1], faster[2], gone, asleep, pushed, 1000 * longest);
 }
 
+// Самые быстрые count тел (KP_RESTLESS): скорость — как в printSpeeds.
+void printRestless(const std::vector<CubeSystem::State>& states, size_t count) {
+    const auto speedOf = [&](size_t k) {
+        const CubeSystem::State& s = states[k];
+        return std::max<double>(std::hypot(s.velocity[0], s.velocity[1], s.velocity[2]), 0.05 * std::hypot(s.spin[0], s.spin[1], s.spin[2]));
+    };
+    std::vector<size_t> order(states.size());
+    for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+    count = std::min(count, order.size());
+    std::partial_sort(order.begin(), order.begin() + std::ptrdiff_t(count), order.end(), [&](size_t a, size_t b) { return speedOf(a) > speedOf(b) || (speedOf(a) == speedOf(b) && a < b); });
+    for (size_t n = 0; n < count; ++n) {
+        const CubeSystem::State& s = states[order[n]];
+        std::printf("  неспокойное тело %zu: центр %.4f м/с, вращение %.3f рад/с, место (%.2f, %.3f, %.2f) м, %s\n", order[n], std::hypot(s.velocity[0], s.velocity[1], s.velocity[2]),
+                    std::hypot(s.spin[0], s.spin[1], s.spin[2]), s.position[0], s.position[1], s.position[2], s.asleep ? "спит" : "не спит");
+    }
+}
+
 // Сколько пар в цветах раскраски: наименьший, средний по счёту и наибольший цвет; столько нитей получает запуск решателя.
 void printColors(const CubeSystem::Report& r, int substeps) {
     std::vector<int> sizes = r.colorSizes;
@@ -230,6 +249,7 @@ int simulate(const Scene& scene, const char* name, int frames) {
         else printLine(name, scene.cubes, scene.settings.substeps, frame, ms, run, staged);
         if (staged) printColors(run.last, scene.settings.substeps);
         if (speeds) printSpeeds(states, before);
+        if (const char* restless = std::getenv("KP_RESTLESS")) printRestless(states, size_t(std::atoi(restless)));
     }
     if (!series) printJson(name, scene.cubes, scene.settings, frames, run);
     if (std::getenv("KP_HASH")) std::printf("хэш состояния: %016llx (малых островов %d)\n", stateHash(cubes.states()), run.last.smallIslands);

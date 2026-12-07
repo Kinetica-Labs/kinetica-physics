@@ -25,10 +25,13 @@
 //   пары сверх 64 цветов: две плиты на полу, на каждой сотня кубов (у плиты 101 пара с точками — остаток решается парами
 //     переполнения); через 4 с спят все 202 тела; импульс 8 Н·с кубу левой плиты — 30 кадров, пока левый остров не спит,
 //     правый спит: скорости его тел — точно нули, позы не меняются ни на бит;
+//   сложные тела затихают: двенадцать тел из кусков — табурет, ёж, уголок, тор, по три разных поворота, — падают порознь с
+//     0,4 м; через 6 с спят все (в куче из 10 000 таких тел один уголок вращался на полу около 1 рад/с, не затухая);
 //   тело с сочленением не спит: два куба на полу, связанные шаровым сочленением, через 3 с не спят; свободный куб рядом спит;
 //   отказ со словами: сон без островов (islandPairs = 0).
 // Код выхода — число отказов.
 
+#include "CubeScenes.h"
 #include "Rig.h"
 
 #include <joints/BallAndSocketJoint.h>
@@ -296,6 +299,23 @@ void overflowNeighbourSleeps() {
     CHECK(fastest == 0, "скорость тела спящего острова не ноль: %g", fastest);
 }
 
+void compoundsSettle() {
+    std::printf("сложные тела затихают\n");
+    Rig rig = rigOf(true);
+    rig.floor();
+    const Body kinds[] = {kp::gpu::scenes::stool(), kp::gpu::scenes::jack(), kp::gpu::scenes::corner(), kp::gpu::scenes::torus()};
+    for (int k = 0; k < 12; ++k) { // виды и повороты — как у тел 4648…4659 сцены shapes: тело 4650 там вращалось на полу
+        const int i = 4648 + k;
+        Body body = kinds[i % 4];
+        body.position = {0.8 * k - 4.4, 0.4, 0};
+        body.orientation = Quaternion::fromRotationVector({Real(0.37) * Real(i % 7), Real(0.61) * Real(i % 11), Real(0.23) * Real(i % 5)}) * body.orientation;
+        rig.add(body);
+    }
+    rig.start(), rig.run(360);
+    for (int k = 1; k <= 12; ++k)
+        CHECK(asleep(rig, k), "тело %d за 6 с не уснуло: центр %.4f м/с, вращение %.3f рад/с", k, double(rig.velocity(k).length()), double(rig.spin(k).length()));
+}
+
 void jointedStaysAwake() {
     std::printf("тело с сочленением не спит\n");
     Rig rig = rigOf(true);
@@ -323,7 +343,7 @@ void refusals() {
 } // namespace
 
 int main() {
-    fallsAsleep(), impulseWakes(), forceWakes(), poseWakes(), touchWakes(), ledWakes(), slowLedStaysAwake(), floorWakes(), heapSleeps(), steadyMotion(), overflowNeighbourSleeps(), jointedStaysAwake(), refusals();
+    fallsAsleep(), impulseWakes(), forceWakes(), poseWakes(), touchWakes(), ledWakes(), slowLedStaysAwake(), floorWakes(), heapSleeps(), steadyMotion(), overflowNeighbourSleeps(), compoundsSettle(), jointedStaysAwake(), refusals();
     std::printf("сон массового режима: проверок %d, отказов %d\n", kp::test::checks, kp::test::failures);
     return kp::test::failures;
 }
