@@ -17,6 +17,7 @@
 // KP_RIGID_PAIRS — остров не больше стольких пар решает нормали одной жёсткой задачей (Settings::rigidPairs; от 32, без ключа — 0).
 // KP_SHOCK=1 — проход по опорам в малых островах (Settings::shockPropagation).
 // KP_BLAST=кадр — с этого кадра взрывы в куче с силой щелчка окна gpu-show (радиус 1,5 м, 8 м/с): разброс кубов без мыши;
+// вокруг ящика дождя тогда земля на 30 м (rain, apron): выброшенные кубы ложатся на неё;
 // KP_BLASTS — сколько их, через 10 кадров, со сдвигом на метр вдоль x (по умолчанию 1); KP_BLAST_ROW=в ряду — взрывы решёткой
 // с шагом 2 м по x и z, середина решётки — в середине кучи: 49 взрывов по 7 в ряду накрывают всю кучу дождя из 100 000 кубов.
 // KP_SPEEDS=1 — у каждого отчёта: сколько тел идёт быстрее 1 мм/с, 1 см/с и 5 см/с, сколько улетело ниже пола, сколько спит и
@@ -244,7 +245,7 @@ int main(int argc, char** argv) {
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return !bench && kind && std::strcmp(kind, name) == 0; };
     const int layers = argc > 4 ? std::atoi(argv[4]) : int(std::ceil(std::cbrt(double(count))));
-    Scene scene = bench ? pyramid(std::atoi(bench)) : is("column") ? column(count) : is("shapes") ? shapes(count, layers) : is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : rain(count, layers);
+    Scene scene = bench ? pyramid(std::atoi(bench)) : is("column") ? column(count) : is("shapes") ? shapes(count, layers) : is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : rain(count, layers, std::getenv("KP_BLAST") ? 30.0f : 0.0f);
     const char* name = bench ? "pyramid" : is("column") || is("shapes") || is("chains") || is("cars") || is("forces") ? kind : "rain";
     CubeSystem::Settings& s = scene.settings;
     if (argc > 3) s.substeps = std::atoi(argv[3]);

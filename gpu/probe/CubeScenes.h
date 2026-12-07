@@ -56,8 +56,9 @@ inline float jitterOf(int i) {
     return (mm ? float(std::atof(mm)) : 5.0f) / 5000 * float(i % 11 * 7919 % 11 - 5); // = i · 7919 mod 11 без переполнения int
 }
 
-// Дождь: кубы с ребром 10 см решёткой падают в ящик — пол и четыре стенки толщиной 0,5 м.
-inline Scene rain(int count, int layers) {
+// Дождь: кубы с ребром 10 см решёткой падают в ящик — пол и четыре стенки толщиной 0,5 м. apron — ширина земли вокруг ящика, м,
+// вровень с его дном: куб, выброшенный взрывом за стенку, ложится на неё, а не падает вечно; ноль — земли нет.
+inline Scene rain(int count, int layers, float apron) {
     Scene scene;
     const int side = int(std::ceil(std::sqrt(double(count) / layers)));
     const float pitch = 0.13f, half = pitch * float(side) / 2 + 0.5f, height = 0.2f + pitch * float(count / (side * side) + 2), wall = 0.25f;
@@ -70,6 +71,7 @@ inline Scene rain(int count, int layers) {
     scene.boxes.push_back(boxOf(half + 2 * wall, wall, half + 2 * wall, 0, -wall, 0, 0));
     for (const float sign : {-1.0f, 1.0f})
         scene.boxes.push_back(boxOf(wall, height / 2, half, sign * (half + wall), height / 2, 0, 0)), scene.boxes.push_back(boxOf(half, height / 2, wall, 0, height / 2, sign * (half + wall), 0));
+    if (apron > 0) scene.boxes.push_back(boxOf(half + 2 * wall + apron, wall, half + 2 * wall + apron, 0, -3 * wall, 0, 0));
     return scene;
 }
 

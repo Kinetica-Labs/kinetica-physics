@@ -255,13 +255,19 @@ __device__ __attribute__((always_inline)) FrictionMass frictionMassOf(const Pair
     return {{inverse * k22, -inverse * k12, inverse * k11}, twist > 0 ? 1 / twist : 0};
 }
 
-// Перекрытие точки depth — в счёт отчёта: deepest[0] — наибольшее (биты float), deepest[1] — число точек глубже 5 мм.
-__device__ __attribute__((always_inline)) void noteDepth(unsigned* deepest, kp::Real depth) {
+// Перекрытие точки depth — в счёт отчёта: deepest[0] — наибольшее (биты float), deepest[1] — число точек глубже 5 мм; frames —
+// за сколько кадров точка идёт в счёт.
+__device__ __attribute__((always_inline)) void noteDepth(unsigned* deepest, kp::Real depth, unsigned frames = 1) {
     if (depth <= 0) return;
     unsigned bits;
     __builtin_memcpy(&bits, &depth, sizeof(bits));
     __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
-    if (depth > kp::Real(0.005)) __atomic_fetch_add(deepest + 1, 1u, __ATOMIC_RELAXED);
+    if (depth > kp::Real(0.005)) __atomic_fetch_add(deepest + 1, frames, __ATOMIC_RELAXED);
+}
+
+// Перекрытие точки q решённой пары — как его считает решатель: запись точки хранит плечи и остаток зазора.
+__device__ __attribute__((always_inline)) kp::Real depthOf(const SolverPair& pair, int q) {
+    return -pair.points[q].baseSeparation - pair.normal.dot(pair.points[q].anchorB - pair.points[q].anchorA);
 }
 
 // Точки пары из площадки c: плечи, скорость сближения в начале кадра (холодная запись); перекрытия — в счёт отчёта
@@ -1184,14 +1190,20 @@ __device__ void piecesOf(const kp::gpu::RigidArrays& b, int body, Visit&& visit)
 
 // Число пар каждого подвижного тела — у слота его первого куска (у остальных кусков 0); слоты — порядок по ячейкам: префиксная
 // сумма даёт место пар тела. Ведомое тело (без массы) пар не заводит: его номер больше номеров тел с массой, и пару с ним
-// заводит то тело; два тела без массы друг друга не толкают.
-extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, int* pairsOf) {
+// заводит то тело; два тела без массы друг друга не толкают. Кадр живой (live[0] = frame — его номер), если нашлась пара, где
+// хоть одно тело не стоит (restsOf), или тронуто снаружи спящее тело: кадр без этого повторяет прошлый (CubeSystem::step).
+extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, int* pairsOf, int frame,
+                                         int* live) {
     const int slot = threadNumber();
     if (slot >= b.dynamicPieces) return;
     const int i = order[slot], body = b.bodyOf[i];
+    const bool stands = restsOf(b, body);
     int n = 0;
-    if (b.firstPiece[body] == i && b.inverseMass[body] != 0) piecesOf(b, body, [&](int q) { neighboursOf(b, k, start, count, order, q, [&](int) { ++n; }); });
+    bool alive = b.asleep && b.asleep[body] != 0 && !stands;
+    if (b.firstPiece[body] == i && b.inverseMass[body] != 0)
+        piecesOf(b, body, [&](int q) { neighboursOf(b, k, start, count, order, q, [&](int j) { ++n, alive = alive || !stands || !restsOf(b, b.bodyOf[j]); }); });
     pairsOf[slot] = n;
+    if (alive) __atomic_store_n(live, frame, __ATOMIC_RELAXED);
 }
 
 // Пар тела, собираемых для группировки; сверх — пишутся как найдены (группа пары тел тогда делится — ответ верен, цветов больше).
@@ -1278,7 +1290,18 @@ __device__ __attribute__((always_inline)) void keepPair(const PreviousFrame& pre
     __atomic_fetch_add(counters, 1, __ATOMIC_RELAXED); // площадок без поиска
 #pragma unroll
     for (int q = 0; q < kSolverPoints; ++q)
-        if (q < pair.count) noteDepth(out.deepest, -pair.points[q].baseSeparation - pair.normal.dot(pair.points[q].anchorB - pair.points[q].anchorA));
+        if (q < pair.count) noteDepth(out.deepest, depthOf(pair, q));
+}
+
+// Отчёту — счёт кадра (colored, count пар), который frames кадров повторялся без пересчёта (CubeSystem::step): перекрытия точек
+// и площадки без поиска (reused) — те же числа, что дал бы keepPair в каждом из них.
+extern "C" __global__ void cubeRepeatDepths(const SolverPair* colored, int count, unsigned frames, unsigned* deepest, int* reused) {
+    const int slot = threadNumber();
+    if (slot >= count) return;
+    if (slot == 0) __atomic_fetch_add(reused, int(frames) * count, __ATOMIC_RELAXED);
+#pragma unroll
+    for (int q = 0; q < kSolverPoints; ++q)
+        if (q < colored[slot].count) noteDepth(deepest, depthOf(colored[slot], q), frames);
 }
 
 // Скорость, с которой куски i и j могут сойтись за кадр, м/с: скорость сближения в начале кадра |v_j − v_i| или, если она больше,
@@ -1499,11 +1522,13 @@ extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* 
     colored[static_cast<long long>(slotOf[k]) * words + word] = found[static_cast<long long>(k) * words + word];
 }
 
-// Фаза пар переполнения — одна нить, пары по очереди (Гаусс — Зейдель): у них общие тела.
-extern "C" __global__ void cubeSolveOverflow(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, int first, int count, int phase, SolverStep step) {
+// Фаза пар переполнения — одна нить, пары по очереди (Гаусс — Зейдель): у них общие тела; пары малых и спящих островов
+// (inIsland) — пропуск, как в cubeSolvePairs.
+extern "C" __global__ void cubeSolveOverflow(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, int first, int count, int phase,
+                                             SolverStep step) {
     if (threadNumber() != 0) return;
-    for (int t = 0; t < count; ++t)
-        solvePair(MapBodies{b.state, b.dynamic, b.massive}, static_cast<SolverPair*>(colored)[first + t], static_cast<PairExtra*>(coloredExtra) + first + t, phase, step);
+    for (int t = first; t < first + count; ++t)
+        if (!inIsland[t]) solvePair(MapBodies{b.state, b.dynamic, b.massive}, static_cast<SolverPair*>(colored)[t], static_cast<PairExtra*>(coloredExtra) + t, phase, step);
 }
 
 // Одна фаза для пар одного цвета — с места first, count штук, нить на пару; пары малых островов (inIsland) — пропуск. Пара,

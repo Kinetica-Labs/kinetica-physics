@@ -204,7 +204,7 @@ std::vector<Body> bodiesOf(const std::vector<CubeSystem::Box>& boxes) {
 } // namespace
 
 struct CubeSystem::Kernels {
-    Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds,
+    Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds, repeatDepths,
         integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, overflowFlags, copyPairs,
         solvePairs, sumGroups, solveOverflow, broken,
         islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
@@ -214,7 +214,7 @@ struct CubeSystem::Kernels {
           gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
           scanBlocks(d.function("gridScanBlocks")), scanSums(d.function("gridScanSums")), addOffsets(d.function("gridAddOffsets")),
           gridScatter(d.function("gridScatter")), gridSortRanges(d.function("gridSortRanges")), pairCount(d.function("cubePairCount")),
-          pairWrite(d.function("cubePairWrite")), manifolds(d.function("cubeManifolds")),
+          pairWrite(d.function("cubePairWrite")), manifolds(d.function("cubeManifolds")), repeatDepths(d.function("cubeRepeatDepths")),
           integrateVelocities(d.function("cubeIntegrateVelocities")),
           integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), inherit(d.function("cubeInheritColors")), clearClaims(d.function("cubeClearClaims")),
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
@@ -248,7 +248,7 @@ struct CubeSystem::Buffers {
     DeviceArray<int> firstPair[2], pairCount[2];  // номера пар каждого тела
     DeviceArray<int> pairColor[2], inherited;     // цвет пары по номеру этого и прошлого кадра; прошлый цвет пары этого кадра
     int current = 0;
-    DeviceArray<int> active, activeStart, list, color, chosen, overflowRank, total, uncolored, reused, colorCount, colorStart, colorFill;
+    DeviceArray<int> active, activeStart, list, color, chosen, overflowRank, total, uncolored, reused, live, colorCount, colorStart, colorFill;
     // Группы пар (пары одной пары тел подряд в list): признак начала, его префиксная сумма, места начал, первые пары, их число;
     // начало и число пар групп по цветам; тождество — головы групп без составных тел (группа — пара).
     DeviceArray<int> groupFlag, groupRank, groupHead, groupLeader, groupTotal, groupSlots, identity;
@@ -289,7 +289,7 @@ struct CubeSystem::Buffers {
           pairCount{{d, size_t(s.dynamicPieces)}, {d, size_t(s.dynamicPieces)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, inherited(d, size_t(capacity)),
           active(d, size_t(capacity)), activeStart(d, size_t(capacity)),
           list(d, size_t(capacity)), color(d, size_t(capacity)), chosen(d, size_t(capacity)), overflowRank(d, size_t(capacity)), total(d, 1), uncolored(d, 1),
-          reused(d, 3), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots), colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)),
+          reused(d, 3), live(d, 1), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots), colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)),
           groupRank(d, size_t(capacity)), groupHead(d, size_t(capacity)), groupLeader(d, size_t(capacity)), groupTotal(d, 1), groupSlots(d, 2 * size_t(capacity)),
           identity(d, size_t(capacity)), pairOfSlot(d, size_t(capacity)), chain(d, size_t(capacity)),
           change(d, 19 * (s.bodyOf.size() == s.inverseMass.size() ? 1 : size_t(capacity))), claim(d, size_t(s.dynamic)), used(d, size_t(s.dynamic)),
@@ -311,7 +311,7 @@ struct CubeSystem::Buffers {
         bodyOf.upload(s.bodyOf), firstPiece.upload(s.firstPiece), placement.upload(s.placement), placementTurn.upload(s.placementTurn), halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
         vertices.upload(narrow(s.table.vertices, 3)), faces.upload(narrowFaces(s.table.faces)), loops.upload(s.table.loops), edges.upload(s.table.edges);
         state.upload(s.state), friction.upload(s.friction), restitution.upload(s.restitution);
-        deepest.upload({0u, 0u}), reused.upload({0, 0, 0});
+        deepest.upload({0u, 0u}), reused.upload({0, 0, 0}), live.upload({0});
         for (DeviceArray<int>* empty : {&pairCount[0], &pairCount[1], &firstPair[0], &firstPair[1]}) empty->upload(std::vector<int>(size_t(s.dynamicPieces), 0));
         islandOf.upload(std::vector<int>(size_t(s.dynamic), -1)), inIsland.upload(std::vector<int>(size_t(capacity), 0)); // без островов — всё по карте
         std::vector<int> iota(static_cast<size_t>(capacity));
@@ -429,12 +429,22 @@ void CubeSystem::sortByCell() {
     device_.launch(kernels_->gridSortRanges, cells_, sort, 256);
 }
 
-// Пары кусков: число у каждого подвижного куска, места префиксной суммой, запись.
-void CubeSystem::findPairs() {
+// Пары кусков: число у каждого подвижного куска и места префиксной суммой. Ответ — живой ли кадр (cubePairCount): есть пара, где
+// хоть одно тело не стоит, или тронуто спящее тело; без сна стоят только неподвижные тела, и кадр жив всегда.
+bool CubeSystem::countPairs() {
     Buffers& b = *buffers_;
-    void* count[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.order.argument(), b.pairsOf.argument()};
+    void* count[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.order.argument(), b.pairsOf.argument(), &frame_, b.live.argument()};
     device_.launch(kernels_->pairCount, dynamicPieces_, count);
     scan(b.pairsOf.argument(), b.pairStart.argument(), dynamicPieces_);
+    if (!sleep_) return true;
+    std::vector<int> live;
+    b.live.download(live);
+    return live[0] == frame_;
+}
+
+// Запись пар на их места.
+void CubeSystem::writePairs() {
+    Buffers& b = *buffers_;
     void* write[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.order.argument(), b.pairStart.argument(), &capacity_, b.pairs.argument(),
                      b.firstPair[b.current].argument(), b.pairCount[b.current].argument()};
     device_.launch(kernels_->pairWrite, dynamicPieces_, write);
@@ -646,7 +656,7 @@ void CubeSystem::solve(int phase, const void* step) {
         void* pairs[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(), b.change.argument(), &first, &count,
                          &phase, const_cast<void*>(step)};
         void* sums[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), b.groupSlots.argument(), b.change.argument(), &firstGroup, &groups, &phase};
-        void* overflow[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), &first, &count, &phase, const_cast<void*>(step)};
+        void* overflow[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
         if (c == size_t(kOverflow)) device_.launch(kernels_->solveOverflow, 1, overflow, 1);
         else device_.launch(kernels_->solvePairs, count, pairs);
         if (c != size_t(kOverflow) && pieces_ != count_) device_.launch(kernels_->sumGroups, groups, sums); // у простых тел групп нет
@@ -718,14 +728,16 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     if (bodies_->begin()) device_.launch(kernels_->placePieces, pieces_, bodies);
     b.reach.upload({0u});
     device_.launch(kernels_->frameStart, count_, bodies), device_.launch(kernels_->pieceExtent, pieces_, pieces);
-    fitGrid();
-    const int previous = b.current;
-    b.current = 1 - b.current;
-    sortByCell(), findPairs(), mark(Stage::Pairs);
-    findPatches(dt, previous);
+    fitGrid(), sortByCell(), ++frame_;
+    // Кадр без живых пар после такого же повторяет его: пары, точки, цвета и острова — прежние, пересчёт дал бы те же числа.
+    const bool live = countPairs(), fresh = live || !still_;
+    if (fresh) b.current = 1 - b.current, writePairs();
+    mark(Stage::Pairs);
+    if (fresh) findPatches(dt, 1 - b.current);
     mark(Stage::Manifolds);
-    touching_ = compact();
-    color(touching_), mark(Stage::Coloring);
+    if (fresh) touching_ = compact(), color(touching_);
+    mark(Stage::Coloring);
+    still_ = !live, repeated_ += !fresh;
     substeps(dt);
     device_.launch(kernels_->frameEnd, dynamic_, bodies), device_.launch(kernels_->placePieces, pieces_, bodies);
     if (sleep_) sleep_->count(&b.rigid, dt);
@@ -750,8 +762,17 @@ std::vector<float> CubeSystem::halfExtents() const {
 
 std::vector<CubeSystem::State> CubeSystem::states() const { return bodies_->states(); }
 
+// Кадры, повторившие прошлый (step), — в счёт отчёта, как если бы их пересчитали.
+void CubeSystem::countRepeats() {
+    Buffers& b = *buffers_;
+    void* repeats[] = {b.colored.argument(), &touching_, &repeated_, b.deepest.argument(), b.reused.argument()};
+    if (repeated_ > 0) device_.launch(kernels_->repeatDepths, touching_, repeats);
+    repeated_ = 0;
+}
+
 CubeSystem::Report CubeSystem::report() {
     Buffers& b = *buffers_;
+    countRepeats();
     b.broken.upload({0});
     void* args[] = {&b.rigid, b.broken.argument()};
     device_.launch(kernels_->broken, dynamic_, args);
@@ -766,7 +787,7 @@ CubeSystem::Report CubeSystem::report() {
     report.deepPoints = int(bits[1]);
     report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = std::min(int(colorCount_.size()), kMaxColors), report.capacity = capacity_;
     report.overflowPairs = colorCount_.size() > size_t(kOverflow) ? colorCount_[size_t(kOverflow)] : 0;
-    report.broken = broken[0], report.reused = reused[0], report.overflowFrames = reused[1], report.peakPairs = reused[2], report.colorSizes = colorCount_;
+    report.broken = broken[0], report.reused = reused[0], report.overflowFrames = reused[1], report.peakPairs = std::max(reused[2], report.pairs), report.colorSizes = colorCount_;
     std::vector<int> pairs, active;
     b.pairs.download(pairs), b.active.download(active);
     report.islandPairs = islandsOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;

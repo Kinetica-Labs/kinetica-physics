@@ -127,7 +127,9 @@ private:
     CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints, const std::vector<int>& led);
     void fitGrid();
     void sortByCell();
-    void findPairs();
+    bool countPairs();
+    void writePairs();
+    void countRepeats();
     void findPatches(float dt, int previous);
     void scan(void* counts, void* starts, int n);
     int compact();
@@ -152,6 +154,8 @@ private:
     std::vector<int> groupCount_, groupStart_; // группы пар (пары одной пары тел) каждого цвета и их начало в groupSlots
     std::vector<int> bigCount_;                // из них пар больших островов — их решают проходы по карте
     int islands_ = 0, batches_ = 0;            // малых островов последнего кадра и их пачек на варп
+    int frame_ = 0, repeated_ = 0;             // номер кадра; кадров с прошлого отчёта, повторивших прошлый без пересчёта пар
+    bool still_ = false;                       // в прошлом кадре не было живых пар (cubePairCount)
     int rigidMemory_ = 1;                      // пар, под которые отведена память больших жёстких островов
     float smallestCell_ = 0;                   // наименьшая ячейка сетки, м, и ячеек вдоль осей при ней — память сетки отведена под них
     int gridCells_[3] = {};

@@ -7,7 +7,7 @@
 //   будит импульс: 8 Н·с вверх спящему кубу — на следующем кадре он не спит; через 0,1 с высота 0,1 + v t − g t (t + h) / 2 =
 //     0,1489 м — 3 мм и как у близнеца с тем же импульсом — 0,1 мм (сон ответа не меняет);
 //   будит сила: 2 m g вверх шесть кадров — v = g t = 0,981 м/с — 1 %;
-//   будит перенос: из спящей стопки двух кубов нижний перенесён на метр вбок — верхний на следующем кадре не спит и через
+//   будит перенос: из спящей стопки двух кубов нижний перенесён на метр вбок или на 20 м вверх (там у него пар нет) — верхний на следующем кадре не спит и через
 //     секунду лежит на полу: высота 0,1 м — 3 мм; куб-свидетель в трёх метрах (свой остров) всё это время спит, его поза не
 //     меняется ни на бит;
 //   будит касание: на спящую стопку из трёх кубов падает четвёртый (висел на силе m g в 0,5 м над стопкой, отпущен): через 23
@@ -22,6 +22,9 @@
 //   ровный ход и поворот на месте: куб без трения с центром в начале координат. Идёт 0,1 м/с — быстрее порога: через 3 с не
 //     спит, путь v t = 0,3 м — 1 мм. Вращается на месте 1 рад/с (угол куба идёт 0,17 м/с): не спит, cos половины угла 3 рад —
 //     0,0707 — 0,002. Идёт 0,03 м/с — медленнее порога: засыпает и встаёт (цена правила), путь v (T + 1…2 кадра) — 0,0155 м — 1 мм;
+//   пары сверх 64 цветов: две плиты на полу, на каждой сотня кубов (у плиты 101 пара с точками — остаток решается парами
+//     переполнения); через 4 с спят все 202 тела; импульс 8 Н·с кубу левой плиты — 30 кадров, пока левый остров не спит,
+//     правый спит: скорости его тел — точно нули, позы не меняются ни на бит;
 //   тело с сочленением не спит: два куба на полу, связанные шаровым сочленением, через 3 с не спят; свободный куб рядом спит;
 //   отказ со словами: сон без островов (islandPairs = 0).
 // Код выхода — число отказов.
@@ -125,20 +128,22 @@ void forceWakes() {
 
 void poseWakes() {
     std::printf("будит перенос\n");
-    Rig rig = rigOf(true);
-    rig.floor();
-    const int lower = rig.cube({0, 0.1, 0}), upper = rig.cube({0, 0.3, 0}), witness = rig.cube({3, 0.1, 0});
-    CubeBodies& bodies = rig.start();
-    rig.run(120);
-    CHECK(sleepers(rig) == 3, "стопка и свидетель не уснули за 2 с: спят %d", sleepers(rig));
-    const std::array<float, 7> still = poseOf(rig, witness);
-    bodies.setPose(lower, {1, 0.1, 0}, {});
-    rig.run(1);
-    CHECK(!asleep(rig, upper), "верхний куб спит в воздухе");
-    CHECK(asleep(rig, witness), "свидетель проснулся от чужого переноса");
-    rig.run(59);
-    expect("высота верхнего куба через секунду после переноса нижнего, м", rig.position(upper).y, 0.1, 0.003);
-    CHECK(asleep(rig, witness) && poseOf(rig, witness) == still, "свидетель сдвинулся или проснулся");
+    for (const Vector3 to : {Vector3{1, 0.1, 0}, Vector3{0, 20, 0}}) { // на пол рядом и в воздух, где у куба нет ни одной пары
+        Rig rig = rigOf(true);
+        rig.floor();
+        const int lower = rig.cube({0, 0.1, 0}), upper = rig.cube({0, 0.3, 0}), witness = rig.cube({3, 0.1, 0});
+        CubeBodies& bodies = rig.start();
+        rig.run(120);
+        CHECK(sleepers(rig) == 3, "стопка и свидетель не уснули за 2 с: спят %d", sleepers(rig));
+        const std::array<float, 7> still = poseOf(rig, witness);
+        bodies.setPose(lower, to, {});
+        rig.run(1);
+        CHECK(!asleep(rig, upper), "верхний куб спит в воздухе");
+        CHECK(asleep(rig, witness), "свидетель проснулся от чужого переноса");
+        rig.run(59);
+        expect("высота верхнего куба через секунду после переноса нижнего, м", rig.position(upper).y, 0.1, 0.003);
+        CHECK(asleep(rig, witness) && poseOf(rig, witness) == still, "свидетель сдвинулся или проснулся");
+    }
 }
 
 void touchWakes() {
@@ -260,6 +265,37 @@ void steadyMotion() {
     expect("путь до сна куба, идущего 0,03 м/с, м", slow.path, 0.0155, 1e-3);
 }
 
+void overflowNeighbourSleeps() {
+    std::printf("пары сверх 64 цветов рядом со спящим островом\n");
+    Rig rig = rigOf(true);
+    rig.floor();
+    // Плита с сотней кубов в точке x; ответ — номер плиты, кубы — следующие сто тел.
+    const auto table = [&](double x) {
+        const int plate = rig.add(Body::box({1.15, 0.05, 1.15}, 1000, {x, 0.05, 0}));
+        for (int k = 0; k < 100; ++k) rig.cube({x + 0.22 * (k % 10 - 4.5), 0.2, 0.22 * (k / 10 - 4.5)});
+        return plate;
+    };
+    const int left = table(-3), right = table(3);
+    CubeBodies& bodies = rig.start();
+    rig.run(240);
+    CHECK(sleepers(rig) == 202, "две плиты с кубами за 4 с: спят %d из 202", sleepers(rig));
+    std::vector<std::array<float, 7>> poses;
+    for (int body = right; body <= right + 100; ++body) poses.push_back(poseOf(rig, body));
+    bodies.applyImpulse(left + 1, {{0, 8, 0}, {}});
+    int awake = 0, moved = 0; // тел правого острова за 30 кадров: не спало, сдвинулось
+    double fastest = 0;       // наибольшая их скорость, м/с и рад/с
+    for (int frame = 0; frame < 30; ++frame) {
+        rig.run(1);
+        for (int body = right; body <= right + 100; ++body) {
+            awake += !asleep(rig, body), moved += poseOf(rig, body) != poses[size_t(body - right)];
+            fastest = std::max({fastest, double(rig.velocity(body).length()), double(rig.spin(body).length())});
+        }
+    }
+    CHECK(!asleep(rig, left), "левая плита спит после импульса её кубу");
+    CHECK(awake == 0 && moved == 0, "правый остров: не спало %d, сдвинулось %d (тел × кадров)", awake, moved);
+    CHECK(fastest == 0, "скорость тела спящего острова не ноль: %g", fastest);
+}
+
 void jointedStaysAwake() {
     std::printf("тело с сочленением не спит\n");
     Rig rig = rigOf(true);
@@ -287,7 +323,7 @@ void refusals() {
 } // namespace
 
 int main() {
-    fallsAsleep(), impulseWakes(), forceWakes(), poseWakes(), touchWakes(), ledWakes(), slowLedStaysAwake(), floorWakes(), heapSleeps(), steadyMotion(), jointedStaysAwake(), refusals();
+    fallsAsleep(), impulseWakes(), forceWakes(), poseWakes(), touchWakes(), ledWakes(), slowLedStaysAwake(), floorWakes(), heapSleeps(), steadyMotion(), overflowNeighbourSleeps(), jointedStaysAwake(), refusals();
     std::printf("сон массового режима: проверок %d, отказов %d\n", kp::test::checks, kp::test::failures);
     return kp::test::failures;
 }

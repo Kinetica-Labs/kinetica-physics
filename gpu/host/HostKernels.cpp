@@ -60,6 +60,7 @@ const Entry kTable[] = {
     KERNEL(cubePlacePieces, 0)
     KERNEL(cubePieceExtent, 0)
     KERNEL(cubePairCount, 0)
+    KERNEL(cubeRepeatDepths, 0)
     KERNEL(cubePairWrite, 0)
     KERNEL(cubeManifolds, 0)
     KERNEL(cubeIntegrateVelocities, 0)
