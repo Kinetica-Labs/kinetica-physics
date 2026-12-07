@@ -7,6 +7,7 @@
 #include <math/Transform.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 
 namespace kp {
@@ -112,7 +113,8 @@ inline bool formsMinkowskiFace(Real cba, Real dba, Real adc, Real bdc) {
 
 // Смешанное произведение для проверки грани разности: (sign · нормаль грани другого тела) · (правая нормаль ребра ×
 // левая). Зависит от ребра одного тела и грани другого, а не от пары рёбер: у двух кубов это 2 · 12 · 6 скалярных
-// произведений вместо 4 на каждую из 144 пар рёбер — CPU держит их таблицей (ArcSides::table), карта считает на месте.
+// произведений вместо 4 на каждую из 144 пар рёбер — CPU держит их таблицей (ArcSides::table, строки — только рёбер,
+// прошедших отсев edgeMayBeat), карта считает на месте.
 inline Real arcSide(const TransformedView& of, const HullEdge& edge, Vector3 normal, Real sign) {
     const Vector3 arc = of.normals[edge.right].cross(of.normals[edge.left]);
     return (sign * normal).dot(arc);
@@ -122,26 +124,69 @@ struct ArcSides {
     const TransformedView* of;
     const TransformedView* other;
     Real sign;
-    const Real* table; // ребро × грань другого тела; nullptr — считать на месте
+    Real* table; // ребро × грань другого тела (of.edgeCount × other.faceCount чисел); nullptr — считать на месте
 
+    // Строка таблицы ребра edge — до первого at с этим ребром.
+    void fill(int edge) const {
+        if (table)
+            for (int f = 0; f < other->shape.faceCount; ++f) table[edge * other->shape.faceCount + f] = arcSide(*of, of->shape.edges[edge], other->normals[f], sign);
+    }
     Real at(int edge, int face) const {
         return table ? table[edge * other->shape.faceCount + face] : arcSide(*of, of->shape.edges[edge], other->normals[face], sign);
     }
 };
 
-// Таблица ArcSides в массив вызывающего: of.edgeCount × other.faceCount чисел.
-inline void fillArcSides(const TransformedView& of, const TransformedView& other, Real sign, Real* out) {
-    for (int e = 0; e < of.shape.edgeCount; ++e)
-        for (int f = 0; f < other.shape.faceCount; ++f) out[e * other.shape.faceCount + f] = arcSide(of, of.shape.edges[e], other.normals[f], sign);
+// Радиус шара с центром в начале осей формы внутри неё: наименьшее расстояние до плоскостей граней; ≤ 0 — начало осей не
+// внутри формы, оценки edgeMayBeat нет.
+inline Real innerRadius(const HullView& hull) {
+    Real r = std::numeric_limits<Real>::infinity();
+    for (int f = 0; f < hull.faceCount; ++f) r = std::min(r, hull.faces[f].offset);
+    return r;
 }
 
-// Оси пар рёбер: лучше оси best — заменяют её. sidesA — рёбра A против граней B (знак −1), sidesB — наоборот (+1).
+// Достигает ли наибольшее d · n на дуге между единичными n1 и n2 значения bound; a1 = n1 · d, a2 = n2 · d, c = n1 · n2.
+// Box3D b3TestEdgeCandidateSorted (src/convex_manifold_wide.inl, MIT; Cairn Overturf, Dirk Gregorius): у крайних точек дуги —
+// a1, a2; внутри максимум есть, только если u = min − c · max ≥ 0, и тогда его квадрат (max² (1 − c²) + u²) / (1 − c²).
+// Почти совпадающие нормали (1 − c² < 10⁻⁴) — ребро остаётся.
+inline bool arcReaches(Real a1, Real a2, Real c, Real bound) {
+    const Real hi = std::max(a1, a2), lo = std::min(a1, a2), u = lo - c * hi, s = 1 - c * c;
+    return hi >= bound || (u >= 0 && (s < Real(1e-4) || u * u >= (bound - hi) * (bound + hi) * s));
+}
+
+// Может ли ось пары с ребром edge тела of дать зазор больше floor. Ось пары лежит на дуге ребра (между нормалями его граней), а
+// зазор вдоль n не больше n · (c − p) − r: p — точка ребра (опора of вдоль n), c и r — центр другого тела и радиус вписанного
+// в него шара (Box3D: inscribed sphere edge test).
+inline bool edgeMayBeat(const TransformedView& of, const HullEdge& edge, Vector3 otherCentre, Real otherRadius, Real floor) {
+    const Vector3 d = otherCentre - of.vertices[edge.tail], n1 = of.normals[edge.left], n2 = of.normals[edge.right];
+    return arcReaches(n1.dot(d), n2.dot(d), n1.dot(n2), floor + otherRadius);
+}
+
+// Рёбра of, прошедшие отсев edgeMayBeat: бит e — ребро e; рёбра с номером от 64 не отсеиваются. Их строки таблицы — заполнены.
+inline std::uint64_t edgesMayBeat(const TransformedView& of, const TransformedView& other, Real radius, const ArcSides& sides, Real floor) {
+    std::uint64_t kept = 0;
+    for (int e = 0; e < of.shape.edgeCount; ++e)
+        if (e >= 64 || edgeMayBeat(of, of.shape.edges[e], other.centre, radius, floor)) kept |= e < 64 ? std::uint64_t(1) << e : 0, sides.fill(e);
+    return kept;
+}
+
+inline bool kept(std::uint64_t mask, int e) { return e >= 64 || (mask >> e & 1); }
+
+// Оси пар рёбер: лучше оси best — заменяют её. sidesA — рёбра A против граней B (знак −1), sidesB — наоборот (+1). Зазор больше
+// stop — перебор окончен: вызывающему нужен лишь ответ «дальше stop» (тела разделены), ось ему не нужна. Рёбра, ось которых не
+// может быть лучше best с запасом (edgesMayBeat; у двух кубов в касании остаётся по 2–4 ребра из 12), не перебираются: их зазор
+// меньше best и maximum, поэтому ответ и maximum те же, что у полного перебора; запас — 10⁻³ размера пары сверх округления tie.
 inline SeparatingAxis bestEdgePair(const TransformedView& A, const TransformedView& B, SeparatingAxis best, Real preference, Real tie, Real& maximum,
-                                   const ArcSides& sidesA, const ArcSides& sidesB) {
+                                   const ArcSides& sidesA, const ArcSides& sidesB, Real stop = std::numeric_limits<Real>::infinity()) {
+    // Отсев верен, только если начала осей обеих форм внутри них: иначе и знак нормали пары (от центра A) не тот.
+    const Real rA = innerRadius(A.shape), rB = innerRadius(B.shape), size = (B.centre - A.centre).length() + A.shape.boundingRadius + B.shape.boundingRadius;
+    const Real floor = rA > 0 && rB > 0 ? best.separation - Real(1e-3) * size - tie : -std::numeric_limits<Real>::infinity();
+    const std::uint64_t keptA = edgesMayBeat(A, B, rB, sidesA, floor), keptB = edgesMayBeat(B, A, rA, sidesB, floor);
     for (int i = 0; i < A.shape.edgeCount; ++i) {
+        if (!kept(keptA, i)) continue;
         const HullEdge& ea = A.shape.edges[i];
         const Vector3 tailA = A.vertices[ea.tail], directionA = A.vertices[ea.head] - tailA;
         for (int j = 0; j < B.shape.edgeCount; ++j) {
+            if (!kept(keptB, j)) continue;
             const HullEdge& eb = B.shape.edges[j];
             if (!formsMinkowskiFace(sidesA.at(i, eb.left), sidesA.at(i, eb.right), sidesB.at(j, ea.left), sidesB.at(j, ea.right))) continue;
             const Vector3 tailB = B.vertices[eb.tail], directionB = B.vertices[eb.head] - tailB;
@@ -153,6 +198,7 @@ inline SeparatingAxis bestEdgePair(const TransformedView& A, const TransformedVi
             const Vector3 normal = (axis.dot(tailA - A.centre) < 0 ? -1 / axisLength : 1 / axisLength) * axis;
             const Real s = normal.dot(tailB - tailA);
             maximum = std::max(maximum, s);
+            if (maximum > stop) return best;
             if (s > best.separation + (best.kind == SeparatingAxis::Kind::EdgePair ? tie : preference))
                 best = {SeparatingAxis::Kind::EdgePair, s, normal, i, j};
         }
@@ -168,10 +214,12 @@ inline SeparatingAxis bestFaceInA(const TransformedView& A, const TransformedVie
     return {SeparatingAxis::Kind::FaceA, a.gap, A.normals[a.face], a.face, 0};
 }
 
-inline SeparatingAxis scanAxes(const TransformedView& A, const TransformedView& B, Real preference, Real& maximum, const ArcSides& sidesA, const ArcSides& sidesB) {
+// stop — как у bestEdgePair: зазор по граням уже дальше — рёбра не перебираются.
+inline SeparatingAxis scanAxes(const TransformedView& A, const TransformedView& B, Real preference, Real& maximum, const ArcSides& sidesA, const ArcSides& sidesB,
+                               Real stop = std::numeric_limits<Real>::infinity()) {
     const Real tie = axisRoundoff(A, B);
     const SeparatingAxis face = bestFaceInA(A, B, preference, tie, maximum);
-    return bestEdgePair(A, B, face, preference, tie, maximum, sidesA, sidesB);
+    return maximum > stop ? face : bestEdgePair(A, B, face, preference, tie, maximum, sidesA, sidesB, stop);
 }
 
 // Ось наружной грани (ConvexHull::outerFace), если она есть у одного из тел; false — ни у одного.

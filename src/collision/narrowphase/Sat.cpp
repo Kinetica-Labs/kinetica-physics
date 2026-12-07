@@ -7,18 +7,16 @@
 namespace kp {
 namespace {
 
-// Смешанные произведения рёбер одного тела с гранями другого — таблицами (sat::ArcSides): у CPU память есть, а
-// формула та же, что у видеокарты, считающей их на месте.
+// Смешанные произведения рёбер одного тела с гранями другого — таблицами (sat::ArcSides, строки заполняет поиск — только
+// у рёбер, прошедших отсев): у CPU память есть, а формула та же, что у видеокарты, считающей их на месте.
 struct ArcTables {
     StepArray<Real> ofA, ofB;
     ArcTables(const TransformedView& A, const TransformedView& B)
-        : ofA(size_t(A.shape.edgeCount) * size_t(B.shape.faceCount)), ofB(size_t(B.shape.edgeCount) * size_t(A.shape.faceCount)) {
-        sat::fillArcSides(A, B, -1, ofA.data()), sat::fillArcSides(B, A, 1, ofB.data());
-    }
+        : ofA(size_t(A.shape.edgeCount) * size_t(B.shape.faceCount)), ofB(size_t(B.shape.edgeCount) * size_t(A.shape.faceCount)) {}
 };
 
 SeparatingAxis scanAxes(const TransformedHull& A, const TransformedHull& B, Real preference, Real& maximum) {
-    const ArcTables tables(A.view, B.view);
+    ArcTables tables(A.view, B.view);
     return sat::scanAxes(A.view, B.view, preference, maximum, {&A.view, &B.view, -1, tables.ofA.data()}, {&B.view, &A.view, 1, tables.ofB.data()});
 }
 
