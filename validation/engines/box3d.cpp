@@ -8,13 +8,43 @@
 //   compare-box3d [ПОДШАГОВ [ГЦ_КОНТАКТА ГЦ_СОЧЛЕНЕНИЙ]]     по умолчанию 4 подшага, 30 и 60 Гц, как в Box3D
 //   KP_THREADS=N (N > 1) — встроенный планировщик Box3D на N потоках; без ключа — один поток
 //   B3_RECYCLE=метров — сдвиг пары, до которого Box3D не ищет площадку заново (b3World_SetContactRecycleDistance; у него 5 см,
-//   0 — искать каждый кадр); B3_SLEEP=1 — сон островов Box3D (0,05 м/с дольше 0,5 с), без ключа выключен
+//   0 — искать каждый кадр); B3_SLEEP=1 — сон островов Box3D (0,05 м/с дольше 0,5 с), без ключа выключен;
+//   B3_PROFILE=1 — стадии кадра Box3D (b3World_GetProfile) в среднем за кадр: поиск пар, точки контакта, решатель и его части
 #include "stress/Stress1000.h"
 #include <box3d/box3d.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <stdexcept>
+#include <utility>
+
+// Счётчики Box3D в среднем за кадр (B3_PROFILE): контактов (пар брусков), из них в проходе точек, переиспользованных без поиска
+// площадки (b3_contactRecycleFlag) и вызовов разделяющей оси с попаданиями в её кэш.
+static void printCounters(const std::vector<b3Counters>& frames) {
+    double contacts = 0, awake = 0, recycled = 0, sat = 0, hits = 0;
+    for (const b3Counters& c : frames)
+        contacts += c.contactCount, awake += c.awakeContactCount, recycled += c.recycledContactCount, sat += c.satCallCount, hits += c.satCacheHitCount;
+    const double n = frames.empty() ? 1 : double(frames.size());
+    std::printf("счётчики Box3D за кадр: контактов %.0f, в проходе точек %.0f, без поиска %.0f, поисков оси %.0f, из них по кэшу %.0f\n", contacts / n, awake / n,
+                recycled / n, sat / n, hits / n);
+}
+
+// Стадии кадра Box3D, мс на кадр в среднем по кадрам frames (B3_PROFILE). Части решателя Box3D меряет своим главным потоком.
+static void printStages(const std::vector<b3Profile>& frames) {
+    const std::pair<const char*, float b3Profile::*> stages[] = {
+        {"кадр", &b3Profile::step}, {"поиск пар", &b3Profile::pairs}, {"точки контакта", &b3Profile::collide}, {"решатель", &b3Profile::solve},
+        {"  подготовка решателя", &b3Profile::solverSetup}, {"  подготовка пар", &b3Profile::prepareConstraints},
+        {"  скорости", &b3Profile::integrateVelocities}, {"  тёплый старт", &b3Profile::warmStart}, {"  толкание", &b3Profile::solveImpulses},
+        {"  позиции", &b3Profile::integratePositions}, {"  расслабление", &b3Profile::relaxImpulses}, {"  отскок", &b3Profile::restitution},
+        {"  запись импульсов", &b3Profile::storeImpulses}, {"  позы тел", &b3Profile::transforms}, {"  дерево", &b3Profile::refit},
+        {"  острова", &b3Profile::splitIslands}};
+    for (const auto& [name, field] : stages) {
+        double sum = 0;
+        for (const b3Profile& p : frames) sum += p.*field;
+        std::printf("стадия Box3D %-22s %8.3f мс на кадр\n", name, frames.empty() ? 0.0 : sum / double(frames.size()));
+    }
+}
 
 static b3Vec3 toBox3d(V3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 
@@ -85,6 +115,8 @@ int main(int argc, char** argv) {
         if (const char* recycle = std::getenv("B3_RECYCLE")) b3World_SetContactRecycleDistance(world, float(std::atof(recycle)));
         if (stressRun) b3World_EnableWarmStarting(world, true);
         std::vector<b3BodyId> ids;
+        std::vector<b3Profile> stages;
+        std::vector<b3Counters> counters;
         std::map<std::vector<double>, b3HullData*> hulls;
         for (const BoxSpec& b : s.boxes) {
             b3BodyDef bd = b3DefaultBodyDef();
@@ -105,6 +137,7 @@ int main(int argc, char** argv) {
         play([&](double dt) {
             for (const PushSpec& p : s.pushes) b3Body_ApplyForceToCenter(ids[size_t(p.body)], toBox3d(p.force), true), b3Body_ApplyTorque(ids[size_t(p.body)], toBox3d(p.torque), true);
             b3World_Step(world, float(dt), substeps);
+            if (std::getenv("B3_PROFILE")) stages.push_back(b3World_GetProfile(world)), counters.push_back(b3World_GetCounters(world));
         }, [&] {
             std::vector<State> st;
             for (b3BodyId id : ids) {
@@ -114,6 +147,7 @@ int main(int argc, char** argv) {
                 st.push_back({{p.x, p.y, p.z}, {q.s, q.v.x, q.v.y, q.v.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, !b3Body_IsAwake(id)});
             }
             return st; });
+        if (!stages.empty()) printStages(stages), printCounters(counters);
         b3DestroyWorld(world);
         for (auto& [points, hull] : hulls) b3DestroyHull(hull);
     });

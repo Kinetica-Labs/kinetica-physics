@@ -4,6 +4,7 @@
 //
 //   compare-gpu [ПОДШАГОВ [ЧАСТОТА_КОНТАКТА]] — по умолчанию 4 и 30 Гц, как у Box3D
 //   KP_RECYCLE=метров — сдвиг точек пары, до которого площадка переносится без поиска (Settings::recycleDistance)
+//   KP_PAIR_COUNTS=1 — в среднем за кадр: пар, пар с точками и площадок, перенесённых без поиска (CubeSystem::report)
 //   KP_SHOCK=1 — проход по опорам в малых островах (Settings::shockPropagation)
 
 #include "bodies.h"
@@ -73,14 +74,23 @@ int main(int argc, char** argv) {
         const std::vector<kp::Body> bodies = asBodies ? bodiesOf(s) : std::vector<kp::Body>{};
         const std::unique_ptr<CubeSystem> system = asBodies ? std::make_unique<CubeSystem>(bodies, settings, jointsOf(s, bodies)) : std::make_unique<CubeSystem>(boxes, settings);
         CubeSystem& cubes = *system;
+        const bool counted = std::getenv("KP_PAIR_COUNTS") != nullptr;
+        double pairs = 0, touching = 0, reused = 0;
+        int frames = 0;
         play([&](double dt) {
             for (const PushSpec& p : s.pushes) cubes.bodies().applyForce(p.body, {{p.force.x, p.force.y, p.force.z}, {p.torque.x, p.torque.y, p.torque.z}});
             cubes.step(float(dt)), cubes.finish(); // finish — кадр готов на карте: время честное
+            if (counted) {
+                const CubeSystem::Report r = cubes.report(); // reused — площадок без поиска с прошлого отчёта, то есть за кадр
+                pairs += r.pairs, touching += r.touching, reused += r.reused, ++frames;
+            }
         }, [&] {
             std::vector<State> st;
             for (const CubeSystem::State& o : cubes.states())
                 st.push_back({{o.position[0], o.position[1], o.position[2]}, {o.orientation[0], o.orientation[1], o.orientation[2], o.orientation[3]},
                               {o.velocity[0], o.velocity[1], o.velocity[2]}, {o.spin[0], o.spin[1], o.spin[2]}, false});
             return st; });
+        if (counted && frames > 0)
+            std::printf("пары за кадр: %.0f, с точками %.0f, площадок без поиска %.0f\n", pairs / frames, touching / frames, reused / frames);
     });
 }

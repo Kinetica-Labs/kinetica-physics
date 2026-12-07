@@ -113,28 +113,64 @@ __device__ bool mayPair(const kp::gpu::RigidArrays& b, int bodyA, int bodyB) {
     return !areJoined(b, bodyA, bodyB) && (!b.filter || kp::touches(b.filter[bodyA], b.filter[bodyB]));
 }
 
-// Пары куска i: куски чужих тел из соседних ячеек с номером больше i, чьи мировые бруски (extent) перекрылись, затем
-// неподвижные куски с тем же условием; куски тел, соединённых сочленением или разведённых фильтром (mayPair), — не пары; visit(j). Бруски вместо охватывающих шаров — как у Box3D: у кубов в куче шары
-// давали 13 пар на куб при 3–6 касающихся соседях.
+// Подвижный кусок в порядке ячеек (cubeCellRecords): всё, что нужно проверке соседства, одной записью подряд — перебор соседей
+// читает память ячейки подряд, а не три массива вразброс по номеру куска.
+struct CellRecord {
+    kp::Vector3 position, extent; // центр куска и полуразмеры его мирового бруска
+    int piece, body;
+};
+static_assert(sizeof(kp::Real) != 4 || sizeof(CellRecord) == 32, "запись ячейки — 8 слов (CubeSystem отводит под неё столько)");
+
+// Крупный ли кусок: брусок раздут путём за кадр больше порога (CubeSystem::fitGrid) — он в крупной сетке.
+__device__ __attribute__((always_inline)) bool isLarge(kp::Vector3 e, const kp::gpu::CubeConstants& k) {
+    return e.x > k.split || e.y > k.split || e.z > k.split;
+}
+
+// Ячейка куска с центром p в сводной нумерации: мелкая сетка — с нуля, крупная — после неё.
+__device__ int cellOfPiece(kp::Vector3 p, kp::Vector3 e, const kp::gpu::CubeConstants& k) {
+    if (!isLarge(e, k)) {
+        const GridCell g = cellAt(p, k.lower, k.cell, k.nx, k.ny, k.nz);
+        return (g.z * k.ny + g.y) * k.nx + g.x;
+    }
+    const GridCell g = cellAt(p, k.lower, k.cellLarge, k.nxLarge, k.nyLarge, k.nzLarge);
+    return k.nx * k.ny * k.nz + (g.z * k.nyLarge + g.y) * k.nxLarge + g.x;
+}
+
+// Пары куска i: куски чужих тел с номером больше i, чьи мировые бруски (extent) перекрылись, затем неподвижные куски с тем же
+// условием; куски тел, соединённых сочленением или разведённых фильтром (mayPair), — не пары; visit(j). Обычные куски ищутся в
+// мелкой сетке: у обычного куска — в соседних ячейках, у крупного — на его брусок и порог дальше; крупные — в соседних ячейках
+// крупной сетки. Пару находит кусок с меньшим номером; её место в списке пар — по номеру соседа (cubeSortPairs). Бруски вместо
+// охватывающих шаров — как у Box3D: у кубов в куче шары давали 13 пар на куб при 3–6 касающихся соседях.
 template <class Visit>
-__device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const int* order, int i,
+__device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const CellRecord* cells, int i,
                              Visit&& visit) {
     const kp::Vector3 p = b.piecePosition[i], e = b.extent[i];
-    const GridCell g = cellAt(p, k.lower, k.cell, k.nx, k.ny, k.nz);
-    const auto overlaps = [&](int j) {
-        const kp::Vector3 d = p - b.piecePosition[j], f = b.extent[j];
+    const int body = b.bodyOf[i];
+    const auto overlaps = [&](kp::Vector3 position, kp::Vector3 f) {
+        const kp::Vector3 d = p - position;
         return (d.x < 0 ? -d.x : d.x) < e.x + f.x && (d.y < 0 ? -d.y : d.y) < e.y + f.y && (d.z < 0 ? -d.z : d.z) < e.z + f.z;
     };
-    for (int z = g.z - 1; z <= g.z + 1; ++z)
-        for (int y = g.y - 1; y <= g.y + 1; ++y)
-            for (int x = g.x - 1; x <= g.x + 1; ++x) {
-                if (x < 0 || y < 0 || z < 0 || x >= k.nx || y >= k.ny || z >= k.nz) continue;
-                const int c = (z * k.ny + y) * k.nx + x;
-                for (int m = start[c]; m < start[c] + count[c]; ++m)
-                    if (const int j = order[m]; j > i && b.bodyOf[j] != b.bodyOf[i] && overlaps(j) && mayPair(b, b.bodyOf[i], b.bodyOf[j])) visit(j);
-            }
+    const auto around = [&](GridCell g, int rx, int ry, int rz, int nx, int ny, int nz, int first) {
+        for (int z = g.z - rz; z <= g.z + rz; ++z)
+            for (int y = g.y - ry; y <= g.y + ry; ++y)
+                for (int x = g.x - rx; x <= g.x + rx; ++x) {
+                    if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue;
+                    const int c = first + (z * ny + y) * nx + x;
+                    for (int m = start[c]; m < start[c] + count[c]; ++m)
+                        if (const CellRecord& r = cells[m]; r.piece > i && r.body != body && overlaps(r.position, r.extent) && mayPair(b, body, r.body)) visit(r.piece);
+                }
+    };
+    const bool large = isLarge(e, k);
+    const auto reach = [&](kp::Real extent) { // ячеек мелкой сетки до соседа: вверх от (брусок + порог) / ячейка, у обычного куска — 1
+        const kp::Real cells = (extent + k.split) / k.cell;
+        const int whole = int(cells);
+        return large ? whole + (kp::Real(whole) < cells) : 1;
+    };
+    around(cellAt(p, k.lower, k.cell, k.nx, k.ny, k.nz), reach(e.x), reach(e.y), reach(e.z), k.nx, k.ny, k.nz, 0);
+    if (k.nxLarge > 0)
+        around(cellAt(p, k.lower, k.cellLarge, k.nxLarge, k.nyLarge, k.nzLarge), 1, 1, 1, k.nxLarge, k.nyLarge, k.nzLarge, k.nx * k.ny * k.nz);
     for (int s = b.dynamicPieces; s < b.pieces; ++s)
-        if (overlaps(s) && mayPair(b, b.bodyOf[i], b.bodyOf[s])) visit(s);
+        if (overlaps(b.piecePosition[s], b.extent[s]) && mayPair(b, body, b.bodyOf[s])) visit(s);
 }
 
 // Четыре точки площадки из многих: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе стороны —
@@ -1177,8 +1213,8 @@ extern "C" __global__ void cubePlacePieces(kp::gpu::RigidArrays b) {
 // Мировой брусок куска: полуразмер вдоль оси мира a — сумма |R_ak| h_k, половина speculative и путь точек куска за кадр dt
 // вдоль этой оси, |v_a| dt + |ω| dt · охват, не больше (maxMargin − speculative) / 2. Путь — свой и целиком: стоящий сосед
 // чужой половины не покроет, и быстрый куб входил в стопку на 30 мм раньше контакта (Т23). Вдоль оси, а не во все стороны:
-// соседи сбоку от падающего куба — не пары. Наибольший полуразмер подвижных кусков — в reach (биты float): по нему кадр
-// выбирает ячейку сетки (CubeSystem::fitGrid).
+// соседи сбоку от падающего куба — не пары. Наибольший полуразмер подвижных кусков — в reach[0], он же без пути — в reach[1]
+// (биты float): по ним кадр выбирает ячейки сеток (CubeSystem::fitGrid).
 extern "C" __global__ void cubePieceExtent(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, kp::Real dt, unsigned* reach) {
     const int p = threadNumber();
     if (p >= b.pieces) return;
@@ -1192,10 +1228,13 @@ extern "C" __global__ void cubePieceExtent(kp::gpu::RigidArrays b, kp::gpu::Cube
     };
     const kp::Vector3 e = b.extent[p] = {along(x.x, y.x, z.x, s.velocity.x), along(x.y, y.y, z.y, s.velocity.y), along(x.z, y.z, z.z, s.velocity.z)};
     if (p >= b.dynamicPieces) return;
-    const kp::Real widest = e.x > e.y ? (e.x > e.z ? e.x : e.z) : (e.y > e.z ? e.y : e.z);
-    unsigned bits;
-    __builtin_memcpy(&bits, &widest, sizeof(bits));
-    if (bits > __atomic_load_n(reach, __ATOMIC_RELAXED)) __atomic_fetch_max(reach, bits, __ATOMIC_RELAXED); // запись — только у рекорда: общее слово
+    const auto plainAlong = [&](kp::Real a, kp::Real c, kp::Real d) { return (a < 0 ? -a : a) + (c < 0 ? -c : c) + (d < 0 ? -d : d) + k.speculative / 2; };
+    const kp::Real px = plainAlong(x.x, y.x, z.x), py = plainAlong(x.y, y.y, z.y), pz = plainAlong(x.z, y.z, z.z);
+    const kp::Real widest = e.x > e.y ? (e.x > e.z ? e.x : e.z) : (e.y > e.z ? e.y : e.z), plain = px > py ? (px > pz ? px : pz) : (py > pz ? py : pz);
+    unsigned bits[2];
+    __builtin_memcpy(&bits[0], &widest, sizeof(unsigned)), __builtin_memcpy(&bits[1], &plain, sizeof(unsigned));
+    for (int w = 0; w < 2; ++w) // запись — только у рекорда: общее слово
+        if (bits[w] > __atomic_load_n(reach + w, __ATOMIC_RELAXED)) __atomic_fetch_max(reach + w, bits[w], __ATOMIC_RELAXED);
 }
 
 // Куски тела body по порядку: с firstPiece, пока кусок того же тела.
@@ -1204,20 +1243,62 @@ __device__ void piecesOf(const kp::gpu::RigidArrays& b, int body, Visit&& visit)
     for (int q = b.firstPiece[body]; q < b.dynamicPieces && b.bodyOf[q] == body; ++q) visit(q);
 }
 
+// Соседей куска, которых счёт пар (cubePairCount) запоминает для записи пар (cubePairWrite): с ними соседей перебирают один
+// раз, а не два; у куска с большим числом соседей и у составных тел запись перебирает их заново — в том же порядке.
+constexpr int kFoundPairs = 16;
+
+// Счёт подвижных кусков по ячейкам двух сеток (cellOfPiece): ячейка куска — в cellOf.
+extern "C" __global__ void cubeGridCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, int* count, int* cellOf) {
+    const int p = threadNumber();
+    if (p >= b.dynamicPieces) return;
+    cellOf[p] = cellOfPiece(b.piecePosition[p], b.extent[p], k);
+    __atomic_fetch_add(&count[cellOf[p]], 1, __ATOMIC_RELAXED);
+}
+
+// Пары тела — по телу соседа, затем по своему куску и куску соседа: порядок пар не зависит от сетки, а пары одной пары тел
+// (группа) стоят подряд. Нить на подвижный кусок; пары у первого куска тела (firstPair, pairCount — cubePairWrite).
+extern "C" __global__ void cubeSortPairs(kp::gpu::RigidArrays b, int* pairs, const int* firstPair, const int* pairCount) {
+    const int i = threadNumber();
+    if (i >= b.dynamicPieces || b.firstPiece[b.bodyOf[i]] != i) return;
+    int* list = pairs + 2 * firstPair[i];
+    const auto before = [&](int q1, int j1, int q2, int j2) {
+        const int body1 = b.bodyOf[j1], body2 = b.bodyOf[j2];
+        return body1 != body2 ? body1 < body2 : q1 != q2 ? q1 < q2 : j1 < j2;
+    };
+    for (int a = 1; a < pairCount[i]; ++a)
+        for (int c = a; c > 0 && before(list[2 * c], list[2 * c + 1], list[2 * c - 2], list[2 * c - 1]); --c) {
+            const int q = list[2 * c], j = list[2 * c + 1];
+            list[2 * c] = list[2 * c - 2], list[2 * c + 1] = list[2 * c - 1], list[2 * c - 2] = q, list[2 * c - 1] = j;
+        }
+}
+
+// Подвижные куски в порядке ячеек (order — номера кусков по ячейкам) — записями подряд для перебора соседей (neighboursOf).
+extern "C" __global__ void cubeCellRecords(kp::gpu::RigidArrays b, const int* order, CellRecord* cells) {
+    const int m = threadNumber();
+    if (m >= b.dynamicPieces) return;
+    const int j = order[m];
+    cells[m] = {b.piecePosition[j], b.extent[j], j, b.bodyOf[j]};
+}
+
 // Число пар каждого подвижного тела — у слота его первого куска (у остальных кусков 0); слоты — порядок по ячейкам: префиксная
 // сумма даёт место пар тела. Ведомое тело (без массы) пар не заводит: его номер больше номеров тел с массой, и пару с ним
 // заводит то тело; два тела без массы друг друга не толкают. Кадр живой (live[0] = frame — его номер), если нашлась пара, где
 // хоть одно тело не стоит (restsOf), или тронуто снаружи спящее тело: кадр без этого повторяет прошлый (CubeSystem::step).
-extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, int* pairsOf, int frame,
-                                         int* live) {
+extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const CellRecord* cells, int* pairsOf,
+                                         int* found, int frame, int* live) {
     const int slot = threadNumber();
     if (slot >= b.dynamicPieces) return;
-    const int i = order[slot], body = b.bodyOf[i];
+    const int i = cells[slot].piece, body = cells[slot].body;
     const bool stands = restsOf(b, body);
     int n = 0;
     bool alive = b.asleep && b.asleep[body] != 0 && !stands;
     if (b.firstPiece[body] == i && b.inverseMass[body] != 0)
-        piecesOf(b, body, [&](int q) { neighboursOf(b, k, start, count, order, q, [&](int j) { ++n, alive = alive || !stands || !restsOf(b, b.bodyOf[j]); }); });
+        piecesOf(b, body, [&](int q) {
+            neighboursOf(b, k, start, count, cells, q, [&](int j) {
+                if (n < kFoundPairs) found[kFoundPairs * slot + n] = j;
+                ++n, alive = alive || !stands || !restsOf(b, b.bodyOf[j]);
+            });
+        });
     pairsOf[slot] = n;
     if (alive) __atomic_store_n(live, frame, __ATOMIC_RELAXED);
 }
@@ -1228,12 +1309,12 @@ constexpr int kGroupedPairs = 128;
 // Пары тела body, сгруппированные по телу соседа: пары кусков одной пары тел — подряд, их решает одна нить (cubeSolvePairs);
 // группы — в порядке первой встречи.
 template <class Write>
-__device__ void writeGrouped(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const int* order, int body,
+__device__ void writeGrouped(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const CellRecord* cells, int body,
                              Write&& write) {
     int mine[kGroupedPairs], other[kGroupedPairs], n = 0;
     unsigned done[kGroupedPairs / 32] = {};
     piecesOf(b, body, [&](int q) {
-        neighboursOf(b, k, start, count, order, q, [&](int j) {
+        neighboursOf(b, k, start, count, cells, q, [&](int j) {
             if (n < kGroupedPairs) mine[n] = q, other[n] = j, ++n;
             else write(q, j);
         });
@@ -1248,11 +1329,11 @@ __device__ void writeGrouped(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
 
 // Пары тела — с firstPair[f], pairCount[f] штук, f — его первый кусок: по ним следующий кадр находит прежние импульсы. Без
 // составных тел (кусков столько же, сколько тел) пары пишутся как найдены — группы и так из одной пары.
-extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const int* order, const int* pairStart,
-                                         int capacity, int* pairs, int* firstPair, int* pairCount) {
+extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, const int* start, const int* count, const CellRecord* cells,
+                                         const int* pairsOf, const int* found, const int* pairStart, int capacity, int* pairs, int* firstPair, int* pairCount) {
     const int slot = threadNumber();
     if (slot >= b.dynamicPieces) return;
-    const int i = order[slot], body = b.bodyOf[i];
+    const int i = cells[slot].piece, body = cells[slot].body;
     int at = pairStart[slot];
     firstPair[i] = at;
     const auto write = [&](int q, int j) {
@@ -1260,8 +1341,10 @@ extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeCo
         ++at;
     };
     if (b.firstPiece[body] != i || b.inverseMass[body] == 0) {
-    } else if (b.pieces == b.count) neighboursOf(b, k, start, count, order, i, [&](int j) { write(i, j); });
-    else writeGrouped(b, k, start, count, order, body, write);
+    } else if (b.pieces == b.count && pairsOf[slot] <= kFoundPairs) // соседи, найденные при счёте: перебор второй раз не нужен
+        for (int n = 0; n < pairsOf[slot]; ++n) write(i, found[kFoundPairs * slot + n]);
+    else if (b.pieces == b.count) neighboursOf(b, k, start, count, cells, i, [&](int j) { write(i, j); });
+    else writeGrouped(b, k, start, count, cells, body, write);
     pairCount[i] = (at < capacity ? at : capacity) - firstPair[i];
 }
 
@@ -1532,10 +1615,21 @@ extern "C" __global__ void cubeOverflowFlags(int groups, int active, const int* 
 // Пары — на свои места, нить на четырёхбайтовое слово: соседние нити пишут соседние слова одной пары. Нить на пару писала
 // бы 32 разбросанных куска на варп мелкими порциями — так копирование стоило 27 мс на 100 000 пар.
 extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* slotOf, const unsigned* found, unsigned* colored, int words) {
+#ifdef KP_HOST_KERNELS
+    // У процессора первая нить блока копирует целиком записи, чьё первое слово попало в её блок, остальные нити — ничего: нить
+    // на слово тратила на каждое слово деление и два чтения номеров — 6,2 мс на кадр дождя из 20 000 кубов.
+    if (threadIdx.x != 0) return;
+    const long long start = static_cast<long long>(blockIdx.x) * blockDim.x, end = start + blockDim.x;
+    for (long long p = (start + words - 1) / words; p < count && p * words < end; ++p) {
+        const int k = list[p];
+        __builtin_memcpy(colored + static_cast<long long>(slotOf[k]) * words, found + static_cast<long long>(k) * words, sizeof(unsigned) * size_t(words));
+    }
+#else
     const long long t = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (t >= static_cast<long long>(count) * words) return;
     const int p = int(t / words), word = int(t % words), k = list[p];
     colored[static_cast<long long>(slotOf[k]) * words + word] = found[static_cast<long long>(k) * words + word];
+#endif
 }
 
 // Фаза пар переполнения — одна нить, пары по очереди (Гаусс — Зейдель): у них общие тела; пары малых и спящих островов
@@ -1560,6 +1654,37 @@ extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored,
     if (chain[slot] == 1) solvePair(bodies, p, extra, phase, step);
     else solveAlone(bodies, p, extra, phase, step, change[slot]);
 }
+
+#ifdef KP_HOST_KERNELS
+// Большие острова у процессора (CubeWide, WidePairs.h): раз за кадр — пачка на каждые kWide мест цвета, раз на подшаг — плечи,
+// зазоры и массы вдоль нормали, на фазу — решение пачками, после подшагов — импульсы пачек в записи пар. packs — начало массива
+// пачек (выравнивает packsOf), packBase — первая пачка цвета.
+extern "C" __global__ void cubeWidePrepare(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, int first, int count,
+                                           void* packs, int packBase, SolverStep step) {
+    const int t = threadNumber();
+    if (t * kWide >= count) return;
+    preparePack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
+                inIsland, chain, first + t * kWide, count - t * kWide < kWide ? count - t * kWide : kWide, step);
+}
+
+extern "C" __global__ void cubeWidePlace(void* packs, int total) {
+    const int t = threadNumber();
+    if (t < total && packsOf(packs)[t].points > 0) place(packsOf(packs)[t]);
+}
+
+extern "C" __global__ void cubeWideSolve(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, PairChange* change, int first,
+                                         int count, void* packs, int packBase, int phase, SolverStep step) {
+    const int t = threadNumber();
+    if (t * kWide >= count) return;
+    solveBigPack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
+                 inIsland, chain, change, first + t * kWide, count - t * kWide < kWide ? count - t * kWide : kWide, phase, step);
+}
+
+extern "C" __global__ void cubeWideKeep(void* colored, void* packs, int total) {
+    const int t = threadNumber();
+    if (t < total && packsOf(packs)[t].points > 0) keepImpulses(MapSlots{static_cast<SolverPair*>(colored), nullptr}, packsOf(packs)[t]);
+}
+#endif
 
 // Непринятая доля back приращения импульсов пары — назад (cubeSumGroups).
 __device__ void giveBack(SolverPair& p, const PairChange& c, kp::Real back) {
@@ -1712,8 +1837,13 @@ extern "C" __global__ void cubeBroken(kp::gpu::RigidArrays b, int* broken) {
 }
 
 // Раскладка M2: размеры пары решателя, постоянных кадра, записи тела, площадки в осях тел, постоянных подшага, подшагов острова и
-// холодной записи пары.
+// холодной записи пары; ширина и размер пачки больших островов (у карты нули).
 extern "C" __global__ void cubeLayout(int* sizes) {
     sizes[0] = int(sizeof(SolverPair)), sizes[1] = int(sizeof(kp::gpu::CubeConstants)), sizes[2] = int(sizeof(kp::gpu::SolverState));
     sizes[3] = int(sizeof(LocalPatch)), sizes[4] = int(sizeof(SolverStep)), sizes[5] = int(sizeof(IslandStep)), sizes[6] = int(sizeof(PairExtra));
+#ifdef KP_HOST_KERNELS
+    sizes[7] = kWide, sizes[8] = int(sizeof(PairsW)); // пачки больших островов (CubeWide) — только у процессора
+#else
+    sizes[7] = sizes[8] = 0;
+#endif
 }

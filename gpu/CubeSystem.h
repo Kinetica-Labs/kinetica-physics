@@ -18,6 +18,7 @@ namespace kp::gpu {
 class CubeBodies;
 class CubeJoints;
 class CubeSleep;
+class CubeWide;
 
 class CubeSystem {
 public:
@@ -167,6 +168,7 @@ private:
     std::unique_ptr<CubeJoints> joints_; // сочленения сцены; без них — пусто
     std::unique_ptr<CubeSleep> sleep_;   // сон островов; без него (sleepSpeed = 0) — пусто
     std::unique_ptr<CubeBodies> bodies_; // правки тел между шагами
+    std::unique_ptr<CubeWide> wide_;     // большие острова пачками на широких числах — только у процессора, у карты пусто
     std::unique_ptr<DeviceArray<CollisionFilter>> filters_; // фильтры столкновений тел на карте; без фильтров в сцене — пусто
 };
 

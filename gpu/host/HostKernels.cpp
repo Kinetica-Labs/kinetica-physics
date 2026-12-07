@@ -6,6 +6,9 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#if defined(__SSE__)
+#include <immintrin.h> // широкие команды решателя пар (WidePairs.h): до переименования пространства имён движка
+#endif
 
 #define kp kp_float
 #define KP_REAL float
@@ -59,6 +62,9 @@ const Entry kTable[] = {
     KERNEL(cubeFrameStart, 0)
     KERNEL(cubePlacePieces, 0)
     KERNEL(cubePieceExtent, 0)
+    KERNEL(cubeGridCount, 0)
+    KERNEL(cubeSortPairs, 0)
+    KERNEL(cubeCellRecords, 0)
     KERNEL(cubePairCount, 0)
     KERNEL(cubeRepeatDepths, 0)
     KERNEL(cubePairWrite, 0)
@@ -89,6 +95,10 @@ const Entry kTable[] = {
     KERNEL(cubeIslandScatterBodies, 0)
     KERNEL(cubeIslandScatterPairs, 0)
     KERNEL(cubeSolveIslands, 1)
+    KERNEL(cubeWidePrepare, 0)
+    KERNEL(cubeWidePlace, 0)
+    KERNEL(cubeWideSolve, 0)
+    KERNEL(cubeWideKeep, 0)
     KERNEL(cubeBroken, 0)
     KERNEL(cubeLayout, 0)
     KERNEL(cubeSolveJoints, 0)

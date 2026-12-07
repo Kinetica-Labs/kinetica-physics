@@ -411,14 +411,21 @@ inline SceneSpec rain(int count) {
     const int layers = tall ? std::atoi(tall) : 10, side = int(std::ceil(std::sqrt(double(count) / layers)));
     const char* gap = std::getenv("RAIN_GAP_MM"); // зазор между слоями, мм (по умолчанию 30): с ним растёт скорость посадки верхних слоёв
     const double pitch = 0.1 + (gap ? 0.001 * std::atof(gap) : 0.03), reach = pitch * side / 2 + 0.5, height = 0.2 + pitch * (count / (side * side) + 2), wall = 0.25;
+    // Бросок, м/с: каждая составляющая скорости куба — случайная, до стольких по модулю; ящик закрыт крышкой — кубы летают и
+    // сталкиваются внутри, как после взрыва в окне (без ключа — покой, крышки нет).
+    const char* thrown = std::getenv("RAIN_SPEED");
+    const double speed = thrown ? std::atof(thrown) : 0;
     SceneSpec scene{"rain", "дождь кубов", {BoxSpec{{reach + 2 * wall, wall, reach + 2 * wall}, {0, -wall, 0}, 0}}, {}, 3};
     for (const double sign : {-1.0, 1.0})
         scene.boxes.push_back({{wall, height / 2, reach}, {sign * (reach + wall), height / 2, 0}, 0}),
             scene.boxes.push_back({{reach, height / 2, wall}, {0, height / 2, sign * (reach + wall)}, 0});
+    if (speed > 0) scene.boxes.push_back({{reach + 2 * wall, wall, reach + 2 * wall}, {0, height + wall, 0}, 0});
+    Noise noise{11};
     for (int i = 0; i < count; ++i) {
         const int x = i % side, z = i / side % side, y = i / (side * side);
         const double jitter = 0.001 * (i % 11 * 7919 % 11 - 5); // = i · 7919 mod 11 без переполнения int
-        scene.boxes.push_back({{0.05, 0.05, 0.05}, {0.13 * (x - side / 2) + jitter, 0.06 + pitch * y, 0.13 * (z - side / 2) - jitter}});
+        const V3 velocity = speed > 0 ? speed * V3{noise.uniform(), noise.uniform(), noise.uniform()} : V3{};
+        scene.boxes.push_back({{0.05, 0.05, 0.05}, {0.13 * (x - side / 2) + jitter, 0.06 + pitch * y, 0.13 * (z - side / 2) - jitter}, 1000, {}, velocity});
     }
     return scene;
 }

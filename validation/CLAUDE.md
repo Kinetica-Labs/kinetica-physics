@@ -144,7 +144,7 @@ KP_THREADS=1 BENCH=14 perf stat -e cycles:u,instructions:u,LLC-load-misses:u bui
 пролёта, но не от опоры, которую проходы решателя не донесли по длинной цепочке.
 
 Box3D собран и на свободной машине, тем же clang (2026-11-21): исходники в `box3d`, библиотека в `build-box3d`,
-программа `build-box3d\compare-box3d.exe` (собирать с `-std=gnu++17`: без расширений у mingw нет `M_PI`). `BOX3D_VALIDATE` в его сборке включён, но проверки работают только без `NDEBUG` (`base.h`), в Release их нет.
+программа `build-box3d\compare-box3d.exe` (собирать с `-std=gnu++17`: без расширений у mingw нет `M_PI`). Ключ `B3_PROFILE=1` печатает стадии кадра Box3D (`b3World_GetProfile`, мс на кадр в среднем) — рядом с `KP_HOST_PROFILE=1` нашего массового режима. `BOX3D_VALIDATE` в его сборке включён, но проверки работают только без `NDEBUG` (`base.h`), в Release их нет.
 Массовый режим процессора с широким решателем по 8 пар — сборка с `-DKP_HOST_AVX2=ON` (на стенде `build-avx`, без карты); без ключа — по 4 пары, ответ тот же. Скорость процессора — попеременными кругами (сценарий стенда вне git `build/remote/wide_rounds.py`) против сборки до правки (`..\kinetica-gpu-head`, `git archive HEAD`) и Box3D; счётчики (команд на кадр, тактов, промахов) — xperf (`build/remote/pmc2.cmd`).
 Ворота карты — `python validation/gpu_gate.py` на стенде из каталога сборки: сверка с процессором (`gpu-probe`), хэши десяти сцен (две — со сном островов) против
 `docs/reports/data/gpu-state-hash.txt` и при 1, 4 и 12 потоках, кучи без упавших, тела друг в друге на трёх раскладках, посадка куба

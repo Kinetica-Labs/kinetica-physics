@@ -3,6 +3,7 @@
 #include "CubeBodies.h"
 #include "CubeJoints.h"
 #include "CubeSleep.h"
+#include "CubeWide.h"
 #include "FloatData.h"
 #include "ShapeTable.h"
 #include "kernels/Cubes.h"
@@ -27,6 +28,7 @@ constexpr int kScanBlock = 1024; // как в Kernels.cu
 constexpr int kMaxRounds = 255;  // раундов раскраски: на номер раунда в ключе заявки восемь бит; этот номер — «остаток в переполнение» (CubeKernels.cu)
 constexpr int kMaxColors = 64;   // цветов: маска занятых цветов тела — 64 бита
 constexpr int kOverflow = 64;    // цвет переполнения (CubeKernels.cu): его пары решает одна нить по очереди
+constexpr int kFoundPairs = 16;  // соседей куска, запоминаемых счётом пар (CubeKernels.cu)
 constexpr int kColorSlots = kMaxColors + 1;
 constexpr int kRoundBatch = 8;   // раундов между проверками, все ли пары окрашены
 constexpr int kWarpPairs = 32, kWarpBodies = 64; // пачка островов на варп: пар и подвижных тел не больше (как в CubeKernels.cu)
@@ -52,6 +54,8 @@ struct ConstantsF {
     Float3 lower;
     float cell;
     int nx, ny, nz;
+    float split, cellLarge;
+    int nxLarge, nyLarge, nzLarge;
     float maxMargin, speculative, touching, boundary, recycle;
     int carry;
 };
@@ -157,7 +161,7 @@ ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
     }
     const float maxMargin = 2.5f * radius, cell = 2 * widest + s.speculative, pad = 1 + 2 * (2 * radius + maxMargin);
     const auto cellsAlong = [&](int a) { return int(std::ceil((high[a] - low[a] + 2 * pad) / cell)); };
-    return {{low[0] - pad, low[1] - pad, low[2] - pad}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), maxMargin, s.speculative,
+    return {{low[0] - pad, low[1] - pad, low[2] - pad}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), cell / 2, cell, 0, 0, 0, maxMargin, s.speculative,
             float(kContactDistance), float(kOnBoundary), s.recycleDistance, s.carryImpulses ? 1 : 0};
 }
 
@@ -213,16 +217,17 @@ std::vector<Body> bodiesOf(const std::vector<CubeSystem::Box>& boxes) {
 } // namespace
 
 struct CubeSystem::Kernels {
-    Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, pairCount, pairWrite, manifolds, repeatDepths,
+    Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, cellRecords, pairCount, pairWrite, sortPairs, manifolds, repeatDepths,
         integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, overflowFlags, copyPairs,
         solvePairs, sumGroups, solveOverflow, broken,
         islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), placePieces(d.function("cubePlacePieces")), pieceExtent(d.function("cubePieceExtent")),
           groupStarts(d.function("cubeGroupStarts")), groupLeaders(d.function("cubeGroupLeaders")),
-          gridClear(d.function("gridClear")), gridCount(d.function("gridCount")),
+          gridClear(d.function("gridClear")), gridCount(d.function("cubeGridCount")),
           scanBlocks(d.function("gridScanBlocks")), scanSums(d.function("gridScanSums")), addOffsets(d.function("gridAddOffsets")),
-          gridScatter(d.function("gridScatter")), gridSortRanges(d.function("gridSortRanges")), pairCount(d.function("cubePairCount")),
+          gridScatter(d.function("gridScatter")), gridSortRanges(d.function("gridSortRanges")), cellRecords(d.function("cubeCellRecords")),
+          pairCount(d.function("cubePairCount")), sortPairs(d.function("cubeSortPairs")),
           pairWrite(d.function("cubePairWrite")), manifolds(d.function("cubeManifolds")), repeatDepths(d.function("cubeRepeatDepths")),
           integrateVelocities(d.function("cubeIntegrateVelocities")),
           integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), inherit(d.function("cubeInheritColors")), clearClaims(d.function("cubeClearClaims")),
@@ -249,6 +254,8 @@ struct CubeSystem::Buffers {
     DeviceArray<int> loops;
     DeviceArray<HullEdge> edges;
     DeviceArray<int> cellCount, fill, start, cellOf, order, pairsOf, pairStart, blockSums, pairs;
+    DeviceArray<float> cellRecords; // подвижные куски в порядке ячеек: центр, брусок, номера куска и тела (CellRecord, 8 слов)
+    DeviceArray<int> neighbours;    // соседи кусков, найденные счётом пар, — по kFoundPairs на кусок (запись пар их не ищет заново)
     DeviceArray<std::uint8_t> found;              // пары решателя по номерам пар
     DeviceArray<std::uint8_t> colored;            // они же подряд по цветам
     DeviceArray<std::uint8_t> foundExtra, coloredExtra; // холодные записи пар (номера точек, отскок) — так же по номерам и по цветам
@@ -287,10 +294,10 @@ struct CubeSystem::Buffers {
           friction(d, s.friction.size()),
           restitution(d, s.restitution.size()), shapeOf(d, s.table.shapeOf.size()), shapes(d, s.table.shapes.size()),
           hulls(d, s.table.hulls.size()), vertices(d, 3 * s.table.vertices.size()), faces(d, s.table.faces.size()), loops(d, s.table.loops.size()),
-          edges(d, s.table.edges.size()), cellCount(d, size_t(k.nx * k.ny * k.nz)), fill(d, cellCount.bytes() / sizeof(int)), start(d, fill.bytes() / sizeof(int)),
+          edges(d, s.table.edges.size()), cellCount(d, 2 * size_t(k.nx * k.ny * k.nz)), fill(d, cellCount.bytes() / sizeof(int)), start(d, fill.bytes() / sizeof(int)),
           cellOf(d, size_t(s.dynamicPieces)), order(d, size_t(s.dynamicPieces)), pairsOf(d, size_t(s.dynamicPieces)), pairStart(d, size_t(s.dynamicPieces)),
           blockSums(d, std::max({start.bytes(), pairStart.bytes(), size_t(capacity) * sizeof(int)}) / sizeof(int) / kScanBlock + 1),
-          pairs(d, 2 * size_t(capacity)),
+          pairs(d, 2 * size_t(capacity)), cellRecords(d, 8 * size_t(s.dynamicPieces)), neighbours(d, kFoundPairs * size_t(s.dynamicPieces)),
           found(d, size_t(capacity) * size_t(pairBytes)), colored(d, size_t(capacity) * size_t(pairBytes)),
           foundExtra(d, size_t(capacity) * size_t(extraBytes)), coloredExtra(d, size_t(capacity) * size_t(extraBytes)),
           patches{{d, size_t(capacity) * size_t(patchBytes)}, {d, size_t(capacity) * size_t(patchBytes)}},
@@ -306,7 +313,7 @@ struct CubeSystem::Buffers {
           smallStart(d, size_t(s.dynamic)), islandRoot(d, size_t(s.dynamic)), islandTotal(d, 1), bodyCount(d, size_t(s.dynamic)), pairCountIsland(d, size_t(s.dynamic)),
           bodyStart(d, size_t(s.dynamic)), pairStartIsland(d, size_t(s.dynamic)), bodyFill(d, size_t(s.dynamic)), pairFill(d, size_t(s.dynamic)),
           islandOf(d, size_t(s.dynamic)), islandBodies(d, size_t(s.dynamic)), islandPairs(d, size_t(capacity)), inIsland(d, size_t(capacity)),
-          slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 5 * size_t(s.dynamic)), deepest(d, 2), reach(d, 1),
+          slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 5 * size_t(s.dynamic)), deepest(d, 2), reach(d, 2),
           rigidRows(d, size_t(kRowFloats) * size_t(rigid)), rigidDv(d, rigid > 1 ? 3 * size_t(s.dynamic) : 3), rigidDw(d, rigid > 1 ? 3 * size_t(s.dynamic) : 3),
           rigidMarks(d, 3 * size_t(rigid)), rigidUsed(d, rigid > 1 ? size_t(s.dynamic) : 1), broken(d, 1),
           rigid{position.pointer<Vector3>(), orientation.pointer<Quaternion>(), state.pointer<SolverState>(), inverseMass.pointer<Real>(),
@@ -356,7 +363,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     if ((settings.rigidPairs > 0 || settings.shockPropagation) && std::any_of(ledBodies.begin(), ledBodies.end(), [](char flag) { return flag != 0; }))
         throw std::runtime_error("CubeSystem: ведомые тела — без жёсткого решения островов и прохода по опорам");
     const ConstantsF constants = constantsOf(scene, settings);
-    DeviceArray<int> sizes(device_, 7);
+    DeviceArray<int> sizes(device_, 9);
     void* layout[] = {sizes.argument()};
     device_.launch(device_.function("cubeLayout"), 1, layout), device_.synchronize();
     std::vector<int> got;
@@ -375,6 +382,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
         throw std::runtime_error("CubeSystem: жёсткое решение — для островов не меньше пачки на варп (rigidPairs и islandPairs — от 32)");
     rigidMemory_ = settings.rigidPairs > 0 ? std::min(capacity_, 64 * settings.rigidPairs) : 1;
     buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6], rigidMemory_);
+    if (got[7] > 0) wide_ = std::make_unique<CubeWide>(device_, got[7], got[8]);
     if (!joints.empty()) {
         joints_ = std::make_unique<CubeJoints>(device_, joints, bodies, scene.order, dynamic_);
         buffers_->rigid.joined = joints_->joined(), buffers_->rigid.joinedCount = joints_->joinedCount();
@@ -408,19 +416,28 @@ void CubeSystem::scan(void* counts, void* starts, int n) {
     device_.launch(kernels_->addOffsets, n, offsets, 256);
 }
 
-// Ячейка сетки кадра — два наибольших бруска подвижных кусков (reach после cubePieceExtent), не меньше наименьшей; сетка в
-// метрах та же, ячеек вдоль осей не больше, чем при наименьшей. Пока тела стоят, ячейка мала; растёт она в кадрах с быстрым телом.
+// Сетки кадра по брускам подвижных кусков (reach после cubePieceExtent: наибольший брусок и наибольший без пути за кадр). Кусок,
+// чей брусок раздут путём больше чем на четверть, — крупный: крупные куски — в своей сетке с ячейкой в два наибольших бруска,
+// остальные — в мелкой с ячейкой в два наибольших бруска обычных кусков. Одна сетка с ячейкой по самому быстрому куску клала в
+// ячейку летящей кучи десятки кубов — около тысячи кандидатов в пары на кусок. Сетки в метрах те же, ячеек вдоль осей не больше,
+// чем при наименьшей ячейке; ячейки крупной нумеруются после ячеек мелкой.
 void CubeSystem::fitGrid() {
     Buffers& b = *buffers_;
     ConstantsF& k = b.constants;
     std::vector<unsigned> bits;
     b.reach.download(bits);
-    float widest;
-    std::memcpy(&widest, bits.data(), sizeof(widest));
-    k.cell = std::max(2 * widest, smallestCell_);
-    int* along[] = {&k.nx, &k.ny, &k.nz};
-    for (int a = 0; a < 3; ++a) *along[a] = std::min(gridCells_[a], int(std::ceil(float(gridCells_[a]) * smallestCell_ / k.cell)));
-    cells_ = k.nx * k.ny * k.nz;
+    float widest, plain;
+    std::memcpy(&widest, &bits[0], sizeof(widest)), std::memcpy(&plain, &bits[1], sizeof(plain));
+    k.split = 1.25f * plain;
+    k.cell = std::max(2 * std::min(widest, k.split), smallestCell_), k.cellLarge = std::max(2 * widest, smallestCell_);
+    const auto along = [&](float cell, int* n) {
+        for (int a = 0; a < 3; ++a) n[a] = std::min(gridCells_[a], int(std::ceil(float(gridCells_[a]) * smallestCell_ / cell)));
+        return n[0] * n[1] * n[2];
+    };
+    int small[3], large[3] = {0, 0, 0};
+    const int smallCells = along(k.cell, small), largeCells = widest > k.split ? along(k.cellLarge, large) : 0;
+    k.nx = small[0], k.ny = small[1], k.nz = small[2], k.nxLarge = large[0], k.nyLarge = large[1], k.nzLarge = large[2];
+    cells_ = smallCells + largeCells;
 }
 
 // Порядок подвижных кусков по ячейкам: счёт, начала, раздача мест, порядок в ячейке — по номеру куска.
@@ -429,20 +446,23 @@ void CubeSystem::sortByCell() {
     ConstantsF& k = b.constants;
     void* clear[] = {b.cellCount.argument(), b.fill.argument(), &cells_};
     device_.launch(kernels_->gridClear, cells_, clear, 256);
-    void* count[] = {b.piecePosition.argument(), &dynamicPieces_, &k.lower, &k.cell, &k.nx, &k.ny, &k.nz, b.cellCount.argument(), b.cellOf.argument()};
+    void* count[] = {&b.rigid, &k, b.cellCount.argument(), b.cellOf.argument()};
     device_.launch(kernels_->gridCount, dynamicPieces_, count, 256);
     scan(b.cellCount.argument(), b.start.argument(), cells_);
     void* scatter[] = {b.cellOf.argument(), b.start.argument(), b.fill.argument(), b.order.argument(), &dynamicPieces_};
     device_.launch(kernels_->gridScatter, dynamicPieces_, scatter, 256);
     void* sort[] = {b.start.argument(), b.cellCount.argument(), b.order.argument(), &cells_};
     device_.launch(kernels_->gridSortRanges, cells_, sort, 256);
+    void* records[] = {&b.rigid, b.order.argument(), b.cellRecords.argument()};
+    device_.launch(kernels_->cellRecords, dynamicPieces_, records, 256);
 }
 
 // Пары кусков: число у каждого подвижного куска и места префиксной суммой. Ответ — живой ли кадр (cubePairCount): есть пара, где
 // хоть одно тело не стоит, или тронуто спящее тело; без сна стоят только неподвижные тела, и кадр жив всегда.
 bool CubeSystem::countPairs() {
     Buffers& b = *buffers_;
-    void* count[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.order.argument(), b.pairsOf.argument(), &frame_, b.live.argument()};
+    void* count[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.cellRecords.argument(), b.pairsOf.argument(), b.neighbours.argument(), &frame_,
+                     b.live.argument()};
     device_.launch(kernels_->pairCount, dynamicPieces_, count);
     scan(b.pairsOf.argument(), b.pairStart.argument(), dynamicPieces_);
     if (!sleep_) return true;
@@ -454,9 +474,12 @@ bool CubeSystem::countPairs() {
 // Запись пар на их места.
 void CubeSystem::writePairs() {
     Buffers& b = *buffers_;
-    void* write[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.order.argument(), b.pairStart.argument(), &capacity_, b.pairs.argument(),
+    void* write[] = {&b.rigid, &b.constants, b.start.argument(), b.cellCount.argument(), b.cellRecords.argument(), b.pairsOf.argument(), b.neighbours.argument(),
+                     b.pairStart.argument(), &capacity_, b.pairs.argument(),
                      b.firstPair[b.current].argument(), b.pairCount[b.current].argument()};
     device_.launch(kernels_->pairWrite, dynamicPieces_, write);
+    void* sort[] = {&b.rigid, b.pairs.argument(), b.firstPair[b.current].argument(), b.pairCount[b.current].argument()};
+    device_.launch(kernels_->sortPairs, dynamicPieces_, sort);
 }
 
 // Пары с точками — подряд; ответ — их число.
@@ -669,7 +692,9 @@ void CubeSystem::solve(int phase, const void* step) {
         void* sums[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), b.groupSlots.argument(), b.change.argument(), &firstGroup, &groups, &phase};
         void* overflow[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
         if (c == size_t(kOverflow)) device_.launch(kernels_->solveOverflow, 1, overflow, 1);
-        else device_.launch(kernels_->solvePairs, count, pairs);
+        else if (!(wide_ && phase <= 2 && wide_->solve(c, &b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(),
+                                                     b.change.argument(), first, count, phase, step)))
+            device_.launch(kernels_->solvePairs, count, pairs);
         if (c != size_t(kOverflow) && pieces_ != count_) device_.launch(kernels_->sumGroups, groups, sums); // у простых тел групп нет
     }
 }
@@ -702,6 +727,10 @@ void CubeSystem::substeps(float dt) {
         solve(phase, &step);
     };
     if (islands_ > 0) solveIslands(&step, h);
+    if (wide_)
+        wide_->prepare(&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(), colorStart_, colorCount_, bigCount_,
+                       kOverflow, &step),
+            wide_->place();
     for (int s = 0; s < settings_.substeps; ++s) {
         backward = s % 2 == 1;
         bodies_->push(h);
@@ -709,8 +738,10 @@ void CubeSystem::substeps(float dt) {
         if (settings_.warmStart) pass(0);
         pass(1);
         device_.launch(kernels_->integratePositions, dynamic_, positions);
+        if (wide_) wide_->place();
         if (settings_.relax) pass(2);
     }
+    if (wide_) wide_->keep(b.colored.argument());
     for (int k = 0; restitution_ && k < settings_.restitutionIterations; ++k) solve(3, &step);
 }
 
@@ -737,7 +768,7 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     void* bodies[] = {&b.rigid};
     void* pieces[] = {&b.rigid, &b.constants, &dt, b.reach.argument()};
     if (bodies_->begin()) device_.launch(kernels_->placePieces, pieces_, bodies);
-    b.reach.upload({0u});
+    b.reach.upload({0u, 0u});
     device_.launch(kernels_->frameStart, count_, bodies), device_.launch(kernels_->pieceExtent, pieces_, pieces);
     fitGrid(), sortByCell(), ++frame_;
     // Кадр без живых пар после такого же повторяет его: пары, точки, цвета и острова — прежние, пересчёт дал бы те же числа.

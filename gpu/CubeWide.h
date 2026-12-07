@@ -1,0 +1,39 @@
+#pragma once
+// Большие острова массового режима у процессора — пачками пар на широких числах, как подготовленные контакты Box3D
+// (contact_solver_wide.inl, b3PrepareContactsTask): раз за кадр пачка на каждые kWide мест цвета (постоянное за кадр —
+// касательные, массы трения, импульсы), раз на подшаг — плечи, зазоры и массы вдоль нормали, на фазу — решение пачками, после
+// подшагов — импульсы обратно в записи пар. Ядра — gpu/host/WidePairs.h; у карты этого пути нет (cubeLayout — ширина 0).
+
+#include "Device.h"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace kp::gpu {
+
+class CubeWide {
+public:
+    // width — пар в пачке, packBytes — размер пачки (cubeLayout).
+    CubeWide(const Device& device, int width, int packBytes);
+    // Пачки кадра: цвета с парами больших островов (big[c] > 0) кроме переполнения; starts и counts — их места в списке по цветам.
+    // Аргументы — адреса аргументов ядер, как у CubeSystem; step — постоянные подшага.
+    void prepare(void* rigid, void* colored, void* coloredExtra, void* inIsland, void* chain, const std::vector<int>& starts, const std::vector<int>& counts,
+                 const std::vector<int>& big, int overflow, const void* step);
+    void place(); // плечи, зазоры и массы вдоль нормали всех пачек — по нынешним позам тел
+    // Фаза 0–2 цвета color пачками; false — у цвета нет пачек (решает cubeSolvePairs).
+    bool solve(size_t color, void* rigid, void* colored, void* coloredExtra, void* inIsland, void* chain, void* change, int first, int count, int phase,
+               const void* step);
+    void keep(void* colored); // импульсы пачек — в записи пар: их читают отскок и следующий кадр
+
+private:
+    const Device& device_;
+    Function prepare_, place_, solve_, keep_;
+    int width_, packBytes_;
+    std::unique_ptr<DeviceArray<std::uint8_t>> packs_;
+    size_t capacity_ = 0; // пачек, под которые отведена память
+    std::vector<int> base_; // первая пачка каждого цвета; −1 — у цвета пачек нет
+    int total_ = 0;         // пачек кадра
+};
+
+} // namespace kp::gpu

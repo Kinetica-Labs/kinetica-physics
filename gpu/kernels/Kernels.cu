@@ -82,7 +82,16 @@ __device__ bool contactAxis(const kp::TransformedView& A, const kp::TransformedV
     const kp::Real change = axis.separation - cache.separation;
     if (known && axis.kind != kp::SeparatingAxis::Kind::EdgePair && change < tolerance && change > -tolerance) return true;
     kp::Real maximum;
+#ifdef KP_HOST_KERNELS
+    // У процессора смешанные произведения рёбер с гранями — таблицами, как у CPU (ArcSides::table): 2 · рёбра · грани вместо
+    // четырёх на каждую пару рёбер (у двух кубов 144 против 576); значения те же — ответ тот же. Карте таблица стоит памяти.
+    constexpr int kEdges = kp::gpu::kHullVertices + kp::gpu::kHullFaces - 2; // рёбер у выпуклого многогранника: V + F − 2
+    kp::Real sidesA[kEdges * kp::gpu::kHullFaces], sidesB[kEdges * kp::gpu::kHullFaces];
+    kp::sat::fillArcSides(A, B, -1, sidesA), kp::sat::fillArcSides(B, A, 1, sidesB);
+    axis = kp::sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, sidesA}, {&B, &A, 1, sidesB});
+#else
     axis = kp::sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, nullptr}, {&B, &A, 1, nullptr});
+#endif
     cache.kind = -1;
     return maximum <= margin;
 }
