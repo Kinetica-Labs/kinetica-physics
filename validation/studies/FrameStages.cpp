@@ -3,13 +3,15 @@
 //   study-frame-stages pyramid3d [секунд]          трёхмерная пирамида замера скорости — та же, что у
 //                                                  BENCH=14 compare-ours; KP_SIDE — сторона основания (14)
 //   study-frame-stages rain [секунд]               дождь кубов — та же сцена, что у RAIN=N compare-ours; KP_RAIN — кубов (2 000)
+//   study-frame-stages rings [секунд]              цепь колец сцены окна «цепь и чайники» — та же, что у RINGS=10 compare-ours
 // Время кадра делится по стадиям шага (dynamics/StepStage.h): наблюдатель мира получает управление
 // после каждой стадии, и время с прошлого вызова идёт на её счёт. Печатает миллисекунды на кадр по
 // стадиям, а для одной названной сцены — ещё и доли кадра. «пары» — поиск пар вместе с точками
 // контакта; «прочее» — сон островов и всё, что вне стадий. KP_THREADS — число потоков пула; KP_SLEEP=1 — сон островов
-// включён (порог 0,05 м/с, как у sleep программы compare-ours): на что уходит кадр, когда сцена спит.
+// включён (порог 0,05 м/с, как у sleep программы compare-ours): на что уходит кадр, когда сцена спит. KP_SUBSTEPS и KP_HERTZ —
+// подшаги и частота контакта быстрого шага (у окна редактора 32 и 240 Гц).
 
-#include "common.h"
+#include "bodies.h"
 #include <math/WorkerPool.h>
 #include "../../examples/scenes/StandardScenes.h"
 
@@ -50,11 +52,8 @@ struct Scene {
 
 World worldOf(const SceneSpec& spec) {
     World world;
-    for (const BoxSpec& b : spec.boxes) {
-        Body body = Body::box({b.half.x, b.half.y, b.half.z}, b.density, {b.at.x, b.at.y, b.at.z});
-        body.orientation = {b.turn.w, b.turn.x, b.turn.y, b.turn.z};
-        world.addBody(body);
-    }
+    BodyMaker make;
+    for (const BoxSpec& b : spec.boxes) world.addBody(make(b));
     return world;
 }
 
@@ -65,6 +64,7 @@ std::vector<Scene> measured() {
     all.push_back({"pyramid3d", [side] { return worldOf(pyramid3d(side ? std::atoi(side) : 14)); }, 1, nullptr});
     const char* cubes = std::getenv("KP_RAIN");
     all.push_back({"rain", [cubes] { return worldOf(rain(cubes ? std::atoi(cubes) : 2000)); }, 3, nullptr});
+    all.push_back({"rings", [] { return worldOf(ringChain(10)); }, 3, nullptr});
     return all;
 }
 
@@ -93,6 +93,8 @@ int main(int argc, char** argv) {
         StageClock clock;
         world.realtime = true, world.observer = &clock;
         if (std::getenv("KP_SLEEP")) world.sleeping = true, world.sleepSpeed = Real(0.05);
+        if (const char* substeps = std::getenv("KP_SUBSTEPS")) world.soft.substeps = std::atoi(substeps);
+        if (const char* hertz = std::getenv("KP_HERTZ")) world.soft.contactHertz = Real(std::atof(hertz));
         const int frames = int(60 * (argc > 2 ? std::atof(argv[2]) : scene.seconds));
         double total = 0;
         for (int frame = 0; frame < frames; ++frame) {

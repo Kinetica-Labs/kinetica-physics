@@ -691,6 +691,112 @@ inline SceneSpec shapesRain(int count) {
     return scene;
 }
 
+// Произведение поворотов: сначала b, затем a.
+inline Q operator*(Q a, Q b) {
+    return {a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w};
+}
+// Поворот углами в градусах, как строка rotation сцены окна: R = Rx Ry Rz — сначала вокруг z.
+inline Q turnXYZ(double x, double y, double z) {
+    const double k = kScenePi / 180;
+    return rotationOf({k * x, 0, 0}) * rotationOf({0, k * y, 0}) * rotationOf({0, 0, k * z});
+}
+
+// Кольцо сцены окна «цепь и чайники»: тор 30 × 5,8 × 30 см (осевая окружность 12,1 см, трубка 2,9 см) сеткой 48 × 16 точек, разрезанный
+// на 16 клиньев по три шага сетки — по 64 точки (hulls 16 в сцене; части окно строит из точек самой сетки).
+inline std::vector<std::vector<V3>> ringHulls() {
+    constexpr int around = 48, tube = 16, wedges = 16;
+    std::vector<std::vector<V3>> hulls;
+    for (int s = 0; s < wedges; ++s) {
+        std::vector<V3> hull;
+        for (int t = s * around / wedges; t <= (s + 1) * around / wedges; ++t)
+            for (int k = 0; k < tube; ++k) {
+                const double a = 2 * kScenePi * k / tube, r = 0.121 + 0.029 * std::cos(a), b = 2 * kScenePi * t / around;
+                hull.push_back({r * std::cos(b), 0.029 * std::sin(a), r * std::sin(b)});
+            }
+        hulls.push_back(hull);
+    }
+    return hulls;
+}
+
+// Ручка «C» в плоскости xy из трёх брусков толщиной 2 t: верх и низ от стенки x0 до края x1 на высоте ±y1, стойка у края.
+inline void addHandle(std::vector<std::vector<V3>>& hulls, double x0, double x1, double y1, double t) {
+    const double side = x1 > x0 ? 1 : -1;
+    for (const double y : {y1 - t, t - y1}) hulls.push_back(boxPoints({std::fabs(x1 - x0) / 2, t, t}, {(x0 + x1) / 2, y, 0}));
+    hulls.push_back(boxPoints({t, y1 - 2 * t, t}, {x1 - side * t, 0, 0}));
+}
+
+// Кружка 30 × 20 × 24 см частями, как в сцене окна (hulls 24): стенка — 20 секторов кольца 10,8…12 см над дном 1,5 см, дно, ручка на
+// стороне +x до 18 см от оси. Начало — середина охватывающего бруска, как ставит тело окно: ось кружки на 3 см в −x.
+inline std::vector<std::vector<V3>> mugHulls() {
+    constexpr int sectors = 20;
+    const double outer = 0.12, inner = 0.108, half = 0.1, floor = 0.015, axis = -0.03;
+    std::vector<std::vector<V3>> hulls;
+    std::vector<V3> bottom;
+    for (int s = 0; s < sectors; ++s) {
+        std::vector<V3> wall;
+        for (const int t : {s, s + 1}) {
+            const double b = 2 * kScenePi * t / sectors, c = std::cos(b), d = std::sin(b);
+            for (const double r : {inner, outer})
+                for (const double y : {floor - half, half}) wall.push_back({axis + r * c, y, r * d});
+        }
+        hulls.push_back(wall);
+        const double b = 2 * kScenePi * s / sectors;
+        for (const double y : {-half, floor - half}) bottom.push_back({axis + outer * std::cos(b), y, outer * std::sin(b)});
+    }
+    hulls.push_back(bottom);
+    addHandle(hulls, axis + outer - 0.004, axis + 0.18, 0.07, 0.007);
+    return hulls;
+}
+
+// Чайник 60 × 33,1 × 39,4 см частями: тело вращения — 12 долек по профилю радиусов, крышка с шишкой, носик — три сужающихся звена до
+// края +x, ручка — три бруска на стороне −x. Начало — середина охватывающего бруска.
+inline std::vector<std::vector<V3>> teapotHulls() {
+    constexpr int slices = 12;
+    const double ys[] = {-0.1655, -0.13, -0.08, -0.03, 0.02, 0.06, 0.09}, rs[] = {0.15, 0.18, 0.195, 0.197, 0.185, 0.155, 0.12};
+    std::vector<std::vector<V3>> hulls;
+    std::vector<V3> lid{{0, 0.1655, 0}};
+    for (int s = 0; s < slices; ++s) {
+        std::vector<V3> slice{{0, ys[0], 0}, {0, ys[6], 0}};
+        for (const int t : {s, s + 1}) {
+            const double b = 2 * kScenePi * t / slices;
+            for (int k = 0; k < 7; ++k) slice.push_back({rs[k] * std::cos(b), ys[k], rs[k] * std::sin(b)});
+        }
+        hulls.push_back(slice);
+        const double b = 2 * kScenePi * s / slices, c = std::cos(b), d = std::sin(b);
+        lid.insert(lid.end(), {{0.12 * c, 0.09, 0.12 * d}, {0.06 * c, 0.135, 0.06 * d}, {0.02 * c, 0.1655, 0.02 * d}});
+    }
+    hulls.push_back(lid);
+    for (int k = 0; k < 3; ++k) {
+        std::vector<V3> link;
+        for (const int e : {k, k + 1}) {
+            const double f = e / 3.0, x = 0.17 + 0.11 * f, y = -0.06 + 0.15 * f, w = 0.03 - 0.012 * f;
+            for (int c = 0; c < 4; ++c) link.push_back({x + (c & 1 ? w : -w), y, c & 2 ? w : -w});
+        }
+        hulls.push_back(link);
+    }
+    addHandle(hulls, -0.18, -0.3, 0.08, 0.012);
+    return hulls;
+}
+
+// Цепь и чайники — сцена окна редактора (chain-and-teapots.kscene в kinetica-editor), на которой окно сравнивает движки: цепь из links
+// сцепленных колец висит на перекладине, отведённая на 50° от отвеса, и бьёт по чайнику; три кольца падают на столбик; четыре кружки
+// и два чайника стоят на полу. Плотность 500 кг/м³, позы — из сцены окна. Шариков, которые окно бросает в кружки, нет: шара у сцен
+// сравнения нет.
+inline SceneSpec ringChain(int links) {
+    SceneSpec scene{"rings", "цепь и чайники", {BoxSpec{{2, 0.01, 2}, {0, -0.011, 0}, 0}, BoxSpec{{0.4, 0.02, 0.02}, {0, 1.85, 0}, 0}}, {}, 3};
+    for (const double x : {-0.42, 0.42}) scene.boxes.push_back({{0.03, 0.94, 0.03}, {x, 0.94, 0}, 0});
+    scene.boxes.push_back({{0.03, 0.3, 0.03}, {1.2, 0.3, -0.8}, 0});
+    const std::vector<std::vector<V3>> ring = ringHulls(), mug = mugHulls(), teapot = teapotHulls();
+    for (int k = 0; k < links; ++k)
+        scene.boxes.push_back({{}, {0, 1.8114327 - 0.102846 * k, -0.045962665 - 0.12256712 * k}, 500, k % 2 ? turnXYZ(140, 0, 0) : turnXYZ(50, 0, -90), {}, ring});
+    for (int k = 0; k < 3; ++k) scene.boxes.push_back({{}, {1.2, 0.9 + 0.25 * k, -0.8}, 500, {}, {}, ring});
+    for (int k = 0; k < 4; ++k) scene.boxes.push_back({{}, {-0.9 + 0.6 * k, 0.1, 1}, 500, {}, {}, mug});
+    scene.boxes.push_back({{}, {0, 0.166, 0.3}, 500, turnXYZ(0, 15, 0), {}, teapot});
+    scene.boxes.push_back({{}, {-1.1, 0.166, -0.6}, 500, turnXYZ(0, 40, 0), {}, teapot});
+    return scene;
+}
+
 // Замер скорости: frames кадров по 1/60 с; печатается среднее и наибольшее время кадра и сколько тел ушло вбок дальше 5 см
 // от начального места (колонна дождя упала, пирамида поехала) — одна ли задача решена. Постройка мира в замер не входит.
 // Строка следа кадра (TRACE=1): наибольшие по подвижным телам уход вбок от начала и опускание, мм, и наклон оси Y от
@@ -785,7 +891,8 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
 // BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
-// слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров). FRAMES=кадров — другая
+// слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров); RINGS=звеньев — на цепи колец
+// сцены окна «цепь и чайники» (ringChain). FRAMES=кадров — другая
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
 // LANDING=м/с — куб падает на стопку с этой скоростью (landing);
@@ -798,6 +905,7 @@ inline void compare(const std::string& engine, const Simulate& simulate) {
     const int frames = length ? std::atoi(length) : 180;
     if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), frames);
     if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), frames);
+    if (const char* links = std::getenv("RINGS")) return benchmark(engine, simulate, ringChain(std::atoi(links)), frames);
     if (const char* reach = std::getenv("LEDGE")) return benchmark(engine, simulate, ledge(0.001 * std::atof(reach)), frames);
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
     if (const char* count = std::getenv("CHAINS")) return benchmark(engine, simulate, chains(std::atoi(count)), frames);

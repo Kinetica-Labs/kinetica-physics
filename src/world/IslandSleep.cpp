@@ -64,8 +64,11 @@ void IslandSleep::wakeTouched(std::vector<Body>& bodies, const JointSet& joints,
     // Спящего будит касание (то же, что объединяет тела в остров, settle) или сосед, который
     // движется быстрее порога сна и может долететь за кадр: летящий шар будит стопку до удара.
     // Стоящий сосед с зазором больше kContactDistance не будит: такие пары засыпали двумя островами
-    // и будили друг друга по кругу — соседи мигали сном каждые полсекунды, хотя стояли.
-    for (const ContactPair& pair : PairFinder(bodies, gravity).pairs(dt)) {
+    // и будили друг друга по кругу — соседи мигали сном каждые полсекунды, хотя стояли. Ищутся только пары
+    // со спящим телом: пара двух бодрствующих не будит никого, а пробуждение в цикле сна не добавляет.
+    PairFinder finder(bodies, gravity);
+    finder.involving = &asleep_;
+    for (const ContactPair& pair : finder.pairs(dt)) {
         const auto wakes = [&](int other) { return pair.inContact() || (!asleep_[size_t(other)] && quiet_[size_t(other)] == 0); };
         if (asleep_[size_t(pair.a)] && wakes(pair.b)) wakeIsland(bodies, sleepIsland_[size_t(pair.a)]);
         if (asleep_[size_t(pair.b)] && wakes(pair.a)) wakeIsland(bodies, sleepIsland_[size_t(pair.b)]);

@@ -8,6 +8,9 @@
 namespace kp {
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary) {
+    // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после пары: следующая пара берёт ту же, ещё горячую
+    // память, а не сдвигает запас шага дальше. Ответ — ContactManifold — в запасе не лежит.
+    const StepMemory::Scope scope;
     ContactManifold manifold;
     // Как и разделяющая ось, работа идёт в осях тела A; в мир переводится ответ.
     const TransformedHull A(a, Transform{}), B(b, poseA.relative(poseB));

@@ -38,13 +38,14 @@ DynamicTree reachTree(const std::vector<Body>& bodies, const StepArray<Real>& fa
 
 DynamicTree PairFinder::tree(Real h) const { return reachTree(bodies_, speedsOf(bodies_, h), gravity_, h, 0); }
 
-// Кандидаты — пары тел, чьи бруски досягаемости за время h пересеклись и которых не исключил фильтр (Body::filter);
+// Кандидаты — пары тел, чьи бруски досягаемости за время h пересеклись и которых не исключил фильтр (Body::filter) и отбор involving;
 // отбирает их дерево брусков — постоянное (CandidateMemory), если оно есть, иначе построенное заново. Идут по
 // возрастанию номеров: порядок пар не должен зависеть от формы дерева.
 StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Real>& fastest) const {
     StepArray<std::pair<int, int>> candidates;
     const auto keep = [&](int a, int b) {
-        if (touches(bodies_[size_t(a)].filter, bodies_[size_t(b)].filter)) candidates.emplace_back(std::min(a, b), std::max(a, b));
+        const bool wanted = !involving || (*involving)[size_t(a)] || (*involving)[size_t(b)];
+        if (wanted && touches(bodies_[size_t(a)].filter, bodies_[size_t(b)].filter)) candidates.emplace_back(std::min(a, b), std::max(a, b));
     };
     if (remembered) {
         StepArray<Real> path(bodies_.size());

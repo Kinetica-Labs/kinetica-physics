@@ -80,9 +80,21 @@ inline FaceChoice faceAxis(const TransformedView& of, const TransformedView& oth
         const Vector3 n = of.normals[i];
         return n.dot(other.support(-n) - of.pointOnFace(i));
     };
-    int best = 0;
-    Real maximum = gap(0), runnerUp = -std::numeric_limits<Real>::infinity();
-    for (int i = 1; i < of.shape.faceCount; ++i) {
+    // Самое дорогое здесь — опорная вершина (перебор всех вершин другого тела), поэтому сначала оценка: зазор вдоль нормали n не
+    // больше n · (x − p) для любой точки x другого тела. x — его опорная вершина вдоль грани, перед которой дальше всего его центр;
+    // грань с оценкой ниже её зазора больше чем на 4 tie не станет ни ответом, ни соперником в пределах tie, и её зазор не считается:
+    // ответ и maximum те же, что у перебора всех граней (у части кольца из 36 граней остаются единицы).
+    int guess = 0;
+    Real front = -std::numeric_limits<Real>::infinity();
+    for (int i = 0; i < of.shape.faceCount; ++i)
+        if (const Real r = of.normals[i].dot(other.centre - of.pointOnFace(i)); r > front) front = r, guess = i;
+    const Vector3 deep = other.support(-of.normals[guess]);
+    const Real floor = of.normals[guess].dot(deep - of.pointOnFace(guess)) - 4 * tie;
+    const auto counted = [&](int i) { return of.normals[i].dot(deep - of.pointOnFace(i)) >= floor; };
+    int best = -1;
+    Real maximum = -std::numeric_limits<Real>::infinity(), runnerUp = maximum;
+    for (int i = 0; i < of.shape.faceCount; ++i) {
+        if (!counted(i)) continue;
         const Real s = gap(i);
         if (s > maximum) {
             runnerUp = maximum;
@@ -94,6 +106,7 @@ inline FaceChoice faceAxis(const TransformedView& of, const TransformedView& oth
     // При равенстве в пределах округления выбираем первую наружную грань, иначе первый шов.
     FaceChoice first{-1, 0, maximum};
     for (int i = 0; i < of.shape.faceCount; ++i) {
+        if (!counted(i)) continue;
         const Real s = gap(i);
         if (maximum - s > tie) continue;
         if (!of.shape.faces[i].internal) return {i, s, maximum};
@@ -132,6 +145,11 @@ struct ArcSides {
     const TransformedView* other;
     Real sign;
     Real* table; // ребро × грань другого тела (of.edgeCount × other.faceCount чисел); nullptr — считать на месте
+    // Отметки рёбер, прошедших отсев (edgesMayBeat): words слов по 64 ребра. nullptr — одно слово самого перебора, и рёбра с
+    // номером от 64 не отсеиваются: у карты рёбер меньше 64 (gpu/kernels/Hulls.h), а у CPU крупный многогранник иначе перебирал
+    // и заполнял таблицу для всех рёбер сверх 64 (кольцо из 16 частей — 84 ребра у части).
+    std::uint64_t* kept = nullptr;
+    int words = 0;
 
     // Строка таблицы ребра edge — до первого at с этим ребром.
     void fill(int edge) const {
@@ -161,22 +179,31 @@ inline bool arcReaches(Real a1, Real a2, Real c, Real bound) {
 }
 
 // Может ли ось пары с ребром edge тела of дать зазор больше floor. Ось пары лежит на дуге ребра (между нормалями его граней), а
-// зазор вдоль n не больше n · (c − p) − r: p — точка ребра (опора of вдоль n), c и r — центр другого тела и радиус вписанного
-// в него шара (Box3D: inscribed sphere edge test).
-inline bool edgeMayBeat(const TransformedView& of, const HullEdge& edge, Vector3 otherCentre, Real otherRadius, Real floor) {
-    const Vector3 d = otherCentre - of.vertices[edge.tail], n1 = of.normals[edge.left], n2 = of.normals[edge.right];
-    return arcReaches(n1.dot(d), n2.dot(d), n1.dot(n2), floor + otherRadius);
+// зазор вдоль n не больше n · (x − p) для любой точки x другого тела (p — точка ребра, опора of вдоль n). Две оценки: центр c с
+// радиусом r вписанного шара — n · (c − p) − r (Box3D: inscribed sphere edge test) — и вершина deep, самая глубокая вдоль лучшей оси
+// граней: у крупного многогранника вписанный шар мал, и по нему одному проходили почти все рёбра около касания.
+inline bool edgeMayBeat(const TransformedView& of, const HullEdge& edge, Vector3 otherCentre, Real otherRadius, Vector3 deep, Real floor) {
+    const Vector3 p = of.vertices[edge.tail], n1 = of.normals[edge.left], n2 = of.normals[edge.right], d = otherCentre - p, v = deep - p;
+    const Real c = n1.dot(n2);
+    return arcReaches(n1.dot(d), n2.dot(d), c, floor + otherRadius) && arcReaches(n1.dot(v), n2.dot(v), c, floor);
 }
 
-// Рёбра of, прошедшие отсев edgeMayBeat: бит e — ребро e; рёбра с номером от 64 не отсеиваются. Их строки таблицы — заполнены.
-inline std::uint64_t edgesMayBeat(const TransformedView& of, const TransformedView& other, Real radius, const ArcSides& sides, Real floor) {
-    std::uint64_t kept = 0;
+// Отметки рёбер: бит e % 64 слова e / 64 — ребро e; рёбра дальше words слов отсев не проходят и считаются оставленными.
+struct EdgeMask {
+    std::uint64_t* bits;
+    int words;
+    bool has(int e) const { return e >= 64 * words || (bits[e >> 6] >> (e & 63) & 1); }
+};
+
+// Рёбра of, прошедшие отсев edgeMayBeat, — в mask; их строки таблицы заполнены.
+inline void edgesMayBeat(const TransformedView& of, const TransformedView& other, Real radius, Vector3 deep, const ArcSides& sides, Real floor, EdgeMask mask) {
+    for (int w = 0; w < mask.words; ++w) mask.bits[w] = 0;
     for (int e = 0; e < of.shape.edgeCount; ++e)
-        if (e >= 64 || edgeMayBeat(of, of.shape.edges[e], other.centre, radius, floor)) kept |= e < 64 ? std::uint64_t(1) << e : 0, sides.fill(e);
-    return kept;
+        if (e >= 64 * mask.words || edgeMayBeat(of, of.shape.edges[e], other.centre, radius, deep, floor)) {
+            if (e < 64 * mask.words) mask.bits[e >> 6] |= std::uint64_t(1) << (e & 63);
+            sides.fill(e);
+        }
 }
-
-inline bool kept(std::uint64_t mask, int e) { return e >= 64 || (mask >> e & 1); }
 
 // Оси пар рёбер: лучше оси best — заменяют её. sidesA — рёбра A против граней B (знак −1), sidesB — наоборот (+1). Зазор больше
 // stop — перебор окончен, ответ — ось, которая это показала (тела разделены; её запоминает массовый режим). Рёбра, ось которых не
@@ -187,13 +214,15 @@ inline SeparatingAxis bestEdgePair(const TransformedView& A, const TransformedVi
     // Отсев верен, только если начала осей обеих форм внутри них: иначе и знак нормали пары (от центра A) не тот.
     const Real rA = innerRadius(A.shape), rB = innerRadius(B.shape), size = (B.centre - A.centre).length() + A.shape.boundingRadius + B.shape.boundingRadius;
     const Real floor = rA > 0 && rB > 0 ? best.separation - Real(1e-3) * size - tie : -std::numeric_limits<Real>::infinity();
-    const std::uint64_t keptA = edgesMayBeat(A, B, rB, sidesA, floor), keptB = edgesMayBeat(B, A, rA, sidesB, floor);
+    std::uint64_t ownA = 0, ownB = 0;
+    const EdgeMask keptA = sidesA.kept ? EdgeMask{sidesA.kept, sidesA.words} : EdgeMask{&ownA, 1}, keptB = sidesB.kept ? EdgeMask{sidesB.kept, sidesB.words} : EdgeMask{&ownB, 1};
+    edgesMayBeat(A, B, rB, B.support(-1 * best.normal), sidesA, floor, keptA), edgesMayBeat(B, A, rA, A.support(best.normal), sidesB, floor, keptB);
     for (int i = 0; i < A.shape.edgeCount; ++i) {
-        if (!kept(keptA, i)) continue;
+        if (!keptA.has(i)) continue;
         const HullEdge& ea = A.shape.edges[i];
         const Vector3 tailA = A.vertices[ea.tail], directionA = A.vertices[ea.head] - tailA;
         for (int j = 0; j < B.shape.edgeCount; ++j) {
-            if (!kept(keptB, j)) continue;
+            if (!keptB.has(j)) continue;
             const HullEdge& eb = B.shape.edges[j];
             if (!formsMinkowskiFace(sidesA.at(i, eb.left), sidesA.at(i, eb.right), sidesB.at(j, ea.left), sidesB.at(j, ea.right))) continue;
             const Vector3 tailB = B.vertices[eb.tail], directionB = B.vertices[eb.head] - tailB;
