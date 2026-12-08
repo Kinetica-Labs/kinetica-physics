@@ -36,7 +36,7 @@ public:
     void build() {
         startTetrahedron();
         for (size_t f = 0; f < faces_.size(); ++f) // новые грани дописываются в конец и тоже обходятся
-            while (faces_[f].alive && !faces_[f].outside.empty()) addVertex(farthest(faces_[f]));
+            while (faces_[f].alive && !faces_[f].outside.empty()) addVertex(int(f), farthest(faces_[f]));
     }
 
     ConvexHull hull() const;
@@ -73,7 +73,8 @@ private:
     }
 
     void startTetrahedron();
-    void addVertex(int point);
+    std::vector<int> visibleFrom(int seed, int point);
+    void addVertex(int seed, int point);
 
     const std::vector<Vector3>& points_;
     Real tolerance_;
@@ -107,12 +108,27 @@ void Builder::startTetrahedron() {
         if (i != a && i != b && i != c && i != d) assign(i, faces);
 }
 
-void Builder::addVertex(int point) {
+// Грани, которые точка видит, — связная область вокруг грани seed, снаружи которой точка лежит: обход по соседям, как в qhull.
+// Грань вдали, которая «видит» почти лежащую в её плоскости точку из-за округления, горизонт не рвёт: без обхода горизонт
+// получался из нескольких кусков, оболочка — незамкнутой, и поиск соседа за ребром бросал исключение. Удаляются; по
+// возрастанию номеров, как у прежнего перебора всех граней: при связной области оболочка та же.
+std::vector<int> Builder::visibleFrom(int seed, int point) {
+    std::vector<int> visible{seed};
+    faces_[size_t(seed)].alive = false;
+    for (size_t k = 0; k < visible.size(); ++k)
+        for (int e = 0; e < 3; ++e) {
+            const Triangle& face = faces_[size_t(visible[k])];
+            const int next = faceOfEdge_.at({face.v[(e + 1) % 3], face.v[e]});
+            if (faces_[size_t(next)].alive && distance(faces_[size_t(next)], point) > tolerance_) faces_[size_t(next)].alive = false, visible.push_back(next);
+        }
+    std::sort(visible.begin(), visible.end());
+    return visible;
+}
+
+void Builder::addVertex(int seed, int point) {
     // Грани, которые точка видит, удаляются; их внешние точки ждут новых граней.
-    std::vector<int> visible, orphans;
-    for (int f = 0; f < int(faces_.size()); ++f)
-        if (faces_[size_t(f)].alive && distance(faces_[size_t(f)], point) > tolerance_) visible.push_back(f);
-    for (int f : visible) faces_[size_t(f)].alive = false;
+    const std::vector<int> visible = visibleFrom(seed, point);
+    std::vector<int> orphans;
     // Горизонт: рёбра видимых граней, за которыми лежит невидимая грань.
     std::vector<std::pair<int, int>> horizon;
     for (int f : visible) {
