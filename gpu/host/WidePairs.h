@@ -480,23 +480,30 @@ KP_WIDE PairsW* packsOf(void* raw) {
     return reinterpret_cast<PairsW*>((reinterpret_cast<std::uintptr_t>(raw) + kPackAlignment - 1) & ~std::uintptr_t(kPackAlignment - 1));
 }
 
-// Пачка мест [first, first + n) цвета большого острова (n ≤ kWide) на весь кадр: одиночные пары с точками (chain = 1, не малых
-// островов, хоть одно тело с массой) — дорожки; меньше kNarrow таких пар — пачки нет (points = 0), они решаются по одной.
+// Пачки w куска мест [first, first + n) цвета большого острова (n ≤ kWideChunk · kWide) на весь кадр. Дорожки — одиночные пары с
+// точками (chain = 1, не малых островов, хоть одно тело с массой), по убыванию числа точек: пачка считает столько точек, сколько
+// у её первой пары, — как packPairs у малых островов. Порядок пар внутри цвета ответа не меняет: у них нет общих тел. Меньше
+// kNarrow пар — пачки нет (points = 0), они решаются по одной.
 template <class Bodies>
-void preparePack(PairsW& w, const Bodies& bodies, const MapSlots& slots, const int* inIsland, const int* chain, int first, int n, const SolverStep& step) {
-    int chosen[kWide], m = 0, points = 0;
+void preparePacks(PairsW* w, const Bodies& bodies, const MapSlots& slots, const int* inIsland, const int* chain, int first, int n, const SolverStep& step) {
+    constexpr int kSpan = kp::gpu::kWideChunk * kWide;
+    int bucket[kSolverPoints + 1][kSpan], size[kSolverPoints + 1] = {}, sorted[kSpan], m = 0;
     for (int s = first; s < first + n; ++s) {
         const SolverPair& p = slots.pair(s);
-        if (!inIsland[s] && chain[s] == 1 && p.count > 0 && (bodies[p.a].inverseMass != 0 || bodies[p.b].inverseMass != 0))
-            chosen[m++] = s, points = p.count > points ? p.count : points;
+        if (!inIsland[s] && chain[s] == 1 && p.count > 0 && (bodies[p.a].inverseMass != 0 || bodies[p.b].inverseMass != 0)) bucket[p.count][size[p.count]++] = s;
     }
-    if (m < kNarrow) {
-        w.n = m, w.points = 0;
-        for (int k = 0; k < m; ++k) w.slot[k] = chosen[k];
-        return;
+    for (int points = kSolverPoints; points > 0; --points)
+        for (int k = 0; k < size[points]; ++k) sorted[m++] = bucket[points][k];
+    for (int t = 0, from = 0; t * kWide < n; ++t, from += kWide) {
+        const int lanes = from < m ? packLength(m - from) : 0;
+        if (lanes < kNarrow) {
+            w[t].n = lanes, w[t].points = 0;
+            for (int k = 0; k < lanes; ++k) w[t].slot[k] = sorted[from + k];
+            continue;
+        }
+        loadPack(w[t], slots, bodies, step, sorted + from, lanes, slots.pair(sorted[from]).count);
+        tangents(w[t]), frictionOf(w[t]);
     }
-    loadPack(w, slots, bodies, step, chosen, m, points);
-    tangents(w), frictionOf(w);
 }
 
 // Фаза (0–2) мест [first, first + n) цвета большого острова: пары групп (chain > 1) — по одной (solveAlone), пачка — разом, пары

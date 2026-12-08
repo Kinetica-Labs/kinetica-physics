@@ -1750,13 +1750,15 @@ extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored,
 #ifdef KP_HOST_KERNELS
 // Большие острова у процессора (CubeWide, WidePairs.h): раз за кадр — пачка на каждые kWide мест цвета, раз на подшаг — плечи,
 // зазоры и массы вдоль нормали, на фазу — решение пачками, после подшагов — импульсы пачек в записи пар. packs — начало массива
-// пачек (выравнивает packsOf), packBase — первая пачка цвета.
+// пачек (выравнивает packsOf), packBase — первая пачка цвета. Запуск — нить на пачку, как у остальных ядер пачек; кусок из
+// kWideChunk пачек, которые решатель берёт разом, готовит его первая нить.
 extern "C" __global__ void cubeWidePrepare(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, int first, int count,
                                            void* packs, int packBase, SolverStep step) {
-    const int t = threadNumber();
-    if (t * kWide >= count) return;
-    preparePack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
-                inIsland, chain, first + t * kWide, packLength(count - t * kWide), step);
+    constexpr int kSpan = kp::gpu::kWideChunk * kWide;
+    const int t = threadNumber(), from = t * kWide;
+    if (t % kp::gpu::kWideChunk != 0 || from >= count) return;
+    preparePacks(packsOf(packs) + packBase + t, MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
+                 inIsland, chain, first + from, count - from < kSpan ? count - from : kSpan, step);
 }
 
 extern "C" __global__ void cubeWidePlace(void* packs, int total) {
