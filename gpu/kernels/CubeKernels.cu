@@ -188,34 +188,28 @@ __device__ void stripOf(const kp::gpu::RigidArrays& b, const CellRecord* cells, 
 }
 
 // Пары куска i: куски чужих тел с номером больше i, чьи мировые бруски (extent) перекрылись, затем неподвижные куски с тем же
-// условием; куски тел, соединённых сочленением или разведённых фильтром (mayPair), — не пары; visit(j). Обычные куски ищутся в
-// мелкой сетке: у обычного куска — в соседних ячейках, у крупного — на его брусок и порог дальше; крупные — в соседних ячейках
-// крупной сетки. Пару находит кусок с меньшим номером; её место в списке пар — по номеру соседа (cubeSortPairs). Бруски вместо
-// охватывающих шаров — как у Box3D: у кубов в куче шары давали 13 пар на куб при 3–6 касающихся соседях.
+// условием; куски тел, соединённых сочленением или разведённых фильтром (mayPair), — не пары; visit(j). Пару находит кусок с
+// меньшим номером; её место в списке пар — по номеру соседа (cubeSortPairs). Бруски вместо охватывающих шаров — как у Box3D: у
+// кубов в куче шары давали 13 пар на куб при 3–6 касающихся соседях.
+// Брусок куска в сетке с ребром ячейки c — не больше c / 2 по каждой оси (CubeConstants::cell), поэтому центр соседа ближе
+// e + c / 2: перебираются только ячейки этого бруска, с запасом c / 64 на округление.
 template <class Visit>
 __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const CellRecord* cells, int i,
                              Visit&& visit) {
     const kp::Vector3 p = b.piecePosition[i], e = b.extent[i];
     const int body = b.bodyOf[i];
-    const auto around = [&](GridCell g, int rx, int ry, int rz, int nx, int ny, int nz, int first) {
-        const int x0 = g.x - rx < 0 ? 0 : g.x - rx, x1 = g.x + rx < nx ? g.x + rx : nx - 1;
-        if (x0 > x1) return;
-        for (int z = g.z - rz; z <= g.z + rz; ++z)
-            for (int y = g.y - ry; y <= g.y + ry; ++y) {
-                if (y < 0 || z < 0 || y >= ny || z >= nz) continue;
+    const auto around = [&](kp::Real cell, int nx, int ny, int nz, int first) {
+        const kp::Real pad = cell / 2 + cell / 64;
+        const kp::Vector3 reach{e.x + pad, e.y + pad, e.z + pad};
+        const GridCell low = cellAt(p - reach, k.lower, cell, nx, ny, nz), high = cellAt(p + reach, k.lower, cell, nx, ny, nz);
+        for (int z = low.z; z <= high.z; ++z)
+            for (int y = low.y; y <= high.y; ++y) {
                 const int row = first + (z * ny + y) * nx;
-                stripOf(b, cells, start[row + x0], start[row + x1] + count[row + x1], i, body, p, e, visit);
+                stripOf(b, cells, start[row + low.x], start[row + high.x] + count[row + high.x], i, body, p, e, visit);
             }
     };
-    const bool large = isLarge(e, k);
-    const auto reach = [&](kp::Real extent) { // ячеек мелкой сетки до соседа: вверх от (брусок + порог) / ячейка, у обычного куска — 1
-        const kp::Real cells = (extent + k.split) / k.cell;
-        const int whole = int(cells);
-        return large ? whole + (kp::Real(whole) < cells) : 1;
-    };
-    around(cellAt(p, k.lower, k.cell, k.nx, k.ny, k.nz), reach(e.x), reach(e.y), reach(e.z), k.nx, k.ny, k.nz, 0);
-    if (k.nxLarge > 0)
-        around(cellAt(p, k.lower, k.cellLarge, k.nxLarge, k.nyLarge, k.nzLarge), 1, 1, 1, k.nxLarge, k.nyLarge, k.nzLarge, k.nx * k.ny * k.nz);
+    around(k.cell, k.nx, k.ny, k.nz, 0);
+    if (k.nxLarge > 0) around(k.cellLarge, k.nxLarge, k.nyLarge, k.nzLarge, k.nx * k.ny * k.nz);
     for (int s = b.dynamicPieces; s < b.pieces; ++s)
         if (boxesOverlap(p, e, b.piecePosition[s], b.extent[s]) && mayPair(b, body, b.bodyOf[s])) visit(s);
 }
