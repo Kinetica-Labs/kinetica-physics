@@ -286,6 +286,7 @@ struct CubeSystem::Buffers {
     RigidArrays rigid;
     HullArrays hullArrays;
     ConstantsF constants;
+    size_t pairSize, patchSize, extraSize, changeFloats; // байт на пару в записях found, patches и foundExtra; чисел PairChange на место
 
     Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes, int extraBytes, int rigid)
         : position(d, s.position.size()), orientation(d, s.orientation.size()), state(d, s.state.size()), inverseMass(d, s.inverseMass.size()),
@@ -322,7 +323,8 @@ struct CubeSystem::Buffers {
                 restitution.pointer<Real>(), extent.pointer<Vector3>(), shapeOf.pointer(), s.dynamic, int(s.inverseMass.size()), s.dynamicPieces,
                 int(s.bodyOf.size()), s.massive},
           hullArrays{shapes.pointer<ShapeData>(), hulls.pointer(), vertices.pointer<Vector3>(), faces.pointer<HullFace>(), loops.pointer(), edges.pointer()},
-          constants(k) {
+          constants(k), pairSize(size_t(pairBytes)), patchSize(size_t(patchBytes)), extraSize(size_t(extraBytes)),
+          changeFloats(s.bodyOf.size() == s.inverseMass.size() ? 0 : 19) {
         position.upload(s.position), orientation.upload(s.orientation), inverseMass.upload(s.inverseMass), inverseInertia.upload(s.inverseInertia);
         bodyOf.upload(s.bodyOf), firstPiece.upload(s.firstPiece), placement.upload(s.placement), placementTurn.upload(s.placementTurn), halfExtent.upload(s.halfExtent), shapeOf.upload(s.table.shapeOf), shapes.upload(narrowShapes(s.table.shapes)), hulls.upload(s.table.hulls);
         vertices.upload(narrow(s.table.vertices, 3)), faces.upload(narrowFaces(s.table.faces)), loops.upload(s.table.loops), edges.upload(s.table.edges);
@@ -332,6 +334,24 @@ struct CubeSystem::Buffers {
         islandOf.upload(std::vector<int>(size_t(s.dynamic), -1)), inIsland.upload(std::vector<int>(size_t(capacity), 0)); // без островов — всё по карте
         std::vector<int> iota(static_cast<size_t>(capacity));
         std::iota(iota.begin(), iota.end(), 0), identity.upload(iota);
+    }
+
+    // Места пар — под capacity пар (больше прежнего): массивы по номерам и по местам пар растут, их числа — прошлый кадр, цвета,
+    // импульсы — сохраняются; хвост inIsland — нули, identity — номера, как при создании.
+    void growPairs(size_t capacity) {
+        const size_t was = identity.bytes() / sizeof(int);
+        const auto per = [&](auto& array, size_t each) { array.grow(capacity * each); };
+        per(pairs, 2), per(groupSlots, 2), per(found, pairSize), per(colored, pairSize), per(foundExtra, extraSize), per(coloredExtra, extraSize);
+        for (int k = 0; k < 2; ++k) per(patches[k], patchSize), per(slotOf[k], 1), per(pairColor[k], 1);
+        for (DeviceArray<int>* one : {&inherited, &active, &activeStart, &list, &color, &chosen, &overflowRank, &groupFlag, &groupRank, &groupHead, &groupLeader,
+                                      &identity, &pairOfSlot, &chain, &islandPairs, &inIsland, &slotColor})
+            one->grow(capacity);
+        if (changeFloats > 0) per(change, changeFloats);
+        if (const size_t sums = std::max({start.bytes(), pairStart.bytes(), capacity * sizeof(int)}) / sizeof(int) / kScanBlock + 1; sums > blockSums.bytes() / sizeof(int))
+            blockSums.grow(sums);
+        std::vector<int> tail(capacity - was, 0);
+        inIsland.upload(tail.data(), was, tail.size());
+        std::iota(tail.begin(), tail.end(), int(was)), identity.upload(tail.data(), was, tail.size());
     }
 
 };
@@ -380,7 +400,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     if (pieces_ != count_ && settings.islandPairs > 0 && !settings.islandColors) throw std::runtime_error("CubeSystem: у составных тел острова красятся заново");
     if (settings.rigidPairs != 0 && (settings.rigidPairs < kWarpPairs || settings.islandPairs < kWarpPairs))
         throw std::runtime_error("CubeSystem: жёсткое решение — для островов не меньше пачки на варп (rigidPairs и islandPairs — от 32)");
-    rigidMemory_ = settings.rigidPairs > 0 ? std::min(capacity_, 64 * settings.rigidPairs) : 1;
+    rigidMemory_ = settings.rigidPairs > 0 ? 64 * settings.rigidPairs : 1; // не от capacity_: места пар растут по ходу
     buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6], rigidMemory_);
     if (Buffers& b = *buffers_; got[7] > 0)
         wide_ = std::make_unique<CubeWide>(device_, got[7], got[8],
@@ -467,6 +487,10 @@ bool CubeSystem::countPairs() {
                      b.live.argument()};
     device_.launch(kernels_->pairCount, dynamicPieces_, count);
     scan(b.pairsOf.argument(), b.pairStart.argument(), dynamicPieces_);
+    // Пар кадра больше мест — места растут с запасом в половину до записи пар: ни одна пара не теряется, а память — по числу пар
+    // сцены, а не по худшему случаю на тело (12 мест на куб дождя из 500 000 не помещались в 6 ГБ карты при 3–4 парах на куб).
+    if (const int wanted = b.pairStart.at(size_t(dynamicPieces_ - 1)) + b.pairsOf.at(size_t(dynamicPieces_ - 1)); wanted > capacity_)
+        capacity_ = wanted + wanted / 2, b.growPairs(size_t(capacity_));
     if (!sleep_) return true;
     std::vector<int> live;
     b.live.download(live);

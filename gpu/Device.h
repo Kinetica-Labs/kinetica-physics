@@ -55,6 +55,20 @@ public:
     void download(std::vector<T>& to, size_t count) const { to.resize(count), cuda_.check(cuda_.memcpyDtoH(to.data(), address_, count * sizeof(T)), "cuMemcpyDtoH"); }
     // Часть массива: count чисел с места first — правка одной записи без пересылки всех.
     void upload(const T* from, size_t first, size_t count) { cuda_.check(cuda_.memcpyHtoD(address_ + first * sizeof(T), from, count * sizeof(T)), "cuMemcpyHtoD"); }
+    // Одно число с места index — без пересылки массива.
+    T at(size_t index) const {
+        T value;
+        cuda_.check(cuda_.memcpyDtoH(&value, address_ + index * sizeof(T), sizeof(T)), "cuMemcpyDtoH");
+        return value;
+    }
+    // Больше мест (count не меньше прежнего) с теми же числами в начале; хвост — как у нового массива. Поле адреса то же, поэтому
+    // аргументы ядер (argument) остаются годными.
+    void grow(size_t count) {
+        Address bigger = 0;
+        cuda_.check(cuda_.memAlloc(&bigger, count * sizeof(T)), "cuMemAlloc");
+        cuda_.check(cuda_.memcpyDtoD(bigger, address_, bytes()), "cuMemcpyDtoD");
+        cuda_.memFree(address_), address_ = bigger, count_ = count;
+    }
     // Аргумент ядра: адрес поля, в котором лежит адрес массива.
     void* argument() { return &address_; }
     // Адрес массива на карте указателем — для полей структуры-аргумента ядра (HullArrays, RigidArrays); на CPU по нему не

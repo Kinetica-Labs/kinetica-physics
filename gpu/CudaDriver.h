@@ -32,6 +32,7 @@ struct CudaDriver {
     Result (*memFree)(Address address);
     Result (*memcpyHtoD)(Address target, const void* source, std::size_t bytes);
     Result (*memcpyDtoH)(void* target, Address source, std::size_t bytes);
+    Result (*memcpyDtoD)(Address target, Address source, std::size_t bytes);
     Result (*launchKernel)(Function function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
                            unsigned blockZ, unsigned sharedBytes, Stream stream, void** arguments, void** extra);
     Result (*getErrorName)(Result result, const char** name);

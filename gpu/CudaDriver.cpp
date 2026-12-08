@@ -46,6 +46,7 @@ CudaDriver loadDriver() {
     bind(d.moduleUnload, library, "cuModuleUnload"), bind(d.moduleGetFunction, library, "cuModuleGetFunction");
     bind(d.memAlloc, library, "cuMemAlloc_v2"), bind(d.memFree, library, "cuMemFree_v2");
     bind(d.memcpyHtoD, library, "cuMemcpyHtoD_v2"), bind(d.memcpyDtoH, library, "cuMemcpyDtoH_v2");
+    bind(d.memcpyDtoD, library, "cuMemcpyDtoD_v2");
     bind(d.launchKernel, library, "cuLaunchKernel"), bind(d.getErrorName, library, "cuGetErrorName");
     bind(d.funcGetAttribute, library, "cuFuncGetAttribute");
     d.check(d.init(0), "cuInit");

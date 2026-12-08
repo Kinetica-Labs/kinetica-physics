@@ -96,6 +96,9 @@ CudaDriver hostDriver() {
     d.memFree = [](Address address) -> Result { return std::free(reinterpret_cast<void*>(std::uintptr_t(address))), 0; };
     d.memcpyHtoD = [](Address target, const void* source, std::size_t bytes) -> Result { return std::memcpy(reinterpret_cast<void*>(std::uintptr_t(target)), source, bytes), 0; };
     d.memcpyDtoH = [](void* target, Address source, std::size_t bytes) -> Result { return std::memcpy(target, reinterpret_cast<const void*>(std::uintptr_t(source)), bytes), 0; };
+    d.memcpyDtoD = [](Address target, Address source, std::size_t bytes) -> Result {
+        return std::memcpy(reinterpret_cast<void*>(std::uintptr_t(target)), reinterpret_cast<const void*>(std::uintptr_t(source)), bytes), 0;
+    };
     d.launchKernel = launch;
     d.getErrorName = [](Result, const char** name) -> Result { return *name = "ошибка процессорных ядер", 0; };
     d.funcGetAttribute = [](int* value, int, Function) -> Result { return *value = 0, 0; };
