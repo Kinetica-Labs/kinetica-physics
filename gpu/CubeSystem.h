@@ -1,6 +1,7 @@
 #pragma once
 // Массовый режим M2 (research/gpu.md): твёрдые тела на карте во float (модуль KernelsFloat), весь кадр там же — сетка, пары,
-// площадки, раскраска пар, мягкий шаг Box3D на подшагах и отскок (kernels/CubeKernels.cu). Форма тела — выпуклые куски
+// площадки, раскраска пар, мягкий шаг Box3D на подшагах и отскок. Шаги кадра — по файлу на шаг: ядра — kernels/CubeKernels.cu
+// (оглавление), запуски — CubeSystem.cpp (оглавление) и CubeSystem*.cpp. Форма тела — выпуклые куски
 // (составное тело, как Body::parts у CPU); сетка, пары и точки контакта — по кускам, решатель — по телам. Процессор ставит
 // ядра в очередь и читает с карты только числа: пар с точками, неокрашенных и пар каждого цвета.
 
@@ -122,29 +123,32 @@ public:
     void setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength);
 
 private:
-    struct Buffers;
-    struct Kernels;
+    struct Buffers; // массивы на карте по шагам кадра (CubeSystemMemory.h)
+    struct Kernels; // ядра по именам (там же)
     struct Motion { // скорость и вращение тела сцены во float — у брусков как заданы, без пересчёта через импульс
         float velocity[3], spin[3];
     };
     CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints, const std::vector<int>& led);
-    void fitGrid();
+    void attach(const std::vector<Body>& bodies, const std::vector<int>& order, const std::vector<CollisionFilter>& filter, const JointSet& joints);
+    void scan(void* counts, void* starts, int n);
+    // Шаги кадра (step), по файлу на шаг.
+    void fitGrid(); // 1. пары кусков — CubeSystemBroadPhase.cpp
     void sortByCell();
     bool countPairs();
     void writePairs();
-    void countRepeats();
-    void findPatches(float dt, int previous);
-    void scan(void* counts, void* starts, int n);
-    int compact();
+    void findPatches(float dt, int previous); // 2. площадки — CubeSystemManifolds.cpp
+    int compact();                            // 3. раскраска — CubeSystemColors.cpp
     int group(int active);
     void color(int active);
+    void colorRounds(int groups, int active);
     void groupByColor(int active, int groups);
-    void uniteIslands(int active);
+    void uniteIslands(int active); // 4. острова — CubeSystemIslands.cpp
     void listIslands(int active);
     void packIslands();
     void solveIslands(const void* step, float h);
+    void substeps(float dt); // 5. подшаги — CubeSystemSolver.cpp
     void solve(int phase, const void* step);
-    void substeps(float dt);
+    void countRepeats(); // отчёт — CubeSystemReport.cpp
 
     Device device_;
     Settings settings_;
