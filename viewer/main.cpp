@@ -14,6 +14,7 @@
 #include "FrameRate.h"
 #include "GdiPresent.h"
 #include "GlRenderer.h"
+#include "Screenshot.h"
 #include "HullEventsScene.h"
 #include "Panel.h"
 #include "PlaybackClock.h"

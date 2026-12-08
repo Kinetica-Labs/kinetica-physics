@@ -36,7 +36,7 @@ add_library(imgui STATIC
 target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
 target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
-add_executable(viewer main.cpp Viewer.cpp ImpulseTool.cpp Panel.cpp GlRenderer.cpp GdiPresent.cpp Scenes.cpp)
+add_executable(viewer main.cpp Viewer.cpp ImpulseTool.cpp Panel.cpp GlRenderer.cpp GdiPresent.cpp Screenshot.cpp Scenes.cpp)
 if(WIN32)
   target_link_libraries(viewer PRIVATE gdi32)
 endif()

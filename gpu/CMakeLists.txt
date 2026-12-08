@@ -94,7 +94,7 @@ target_link_libraries(gpu-block PRIVATE kinetica-gpu)
 if(KP_VIEWER)
   find_package(glfw3 3.3 QUIET) # установленный в системе GLFW — его цель видна только в каталоге, где найдена; скачанный — везде
   find_package(OpenGL REQUIRED)
-  add_executable(gpu-show probe/CubeShow.cpp ${PROJECT_SOURCE_DIR}/viewer/GdiPresent.cpp) # кадр через GDI — как у вьювера
+  add_executable(gpu-show probe/CubeShow.cpp ${PROJECT_SOURCE_DIR}/viewer/GdiPresent.cpp ${PROJECT_SOURCE_DIR}/viewer/Screenshot.cpp) # кадр через GDI и запись кадров — как у вьювера
   target_include_directories(gpu-show PRIVATE ${PROJECT_SOURCE_DIR}/viewer)
   target_link_libraries(gpu-show PRIVATE kinetica-gpu glfw OpenGL::GL)
   if(WIN32)

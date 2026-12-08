@@ -13,12 +13,16 @@
 // KP_SCENE=forces — дроны висят на внешних силах, ведомые толкатели и площадки двигают кубы.
 // Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
 // сдвига) или правой кнопкой — взрыв у куска под курсором (CubeSystem::blast), R — заново.
+// Запись для документации, как --record у вьювера: KP_RECORD=префикс — каждый кадр в префикс-0001.ppm, …; KP_FRAMES=N — окно
+// закрывается после N кадров; KP_BLAST=кадр — взрыв посреди вида на этом кадре. Кадр — шаг 1/60 с, и облёт камеры при записи
+// идёт по времени сцены: кадры с частотой 60 в секунду идут как в жизни.
 
 #define GLFW_INCLUDE_GLEXT
 #include <GLFW/glfw3.h>
 
 #include "CubeScenes.h"
 #include "GdiPresent.h"
+#include "Screenshot.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,6 +32,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <string>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -382,29 +387,60 @@ GLFWwindow* openWindow() {
     return window;
 }
 
+// Запись для документации (KP_RECORD, KP_FRAMES, KP_BLAST — в начале файла); -1 — без предела кадров, без взрыва.
+struct Recording {
+    std::string prefix; // пусто — кадры не пишутся
+    int frames = -1, blast = -1;
+
+    // Кадр взрыва: курсор — посреди окна, как щелчок в центр вида.
+    bool centre(GLFWwindow* window, int number, double cursor[2]) const {
+        if (number != blast) return false;
+        int width, height;
+        glfwGetWindowSize(window, &width, &height);
+        cursor[0] = 0.5 * width, cursor[1] = 0.5 * height;
+        return true;
+    }
+
+    void keep(int number, int width, int height) const {
+        if (prefix.empty()) return;
+        char name[16];
+        std::snprintf(name, sizeof name, "-%04d.ppm", number + 1);
+        saveScreenshot(prefix + name, width, height);
+    }
+};
+
+Recording recordingOf() {
+    const auto number = [](const char* key) { const char* v = std::getenv(key); return v ? std::atoi(v) : -1; };
+    const char* prefix = std::getenv("KP_RECORD");
+    return {prefix ? prefix : "", number("KP_FRAMES"), number("KP_BLAST")};
+}
+
 void run(int count, int substeps, int layers, float lift, float hertz) {
     GLFWwindow* window = openWindow();
     const kp::gpu::scenes::Scene scene = showScene(count, layers, substeps, lift, hertz);
     auto system = kp::gpu::scenes::systemOf(scene);
     const Renderer renderer = makeRenderer(*system);
+    const Recording recording = recordingOf();
     Camera camera;
     glfwSetWindowUserPointer(window, &camera), glfwSetScrollCallback(window, onScroll);
     std::vector<float> position, orientation;
     system->poses(position, orientation), fit(camera, position);
     Timing timing;
     int number = 0; // номер кадра сцены: с начала или с кнопки R
-    for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window); ++number, mark = Clock::now()) { // заголовок — вне замеров
+    for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window) && number != recording.frames; ++number, mark = Clock::now()) { // заголовок — вне замеров
         if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = kp::gpu::scenes::systemOf(scene), number = 0;
         if (scene.everyFrame) scene.everyFrame(*system, number);
         system->step(1.0f / 60), system->finish(), timing.physics += since(mark);
         system->poses(position, orientation), timing.poses += since(mark);
         double cursor[2];
         float point[3];
-        if (steer(window, camera, float(since(frame) / 1000), cursor) && aim(window, camera, cursor, position, renderer.cubes, point))
+        const float seconds = recording.prefix.empty() ? float(since(frame) / 1000) : 1.0f / 60;
+        if ((steer(window, camera, seconds, cursor) || recording.centre(window, number, cursor)) && aim(window, camera, cursor, position, renderer.cubes, point))
             system->bodies().blast({point[0], point[1], point[2]}, 1.5, 8);
         draw(renderer, window, camera, position, orientation);
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
+        recording.keep(number, width, height);
         if (!presentThroughGdi(window, width, height)) glfwSwapBuffers(window);
         glfwPollEvents(), timing.draw += since(mark), ++timing.frames;
         title(window, timing, *system, scene.cubes, substeps);
