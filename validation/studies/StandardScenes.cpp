@@ -2,7 +2,8 @@
 // записывается, чем она кончилась и чего стоила.
 //   study-standard-scenes [scenes.jsonl [предел времени на сцену, с [имя сцены]]]
 // С переменной окружения KP_SLEEP=1 сцены считаются со сном островов (World::sleeping);
-// KP_DIRECT_ROWS=N — предел числа точек для общего решения нормалей (SoftStep::directContactRows).
+// KP_DIRECT_ROWS=N — предел числа точек для общего решения нормалей (SoftStep::directContactRows); KP_RECYCLE=м и KP_RECHECK=м —
+// допуск переноса площадки и глубина перепроверки быстрого шага (SoftStep::recycleDistance, recheckDepth).
 // Мерки те же, что в таблице случаев (CaseTable.cpp):
 //   перекрытие — наибольшая глубина, на которую тела вошли друг в друга, по всем кадрам;
 //   энергия    — наибольший подъём механической энергии над уже достигнутым низшим уровнем, доля
@@ -92,6 +93,8 @@ int main(int argc, char** argv) {
         world.sleeping = std::getenv("KP_SLEEP") != nullptr;
         world.realtime = std::getenv("KP_REALTIME") != nullptr;
         if (const char* rows = std::getenv("KP_DIRECT_ROWS")) world.soft.directContactRows = std::atoi(rows);
+        if (const char* recycle = std::getenv("KP_RECYCLE")) world.soft.recycleDistance = Real(std::atof(recycle));
+        if (const char* recheck = std::getenv("KP_RECHECK")) world.soft.recheckDepth = Real(std::atof(recheck));
         const World start = world;
         shapes(drawn, scene.key, "start", world);
         int parts = 0;

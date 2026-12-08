@@ -1,13 +1,16 @@
 // Наш движок на общих сценах (common.h).
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
+//   --direct-rows=N, --recheck=м — SoftStep::directContactRows и recheckDepth
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
 //   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
 //   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)
-//   KP_THREADS=1 — число потоков пула: Box3D в сравнении считает одним потоком
+//   KP_THREADS=1 — число потоков пула: Box3D в сравнении считает одним потоком; KP_OVERLAP=1 — ещё и наибольшая глубина
+//   перекрытия тел по кадрам (overlapDepth; время кадра тогда не в счёт)
 #include "bodies.h"
 #include "stress/Stress1000.h"
 #include <physics.h>
+#include <collision/PairFinder.h>
 #include <math/WorkerPool.h>
 
 #include <cstdlib>
@@ -19,7 +22,8 @@ int main(int argc, char** argv) {
     const int substeps = argc > 2 ? std::atoi(argv[2]) : 8;
     bool sleep = false, support = World::kDefaultShockPropagation;
     Real hertz = SoftStep{}.contactHertz, recycle = SoftStep{}.recycleDistance;
-    int updates = SoftStep{}.contactUpdates;
+    int updates = SoftStep{}.contactUpdates, directRows = SoftStep{}.directContactRows;
+    Real recheck = SoftStep{}.recheckDepth;
     Real sleepSpeed = Real(0.05); // порог окна, как у Box3D
     for (int i = mode == "exact" ? 2 : 3; i < argc; ++i) {
         const std::string option = argv[i];
@@ -30,6 +34,8 @@ int main(int argc, char** argv) {
         else if (option.rfind("--updates=", 0) == 0) updates = std::atoi(option.c_str() + 10);
         else if (option.rfind("--recycle=", 0) == 0) recycle = Real(std::atof(option.c_str() + 10));
         else if (option.rfind("--sleep-speed=", 0) == 0) sleepSpeed = Real(std::atof(option.c_str() + 14));
+        else if (option.rfind("--direct-rows=", 0) == 0) directRows = std::atoi(option.c_str() + 14);
+        else if (option.rfind("--recheck=", 0) == 0) recheck = Real(std::atof(option.c_str() + 10));
         else { std::fprintf(stderr, "unknown option: %s\n", argv[i]); return 2; }
     }
     if (const char* threads = std::getenv("KP_THREADS")) WorkerPool::shared().resize(std::atoi(threads));
@@ -42,6 +48,7 @@ int main(int argc, char** argv) {
         world.gravity = {0, Real(-gravity()), 0};
         world.shockPropagation = support;
         world.soft.substeps = substeps, world.soft.contactHertz = hertz, world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
+        world.soft.directContactRows = directRows, world.soft.recheckDepth = recheck;
         if (stressRun) {
             world.soft.contactUpdates = 1;
             world.soft.coupledFriction = world.soft.reuseEquilibrium = true;
@@ -61,12 +68,23 @@ int main(int argc, char** argv) {
             else if (j.link == Link::Slider) drive(addSlider(world, BodyId(j.a), BodyId(j.b), at, axis), j);
             else drive(addHinge(world, BodyId(j.a), BodyId(j.b), at, axis), j);
         }
+        const bool overlaps = std::getenv("KP_OVERLAP") != nullptr;
+        double deepest = 0, deepSum = 0;
+        int frames = 0;
         play([&](double dt) {
             for (const PushSpec& p : s.pushes) {
                 Body& body = world.body(BodyId(p.body));
                 applyForce(body, {p.force.x, p.force.y, p.force.z}, body.position), applyTorque(body, {p.torque.x, p.torque.y, p.torque.z});
             }
             world.step(Real(dt));
+            if (overlaps) { // наибольшая глубина, на которую тела вошли друг в друга, в этом кадре (время замера тогда не в счёт)
+                double frame = 0;
+                for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {
+                    const Body &a = world.bodies()[size_t(pair.a)], &b = world.bodies()[size_t(pair.b)];
+                    frame = std::fmax(frame, double(overlapDepth(a.part(pair.partA), b.part(pair.partB))));
+                }
+                deepest = std::fmax(deepest, frame), deepSum += frame, ++frames;
+            }
             if (stressRun) stress::require(!world.report().stalled && world.report().unfinished == 0, "unfinished Kinetica step");
         }, [&] {
             std::vector<State> st;
@@ -76,5 +94,6 @@ int main(int argc, char** argv) {
                 st.push_back({{b.position.x, b.position.y, b.position.z}, {b.orientation.w, b.orientation.x, b.orientation.y, b.orientation.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, world.asleep(BodyId(int(i)))});
             }
             return st; });
+        if (overlaps) std::printf("перекрытие: наибольшее %.2f мм, наибольшее в кадре в среднем %.3f мм\n", 1e3 * deepest, 1e3 * deepSum / std::max(frames, 1));
     });
 }

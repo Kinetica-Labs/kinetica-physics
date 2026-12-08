@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
             box.density = float(b.density), box.friction = 0.5f;
             boxes.push_back(box);
         }
-        const bool asBodies = !s.joints.empty() || std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return !b.hulls.empty(); });
+        const bool asBodies = !s.joints.empty() || std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return compound(b); });
         const std::vector<kp::Body> bodies = asBodies ? bodiesOf(s) : std::vector<kp::Body>{};
         const std::unique_ptr<CubeSystem> system = asBodies ? std::make_unique<CubeSystem>(bodies, settings, jointsOf(s, bodies)) : std::make_unique<CubeSystem>(boxes, settings);
         CubeSystem& cubes = *system;

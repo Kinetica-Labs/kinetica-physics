@@ -85,16 +85,22 @@ static void addJoint(b3WorldId world, const std::vector<b3BodyId>& ids, const Sc
 }
 
 // Оболочка сложного тела (BoxSpec::hulls) — одна на набор точек; живёт до конца сцены (уничтожает её вызывающий).
+// Оболочка Box3D — не больше B3_MAX_HULL_VERTICES вершин, граней и рёбер: точки как есть, если оболочка из них строится, иначе их
+// крайние точки вдоль всё меньшего числа направлений (extremePoints) — как у окна редактора (kinetica-dev,
+// plugins/physics/box3d/Box3dWorld.cpp, boundedHull): Box3D окна считает эти, более грубые оболочки.
 static const b3HullData* hullOf(const std::vector<V3>& points, std::map<std::vector<double>, b3HullData*>& hulls) {
     std::vector<double> key;
     for (const V3& p : points) key.insert(key.end(), {p.x, p.y, p.z});
     b3HullData*& hull = hulls[key];
-    if (!hull) {
+    const auto make = [](const std::vector<V3>& some) {
         std::vector<b3Vec3> vertices;
-        for (const V3& p : points) vertices.push_back(toBox3d(p));
-        hull = b3CreateHull(vertices.data(), int(vertices.size()), int(vertices.size()));
-        if (!hull) throw std::runtime_error("b3CreateHull: оболочка больше пределов Box3D");
-    }
+        for (const V3& p : some) vertices.push_back(toBox3d(p));
+        return b3CreateHull(vertices.data(), int(vertices.size()), B3_MAX_HULL_VERTICES);
+    };
+    if (!hull && points.size() <= 256) hull = make(points);
+    for (int directions : {120, 80, 48, 26})
+        if (!hull && int(points.size()) > directions) hull = make(extremePoints(points, directions));
+    if (!hull) throw std::runtime_error("b3CreateHull: оболочка больше пределов Box3D");
     return hull;
 }
 
@@ -126,11 +132,16 @@ int main(int argc, char** argv) {
             const b3BodyId id = b3CreateBody(world, &bd);
             b3ShapeDef sd = b3DefaultShapeDef();
             sd.density = float(b.density == 0 ? 1000 : b.density);
-            sd.baseMaterial.friction = 0.5f;
+            sd.baseMaterial.friction = float(b.friction);
             if (stressRun) sd.baseMaterial.restitution = 0;
+            if (b.restitution != 0) sd.baseMaterial.restitution = float(b.restitution);
             b3BoxHull box = b3MakeBoxHull(float(b.half.x), float(b.half.y), float(b.half.z));
-            if (b.hulls.empty()) b3CreateHullShape(id, &sd, &box.base);
+            if (!compound(b)) b3CreateHullShape(id, &sd, &box.base);
             for (const std::vector<V3>& hull : b.hulls) b3CreateHullShape(id, &sd, hullOf(hull, hulls)); // сложное тело — оболочки в осях тела
+            for (const auto& [centre, radius] : b.balls) {
+                const b3Sphere ball{toBox3d(centre), float(radius)};
+                b3CreateSphereShape(id, &sd, &ball);
+            }
             ids.push_back(id);
         }
         for (const JointSpec& j : s.joints) addJoint(world, ids, s, j, jointHertz);

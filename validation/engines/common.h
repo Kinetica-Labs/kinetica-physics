@@ -34,9 +34,19 @@ inline V3 unrotate(Q q, V3 v) { return rotate({q.w, -q.x, -q.y, -q.z}, v); }
 inline Q aboutZ(double a) { return {std::cos(a / 2), 0, 0, std::sin(a / 2)}; }
 inline Q aboutY(double a) { return {std::cos(a / 2), 0, std::sin(a / 2), 0}; }
 
-// density 0 — неподвижное, а со скоростью — ведомое: идёт с ней, сил не слушается (led). hulls не пусто — тело составное: выпуклые оболочки по точкам в осях тела (начало — at, поворот —
-// turn), half тогда не берётся.
-struct BoxSpec { V3 half, at; double density = 1000; Q turn; V3 velocity; std::vector<std::vector<V3>> hulls; };
+// density 0 — неподвижное, а со скоростью — ведомое: идёт с ней, сил не слушается (led). hulls или balls не пусто — тело составное: выпуклые
+// оболочки по точкам и шары (центр, радиус) в осях тела (начало — at, поворот — turn), half тогда не берётся. friction и restitution —
+// трение и отскок тела.
+struct BoxSpec {
+    V3 half, at;
+    double density = 1000;
+    Q turn;
+    V3 velocity;
+    std::vector<std::vector<V3>> hulls;
+    std::vector<std::pair<V3, double>> balls;
+    double friction = 0.5, restitution = 0;
+};
+inline bool compound(const BoxSpec& b) { return !b.hulls.empty() || !b.balls.empty(); }
 // Сочленение: шарнир вокруг axis, жёсткое или ползун вдоль axis (ось — в мире, в начале сцены). Привод по свободе держит скорость
 // speed тела b относительно a, рад/с или м/с, моментом или силой до strength, Н·м или Н (0 — привода нет); пределы хода
 // lower…upper, рад или м, действуют при lower < upper.
@@ -797,6 +807,62 @@ inline SceneSpec ringChain(int links) {
     return scene;
 }
 
+// Крайние точки points вдоль directions направлений, равномерно разбросанных по сфере (решётка Фибоначчи); не больше точек — все.
+// Так окно редактора упрощает оболочку для Box3D (kinetica-dev, spatial/HullPoints.h, extremePoints).
+inline std::vector<V3> extremePoints(const std::vector<V3>& points, int directions) {
+    if (int(points.size()) <= directions) return points;
+    std::vector<V3> picked;
+    for (int k = 0; k < directions; ++k) {
+        const double y = 1 - 2 * (k + 0.5) / directions, r = std::sqrt(std::max(0.0, 1 - y * y)), a = 2.39996323 * k;
+        const V3 d{r * std::cos(a), y, r * std::sin(a)};
+        const V3 extreme = *std::max_element(points.begin(), points.end(), [&](V3 p, V3 q) { return dot(p, d) < dot(q, d); });
+        if (std::none_of(picked.begin(), picked.end(), [&](V3 p) { return p.x == extreme.x && p.y == extreme.y && p.z == extreme.z; })) picked.push_back(extreme);
+    }
+    return picked;
+}
+
+// Сцена окна редактора, выгруженная его фасадом (KpFacade) перед первым шагом такой, какой её получает движок: на тело — строка
+// `body N position x y z orientation w x y z inverse_mass m inverse_inertia ix iy iz friction μ restitution e density ρ`, затем части —
+// `part sphere radius r` или `part hull vertices n radius r` и n строк `x y z` (вершины в осях формы; скругления у оболочек окна нет),
+// за каждой частью — `placement x y z w x y z` (поза формы в осях тела). Тело — составное из частей, как у фасада; масса — по плотности.
+inline SceneSpec editorScene(const char* path) {
+    SceneSpec scene{"editor", "сцена окна", {}, {}, 3};
+    std::FILE* file = std::fopen(path, "r");
+    if (!file) std::fprintf(stderr, "нет файла %s\n", path), std::exit(2);
+    const auto number = [&] { double x = 0; return std::fscanf(file, "%lf", &x) == 1 ? x : 0.0; };
+    const auto vector = [&] { const double x = number(), y = number(); return V3{x, y, number()}; };
+    const auto turn = [&] { // в выгрузке шесть знаков: длину возвращаем к единице
+        const double w = number(), x = number(), y = number(), z = number(), n = std::sqrt(w * w + x * x + y * y + z * z);
+        return Q{w / n, x / n, y / n, z / n};
+    };
+    std::vector<V3> points;
+    double radius = 0;
+    int vertices = 0;
+    char word[64];
+    while (std::fscanf(file, "%63s", word) == 1 && std::strcmp(word, "world") != 0) {
+        const std::string w = word;
+        BoxSpec& body = w == "body" ? (scene.boxes.emplace_back(), number(), scene.boxes.back()) : scene.boxes.back();
+        if (w == "position") body.at = vector();
+        else if (w == "orientation") body.turn = turn();
+        else if (w == "friction") body.friction = number();
+        else if (w == "restitution") body.restitution = number();
+        else if (w == "density") body.density = number();
+        else if (w == "sphere") vertices = -1;
+        else if (w == "vertices") vertices = int(number());
+        else if (w == "radius") for (radius = number(); vertices > 0; --vertices) points.push_back(vector());
+        else if (w == "placement") {
+            const V3 at = vector();
+            const Q q = turn();
+            for (V3& p : points) p = at + rotate(q, p);
+            if (vertices < 0) body.balls.push_back({at, radius});
+            else body.hulls.push_back(points);
+            points.clear(), vertices = 0;
+        }
+    }
+    std::fclose(file);
+    return scene;
+}
+
 // Замер скорости: frames кадров по 1/60 с; печатается среднее и наибольшее время кадра и сколько тел ушло вбок дальше 5 см
 // от начального места (колонна дождя упала, пирамида поехала) — одна ли задача решена. Постройка мира в замер не входит.
 // Строка следа кадра (TRACE=1): наибольшие по подвижным телам уход вбок от начала и опускание, мм, и наклон оси Y от
@@ -870,6 +936,7 @@ inline void printJointGap(const SceneSpec& scene, const std::vector<State>& st) 
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& given, int frames) {
     const SceneSpec scene = moved(given);
     simulate(scene, [&](const Step& step, const Read& read) {
+        std::FILE* poses = std::getenv("POSES_OUT") ? std::fopen(std::getenv("POSES_OUT"), "w") : nullptr;
         double total = 0, worst = 0;
         for (int frame = 0; frame < frames; ++frame) {
             const auto start = std::chrono::steady_clock::now();
@@ -877,7 +944,12 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
             const double spent = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
             total += spent, worst = std::fmax(worst, spent);
             if (std::getenv("TRACE")) printTrace(scene, frame, read());
+            if (poses) { // позы тел этого кадра: начало и поворот тела сцены — строка на кадр
+                for (const State& state : read()) std::fprintf(poses, "%.17g %.17g %.17g %.17g %.17g %.17g %.17g ", state.at.x, state.at.y, state.at.z, state.turn.w, state.turn.x, state.turn.y, state.turn.z);
+                std::fputc('\n', poses);
+            }
         }
+        if (poses) std::fclose(poses);
         const std::vector<State> st = read();
         int bodies = 0, moved = 0;
         for (size_t i = 0; i < scene.boxes.size(); ++i)
@@ -892,7 +964,8 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
 // BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
 // слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров); RINGS=звеньев — на цепи колец
-// сцены окна «цепь и чайники» (ringChain). FRAMES=кадров — другая
+// сцены окна «цепь и чайники» (ringChain); EDITOR_SCENE=файл — на сцене, выгруженной фасадом окна (editorScene); POSES_OUT=файл —
+// позы тел каждого кадра замера (время кадра тогда не в счёт). FRAMES=кадров — другая
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
 // LANDING=м/с — куб падает на стопку с этой скоростью (landing);
@@ -906,6 +979,7 @@ inline void compare(const std::string& engine, const Simulate& simulate) {
     if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), frames);
     if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), frames);
     if (const char* links = std::getenv("RINGS")) return benchmark(engine, simulate, ringChain(std::atoi(links)), frames);
+    if (const char* path = std::getenv("EDITOR_SCENE")) return benchmark(engine, simulate, editorScene(path), frames);
     if (const char* reach = std::getenv("LEDGE")) return benchmark(engine, simulate, ledge(0.001 * std::atof(reach)), frames);
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
     if (const char* count = std::getenv("CHAINS")) return benchmark(engine, simulate, chains(std::atoi(count)), frames);
