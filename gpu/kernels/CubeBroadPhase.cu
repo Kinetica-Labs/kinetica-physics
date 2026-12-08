@@ -61,26 +61,6 @@ __device__ __attribute__((always_inline)) bool boxesOverlap(kp::Vector3 p, kp::V
     return ((d.x < 0 ? -d.x : d.x) < e.x + f.x) & ((d.y < 0 ? -d.y : d.y) < e.y + f.y) & ((d.z < 0 ? -d.z : d.z) < e.z + f.z);
 }
 
-#if defined(KP_HOST_KERNELS) && defined(__AVX2__)
-// Восемь записей ячейки разом: бит q — запись r[q] даёт пару куску i тела body с бруском (p, e), до проверки mayPair. Те же
-// сравнения, что в stripOf ниже: сосед с номером больше, чужое тело, бруски перекрылись.
-__attribute__((always_inline)) inline unsigned overlapsOf8(const CellRecord* r, int i, int body, kp::Vector3 p, kp::Vector3 e) {
-    static_assert(offsetof(CellRecord, extent) == 12 && offsetof(CellRecord, piece) == 24, "запись ячейки: центр, брусок, кусок, тело");
-    __m256 c[8];
-    for (int q = 0; q < 8; ++q) c[q] = _mm256_loadu_ps(reinterpret_cast<const float*>(r + q));
-    transpose(c);
-    const __m256 sign = _mm256_set1_ps(-0.0f);
-    const auto near = [&](int axis, float at, float half) {
-        const __m256 d = _mm256_sub_ps(_mm256_set1_ps(at), c[axis]);
-        return _mm256_cmp_ps(_mm256_andnot_ps(sign, d), _mm256_add_ps(_mm256_set1_ps(half), c[3 + axis]), _CMP_LT_OQ);
-    };
-    const __m256 boxes = _mm256_and_ps(_mm256_and_ps(near(0, p.x, e.x), near(1, p.y, e.y)), near(2, p.z, e.z));
-    const __m256i later = _mm256_cmpgt_epi32(_mm256_castps_si256(c[6]), _mm256_set1_epi32(i));
-    const __m256i same = _mm256_cmpeq_epi32(_mm256_castps_si256(c[7]), _mm256_set1_epi32(body));
-    return unsigned(_mm256_movemask_ps(_mm256_and_ps(boxes, _mm256_castsi256_ps(_mm256_andnot_si256(same, later)))));
-}
-#endif
-
 // Записи [from, to) — ячейки сетки подряд по x: visit(кусок) у тех, что дают пару куску i тела body с бруском (p, e), по порядку
 // записей. У процессора — сперва биты попаданий по 32 записи без ветвлений, затем обход битов: ветка на каждое сравнение
 // ошибалась в предсказании.
@@ -90,11 +70,7 @@ __device__ void stripOf(const kp::gpu::RigidArrays& b, const CellRecord* cells, 
     for (int m = from; m < to; m += 32) {
         const int n = to - m < 32 ? to - m : 32;
         unsigned hits = 0;
-        int q = 0;
-#if defined(__AVX2__)
-        for (; q + 8 <= n; q += 8) hits |= overlapsOf8(cells + m + q, i, body, p, e) << q;
-#endif
-        for (; q < n; ++q) {
+        for (int q = 0; q < n; ++q) {
             const CellRecord& r = cells[m + q];
             hits |= unsigned((r.piece > i) & (r.body != body) & boxesOverlap(p, e, r.position, r.extent)) << q;
         }
