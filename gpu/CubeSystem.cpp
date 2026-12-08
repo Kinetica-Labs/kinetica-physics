@@ -35,7 +35,7 @@ constexpr int kWarpPairs = 32, kWarpBodies = 64; // пачка островов 
 constexpr int kRigidTurns = 256;                 // шагов жёсткого решения нормалей острова на подшаг — не больше
 constexpr int kRowFloats = 12;                   // чисел на пару в жёстком решении (kRow в CubeKernels.cu)
 constexpr int kStripes = 64, kStripe = 16;       // счётчик площадок без поиска — по полосам (как в CubeKernels.cu)
-constexpr int kReusedInts = kStripe * (kStripes + 1); // первая строка — три общих числа, дальше полосы
+constexpr int kReusedInts = kStripe * (kStripes + 1); // первая строка — общее число, дальше полосы
 
 // Площадок без поиска с прошлого отчёта: общее число (кадры без пересчёта) и полосы.
 int reusedOf(const std::vector<int>& counters) {
@@ -855,7 +855,7 @@ CubeSystem::Report CubeSystem::report() {
     report.deepPoints = int(bits[1]);
     report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = std::min(int(colorCount_.size()), kMaxColors), report.capacity = capacity_;
     report.overflowPairs = colorCount_.size() > size_t(kOverflow) ? colorCount_[size_t(kOverflow)] : 0;
-    report.broken = broken[0], report.reused = reusedOf(reused), report.overflowFrames = reused[1], report.peakPairs = std::max(reused[2], report.pairs), report.colorSizes = colorCount_;
+    report.broken = broken[0], report.reused = reusedOf(reused), report.colorSizes = colorCount_;
     std::vector<int> pairs, active;
     b.pairs.download(pairs), b.active.download(active);
     report.islandPairs = islandsOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;

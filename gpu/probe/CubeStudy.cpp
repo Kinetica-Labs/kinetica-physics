@@ -124,10 +124,10 @@ void printJson(const char* scene, size_t cubes, const CubeSystem::Settings& s, i
     const CubeSystem::Report& r = run.last;
     std::printf("{\"scene\":\"%s\",\"cubes\":%zu,\"label\":\"%s\",\"substeps\":%d,\"hertz\":%g,\"static_hertz\":%g,\"frame\":%d,\"frame_ms\":%.3f,\"stages_ms\":[%.3f,%.3f,%.3f,%.3f],"
                 "\"overlap_mm\":%.3f,\"deep_points\":%.1f,\"speed\":%.4f,\"drift_mm\":%.3f,\"fallen\":%d,\"pairs\":%d,\"touching\":%d,\"reused\":%.3f,"
-                "\"colors\":%d,\"busiest\":%d,\"chain\":%d,\"broken\":%d,\"capacity\":%d,\"overflow_frames\":%d,\"peak_pairs\":%d,\"asleep\":%d}\n", scene, cubes, label ? label : "", s.substeps,
+                "\"colors\":%d,\"busiest\":%d,\"chain\":%d,\"broken\":%d,\"capacity\":%d,\"asleep\":%d}\n", scene, cubes, label ? label : "", s.substeps,
                 s.contactHertz, s.staticHertz, frame, run.total / frame, run.stages[0] / frame, run.stages[1] / frame, run.stages[2] / frame, run.stages[3] / frame,
                 1000 * r.deepest, double(r.deepPoints) / run.every, r.meanSpeed, 1000 * run.drift.most, run.drift.fallen, r.pairs, r.touching,
-                r.reused / (double(run.every) * std::max(r.pairs, 1)), r.colors, r.busiest, r.chain, r.broken, r.capacity, r.overflowFrames, r.peakPairs, r.asleep);
+                r.reused / (double(run.every) * std::max(r.pairs, 1)), r.colors, r.busiest, r.chain, r.broken, r.capacity, r.asleep);
 }
 
 // Сколько тел быстрее порогов: скорость тела — наибольшая из скорости центра и вращения на плече 5 см (полуребро куба дождя); тела

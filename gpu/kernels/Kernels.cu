@@ -91,9 +91,8 @@ __device__ bool contactAxis(const kp::TransformedView& A, const kp::TransformedV
 #else
     axis = kp::sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, nullptr}, {&B, &A, 1, nullptr}, margin); // дальше запаса — ответ «нет» сразу
 #endif
-    // Тела дальше запаса: ось, которая это показала, — в память пары (Box3D b3CollideHulls запоминает разделяющую ось), и в
-    // следующем кадре разделение проверит одна опорная точка, а не полный поиск. Зазор памяти — бесконечность: такая ось годится
-    // только доказать разделение, осью контакта без полного поиска она не станет — ответ тот же, что у полного поиска.
+    // Тела разделены: показавшая это ось — в память пары, как у b3CollideHulls Box3D; следующий кадр проверит её одной опорной
+    // точкой. Зазор памяти — бесконечность: ось годится доказать разделение, но осью контакта без полного поиска не станет.
     const bool separated = maximum > margin;
     cache = separated && axis.separation > margin ? AxisCache{int(axis.kind), axis.featureA, axis.featureB, std::numeric_limits<kp::Real>::infinity()} : AxisCache{};
     return !separated;

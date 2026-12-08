@@ -7,8 +7,9 @@
 #include <type_traits>
 #include <utility>
 #if defined(__SSE__)
-#include <immintrin.h> // широкие команды решателя пар (WidePairs.h): до переименования пространства имён движка
+#include <immintrin.h> // широкие команды (WidePairs.h, stripOf): до переименования пространства имён движка
 #endif
+#include "Transpose8.h"
 
 #define kp kp_float
 #define KP_REAL float

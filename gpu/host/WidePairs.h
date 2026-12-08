@@ -113,6 +113,7 @@ struct PairsW {
 // (SolverState): скорость и вращение — числа 0–5, сдвиг и поворот — 6–12.
 static_assert(sizeof(kp::gpu::SolverState) == 20 * sizeof(float) && offsetof(kp::gpu::SolverState, spin) == 12 && offsetof(kp::gpu::SolverState, shift) == 24 &&
                   offsetof(kp::gpu::SolverState, turn) == 36, "запись тела: скорость, вращение, сдвиг, поворот подряд");
+
 // Числа from … from + 7 записей тел дорожек: rows[k][lane] — число from + k тела дорожки lane.
 KP_WIDE void gatherRows(kp::gpu::SolverState* const* bodies, int from, RealW rows[8]) {
 #if defined(__AVX2__)

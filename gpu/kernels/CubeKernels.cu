@@ -142,18 +142,8 @@ __device__ __attribute__((always_inline)) bool boxesOverlap(kp::Vector3 p, kp::V
 }
 
 #if defined(KP_HOST_KERNELS) && defined(__AVX2__)
-// Восемь записей по восемь чисел — столбцами: r[i][k] → r[k][i] (у решателя пачек — сбор записей тел, gatherRows в WidePairs.h).
-__attribute__((always_inline)) inline void transpose(__m256 r[8]) {
-    __m256 t[8], u[8];
-    for (int i = 0; i < 8; i += 2) t[i] = _mm256_unpacklo_ps(r[i], r[i + 1]), t[i + 1] = _mm256_unpackhi_ps(r[i], r[i + 1]);
-    for (int i = 0; i < 8; i += 4)
-        u[i] = _mm256_shuffle_ps(t[i], t[i + 2], 0x44), u[i + 1] = _mm256_shuffle_ps(t[i], t[i + 2], 0xEE), u[i + 2] = _mm256_shuffle_ps(t[i + 1], t[i + 3], 0x44),
-        u[i + 3] = _mm256_shuffle_ps(t[i + 1], t[i + 3], 0xEE);
-    for (int i = 0; i < 4; ++i) r[i] = _mm256_permute2f128_ps(u[i], u[i + 4], 0x20), r[i + 4] = _mm256_permute2f128_ps(u[i], u[i + 4], 0x31);
-}
-
-// Восемь записей ячеек с r: бит q — запись r[q] даёт пару куску i тела body с бруском (p, e) без проверки mayPair. Те же
-// сравнения, что у boxesOverlap, во float над восемью записями разом: |p − q| < e + f по осям, сосед с номером больше, чужое тело.
+// Восемь записей ячейки разом: бит q — запись r[q] даёт пару куску i тела body с бруском (p, e), до проверки mayPair. Те же
+// сравнения, что в stripOf ниже: сосед с номером больше, чужое тело, бруски перекрылись.
 __attribute__((always_inline)) inline unsigned overlapsOf8(const CellRecord* r, int i, int body, kp::Vector3 p, kp::Vector3 e) {
     static_assert(offsetof(CellRecord, extent) == 12 && offsetof(CellRecord, piece) == 24, "запись ячейки: центр, брусок, кусок, тело");
     __m256 c[8];
@@ -171,9 +161,9 @@ __attribute__((always_inline)) inline unsigned overlapsOf8(const CellRecord* r, 
 }
 #endif
 
-// Записи [from, to) — ячейки сетки подряд по x (их записи лежат подряд): visit(кусок) у тех, что дают пару куску i тела body с
-// бруском (p, e), по порядку записей. У процессора — по 32 записи: сперва бит на запись без ветвлений, затем обход битов; ветка на
-// каждое сравнение ошибалась в предсказании (поиск пар летящей кучи — 28 мс на кадр одним потоком против 5 у Box3D).
+// Записи [from, to) — ячейки сетки подряд по x: visit(кусок) у тех, что дают пару куску i тела body с бруском (p, e), по порядку
+// записей. У процессора — сперва биты попаданий по 32 записи без ветвлений, затем обход битов: ветка на каждое сравнение
+// ошибалась в предсказании.
 template <class Visit>
 __device__ void stripOf(const kp::gpu::RigidArrays& b, const CellRecord* cells, int from, int to, int i, int body, kp::Vector3 p, kp::Vector3 e, Visit& visit) {
 #ifdef KP_HOST_KERNELS
@@ -268,9 +258,8 @@ __device__ LocalPatch localOf(const Patch& p, const kp::Transform& A, const kp::
     return l;
 }
 
-// Путь переноса площадки (H133) — функции встраиваются, циклы по точкам — с постоянной границей kSolverPoints и проверкой
-// внутри: так массивы площадки и пары получают постоянные номера и живут в регистрах. С переменной границей q < count
-// площадка лежала в стеке нити — в памяти карты: 149 МБ записей в локальную память за кадр, 72 такта ожидания на команду.
+// Путь переноса площадки (H133): функции встраиваются, циклы по точкам — до постоянной kSolverPoints с проверкой внутри. Так
+// массивы площадки и пары остаются в регистрах; с границей q < count они уходили в стек нити — в память карты.
 
 // Постоянная площадка в нынешних позах: точки — вместе со своими телами, нормаль — с телом A, зазор — вдоль неё.
 __device__ __attribute__((always_inline)) Patch worldOf(const LocalPatch& l, const kp::Transform& A, const kp::Transform& B) {
@@ -322,8 +311,7 @@ __device__ __attribute__((always_inline)) kp::Real massAlong(const PairBodies& s
     return k > 0 ? 1 / k : 0;
 }
 
-// Функции решателя пары встраиваются принудительно: иначе записи двух тел (PairBodies, 160 Б во float) уходят в стек — в
-// память карты — у cubeSolvePairs было 160 Б локальной памяти на нить и вдвое дольше проход, когда пересчёт масс сделал код больше.
+// Функции решателя пары встраиваются принудительно: иначе записи двух тел (PairBodies) уходят в стек нити — в память карты.
 
 // Касательная пары по нормали (Box3D b3Perp), единичная; вторая — tangent × normal.
 __device__ __attribute__((always_inline)) kp::Vector3 tangentOf(kp::Vector3 n) {
@@ -429,9 +417,8 @@ __device__ __attribute__((always_inline)) void carryImpulses(SolverPair& p, cons
     p.frictionImpulse[0] = f.dot(tangent), p.frictionImpulse[1] = f.dot(tangent.cross(p.normal)), p.twistImpulse = old.twistImpulse;
 }
 
-// Плечи точки сейчас (H145): точки тел ушли с телами (поворот и сдвиг с начала кадра), их расхождение делится пополам — сила
-// приложена к обоим телам в одной точке мира. С плечами, застывшими на кадр (так у Box3D), точки приложения расходятся на путь
-// тел за кадр, и пара сил ±P даёт момент из ниоткуда: момент импульса замкнутой системы уходил на 1,4 %, теперь — на 0,15 %.
+// Плечи точки сейчас (H145): точки ушли с телами с начала кадра, их расхождение делится пополам — сила приложена к обоим телам
+// в одной точке мира. С плечами, застывшими на кадр (так у Box3D), пара сил ±P давала бы момент из ниоткуда.
 struct Arms {
     kp::Vector3 a, b;
 };
@@ -615,9 +602,8 @@ __device__ __attribute__((always_inline)) void keepImpulses(SolverPair& stored, 
     stored.frictionImpulse[0] = p.frictionImpulse[0], stored.frictionImpulse[1] = p.frictionImpulse[1], stored.twistImpulse = p.twistImpulse;
 }
 
-// Фаза для одной пары (отскок — только у пар с отскоком): тела и пара читаются из памяти разом, до счёта, скорости тел и
-// импульсы пары пишутся обратно. Нить, читающая поле за полем по ходу счёта, ждёт память на каждом поле — так шаг решателя
-// стоил 2,8 мкс при любом числе нитей; циклы по точкам с постоянной границей держат копию пары в регистрах.
+// Фаза для одной пары (отскок — только у пар с отскоком): тела и пара читаются разом до счёта, скорости тел и импульсы пары
+// пишутся обратно. Чтение поля за полем по ходу счёта ждало бы память на каждом поле.
 template <class Bodies>
 __device__ void solvePair(const Bodies& bodies, SolverPair& stored, PairExtra* extra, int phase, const SolverStep& step) {
     if (stored.count == 0 || (phase == 3 && stored.restitution == 0)) return;
@@ -636,9 +622,8 @@ struct PairChange {
     kp::Real normal[kSolverPoints], friction[2], twist;
 };
 
-// Пара из группы в несколько пар одной пары тел (H139). По очереди такие пары решала одна нить — цепочка по 2,8 мкс на пару, и
-// запуск цвета длился как самая длинная цепочка. Здесь каждая пара группы решается в полную силу от скоростей тел, общих для
-// всей группы, — все разом; её импульсы пишутся сразу, а приращения — в change: какую их долю принять, решит cubeSumGroups.
+// Пара из группы в несколько пар одной пары тел (H139): каждая решается в полную силу от скоростей тел, общих для группы, — все
+// разом, а не цепочкой по очереди. Импульсы пишутся сразу, приращения — в change: какую их долю принять, решит cubeSumGroups.
 template <class Bodies>
 __device__ void solveAlone(const Bodies& bodies, SolverPair& stored, PairExtra* extra, int phase, const SolverStep& step, PairChange& change) {
     SolverPair p = stored;
@@ -714,8 +699,7 @@ struct IslandLists {
 };
 
 // Записи в общей памяти с нечётным числом четырёхбайтовых слов (тело — 21, пара — 81 во float): нити варпа, читающие одно поле
-// разных записей, попадают в разные банки. При чётном шаге (20 и 80 слов) пары ложились в 2 банка из 32, и ожидание общей
-// памяти удвоилось, как только в цвете пачки стало больше активных нитей (H128).
+// разных записей, попадают в разные банки, а не в два из 32 (H128).
 struct PaddedState {
     kp::gpu::SolverState state;
     std::uint32_t pad;
@@ -1485,17 +1469,12 @@ __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullA
 }
 
 // Площадка пары и пара решателя: площадка пары, касавшейся в прошлом кадре, пока годится (stillValid), переносится в новые
-// позы без поиска, иначе — поиск с осью прошлого кадра (есть и у пар без точек). Перенос и поиск — в одном ядре: отдельные проходы (перенос по всем парам, поиск по собранным подряд)
-// вышли в 1,5–3 раза дольше — каждый заново читает разбросанные данные прошлого кадра (замер шага 2 M2).
+// позы без поиска, иначе — поиск с осью прошлого кадра (есть и у пар без точек). Перенос и поиск — в одном ядре: отдельные
+// проходы читали бы разбросанные данные прошлого кадра дважды.
 extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullArrays hulls, kp::gpu::CubeConstants k, const int* pairs, const int* pairStart,
                                          const int* pairsOf, int capacity, kp::Real dt, PreviousFrame previous, PairOutput out, int* counters) {
     const int at = threadNumber();
     if (at >= capacity) return;
-    if (at == 0) { // переполнение мест под пары: counters[1] — кадров, counters[2] — наибольшее число пар, просивших места
-        const int wanted = pairStart[b.dynamicPieces - 1] + pairsOf[b.dynamicPieces - 1];
-        if (wanted > capacity) __atomic_fetch_add(counters + 1, 1, __ATOMIC_RELAXED);
-        __atomic_fetch_max(counters + 2, wanted, __ATOMIC_RELAXED);
-    }
     out.active[at] = 0, out.slotOf[at] = -1;
     if (at >= pairStart[b.dynamicPieces - 1] + pairsOf[b.dynamicPieces - 1]) return;
     const int i = pairs[2 * at], j = pairs[2 * at + 1];
@@ -1598,8 +1577,8 @@ extern "C" __global__ void cubeClearClaims(unsigned long long* claim, unsigned l
 // тел (Luby, 1986: случайный порядок даёт мало раундов), номер. Ключ сравнивается наибольшим: заявки прошлых раундов меньше
 // и затираются без сброса. Длинные цепочки ходят первыми и собираются в первых цветах: запуск цвета длится как его самая
 // длинная цепочка, так что проход решателя — сумма самых длинных цепочек по цветам, и она не меньше числа пар у самого
-// занятого тела (все его пары — в разных цветах; сверху у мультиграфа ⌊3Δ/2⌋ — Shannon, 1949). Жадная раскраска по убыванию веса — приближение
-// этой задачи (max-edge-coloring: Lucarelli, Milis, Paschos, 2009); по хэшу проход был 2,4–4,5 границы, стал 1,3–1,9 (H138).
+// занятого тела (все его пары — в разных цветах; сверху у мультиграфа ⌊3Δ/2⌋ — Shannon, 1949). Жадная раскраска по убыванию
+// веса — приближение этой задачи (max-edge-coloring: Lucarelli, Milis, Paschos, 2009; H138).
 // У простых тел длина у всех 1 — порядок прежний.
 __device__ unsigned long long claimKey(int round, int size, int a, int b, int p) {
     unsigned h = unsigned(a) * 0x9E3779B1u ^ unsigned(b) * 0x85EBCA77u;
@@ -1731,13 +1710,12 @@ extern "C" __global__ void cubeOverflowFlags(int groups, int active, const int* 
     if (g < groups) flag[g] = color[g] == kOverflow ? groupSize(head, g, groups, active) : 0;
 }
 
-// Пары — на свои места, нить на четырёхбайтовое слово: соседние нити пишут соседние слова одной пары. Нить на пару писала
-// бы 32 разбросанных куска на варп мелкими порциями — так копирование стоило 27 мс на 100 000 пар.
+// Пары — на свои места, нить на четырёхбайтовое слово: соседние нити варпа пишут соседние слова одной пары, а не 32
+// разбросанные пары мелкими порциями.
 extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* slotOf, const unsigned* found, unsigned* colored, int words) {
 #ifdef KP_HOST_KERNELS
-    // У процессора блок считает одна нить (blockwise в HostKernels.cpp): записи целиком, чьё первое слово попало в блок. Нить на
-    // слово тратила на каждое слово деление и два чтения номеров — 6,2 мс на кадр дождя из 20 000 кубов, а пустые вызовы прочих
-    // нитей блока — 19 мс на кадр летящей кучи одним потоком (5 млн вызовов).
+    // У процессора блок считает одна нить (blockwise в HostKernels.cpp): записи целиком, чьё первое слово попало в блок, — без
+    // деления и двух чтений номеров на каждое слово.
     if (threadIdx.x != 0) return;
     const long long start = static_cast<long long>(blockIdx.x) * blockDim.x, end = start + blockDim.x;
     for (long long p = (start + words - 1) / words; p < count && p * words < end; ++p) {
@@ -1800,14 +1778,11 @@ extern "C" __global__ void cubeWideSolve(kp::gpu::RigidArrays b, void* colored, 
                  inIsland, chain, change, first + t * kWide, packLength(count - t * kWide), phase, step);
 }
 
-// Цвета подряд одним запуском (CubeWide::solveColors): пачки идут кусками по kWideChunk, кусок берётся счётчиком 0; куски
-// цвета r начинаются, когда решены все куски цвета r − 1 (счётчик r — решённых кусков цвета r − 1; kCounterStride). Порядок цветов тот же, что у
-// запусков по цвету, пачки одного цвета не делят тел — ответ тот же бит в бит. Потоки ждут друг друга на счётчике, не засыпая, как
-// стадии решателя Box3D (b3ExecuteMainStage): запуск на цвет будил пул и стоил около 50 мкс на 12 потоках — 812 запусков за кадр
-// летящей кучи. Взятый кусок ждёт только уже взятые куски прошлых цветов, поэтому ожидание кончается при любом числе потоков;
-// долгое ожидание уступает ядро (relax, math/SpinWait.h). runs — цвета запуска и строка-ограничитель (WideRun). fresh ≠ 0 —
-// позы тел сдвинулись: пачка сперва размещается (place) — тот же счёт, что у cubeWidePlace, но без отдельного прохода по всем
-// пачкам (у летящей кучи это десятки мегабайт — больше кэша).
+// Все цвета одним запуском (CubeWide::solveColors), как стадии решателя Box3D (b3ExecuteMainStage): поток берёт кусок из
+// kWideChunk пачек счётчиком, куски цвета r ждут, пока решены все куски цвета r − 1 (kCounterStride). Цвета идут в том же порядке,
+// что и запусками по цвету, — ответ бит в бит; ждать без сна дешевле, чем будить пул на каждый цвет. Взятый кусок ждёт только
+// взятые раньше, поэтому ожидание кончается при любом числе потоков; долгое — уступает ядро (relax). runs — цвета и строка-
+// ограничитель (WideRun). fresh ≠ 0 — позы сдвинулись: пачка сперва размещается (place) здесь же, без отдельного прохода.
 extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, PairChange* change,
                                                void* packs, const kp::gpu::WideRun* runs, int runCount, int* claims, int phase, SolverStep step, int fresh) {
     using kp::gpu::kCounterStride;
