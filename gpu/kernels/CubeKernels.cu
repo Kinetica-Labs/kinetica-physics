@@ -141,24 +141,47 @@ __device__ int cellOfPiece(kp::Vector3 p, kp::Vector3 e, const kp::gpu::CubeCons
 // мелкой сетке: у обычного куска — в соседних ячейках, у крупного — на его брусок и порог дальше; крупные — в соседних ячейках
 // крупной сетки. Пару находит кусок с меньшим номером; её место в списке пар — по номеру соседа (cubeSortPairs). Бруски вместо
 // охватывающих шаров — как у Box3D: у кубов в куче шары давали 13 пар на куб при 3–6 касающихся соседях.
+// Перекрылись ли бруски с центрами p, q и полуразмерами e, f: без ветвлений — у процессора сравнения идут подряд (stripOf).
+__device__ __attribute__((always_inline)) bool boxesOverlap(kp::Vector3 p, kp::Vector3 e, kp::Vector3 q, kp::Vector3 f) {
+    const kp::Vector3 d = p - q;
+    return ((d.x < 0 ? -d.x : d.x) < e.x + f.x) & ((d.y < 0 ? -d.y : d.y) < e.y + f.y) & ((d.z < 0 ? -d.z : d.z) < e.z + f.z);
+}
+
+// Записи [from, to) — ячейки сетки подряд по x (их записи лежат подряд): visit(кусок) у тех, что дают пару куску i тела body с
+// бруском (p, e), по порядку записей. У процессора — по 32 записи: сперва бит на запись без ветвлений, затем обход битов; ветка на
+// каждое сравнение ошибалась в предсказании (поиск пар летящей кучи — 28 мс на кадр одним потоком против 5 у Box3D).
+template <class Visit>
+__device__ void stripOf(const kp::gpu::RigidArrays& b, const CellRecord* cells, int from, int to, int i, int body, kp::Vector3 p, kp::Vector3 e, Visit& visit) {
+#ifdef KP_HOST_KERNELS
+    for (int m = from; m < to; m += 32) {
+        const int n = to - m < 32 ? to - m : 32;
+        unsigned hits = 0;
+        for (int q = 0; q < n; ++q) {
+            const CellRecord& r = cells[m + q];
+            hits |= unsigned((r.piece > i) & (r.body != body) & boxesOverlap(p, e, r.position, r.extent)) << q;
+        }
+        for (; hits != 0; hits &= hits - 1)
+            if (const CellRecord& r = cells[m + __builtin_ctz(hits)]; mayPair(b, body, r.body)) visit(r.piece);
+    }
+#else
+    for (int m = from; m < to; ++m)
+        if (const CellRecord& r = cells[m]; r.piece > i && r.body != body && boxesOverlap(p, e, r.position, r.extent) && mayPair(b, body, r.body)) visit(r.piece);
+#endif
+}
+
 template <class Visit>
 __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const CellRecord* cells, int i,
                              Visit&& visit) {
     const kp::Vector3 p = b.piecePosition[i], e = b.extent[i];
     const int body = b.bodyOf[i];
-    const auto overlaps = [&](kp::Vector3 position, kp::Vector3 f) {
-        const kp::Vector3 d = p - position;
-        return (d.x < 0 ? -d.x : d.x) < e.x + f.x && (d.y < 0 ? -d.y : d.y) < e.y + f.y && (d.z < 0 ? -d.z : d.z) < e.z + f.z;
-    };
     const auto around = [&](GridCell g, int rx, int ry, int rz, int nx, int ny, int nz, int first) {
+        const int x0 = g.x - rx < 0 ? 0 : g.x - rx, x1 = g.x + rx < nx ? g.x + rx : nx - 1;
         for (int z = g.z - rz; z <= g.z + rz; ++z)
-            for (int y = g.y - ry; y <= g.y + ry; ++y)
-                for (int x = g.x - rx; x <= g.x + rx; ++x) {
-                    if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) continue;
-                    const int c = first + (z * ny + y) * nx + x;
-                    for (int m = start[c]; m < start[c] + count[c]; ++m)
-                        if (const CellRecord& r = cells[m]; r.piece > i && r.body != body && overlaps(r.position, r.extent) && mayPair(b, body, r.body)) visit(r.piece);
-                }
+            for (int y = g.y - ry; y <= g.y + ry; ++y) {
+                if (y < 0 || z < 0 || y >= ny || z >= nz || x0 > x1) continue;
+                const int row = first + (z * ny + y) * nx;
+                stripOf(b, cells, start[row + x0], start[row + x1] + count[row + x1], i, body, p, e, visit);
+            }
     };
     const bool large = isLarge(e, k);
     const auto reach = [&](kp::Real extent) { // ячеек мелкой сетки до соседа: вверх от (брусок + порог) / ячейка, у обычного куска — 1
@@ -170,7 +193,7 @@ __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
     if (k.nxLarge > 0)
         around(cellAt(p, k.lower, k.cellLarge, k.nxLarge, k.nyLarge, k.nzLarge), 1, 1, 1, k.nxLarge, k.nyLarge, k.nzLarge, k.nx * k.ny * k.nz);
     for (int s = b.dynamicPieces; s < b.pieces; ++s)
-        if (overlaps(b.piecePosition[s], b.extent[s]) && mayPair(b, body, b.bodyOf[s])) visit(s);
+        if (boxesOverlap(p, e, b.piecePosition[s], b.extent[s]) && mayPair(b, body, b.bodyOf[s])) visit(s);
 }
 
 // Четыре точки площадки из многих: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе стороны —
