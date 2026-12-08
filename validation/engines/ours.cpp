@@ -1,7 +1,7 @@
 // Наш движок на общих сценах (common.h).
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
-//   --direct-rows=N, --recheck=м — SoftStep::directContactRows и recheckDepth
+//   --direct-rows=N, --recheck=м — SoftStep::directContactRows и recheckDepth; KP_FRAME_STAGES=файл — время стадий шага по кадрам
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
 //   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
 //   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)
@@ -13,9 +13,35 @@
 #include <collision/PairFinder.h>
 #include <math/WorkerPool.h>
 
+#include <array>
+#include <chrono>
 #include <cstdlib>
 
 using namespace kp;
+
+namespace {
+
+// KP_FRAME_STAGES=файл: строка на кадр — время стадий шага (StepStage, мс; время с прошлой стадии идёт на счёт наступившей),
+// затем пары с точками и точки контакта после кадра. Из неё видно, из чего состоят дорогие кадры.
+struct StageLog : StepObserver {
+    std::FILE* file = nullptr;
+    std::array<double, size_t(StepStage::Memory) + 1> spent{};
+    std::chrono::steady_clock::time_point last;
+    void after(StepStage stage, const World&) override {
+        const auto now = std::chrono::steady_clock::now();
+        spent[size_t(stage)] += std::chrono::duration<double, std::milli>(now - last).count(), last = now;
+    }
+    void start() { spent.fill(0), last = std::chrono::steady_clock::now(); }
+    void finish(const World& world) {
+        int pairs = 0, points = 0;
+        for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0))
+            if (pair.inContact()) ++pairs, points += pair.manifold.count;
+        for (double ms : spent) std::fprintf(file, "%.4f ", ms);
+        std::fprintf(file, "%d %d\n", pairs, points);
+    }
+};
+
+} // namespace
 
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "realtime";
@@ -69,6 +95,8 @@ int main(int argc, char** argv) {
             else drive(addHinge(world, BodyId(j.a), BodyId(j.b), at, axis), j);
         }
         const bool overlaps = std::getenv("KP_OVERLAP") != nullptr;
+        StageLog stages;
+        if (const char* path = std::getenv("KP_FRAME_STAGES")) stages.file = std::fopen(path, "w"), world.observer = &stages;
         double deepest = 0, deepSum = 0;
         int frames = 0;
         play([&](double dt) {
@@ -76,7 +104,9 @@ int main(int argc, char** argv) {
                 Body& body = world.body(BodyId(p.body));
                 applyForce(body, {p.force.x, p.force.y, p.force.z}, body.position), applyTorque(body, {p.torque.x, p.torque.y, p.torque.z});
             }
+            if (stages.file) stages.start();
             world.step(Real(dt));
+            if (stages.file) stages.finish(world);
             if (overlaps) { // наибольшая глубина, на которую тела вошли друг в друга, в этом кадре (время замера тогда не в счёт)
                 double frame = 0;
                 for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {
@@ -94,6 +124,7 @@ int main(int argc, char** argv) {
                 st.push_back({{b.position.x, b.position.y, b.position.z}, {b.orientation.w, b.orientation.x, b.orientation.y, b.orientation.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, world.asleep(BodyId(int(i)))});
             }
             return st; });
+        if (stages.file) std::fclose(stages.file);
         if (overlaps) std::printf("перекрытие: наибольшее %.2f мм, наибольшее в кадре в среднем %.3f мм\n", 1e3 * deepest, 1e3 * deepSum / std::max(frames, 1));
     });
 }
