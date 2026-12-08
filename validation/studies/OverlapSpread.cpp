@@ -48,7 +48,8 @@ World variantOf(const StandardScene& scene, int variant) {
 
 const char* kindOf(const Body& part) {
     if (part.shape->hull()) return "многогранник";
-    const std::string kind = typeid(*part.shape).name();
+    const ConvexShape& shape = *part.shape;
+    const std::string kind = typeid(shape).name();
     return kind.find("Sphere") != std::string::npos ? "шар" : kind.find("Capsule") != std::string::npos ? "капсула" : "цилиндр";
 }
 
