@@ -141,6 +141,36 @@ __device__ __attribute__((always_inline)) bool boxesOverlap(kp::Vector3 p, kp::V
     return ((d.x < 0 ? -d.x : d.x) < e.x + f.x) & ((d.y < 0 ? -d.y : d.y) < e.y + f.y) & ((d.z < 0 ? -d.z : d.z) < e.z + f.z);
 }
 
+#if defined(KP_HOST_KERNELS) && defined(__AVX2__)
+// Восемь записей по восемь чисел — столбцами: r[i][k] → r[k][i] (у решателя пачек — сбор записей тел, gatherRows в WidePairs.h).
+__attribute__((always_inline)) inline void transpose(__m256 r[8]) {
+    __m256 t[8], u[8];
+    for (int i = 0; i < 8; i += 2) t[i] = _mm256_unpacklo_ps(r[i], r[i + 1]), t[i + 1] = _mm256_unpackhi_ps(r[i], r[i + 1]);
+    for (int i = 0; i < 8; i += 4)
+        u[i] = _mm256_shuffle_ps(t[i], t[i + 2], 0x44), u[i + 1] = _mm256_shuffle_ps(t[i], t[i + 2], 0xEE), u[i + 2] = _mm256_shuffle_ps(t[i + 1], t[i + 3], 0x44),
+        u[i + 3] = _mm256_shuffle_ps(t[i + 1], t[i + 3], 0xEE);
+    for (int i = 0; i < 4; ++i) r[i] = _mm256_permute2f128_ps(u[i], u[i + 4], 0x20), r[i + 4] = _mm256_permute2f128_ps(u[i], u[i + 4], 0x31);
+}
+
+// Восемь записей ячеек с r: бит q — запись r[q] даёт пару куску i тела body с бруском (p, e) без проверки mayPair. Те же
+// сравнения, что у boxesOverlap, во float над восемью записями разом: |p − q| < e + f по осям, сосед с номером больше, чужое тело.
+__attribute__((always_inline)) inline unsigned overlapsOf8(const CellRecord* r, int i, int body, kp::Vector3 p, kp::Vector3 e) {
+    static_assert(offsetof(CellRecord, extent) == 12 && offsetof(CellRecord, piece) == 24, "запись ячейки: центр, брусок, кусок, тело");
+    __m256 c[8];
+    for (int q = 0; q < 8; ++q) c[q] = _mm256_loadu_ps(reinterpret_cast<const float*>(r + q));
+    transpose(c);
+    const __m256 sign = _mm256_set1_ps(-0.0f);
+    const auto near = [&](int axis, float at, float half) {
+        const __m256 d = _mm256_sub_ps(_mm256_set1_ps(at), c[axis]);
+        return _mm256_cmp_ps(_mm256_andnot_ps(sign, d), _mm256_add_ps(_mm256_set1_ps(half), c[3 + axis]), _CMP_LT_OQ);
+    };
+    const __m256 boxes = _mm256_and_ps(_mm256_and_ps(near(0, p.x, e.x), near(1, p.y, e.y)), near(2, p.z, e.z));
+    const __m256i later = _mm256_cmpgt_epi32(_mm256_castps_si256(c[6]), _mm256_set1_epi32(i));
+    const __m256i same = _mm256_cmpeq_epi32(_mm256_castps_si256(c[7]), _mm256_set1_epi32(body));
+    return unsigned(_mm256_movemask_ps(_mm256_and_ps(boxes, _mm256_castsi256_ps(_mm256_andnot_si256(same, later)))));
+}
+#endif
+
 // Записи [from, to) — ячейки сетки подряд по x (их записи лежат подряд): visit(кусок) у тех, что дают пару куску i тела body с
 // бруском (p, e), по порядку записей. У процессора — по 32 записи: сперва бит на запись без ветвлений, затем обход битов; ветка на
 // каждое сравнение ошибалась в предсказании (поиск пар летящей кучи — 28 мс на кадр одним потоком против 5 у Box3D).
@@ -150,7 +180,11 @@ __device__ void stripOf(const kp::gpu::RigidArrays& b, const CellRecord* cells, 
     for (int m = from; m < to; m += 32) {
         const int n = to - m < 32 ? to - m : 32;
         unsigned hits = 0;
-        for (int q = 0; q < n; ++q) {
+        int q = 0;
+#if defined(__AVX2__)
+        for (; q + 8 <= n; q += 8) hits |= overlapsOf8(cells + m + q, i, body, p, e) << q;
+#endif
+        for (; q < n; ++q) {
             const CellRecord& r = cells[m + q];
             hits |= unsigned((r.piece > i) & (r.body != body) & boxesOverlap(p, e, r.position, r.extent)) << q;
         }
