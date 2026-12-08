@@ -91,8 +91,12 @@ __device__ bool contactAxis(const kp::TransformedView& A, const kp::TransformedV
 #else
     axis = kp::sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, nullptr}, {&B, &A, 1, nullptr}, margin); // дальше запаса — ответ «нет» сразу
 #endif
-    cache.kind = -1;
-    return maximum <= margin;
+    // Тела дальше запаса: ось, которая это показала, — в память пары (Box3D b3CollideHulls запоминает разделяющую ось), и в
+    // следующем кадре разделение проверит одна опорная точка, а не полный поиск. Зазор памяти — бесконечность: такая ось годится
+    // только доказать разделение, осью контакта без полного поиска она не станет — ответ тот же, что у полного поиска.
+    const bool separated = maximum > margin;
+    cache = separated && axis.separation > margin ? AxisCache{int(axis.kind), axis.featureA, axis.featureB, std::numeric_limits<kp::Real>::infinity()} : AxisCache{};
+    return !separated;
 }
 
 // Точки контакта двух многогранников в contact — как HullVsHullAlgorithm::clipFaces на CPU: разделяющая ось (HullCore.h),

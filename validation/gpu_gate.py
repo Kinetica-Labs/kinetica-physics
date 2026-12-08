@@ -93,7 +93,7 @@ def locked():
         run(CUBES, f"{bodies} 300 8 4 60", KP_SCENE="shapes", KP_POSES=poses)
         mm = interpenetration.measure(str(poses))[0]
         check((mm > 20).sum() == 0 and (mm > 5).sum() <= 3, f"{bodies} сложных тел: пар брусков глубже 20 мм — {int((mm > 20).sum())}, глубже 5 мм — {int((mm > 5).sum())}, наибольшая {mm.max():.1f} мм")
-    poses.unlink()
+    poses.unlink(missing_ok=True)
 
 
 def landing():

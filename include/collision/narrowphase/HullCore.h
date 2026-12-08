@@ -180,7 +180,7 @@ inline std::uint64_t edgesMayBeat(const TransformedView& of, const TransformedVi
 inline bool kept(std::uint64_t mask, int e) { return e >= 64 || (mask >> e & 1); }
 
 // Оси пар рёбер: лучше оси best — заменяют её. sidesA — рёбра A против граней B (знак −1), sidesB — наоборот (+1). Зазор больше
-// stop — перебор окончен: вызывающему нужен лишь ответ «дальше stop» (тела разделены), ось ему не нужна. Рёбра, ось которых не
+// stop — перебор окончен, ответ — ось, которая это показала (тела разделены; её запоминает массовый режим). Рёбра, ось которых не
 // может быть лучше best с запасом (edgesMayBeat; у двух кубов в касании остаётся по 2–4 ребра из 12), не перебираются: их зазор
 // меньше best и maximum, поэтому ответ и maximum те же, что у полного перебора; запас — 10⁻³ размера пары сверх округления tie.
 inline SeparatingAxis bestEdgePair(const TransformedView& A, const TransformedView& B, SeparatingAxis best, Real preference, Real tie, Real& maximum,
@@ -206,7 +206,7 @@ inline SeparatingAxis bestEdgePair(const TransformedView& A, const TransformedVi
             const Vector3 normal = (axis.dot(tailA - A.centre) < 0 ? -1 / axisLength : 1 / axisLength) * axis;
             const Real s = normal.dot(tailB - tailA);
             maximum = std::max(maximum, s);
-            if (maximum > stop) return best;
+            if (maximum > stop) return {SeparatingAxis::Kind::EdgePair, s, normal, i, j};
             if (s > best.separation + (best.kind == SeparatingAxis::Kind::EdgePair ? tie : preference))
                 best = {SeparatingAxis::Kind::EdgePair, s, normal, i, j};
         }
