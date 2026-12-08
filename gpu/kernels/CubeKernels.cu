@@ -72,7 +72,6 @@ struct LocalPatch {
     AxisCache axis;                                     // ось, по которой площадку нашёл поиск (Box3D b3SATCache)
 };
 
-
 // Мягкость контакта (Box3D b3Softness): доля сдвига, масштаб массы и импульса.
 struct Softness {
     kp::Real biasRate, massScale, impulseScale;
@@ -136,11 +135,6 @@ __device__ int cellOfPiece(kp::Vector3 p, kp::Vector3 e, const kp::gpu::CubeCons
     return k.nx * k.ny * k.nz + (g.z * k.nyLarge + g.y) * k.nxLarge + g.x;
 }
 
-// Пары куска i: куски чужих тел с номером больше i, чьи мировые бруски (extent) перекрылись, затем неподвижные куски с тем же
-// условием; куски тел, соединённых сочленением или разведённых фильтром (mayPair), — не пары; visit(j). Обычные куски ищутся в
-// мелкой сетке: у обычного куска — в соседних ячейках, у крупного — на его брусок и порог дальше; крупные — в соседних ячейках
-// крупной сетки. Пару находит кусок с меньшим номером; её место в списке пар — по номеру соседа (cubeSortPairs). Бруски вместо
-// охватывающих шаров — как у Box3D: у кубов в куче шары давали 13 пар на куб при 3–6 касающихся соседях.
 // Перекрылись ли бруски с центрами p, q и полуразмерами e, f: без ветвлений — у процессора сравнения идут подряд (stripOf).
 __device__ __attribute__((always_inline)) bool boxesOverlap(kp::Vector3 p, kp::Vector3 e, kp::Vector3 q, kp::Vector3 f) {
     const kp::Vector3 d = p - q;
@@ -169,6 +163,11 @@ __device__ void stripOf(const kp::gpu::RigidArrays& b, const CellRecord* cells, 
 #endif
 }
 
+// Пары куска i: куски чужих тел с номером больше i, чьи мировые бруски (extent) перекрылись, затем неподвижные куски с тем же
+// условием; куски тел, соединённых сочленением или разведённых фильтром (mayPair), — не пары; visit(j). Обычные куски ищутся в
+// мелкой сетке: у обычного куска — в соседних ячейках, у крупного — на его брусок и порог дальше; крупные — в соседних ячейках
+// крупной сетки. Пару находит кусок с меньшим номером; её место в списке пар — по номеру соседа (cubeSortPairs). Бруски вместо
+// охватывающих шаров — как у Box3D: у кубов в куче шары давали 13 пар на куб при 3–6 касающихся соседях.
 template <class Visit>
 __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const int* start, const int* count, const CellRecord* cells, int i,
                              Visit&& visit) {
@@ -176,9 +175,10 @@ __device__ void neighboursOf(const kp::gpu::RigidArrays& b, const kp::gpu::CubeC
     const int body = b.bodyOf[i];
     const auto around = [&](GridCell g, int rx, int ry, int rz, int nx, int ny, int nz, int first) {
         const int x0 = g.x - rx < 0 ? 0 : g.x - rx, x1 = g.x + rx < nx ? g.x + rx : nx - 1;
+        if (x0 > x1) return;
         for (int z = g.z - rz; z <= g.z + rz; ++z)
             for (int y = g.y - ry; y <= g.y + ry; ++y) {
-                if (y < 0 || z < 0 || y >= ny || z >= nz || x0 > x1) continue;
+                if (y < 0 || z < 0 || y >= ny || z >= nz) continue;
                 const int row = first + (z * ny + y) * nx;
                 stripOf(b, cells, start[row + x0], start[row + x1] + count[row + x1], i, body, p, e, visit);
             }
@@ -1623,13 +1623,21 @@ extern "C" __global__ void cubeGroupLeaders(const int* list, const int* head, in
     if (g < groups) leader[g] = list[head[g]];
 }
 
+#ifdef KP_HOST_KERNELS
+// Пар и групп каждого цвета среди групп [from, last) — в pairs и count (обнулены вызывающим); переполнение — только если withOverflow.
+__device__ void tallyColors(int from, int last, int groups, int active, const int* head, const int* color, bool withOverflow, int* pairs, int* count) {
+    for (int g = from; g < last; ++g)
+        if (withOverflow || color[g] != kOverflow) pairs[color[g]] += groupSize(head, g, groups, active), ++count[color[g]];
+}
+#endif
+
 // Пар и групп каждого цвета: colorCount[c] — пар, colorCount[kColorSlots + c] — групп.
 extern "C" __global__ void cubeColorCount(int groups, int active, const int* head, const int* color, int* colorCount) {
 #ifdef KP_HOST_KERNELS
     int first, last;
     if (!blockRange(groups, first, last)) return;
     int pairs[kColorSlots] = {}, count[kColorSlots] = {};
-    for (int g = first; g < last; ++g) pairs[color[g]] += groupSize(head, g, groups, active), ++count[color[g]];
+    tallyColors(first, last, groups, active, head, color, true, pairs, count);
     for (int c = 0; c < kColorSlots; ++c)
         if (count[c] > 0) __atomic_fetch_add(&colorCount[c], pairs[c], __ATOMIC_RELAXED), __atomic_fetch_add(&colorCount[kColorSlots + c], count[c], __ATOMIC_RELAXED);
 #else
@@ -1640,12 +1648,6 @@ extern "C" __global__ void cubeColorCount(int groups, int active, const int* hea
 #endif
 }
 
-// Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
-// списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
-// не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
-// Группа — кусок мест подряд длиной в её пары; groupSlots — начало и число пар групп, по цветам (colorStart[kColorSlots + c] —
-// первая группа цвета c), — по ним cubeSumGroups берёт группу; chain — число пар группы у каждого её места (cubeSolvePairs). Группы переполнения решаются по очереди — их места по порядку
-// номеров: overflowRank — префиксная сумма их пар.
 // Группа g — на места first … first + size − 1 цвета c, её запись в groupSlots — на место at (у переполнения записи нет: at < 0).
 __device__ void placeGroup(const int* list, const int* head, int g, int c, int size, int first, int at, int* slotOf, int* pairColor, int* groupSlots,
                            int* pairOfSlot, int* chain) {
@@ -1656,6 +1658,12 @@ __device__ void placeGroup(const int* list, const int* head, int g, int c, int s
     }
 }
 
+// Места пар подряд по цветам: соседние нити решателя прочтут соседние пары одним куском памяти, а не разбросанные по всему
+// списку. Место внутри цвета раздаётся атомарно: у пар одного цвета нет общих подвижных тел, и от порядка их решения ответ
+// не зависит. slotOf[номер] и pairColor[номер] — место и цвет пары: по ним её найдут тёплый старт и раскраска следующего кадра.
+// Группа — кусок мест подряд длиной в её пары; groupSlots — начало и число пар групп, по цветам (colorStart[kColorSlots + c] —
+// первая группа цвета c), — по ним cubeSumGroups берёт группу; chain — число пар группы у каждого её места (cubeSolvePairs). Группы переполнения решаются по очереди — их места по порядку
+// номеров: overflowRank — префиксная сумма их пар.
 // У процессора блок сперва считает пары и группы своих цветов, берёт места каждого цвета одной прибавкой и раздаёт их по порядку.
 extern "C" __global__ void cubeColorScatter(const int* list, int groups, int active, const int* head, const int* color, const int* colorStart, int* colorFill,
                                             const int* overflowRank, int* slotOf, int* pairColor, int* groupSlots, int* pairOfSlot, int* chain) {
@@ -1663,8 +1671,7 @@ extern "C" __global__ void cubeColorScatter(const int* list, int groups, int act
     int from, last;
     if (!blockRange(groups, from, last)) return;
     int pairs[kColorSlots] = {}, count[kColorSlots] = {};
-    for (int g = from; g < last; ++g)
-        if (color[g] != kOverflow) pairs[color[g]] += groupSize(head, g, groups, active), ++count[color[g]];
+    tallyColors(from, last, groups, active, head, color, false, pairs, count);
     for (int c = 0; c < kColorSlots; ++c)
         if (count[c] > 0)
             pairs[c] = colorStart[c] + __atomic_fetch_add(&colorFill[c], pairs[c], __ATOMIC_RELAXED),
@@ -1738,15 +1745,12 @@ extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored,
 // Большие острова у процессора (CubeWide, WidePairs.h): раз за кадр — пачка на каждые kWide мест цвета, раз на подшаг — плечи,
 // зазоры и массы вдоль нормали, на фазу — решение пачками, после подшагов — импульсы пачек в записи пар. packs — начало массива
 // пачек (выравнивает packsOf), packBase — первая пачка цвета.
-// Пар в пачке t цвета из count пар: kWide, у последней — остаток.
-__device__ int packLength(int count, int t) { return count - t * kWide < kWide ? count - t * kWide : kWide; }
-
 extern "C" __global__ void cubeWidePrepare(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, int first, int count,
                                            void* packs, int packBase, SolverStep step) {
     const int t = threadNumber();
     if (t * kWide >= count) return;
     preparePack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
-                inIsland, chain, first + t * kWide, packLength(count, t), step);
+                inIsland, chain, first + t * kWide, packLength(count - t * kWide), step);
 }
 
 extern "C" __global__ void cubeWidePlace(void* packs, int total) {
@@ -1759,46 +1763,35 @@ extern "C" __global__ void cubeWideSolve(kp::gpu::RigidArrays b, void* colored, 
     const int t = threadNumber();
     if (t * kWide >= count) return;
     solveBigPack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
-                 inIsland, chain, change, first + t * kWide, packLength(count, t), phase, step);
+                 inIsland, chain, change, first + t * kWide, packLength(count - t * kWide), phase, step);
 }
 
-// Цвета подряд одним запуском (CubeWide::solveColors): пачки идут кусками по kWideChunk, кусок берётся счётчиком claims[0]; куски
-// цвета r начинаются, когда решены все куски цвета r − 1 (claims[r] — решённых кусков цвета r − 1). Порядок цветов тот же, что у
+// Цвета подряд одним запуском (CubeWide::solveColors): пачки идут кусками по kWideChunk, кусок берётся счётчиком 0; куски
+// цвета r начинаются, когда решены все куски цвета r − 1 (счётчик r — решённых кусков цвета r − 1; kCounterStride). Порядок цветов тот же, что у
 // запусков по цвету, пачки одного цвета не делят тел — ответ тот же бит в бит. Потоки ждут друг друга на счётчике, не засыпая, как
 // стадии решателя Box3D (b3ExecuteMainStage): запуск на цвет будил пул и стоил около 50 мкс на 12 потоках — 812 запусков за кадр
 // летящей кучи. Взятый кусок ждёт только уже взятые куски прошлых цветов, поэтому ожидание кончается при любом числе потоков;
-// долгое ожидание уступает ядро (waitTurn).
-// runs — по четыре числа на цвет (первая пара, пар, первая пачка, первый кусок) и строка-ограничитель с числом кусков. fresh ≠ 0 —
+// долгое ожидание уступает ядро (relax, math/SpinWait.h). runs — цвета запуска и строка-ограничитель (WideRun). fresh ≠ 0 —
 // позы тел сдвинулись: пачка сперва размещается (place) — тот же счёт, что у cubeWidePlace, но без отдельного прохода по всем
 // пачкам (у летящей кучи это десятки мегабайт — больше кэша).
-constexpr int kWideChunk = 4;
-
-// Шаг ожидания куска прошлого цвета: kSpins пауз без сна, дальше — уступка ядра. Поток, держащий кусок, мог быть вытеснен (окно
-// gpu-show идёт задачей планировщика Windows с пониженным приоритетом, и его теснят обычные потоки), а крутящиеся без сна потоки не
-// дают ему вернуться: кадр дождя из 20 000 кубов в окне шёл 700 мс вместо 14.
-constexpr int kSpins = 1000;
-__device__ void waitTurn(int spins) {
-    if (spins >= kSpins) return std::this_thread::yield();
-#if defined(__SSE__)
-    _mm_pause();
-#endif
-}
-
 extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, PairChange* change,
-                                               void* packs, const int* runs, int runCount, int* claims, int phase, SolverStep step, int fresh) {
+                                               void* packs, const kp::gpu::WideRun* runs, int runCount, int* claims, int phase, SolverStep step, int fresh) {
+    using kp::gpu::kCounterStride;
     const MapBodies bodies{b.state, b.dynamic, b.massive};
     const MapSlots slots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)};
-    for (int r = 0, k = __atomic_fetch_add(claims, 1, __ATOMIC_RELAXED);; k = __atomic_fetch_add(claims, 1, __ATOMIC_RELAXED)) {
-        while (r < runCount && k >= runs[4 * (r + 1) + 3]) ++r;
+    int* const taken = claims + kCounterStride;
+    const auto done = [&](int r) { return claims + kCounterStride * (r + 2); }; // готовых кусков цвета r
+    for (int r = 0, k = __atomic_fetch_add(taken, 1, __ATOMIC_RELAXED);; k = __atomic_fetch_add(taken, 1, __ATOMIC_RELAXED)) {
+        while (r < runCount && k >= runs[r + 1].chunk) ++r;
         if (r >= runCount) return;
-        for (int spins = 0; r > 0 && __atomic_load_n(claims + r, __ATOMIC_ACQUIRE) < runs[4 * r + 3] - runs[4 * (r - 1) + 3]; ++spins) waitTurn(spins);
-        const int first = runs[4 * r], count = runs[4 * r + 1], packBase = runs[4 * r + 2];
-        for (int t = (k - runs[4 * r + 3]) * kWideChunk, end = t + kWideChunk; t < end && t * kWide < count; ++t) {
-            if (fresh && packsOf(packs)[packBase + t].points > 0) place(packsOf(packs)[packBase + t]);
-            solveBigPack(packsOf(packs)[packBase + t], bodies, slots, inIsland, chain, change, first + t * kWide, packLength(count, t),
-                         phase, step);
+        for (long spins = 0; r > 0 && __atomic_load_n(done(r - 1), __ATOMIC_ACQUIRE) < runs[r].chunk - runs[r - 1].chunk; ++spins) kp::relax(spins);
+        const kp::gpu::WideRun& run = runs[r];
+        for (int t = (k - run.chunk) * kp::gpu::kWideChunk, end = t + kp::gpu::kWideChunk; t < end && t * kWide < run.count; ++t) {
+            PairsW& pack = packsOf(packs)[run.packBase + t];
+            if (fresh && pack.points > 0) place(pack);
+            solveBigPack(pack, bodies, slots, inIsland, chain, change, run.first + t * kWide, packLength(run.count - t * kWide), phase, step);
         }
-        __atomic_fetch_add(claims + 1 + r, 1, __ATOMIC_RELEASE);
+        __atomic_fetch_add(done(r), 1, __ATOMIC_RELEASE);
     }
 }
 
@@ -1869,7 +1862,6 @@ extern "C" __global__ void cubeIslandUnite(const SolverPair* colored, int count,
     __atomic_fetch_add(&touched[p.b], 1, __ATOMIC_RELAXED), unite(parent, p.a, p.b);
     if (carries) __atomic_fetch_add(&loaded[p.b], 1, __ATOMIC_RELAXED);
 }
-
 
 // Шаг 3: корень тела — сразу в parent (он и так предок: гонки безвредны); тела каждого корня.
 extern "C" __global__ void cubeIslandBodies(int* parent, const int* touched, int* bodiesIn, int dynamic) {

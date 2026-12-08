@@ -18,6 +18,8 @@ typedef std::int32_t MaskW __attribute__((vector_size(4 * kWide))); // итог 
 
 #define KP_WIDE __attribute__((always_inline)) inline
 
+KP_WIDE int packLength(int left) { return left < kWide ? left : kWide; } // пар в пачке, когда left пар ещё не разложены
+
 KP_WIDE RealW wide(kp::Real v) { // число на все дорожки одной командой (у цикла вставок по дорожке компилятор её не находил)
 #if defined(__AVX2__)
     return RealW(_mm256_set1_ps(v));
@@ -416,7 +418,7 @@ int packPairs(const Island& island, const Bodies& bodies, const IslandColors& co
         }
         for (int points = 1; points <= kSolverPoints; ++points)
             for (int k = 0; k < size[points]; k += kWide) {
-                const int m = size[points] - k < kWide ? size[points] - k : kWide;
+                const int m = packLength(size[points] - k);
                 if (m < kNarrow)
                     for (int j = k; j < k + m; ++j) runs[count++] = {-1, bucket[points][j]};
                 else {

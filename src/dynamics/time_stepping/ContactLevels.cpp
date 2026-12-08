@@ -1,10 +1,10 @@
 #include <dynamics/time_stepping/ContactLevels.h>
 
+#include <math/SpinWait.h>
 #include <math/WorkerPool.h>
 
 #include <algorithm>
 #include <atomic>
-#include <thread>
 
 namespace kp {
 namespace {
@@ -17,15 +17,6 @@ constexpr size_t kChunk = 2;               // контактов за одно �
 struct Progress {
     std::atomic<size_t> taken{0}, done{0};
 };
-
-// Ожидание конца уровня длится доли микросекунды, поэтому поток не засыпает. Если соседа сняла с ядра
-// система, ждать пришлось бы долго — тогда поток уступает ядро.
-void relax(size_t spins) {
-    if (spins % 1024 == 1023) return std::this_thread::yield();
-#if defined(__x86_64__) || defined(__i386__)
-    __builtin_ia32_pause();
-#endif
-}
 
 } // namespace
 
@@ -72,7 +63,7 @@ void ContactLevels::together(const StepArray<SoftContact>& contacts, const StepA
                     SoftContact::prefetch(contacts, states, at(i + SoftContact::kNear), at(i + SoftContact::kFar)), job(order_[i]);
                 now.done.fetch_add(1);
             }
-            for (size_t spins = 0; now.done.load() < chunks; ++spins) relax(spins);
+            for (long spins = 0; now.done.load() < chunks; ++spins) relax(spins);
         }
     });
 }

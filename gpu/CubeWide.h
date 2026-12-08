@@ -5,6 +5,7 @@
 // подшагов — импульсы обратно в записи пар. Ядра — gpu/host/WidePairs.h; у карты этого пути нет (cubeLayout — ширина 0).
 
 #include "Device.h"
+#include "kernels/Cubes.h"
 
 #include <cstdint>
 #include <memory>
@@ -23,15 +24,15 @@ public:
     // width — пар в пачке, packBytes — размер пачки (cubeLayout).
     CubeWide(const Device& device, int width, int packBytes, WideArrays arrays);
     // Пачки кадра: цвета с парами больших островов (big[c] > 0) кроме переполнения; starts и counts — их места в списке по цветам;
-    // step — постоянные подшага.
+    // step — постоянные подшага. Позы до первого решения считаются сдвинутыми (posesMoved).
     void prepare(const std::vector<int>& starts, const std::vector<int>& counts, const std::vector<int>& big, int overflow, const void* step);
     // Позы тел сдвинулись: плечи, зазоры и массы вдоль нормали пачек — пересчитать до их решения. Сам пересчёт — в первом решении
-    // после правки (solveColors, если запуск берёт все пачки, иначе placeNow): позы меняет только cubeIntegratePositions.
-    void place();
+    // после правки (solveColors, у составных тел — placeNow перед solve): позы меняет только cubeIntegratePositions.
+    void posesMoved() { stale_ = total_ > 0; }
     // Фаза 0–2 цвета color пачками; false — у цвета нет пачек (решает cubeSolvePairs).
     bool solve(size_t color, int first, int count, int phase, const void* step);
-    // Фаза 0–2 цветов colors (у каждого есть пачки, has) одним запуском: потоки идут по цветам по очереди, не засыпая между ними.
-    void solveColors(const std::vector<int>& colors, const std::vector<int>& starts, const std::vector<int>& counts, int phase, const void* step);
+    // Фаза 0–2 всех цветов с пачками одним запуском, цвет за цветом: потоки идут по цветам по очереди, не засыпая между ними.
+    void solveColors(int phase, const void* step);
     bool has(size_t color) const { return color < base_.size() && base_[color] >= 0; }
     void keep(); // импульсы пачек — в записи пар: их читают отскок и следующий кадр
 
@@ -44,14 +45,16 @@ private:
     size_t capacity_ = 0;   // пачек, под которые отведена память
     std::vector<int> base_; // первая пачка каждого цвета; −1 — у цвета пачек нет
     int total_ = 0;         // пачек кадра
-    bool stale_ = false;    // позы сдвинулись после размещения пачек (place)
-    std::vector<int> runs_; // цвета запуска solveColors — по четыре числа (CubeKernels.cu, cubeWideSolveColors)
-    std::vector<int> zeros_; // нули для счётчиков claims_ — без новой памяти на каждый запуск
-    std::unique_ptr<DeviceArray<int>> runArray_, claims_;
+    bool stale_ = false;    // позы сдвинулись после размещения пачек (posesMoved)
+    std::vector<WideRun> runs_; // цвета запуска solveColors и строка-ограничитель
+    int chunks_ = 0;            // кусков запуска (по kWideChunk пачек)
+    std::vector<int> zeros_;    // нули для счётчиков claims_ — без новой памяти на каждый запуск
+    std::unique_ptr<DeviceArray<WideRun>> runArray_;
+    std::unique_ptr<DeviceArray<int>> claims_;
 
     int packsOf(int pairs) const { return (pairs + width_ - 1) / width_; }
     void placeNow(); // размещение всех пачек отдельным проходом, если оно нужно
-    void uploadRuns(const std::vector<int>& colors, const std::vector<int>& starts, const std::vector<int>& counts, int& chunks, int& packs);
+    void uploadRuns(const std::vector<int>& starts, const std::vector<int>& counts);
 };
 
 } // namespace kp::gpu

@@ -1,6 +1,6 @@
 #include "CubeWide.h"
 
-#include <math/WorkerPool.h>
+#include <algorithm>
 
 namespace kp::gpu {
 
@@ -31,9 +31,8 @@ void CubeWide::prepare(const std::vector<int>& starts, const std::vector<int>& c
         void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, &first, &count, packs_->argument(), &packBase, const_cast<void*>(step)};
         device_.launch(prepare_, packsOf(count), args, kBlock);
     }
+    uploadRuns(starts, counts), posesMoved();
 }
-
-void CubeWide::place() { stale_ = total_ > 0; }
 
 void CubeWide::placeNow() {
     if (!stale_) return;
@@ -51,32 +50,30 @@ bool CubeWide::solve(size_t color, int first, int count, int phase, const void* 
     return true;
 }
 
-// Строки запуска solveColors (первая пара, пар, первая пачка, первый кусок на цвет и строка-ограничитель) и нулевые счётчики кусков —
-// на карту; chunks — кусков (по kChunkPacks пачек, kWideChunk в CubeKernels.cu), packs — пачек всех цветов запуска.
-void CubeWide::uploadRuns(const std::vector<int>& colors, const std::vector<int>& starts, const std::vector<int>& counts, int& chunks, int& packs) {
-    constexpr int kChunkPacks = 4, kSpare = 32; // пачек в куске; запас мест в массивах запуска
-    runs_.clear(), chunks = 0, packs = 0;
-    for (const int c : colors) {
-        const int n = packsOf(counts[size_t(c)]);
-        runs_.insert(runs_.end(), {starts[size_t(c)], counts[size_t(c)], base_[size_t(c)], chunks});
-        packs += n, chunks += (n + kChunkPacks - 1) / kChunkPacks;
-    }
-    runs_.insert(runs_.end(), {0, 0, 0, chunks});
-    if (!runArray_ || runArray_->bytes() < runs_.size() * sizeof(int)) runArray_ = std::make_unique<DeviceArray<int>>(device_, runs_.size() + kSpare);
-    if (zeros_.size() < colors.size() + 1) zeros_.assign(colors.size() + kSpare, 0), claims_ = std::make_unique<DeviceArray<int>>(device_, zeros_.size());
-    runArray_->upload(runs_, runs_.size()), claims_->upload(zeros_, colors.size() + 1);
+// Строки запуска solveColors — цвета с пачками по порядку и строка-ограничитель — на карту, раз за кадр: фазы и подшаги кадра
+// решают одни и те же цвета.
+void CubeWide::uploadRuns(const std::vector<int>& starts, const std::vector<int>& counts) {
+    constexpr size_t kSpare = 32; // запас строк в массиве запуска
+    runs_.clear(), chunks_ = 0;
+    for (size_t c = 0; c < base_.size(); ++c)
+        if (base_[c] >= 0)
+            runs_.push_back({starts[c], counts[c], base_[c], chunks_}), chunks_ += (packsOf(counts[c]) + kWideChunk - 1) / kWideChunk;
+    runs_.push_back({0, 0, 0, chunks_});
+    if (!runArray_ || runArray_->bytes() < runs_.size() * sizeof(WideRun)) runArray_ = std::make_unique<DeviceArray<WideRun>>(device_, runs_.size() + kSpare);
+    runArray_->upload(runs_, runs_.size());
+    if (const size_t counters = size_t(kCounterStride) * (runs_.size() + 1); zeros_.size() < counters)
+        zeros_.assign(counters + kCounterStride * kSpare, 0), claims_ = std::make_unique<DeviceArray<int>>(device_, zeros_.size());
 }
 
-void CubeWide::solveColors(const std::vector<int>& colors, const std::vector<int>& starts, const std::vector<int>& counts, int phase, const void* step) {
-    int chunks, packs;
-    uploadRuns(colors, starts, counts, chunks, packs);
-    if (packs != total_) placeNow(); // запуск размещает только свои пачки — остальным нужен отдельный проход
-    int runCount = int(colors.size()), fresh = stale_;
+void CubeWide::solveColors(int phase, const void* step) {
+    if (total_ == 0) return;
+    claims_->upload(zeros_, size_t(kCounterStride) * (runs_.size() + 1)); // счётчик кусков и готовые куски цветов — с нуля
+    int runCount = int(runs_.size()) - 1, fresh = stale_;
     stale_ = false;
     WideArrays& a = arrays_;
     void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.change, packs_->argument(), runArray_->argument(), &runCount, claims_->argument(), &phase,
                     const_cast<void*>(step), &fresh};
-    device_.launch(solveColors_, std::min(chunks, WorkerPool::shared().threads()), args, 1);
+    device_.launch(solveColors_, std::min(chunks_, device_.multiprocessors()), args, 1);
 }
 
 void CubeWide::keep() {

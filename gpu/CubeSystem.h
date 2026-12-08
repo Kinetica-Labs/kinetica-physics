@@ -155,7 +155,6 @@ private:
     std::vector<int> bodyOf_;                  // тело каждого куска на карте
     std::vector<std::shared_ptr<const ConvexShape>> pieceShapes_;
     std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
-    std::vector<int> wideColors_; // цвета одного запуска CubeWide::solveColors (solve) — без новой памяти на каждый проход
     std::vector<int> groupCount_, groupStart_; // группы пар (пары одной пары тел) каждого цвета и их начало в groupSlots
     std::vector<int> bigCount_;                // из них пар больших островов — их решают проходы по карте
     int islands_ = 0, batches_ = 0;            // малых островов последнего кадра и их пачек на варп

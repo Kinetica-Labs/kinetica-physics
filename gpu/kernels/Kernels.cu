@@ -106,8 +106,8 @@ __device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA,
         contact.count = -1;
         return;
     }
-    Vector3 vertices[2][gpu::kHullVertices], normals[2][gpu::kHullFaces];
-    const TransformedView A = transformedView(a, Transform{}, vertices[0], normals[0]), B = transformedView(b, poseA.relative(poseB), vertices[1], normals[1]);
+    Vector3 vertices[gpu::kHullVertices], normals[2][gpu::kHullFaces];
+    const TransformedView A = localView(a, normals[0]), B = transformedView(b, poseA.relative(poseB), vertices, normals[1]);
     SeparatingAxis axis;
     if (!contactAxis(A, B, margin, boundary, tolerance, cache, axis)) return;
     ContactCandidate points[2][3 * gpu::kHullVertices];

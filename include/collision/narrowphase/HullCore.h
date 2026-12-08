@@ -38,6 +38,14 @@ inline TransformedView transformedView(const HullView& hull, const Transform& po
     return {hull, vertices, normals, pose.position};
 }
 
+// Многогранник в своих осях: вершины — его же массив, нормали граней — копия в normals (не меньше faceCount). Числа те же, что у
+// transformedView в позе Transform{}, кроме знака нулевой координаты (поворот на нулевой угол даёт +0 там, где был −0), — без
+// поворотов (у пары кубов — 14 из 28). Ответ проверен хэшами: тот же бит в бит.
+inline TransformedView localView(const HullView& hull, Vector3* normals) {
+    for (int f = 0; f < hull.faceCount; ++f) normals[f] = hull.faces[f].normal;
+    return {hull, hull.vertices, normals, Vector3{}};
+}
+
 // Ось грани тела B или пары рёбер принимается, только если она лучше оси грани тела A больше чем
 // на этот запас. У параллельных граней оси совпадают с точностью до округления, и без запаса
 // выбор прыгал бы между ними от шага к шагу — а с ним и номера точек контакта.

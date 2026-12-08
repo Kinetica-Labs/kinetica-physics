@@ -683,35 +683,25 @@ void CubeSystem::groupByColor(int active, int groups) {
 }
 
 // Фаза phase по цветам больших островов, цвет за цветом: пары цвета разом (cubeSolvePairs, у процессора — пачками, CubeWide), затем
-// группа принимает приращения своих пар (cubeSumGroups); step — постоянные подшага (StepF). У процессора цвета с пачками подряд
-// идут одним запуском (CubeWide::solveColors) — ответ тот же, что у запуска на цвет; у составных тел после каждого цвета — суммы
-// групп, поэтому там цвет за цветом.
+// группа принимает приращения своих пар (cubeSumGroups); step — постоянные подшага (StepF). У процессора все цвета с пачками идут
+// одним запуском (CubeWide::solveColors) — ответ тот же, что у запуска на цвет: переполнение, единственный цвет без пачек, идёт
+// последним и так и так; у составных тел после каждого цвета — суммы групп, поэтому там цвет за цветом.
 void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *buffers_;
-    const bool together = wide_ && phase <= 2 && pieces_ == count_;
-    const auto flush = [&] {
-        if (!wideColors_.empty())
-            wide_->solveColors(wideColors_, colorStart_, colorCount_, phase, step);
-        wideColors_.clear();
-    };
+    const bool packed = wide_ && phase <= 2, together = packed && pieces_ == count_;
+    if (together) wide_->solveColors(phase, step);
     for (size_t c = 0; c < colorCount_.size(); ++c) {
         int first = colorStart_[c], count = colorCount_[c], firstGroup = groupStart_[c], groups = groupCount_[c];
-        if (bigCount_[c] == 0) continue;
-        if (together && c != size_t(kOverflow) && wide_->has(c)) {
-            wideColors_.push_back(int(c));
-            continue;
-        }
-        flush();
+        if (bigCount_[c] == 0 || (together && wide_->has(c))) continue;
         void* pairs[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(), b.change.argument(), &first, &count,
                          &phase, const_cast<void*>(step)};
         void* sums[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), b.groupSlots.argument(), b.change.argument(), &firstGroup, &groups, &phase};
         void* overflow[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
         if (c == size_t(kOverflow)) device_.launch(kernels_->solveOverflow, 1, overflow, 1);
-        else if (!(wide_ && phase <= 2 && wide_->solve(c, first, count, phase, step)))
+        else if (!(packed && wide_->solve(c, first, count, phase, step)))
             device_.launch(kernels_->solvePairs, count, pairs);
         if (c != size_t(kOverflow) && pieces_ != count_) device_.launch(kernels_->sumGroups, groups, sums); // у простых тел групп нет
     }
-    flush();
 }
 
 // Подшаги мягкого шага Box3D: скорости, тёплый старт, толкание, позиции, расслабление; после них — отскок. Малые острова решаются
@@ -742,8 +732,7 @@ void CubeSystem::substeps(float dt) {
         solve(phase, &step);
     };
     if (islands_ > 0) solveIslands(&step, h);
-    if (wide_)
-        wide_->prepare(colorStart_, colorCount_, bigCount_, kOverflow, &step), wide_->place();
+    if (wide_) wide_->prepare(colorStart_, colorCount_, bigCount_, kOverflow, &step);
     for (int s = 0; s < settings_.substeps; ++s) {
         backward = s % 2 == 1;
         bodies_->push(h);
@@ -751,7 +740,7 @@ void CubeSystem::substeps(float dt) {
         if (settings_.warmStart) pass(0);
         pass(1);
         device_.launch(kernels_->integratePositions, dynamic_, positions);
-        if (wide_) wide_->place();
+        if (wide_) wide_->posesMoved();
         if (settings_.relax) pass(2);
     }
     if (wide_) wide_->keep();

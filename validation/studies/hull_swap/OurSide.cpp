@@ -42,9 +42,9 @@ kp::Transform poseOf(const SwapPose& s) {
 // Ступени hullContactOf (Kernels.cu) с пустым кэшем; ответ — число из последней ступени, чтобы её не выбросил компилятор.
 float staged(const kp::HullView& a, const kp::Transform& poseA, const kp::HullView& b, const kp::Transform& poseB, float margin, int stage) {
     using namespace kp;
-    Vector3 vertices[2][gpu::kHullVertices], normals[2][gpu::kHullFaces];
-    const TransformedView A = transformedView(a, Transform{}, vertices[0], normals[0]), B = transformedView(b, poseA.relative(poseB), vertices[1], normals[1]);
-    if (stage == 1) return vertices[1][3].x + normals[1][2].y;
+    Vector3 vertices[gpu::kHullVertices], normals[2][gpu::kHullFaces];
+    const TransformedView A = localView(a, normals[0]), B = transformedView(b, poseA.relative(poseB), vertices, normals[1]);
+    if (stage == 1) return vertices[3].x + normals[1][2].y;
     constexpr int kEdges = gpu::kHullVertices + gpu::kHullFaces - 2;
     Real sidesA[kEdges * gpu::kHullFaces], sidesB[kEdges * gpu::kHullFaces], maximum;
     SeparatingAxis axis;

@@ -3,7 +3,6 @@
 // зовётся иначе.
 
 #include <cstddef>
-#include <thread> // уступка ядра в ожидании решателя (waitTurn в CubeKernels.cu)
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -14,6 +13,7 @@
 #define kp kp_float
 #define KP_REAL float
 #define KP_HOST_KERNELS
+#include <math/SpinWait.h> // ожидание решателя пачками (cubeWideSolveColors): после переименования — kp_float::relax
 #include "../kernels/Kernels.cu"
 
 namespace {
@@ -36,7 +36,7 @@ template <auto Kernel, class... A> void runRange(void (*kernel)(A...), void** a,
 struct Entry {
     const char* name;
     void (*run)(void** arguments, unsigned first, unsigned last, unsigned threads, unsigned lanes);
-    int blockwise; // блок считает одна нить (ядро с барьерами)
+    int blockwise; // блок считает одна нить: ядро идёт по блоку само (барьеры, blockRange) или берёт работу счётчиком
 };
 #define KERNEL(name, blockwise) {#name, [](void** a, unsigned first, unsigned last, unsigned threads, unsigned lanes) { runRange<&name>(&name, a, first, last, threads, lanes); }, blockwise},
 const Entry kTable[] = {
