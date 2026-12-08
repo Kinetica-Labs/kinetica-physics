@@ -1,8 +1,9 @@
 // Наш движок на общих сценах (common.h).
 //
-//   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м]
+//   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
-//   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм)
+//   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
+//   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)
 //   KP_THREADS=1 — число потоков пула: Box3D в сравнении считает одним потоком
 #include "bodies.h"
 #include "stress/Stress1000.h"
@@ -19,6 +20,7 @@ int main(int argc, char** argv) {
     bool sleep = false, support = World::kDefaultShockPropagation;
     Real hertz = SoftStep{}.contactHertz, recycle = SoftStep{}.recycleDistance;
     int updates = SoftStep{}.contactUpdates;
+    Real sleepSpeed = Real(0.05); // порог окна, как у Box3D
     for (int i = mode == "exact" ? 2 : 3; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "sleep") sleep = true;
@@ -27,6 +29,7 @@ int main(int argc, char** argv) {
         else if (option.rfind("--hertz=", 0) == 0) hertz = Real(std::atof(option.c_str() + 8));
         else if (option.rfind("--updates=", 0) == 0) updates = std::atoi(option.c_str() + 10);
         else if (option.rfind("--recycle=", 0) == 0) recycle = Real(std::atof(option.c_str() + 10));
+        else if (option.rfind("--sleep-speed=", 0) == 0) sleepSpeed = Real(std::atof(option.c_str() + 14));
         else { std::fprintf(stderr, "unknown option: %s\n", argv[i]); return 2; }
     }
     if (const char* threads = std::getenv("KP_THREADS")) WorkerPool::shared().resize(std::atoi(threads));
@@ -44,7 +47,7 @@ int main(int argc, char** argv) {
             world.soft.coupledFriction = world.soft.reuseEquilibrium = true;
         }
         world.maxSegments = 64;
-        world.sleeping = sleep, world.sleepSpeed = Real(0.05); // порог окна, как у Box3D
+        world.sleeping = sleep, world.sleepSpeed = sleepSpeed;
         BodyMaker make;
         for (const BoxSpec& b : s.boxes) {
             Body body = make(b);

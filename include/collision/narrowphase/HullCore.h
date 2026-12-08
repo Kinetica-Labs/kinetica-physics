@@ -188,21 +188,26 @@ inline bool edgeMayBeat(const TransformedView& of, const HullEdge& edge, Vector3
     return arcReaches(n1.dot(d), n2.dot(d), c, floor + otherRadius) && arcReaches(n1.dot(v), n2.dot(v), c, floor);
 }
 
-// Отметки рёбер: бит e % 64 слова e / 64 — ребро e; рёбра дальше words слов отсев не проходят и считаются оставленными.
+// Отметки рёбер: бит e % 64 слова e / 64 — ребро e. Слов хватает на все рёбра: у CPU по слову на 64 ребра (ArcTables), у карты
+// рёбер меньше 64 (оболочка до kHullVertices = 16 вершин — не больше 42 рёбер).
 struct EdgeMask {
     std::uint64_t* bits;
     int words;
-    bool has(int e) const { return e >= 64 * words || (bits[e >> 6] >> (e & 63) & 1); }
+    // Первое отмеченное ребро с номером не меньше e; −1 — таких нет.
+    int next(int e) const {
+        for (int w = e >> 6; w < words; ++w) {
+            const std::uint64_t rest = w == e >> 6 ? bits[w] & (~std::uint64_t(0) << (e & 63)) : bits[w];
+            if (rest) return 64 * w + __builtin_ctzll(rest);
+        }
+        return -1;
+    }
 };
 
 // Рёбра of, прошедшие отсев edgeMayBeat, — в mask; их строки таблицы заполнены.
 inline void edgesMayBeat(const TransformedView& of, const TransformedView& other, Real radius, Vector3 deep, const ArcSides& sides, Real floor, EdgeMask mask) {
     for (int w = 0; w < mask.words; ++w) mask.bits[w] = 0;
     for (int e = 0; e < of.shape.edgeCount; ++e)
-        if (e >= 64 * mask.words || edgeMayBeat(of, of.shape.edges[e], other.centre, radius, deep, floor)) {
-            if (e < 64 * mask.words) mask.bits[e >> 6] |= std::uint64_t(1) << (e & 63);
-            sides.fill(e);
-        }
+        if (edgeMayBeat(of, of.shape.edges[e], other.centre, radius, deep, floor)) mask.bits[e >> 6] |= std::uint64_t(1) << (e & 63), sides.fill(e);
 }
 
 // Оси пар рёбер: лучше оси best — заменяют её. sidesA — рёбра A против граней B (знак −1), sidesB — наоборот (+1). Зазор больше
@@ -217,12 +222,10 @@ inline SeparatingAxis bestEdgePair(const TransformedView& A, const TransformedVi
     std::uint64_t ownA = 0, ownB = 0;
     const EdgeMask keptA = sidesA.kept ? EdgeMask{sidesA.kept, sidesA.words} : EdgeMask{&ownA, 1}, keptB = sidesB.kept ? EdgeMask{sidesB.kept, sidesB.words} : EdgeMask{&ownB, 1};
     edgesMayBeat(A, B, rB, B.support(-1 * best.normal), sidesA, floor, keptA), edgesMayBeat(B, A, rA, A.support(best.normal), sidesB, floor, keptB);
-    for (int i = 0; i < A.shape.edgeCount; ++i) {
-        if (!keptA.has(i)) continue;
+    for (int i = keptA.next(0); i >= 0; i = keptA.next(i + 1)) {
         const HullEdge& ea = A.shape.edges[i];
         const Vector3 tailA = A.vertices[ea.tail], directionA = A.vertices[ea.head] - tailA;
-        for (int j = 0; j < B.shape.edgeCount; ++j) {
-            if (!keptB.has(j)) continue;
+        for (int j = keptB.next(0); j >= 0; j = keptB.next(j + 1)) {
             const HullEdge& eb = B.shape.edges[j];
             if (!formsMinkowskiFace(sidesA.at(i, eb.left), sidesA.at(i, eb.right), sidesB.at(j, ea.left), sidesB.at(j, ea.right))) continue;
             const Vector3 tailB = B.vertices[eb.tail], directionB = B.vertices[eb.head] - tailB;

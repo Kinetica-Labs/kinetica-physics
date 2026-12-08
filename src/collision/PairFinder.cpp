@@ -5,16 +5,36 @@
 #include <math/WorkerPool.h>
 
 #include <algorithm>
+#include <limits>
 
 namespace kp {
 namespace {
 
+// Полугабариты формы, повёрнутой на turn, вдоль осей, в которые turn переводит: повёрнутый брусок ядра (coreExtents) плюс
+// скругление. Он охватывает форму, поэтому всё, что отсекает построенный по нему брусок, отвергла бы и узкая фаза.
+Vector3 halfExtents(const ConvexShape& shape, const Quaternion& turn) {
+    const Vector3 e = shape.coreExtents(), x = turn.rotate({1, 0, 0}), y = turn.rotate({0, 1, 0}), z = turn.rotate({0, 0, 1});
+    const auto along = [&](Real a, Real b, Real c) { return abs(a) * e.x + abs(b) * e.y + abs(c) * e.z + shape.radius; };
+    return {along(x.x, y.x, z.x), along(x.y, y.y, z.y), along(x.z, y.z, z.z)};
+}
+
 // Брусок досягаемости тела (reachBoundsOf): если бруски двух тел не пересеклись, examinePair такую пару отверг
-// бы. fastest — maxPointSpeed тела.
+// бы. fastest — maxPointSpeed тела. У составного тела — общая часть бруска охватывающего шара и объединения брусков частей
+// (halfExtents): шар пола 4 × 4 м (радиус 2,8 м) захватывал всю сцену, шар стойки — всё вокруг неё.
 Bounds reachBounds(const Body& body, Real fastest, Vector3 gravity, Real h, Real slack) {
     const ConvexShape& shape = *body.shape;
-    return reachBoundsOf(body.position, body.pose().orientation, shape.radius, [&](Vector3 d) { return shape.support(d); }, fastest, gravity, h,
-                         kContactDistance, slack);
+    const Bounds whole = reachBoundsOf(body.position, body.pose().orientation, shape.radius, [&](Vector3 d) { return shape.support(d); }, fastest,
+                                       gravity, h, kContactDistance, slack);
+    if (!body.parts) return whole;
+    const Real reach = (fastest + gravity.length() * h) * h + kContactDistance + slack, far = std::numeric_limits<Real>::infinity();
+    Bounds parts{{far, far, far}, {-far, -far, -far}};
+    for (const Body::Part& part : *body.parts) {
+        const Vector3 centre = body.position + body.orientation.rotate(part.placement.position);
+        const Vector3 half = halfExtents(*part.shape, body.orientation * part.placement.orientation) + Vector3{reach, reach, reach};
+        parts = enclosing(parts, {centre - half, centre + half});
+    }
+    return {{std::max(whole.lower.x, parts.lower.x), std::max(whole.lower.y, parts.lower.y), std::max(whole.lower.z, parts.lower.z)},
+            {std::min(whole.upper.x, parts.upper.x), std::min(whole.upper.y, parts.upper.y), std::min(whole.upper.z, parts.upper.z)}};
 }
 
 // Наибольшая скорость точки каждого тела за время h: нынешняя (maxPointSpeed) и прибавка от приложенных
@@ -76,8 +96,11 @@ StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 g
         for (int q = 0; q < other.partCount(); ++q) {
             const Body part = other.part(q);
             const Vector3 centre = frameOf(treed).localPoint(part.pose().position);
-            const Real reach = part.shape->boundingRadius() + (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h + kContactDistance;
-            const Vector3 grow{reach, reach, reach};
+            const Real reach = (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h + kContactDistance;
+            // Часть — брусок в осях treed (halfExtents), не шире охватывающего шара: шар части-пола брал все части звена.
+            const Vector3 box = halfExtents(*part.shape, treed.orientation.conjugate() * part.pose().orientation);
+            const Real radius = part.shape->boundingRadius();
+            const Vector3 grow{std::min(box.x, radius) + reach, std::min(box.y, radius) + reach, std::min(box.z, radius) + reach};
             treed.partTree->query({centre - grow, centre + grow}, [&](int p) { together.push_back(a.partTree ? std::make_pair(p, q) : std::make_pair(q, p)); });
         }
         std::sort(together.begin(), together.end());
@@ -111,10 +134,16 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach) const {
     const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
     Found found;
     if (!a.parts && !b.parts) return part(a, b, {i, j, 0, 0}, reach, found), found;
+    // Пары частей идут по возрастанию p, поэтому часть A и её скорость берутся раз на свои пары: копия Body::part трогает три
+    // shared_ptr тела — восемь атомарных операций, а на пару звеньев цепи приходятся десятки пар частей.
+    Body partA;
+    Real speedA = 0;
+    int copied = -1;
     for (const auto& [p, q] : partPairs(a, b, gravity_, h)) {
-        const Body partA = a.part(p), partB = b.part(q);
+        if (p != copied) partA = a.part(p), speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), copied = p;
+        const Body partB = b.part(q);
         if (!partA.shape || !partB.shape || (partA.isStatic() && partB.isStatic())) continue;
-        part(partA, partB, {i, j, p, q}, approachReach(maxPointSpeed(partA) + forcedSpeedGain(partA, h), maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h), found);
+        part(partA, partB, {i, j, p, q}, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h), found);
     }
     return found;
 }
