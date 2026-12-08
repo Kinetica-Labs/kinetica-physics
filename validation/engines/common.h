@@ -938,11 +938,12 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
     simulate(scene, [&](const Step& step, const Read& read) {
         std::FILE* poses = std::getenv("POSES_OUT") ? std::fopen(std::getenv("POSES_OUT"), "w") : nullptr;
         double total = 0, worst = 0;
+        std::vector<double> times; // время каждого кадра, мс: медиана и 95-й процентиль рядом со средним
         for (int frame = 0; frame < frames; ++frame) {
             const auto start = std::chrono::steady_clock::now();
             step(1.0 / 60);
             const double spent = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-            total += spent, worst = std::fmax(worst, spent);
+            total += spent, worst = std::fmax(worst, spent), times.push_back(spent);
             if (std::getenv("TRACE")) printTrace(scene, frame, read());
             if (poses) { // позы тел этого кадра: начало и поворот тела сцены — строка на кадр
                 for (const State& state : read()) std::fprintf(poses, "%.17g %.17g %.17g %.17g %.17g %.17g %.17g ", state.at.x, state.at.y, state.at.z, state.turn.w, state.turn.x, state.turn.y, state.turn.z);
@@ -956,6 +957,9 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
             if (scene.boxes[i].density != 0) ++bodies, moved += std::hypot(st[i].at.x - scene.boxes[i].at.x, st[i].at.z - scene.boxes[i].at.z) > 0.05;
         std::printf("%-22s %s, тел %6d, кадров %d: %9.2f мс на кадр, наибольший %9.2f, ушли вбок > 5 см: %d\n", engine.c_str(), scene.name, bodies, frames,
                     total / frames, worst, moved);
+        std::sort(times.begin(), times.end());
+        std::printf("кадр, мс: медиана %.3f, 95 %% %.3f, 99 %% %.3f, наибольший %.3f, среднее %.3f\n", times[times.size() / 2], times[times.size() * 95 / 100],
+                    times[times.size() * 99 / 100], worst, total / frames);
         if (std::strcmp(scene.key, "rain") == 0) printRainSink(scene, st);
         if (!scene.joints.empty()) printJointGap(scene, st);
     });
