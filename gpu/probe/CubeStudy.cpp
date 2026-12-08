@@ -6,7 +6,8 @@
 //   KP_SCENE=shapes — дождь N сложных тел (табурет, ёж, уголок, тор — составные из выпуклых кусков, CubeScenes.h);
 //   KP_SCENE=chains — N звеньев цепей на шарнирах под потолком; KP_SCENE=cars — N тел: машинки на моторных колёсах и площадки
 //   на ползунах, приводы переключаются на ходу; KP_SCENE=forces — N тел: дроны на внешних силах, ведомые толкатели и площадки.
-// KP_JITTER_MM — размах начального сдвига кубов дождя и колонны вбок (по умолчанию 5 мм). KP_SERIES=1 — строка JSON на
+// KP_JITTER_MM — размах начального сдвига кубов дождя и колонны вбок (по умолчанию 5 мм). KP_LIFT — зазор между слоями в столько
+// раз больше (как у окна gpu-show: кубы падают выше и бьются быстрее). KP_SERIES=1 — строка JSON на
 // каждом отчёте (ряд по времени), KP_REPORT_EVERY — отчёт раз в столько кадров (по умолчанию 60).
 // KP_STAGES=1 — ещё время стадий кадра (с ожиданием карты после каждой: кадр от этого дольше).
 // Абляции — что выключить у полной сборки: KP_NO_CARRY=1 (тёплый старт между кадрами), KP_NO_WARM=1 (тёплый старт на
@@ -284,6 +285,7 @@ int main(int argc, char** argv) {
     const auto is = [&](const char* name) { return !bench && kind && std::strcmp(kind, name) == 0; };
     const int layers = argc > 4 ? std::atoi(argv[4]) : int(std::ceil(std::cbrt(double(count))));
     Scene scene = bench ? pyramid(std::atoi(bench)) : is("column") ? column(count) : is("shapes") ? shapes(count, layers) : is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : rain(count, layers, std::getenv("KP_BLAST") ? 30.0f : 0.0f);
+    if (const char* lift = std::getenv("KP_LIFT")) liftLayers(scene, float(std::atof(lift)));
     const char* name = bench ? "pyramid" : is("column") || is("shapes") || is("chains") || is("cars") || is("forces") ? kind : "rain";
     CubeSystem::Settings& s = scene.settings;
     if (argc > 3) s.substeps = std::atoi(argv[3]);

@@ -266,7 +266,7 @@ kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift
     const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
     using namespace kp::gpu::scenes;
     Scene scene = is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : is("shapes") ? shapes(count, layers) : rain(count, layers, 30);
-    for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
+    liftLayers(scene, lift);
     scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
     scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) scene.settings.rigidPairs = std::atoi(rigid);

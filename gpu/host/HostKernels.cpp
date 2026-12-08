@@ -3,6 +3,7 @@
 // зовётся иначе.
 
 #include <cstddef>
+#include <thread> // уступка ядра в ожидании решателя (waitTurn в CubeKernels.cu)
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -79,21 +80,21 @@ const Entry kTable[] = {
     KERNEL(cubeTakeColor, 0)
     KERNEL(cubeGroupStarts, 0)
     KERNEL(cubeGroupLeaders, 0)
-    KERNEL(cubeColorCount, 0)
-    KERNEL(cubeColorScatter, 0)
+    KERNEL(cubeColorCount, 1)
+    KERNEL(cubeColorScatter, 1)
     KERNEL(cubeOverflowFlags, 0)
-    KERNEL(cubeCopyPairs, 0)
+    KERNEL(cubeCopyPairs, 1)
     KERNEL(cubeSolveOverflow, 0)
     KERNEL(cubeSolvePairs, 0)
     KERNEL(cubeSumGroups, 0)
     KERNEL(cubeIslandReset, 0)
     KERNEL(cubeIslandUnite, 0)
-    KERNEL(cubeIslandBodies, 0)
-    KERNEL(cubeIslandPairs, 0)
+    KERNEL(cubeIslandBodies, 1)
+    KERNEL(cubeIslandPairs, 1)
     KERNEL(cubeIslandSmall, 0)
     KERNEL(cubeIslandSizes, 0)
     KERNEL(cubeIslandScatterBodies, 0)
-    KERNEL(cubeIslandScatterPairs, 0)
+    KERNEL(cubeIslandScatterPairs, 1)
     KERNEL(cubeSolveIslands, 1)
     KERNEL(cubeWidePrepare, 0)
     KERNEL(cubeWidePlace, 0)

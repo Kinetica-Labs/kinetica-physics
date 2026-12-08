@@ -56,6 +56,12 @@ inline float jitterOf(int i) {
     return (mm ? float(std::atof(mm)) : 5.0f) / 5000 * float(i % 11 * 7919 % 11 - 5); // = i · 7919 mod 11 без переполнения int
 }
 
+// Зазор между слоями кубов сцены (над полом на 0,06 м) — в lift раз: кубы падают выше и бьются быстрее (окно gpu-show, KP_LIFT у
+// gpu-cubes); 1 — как есть.
+inline void liftLayers(Scene& scene, float lift) {
+    for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
+}
+
 // Дождь: кубы с ребром 10 см решёткой падают в ящик — пол и четыре стенки толщиной 0,5 м. apron — ширина земли вокруг ящика, м,
 // вровень с его дном: куб, выброшенный взрывом за стенку, ложится на неё, а не падает вечно; ноль — земли нет.
 inline Scene rain(int count, int layers, float apron) {

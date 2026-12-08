@@ -382,7 +382,9 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
         throw std::runtime_error("CubeSystem: жёсткое решение — для островов не меньше пачки на варп (rigidPairs и islandPairs — от 32)");
     rigidMemory_ = settings.rigidPairs > 0 ? std::min(capacity_, 64 * settings.rigidPairs) : 1;
     buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, got[0], got[3], got[6], rigidMemory_);
-    if (got[7] > 0) wide_ = std::make_unique<CubeWide>(device_, got[7], got[8]);
+    if (Buffers& b = *buffers_; got[7] > 0)
+        wide_ = std::make_unique<CubeWide>(device_, got[7], got[8],
+                                           WideArrays{&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(), b.change.argument()});
     if (!joints.empty()) {
         joints_ = std::make_unique<CubeJoints>(device_, joints, bodies, scene.order, dynamic_);
         buffers_->rigid.joined = joints_->joined(), buffers_->rigid.joinedCount = joints_->joinedCount();
@@ -680,17 +682,16 @@ void CubeSystem::groupByColor(int active, int groups) {
     device_.launch(kernels_->copyPairs, active * extraWords, copyExtra, 256);
 }
 
-// Фаза по цветам, цвет за цветом: пары цвета разом (cubeSolvePairs), затем группа принимает приращения своих пар (cubeSumGroups);
-// только цвета с парами больших островов; step — постоянные подшага (StepF).
-// Проход фазы phase по цветам больших островов. У процессора цвета с пачками подряд идут одним запуском (CubeWide::solveColors) —
-// ответ тот же, что у запуска на цвет; у составных тел после каждого цвета — суммы групп, поэтому там цвет за цветом.
+// Фаза phase по цветам больших островов, цвет за цветом: пары цвета разом (cubeSolvePairs, у процессора — пачками, CubeWide), затем
+// группа принимает приращения своих пар (cubeSumGroups); step — постоянные подшага (StepF). У процессора цвета с пачками подряд
+// идут одним запуском (CubeWide::solveColors) — ответ тот же, что у запуска на цвет; у составных тел после каждого цвета — суммы
+// групп, поэтому там цвет за цветом.
 void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *buffers_;
     const bool together = wide_ && phase <= 2 && pieces_ == count_;
     const auto flush = [&] {
         if (!wideColors_.empty())
-            wide_->solveColors(wideColors_, colorStart_, colorCount_, &b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(),
-                               b.chain.argument(), b.change.argument(), phase, step);
+            wide_->solveColors(wideColors_, colorStart_, colorCount_, phase, step);
         wideColors_.clear();
     };
     for (size_t c = 0; c < colorCount_.size(); ++c) {
@@ -706,8 +707,7 @@ void CubeSystem::solve(int phase, const void* step) {
         void* sums[] = {&b.rigid, b.colored.argument(), b.inIsland.argument(), b.groupSlots.argument(), b.change.argument(), &firstGroup, &groups, &phase};
         void* overflow[] = {&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), &first, &count, &phase, const_cast<void*>(step)};
         if (c == size_t(kOverflow)) device_.launch(kernels_->solveOverflow, 1, overflow, 1);
-        else if (!(wide_ && phase <= 2 && wide_->solve(c, &b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(),
-                                                     b.change.argument(), first, count, phase, step)))
+        else if (!(wide_ && phase <= 2 && wide_->solve(c, first, count, phase, step)))
             device_.launch(kernels_->solvePairs, count, pairs);
         if (c != size_t(kOverflow) && pieces_ != count_) device_.launch(kernels_->sumGroups, groups, sums); // у простых тел групп нет
     }
@@ -743,9 +743,7 @@ void CubeSystem::substeps(float dt) {
     };
     if (islands_ > 0) solveIslands(&step, h);
     if (wide_)
-        wide_->prepare(&b.rigid, b.colored.argument(), b.coloredExtra.argument(), b.inIsland.argument(), b.chain.argument(), colorStart_, colorCount_, bigCount_,
-                       kOverflow, &step),
-            wide_->place();
+        wide_->prepare(colorStart_, colorCount_, bigCount_, kOverflow, &step), wide_->place();
     for (int s = 0; s < settings_.substeps; ++s) {
         backward = s % 2 == 1;
         bodies_->push(h);
@@ -756,7 +754,7 @@ void CubeSystem::substeps(float dt) {
         if (wide_) wide_->place();
         if (settings_.relax) pass(2);
     }
-    if (wide_) wide_->keep(b.colored.argument());
+    if (wide_) wide_->keep();
     for (int k = 0; restitution_ && k < settings_.restitutionIterations; ++k) solve(3, &step);
 }
 

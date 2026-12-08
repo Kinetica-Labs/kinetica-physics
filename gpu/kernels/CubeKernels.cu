@@ -1511,7 +1511,7 @@ extern "C" __global__ void cubeCompact(const int* flag, const int* start, int ca
 #ifdef KP_HOST_KERNELS
 // У процессора блок считает одна нить по очереди, поэтому счёт по общим счётчикам первая нить блока копит у себя и прибавляет
 // разом: у летящей кучи остров один, и атомарное сложение каждой пары в один счётчик с 12 потоков шло дольше, чем с одного (строка
-// кэша переходит между ядрами). Отрезок блока — [first, last) из count; остальные нити блока — ничего.
+// кэша переходит между ядрами). Отрезок блока — [first, last) из count; ядра так считает одна нить блока (blockwise в HostKernels.cpp).
 __device__ bool blockRange(int count, int& first, int& last) {
     first = int(blockIdx.x * blockDim.x), last = first + int(blockDim.x) < count ? first + int(blockDim.x) : count;
     return threadIdx.x == 0 && first < last;
@@ -1694,8 +1694,9 @@ extern "C" __global__ void cubeOverflowFlags(int groups, int active, const int* 
 // бы 32 разбросанных куска на варп мелкими порциями — так копирование стоило 27 мс на 100 000 пар.
 extern "C" __global__ void cubeCopyPairs(const int* list, int count, const int* slotOf, const unsigned* found, unsigned* colored, int words) {
 #ifdef KP_HOST_KERNELS
-    // У процессора первая нить блока копирует целиком записи, чьё первое слово попало в её блок, остальные нити — ничего: нить
-    // на слово тратила на каждое слово деление и два чтения номеров — 6,2 мс на кадр дождя из 20 000 кубов.
+    // У процессора блок считает одна нить (blockwise в HostKernels.cpp): записи целиком, чьё первое слово попало в блок. Нить на
+    // слово тратила на каждое слово деление и два чтения номеров — 6,2 мс на кадр дождя из 20 000 кубов, а пустые вызовы прочих
+    // нитей блока — 19 мс на кадр летящей кучи одним потоком (5 млн вызовов).
     if (threadIdx.x != 0) return;
     const long long start = static_cast<long long>(blockIdx.x) * blockDim.x, end = start + blockDim.x;
     for (long long p = (start + words - 1) / words; p < count && p * words < end; ++p) {
@@ -1737,12 +1738,15 @@ extern "C" __global__ void cubeSolvePairs(kp::gpu::RigidArrays b, void* colored,
 // Большие острова у процессора (CubeWide, WidePairs.h): раз за кадр — пачка на каждые kWide мест цвета, раз на подшаг — плечи,
 // зазоры и массы вдоль нормали, на фазу — решение пачками, после подшагов — импульсы пачек в записи пар. packs — начало массива
 // пачек (выравнивает packsOf), packBase — первая пачка цвета.
+// Пар в пачке t цвета из count пар: kWide, у последней — остаток.
+__device__ int packLength(int count, int t) { return count - t * kWide < kWide ? count - t * kWide : kWide; }
+
 extern "C" __global__ void cubeWidePrepare(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, int first, int count,
                                            void* packs, int packBase, SolverStep step) {
     const int t = threadNumber();
     if (t * kWide >= count) return;
     preparePack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
-                inIsland, chain, first + t * kWide, count - t * kWide < kWide ? count - t * kWide : kWide, step);
+                inIsland, chain, first + t * kWide, packLength(count, t), step);
 }
 
 extern "C" __global__ void cubeWidePlace(void* packs, int total) {
@@ -1755,18 +1759,31 @@ extern "C" __global__ void cubeWideSolve(kp::gpu::RigidArrays b, void* colored, 
     const int t = threadNumber();
     if (t * kWide >= count) return;
     solveBigPack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
-                 inIsland, chain, change, first + t * kWide, count - t * kWide < kWide ? count - t * kWide : kWide, phase, step);
+                 inIsland, chain, change, first + t * kWide, packLength(count, t), phase, step);
 }
 
 // Цвета подряд одним запуском (CubeWide::solveColors): пачки идут кусками по kWideChunk, кусок берётся счётчиком claims[0]; куски
 // цвета r начинаются, когда решены все куски цвета r − 1 (claims[r] — решённых кусков цвета r − 1). Порядок цветов тот же, что у
 // запусков по цвету, пачки одного цвета не делят тел — ответ тот же бит в бит. Потоки ждут друг друга на счётчике, не засыпая, как
 // стадии решателя Box3D (b3ExecuteMainStage): запуск на цвет будил пул и стоил около 50 мкс на 12 потоках — 812 запусков за кадр
-// летящей кучи. Взятый кусок ждёт только уже взятые куски прошлых цветов, поэтому ожидание кончается при любом числе потоков.
+// летящей кучи. Взятый кусок ждёт только уже взятые куски прошлых цветов, поэтому ожидание кончается при любом числе потоков;
+// долгое ожидание уступает ядро (waitTurn).
 // runs — по четыре числа на цвет (первая пара, пар, первая пачка, первый кусок) и строка-ограничитель с числом кусков. fresh ≠ 0 —
 // позы тел сдвинулись: пачка сперва размещается (place) — тот же счёт, что у cubeWidePlace, но без отдельного прохода по всем
 // пачкам (у летящей кучи это десятки мегабайт — больше кэша).
 constexpr int kWideChunk = 4;
+
+// Шаг ожидания куска прошлого цвета: kSpins пауз без сна, дальше — уступка ядра. Поток, держащий кусок, мог быть вытеснен (окно
+// gpu-show идёт задачей планировщика Windows с пониженным приоритетом, и его теснят обычные потоки), а крутящиеся без сна потоки не
+// дают ему вернуться: кадр дождя из 20 000 кубов в окне шёл 700 мс вместо 14.
+constexpr int kSpins = 1000;
+__device__ void waitTurn(int spins) {
+    if (spins >= kSpins) return std::this_thread::yield();
+#if defined(__SSE__)
+    _mm_pause();
+#endif
+}
+
 extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, PairChange* change,
                                                void* packs, const int* runs, int runCount, int* claims, int phase, SolverStep step, int fresh) {
     const MapBodies bodies{b.state, b.dynamic, b.massive};
@@ -1774,15 +1791,11 @@ extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* col
     for (int r = 0, k = __atomic_fetch_add(claims, 1, __ATOMIC_RELAXED);; k = __atomic_fetch_add(claims, 1, __ATOMIC_RELAXED)) {
         while (r < runCount && k >= runs[4 * (r + 1) + 3]) ++r;
         if (r >= runCount) return;
-        while (r > 0 && __atomic_load_n(claims + r, __ATOMIC_ACQUIRE) < runs[4 * r + 3] - runs[4 * (r - 1) + 3]) {
-#if defined(__SSE__)
-            _mm_pause();
-#endif
-        }
+        for (int spins = 0; r > 0 && __atomic_load_n(claims + r, __ATOMIC_ACQUIRE) < runs[4 * r + 3] - runs[4 * (r - 1) + 3]; ++spins) waitTurn(spins);
         const int first = runs[4 * r], count = runs[4 * r + 1], packBase = runs[4 * r + 2];
         for (int t = (k - runs[4 * r + 3]) * kWideChunk, end = t + kWideChunk; t < end && t * kWide < count; ++t) {
             if (fresh && packsOf(packs)[packBase + t].points > 0) place(packsOf(packs)[packBase + t]);
-            solveBigPack(packsOf(packs)[packBase + t], bodies, slots, inIsland, chain, change, first + t * kWide, count - t * kWide < kWide ? count - t * kWide : kWide,
+            solveBigPack(packsOf(packs)[packBase + t], bodies, slots, inIsland, chain, change, first + t * kWide, packLength(count, t),
                          phase, step);
         }
         __atomic_fetch_add(claims + 1 + r, 1, __ATOMIC_RELEASE);

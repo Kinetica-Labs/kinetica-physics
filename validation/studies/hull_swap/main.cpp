@@ -2,6 +2,12 @@
 // common.h) идёт на процессоре; на кадрах F и F + 1 снимаются позы, пары кубов — по охвату с запасом margin. На позах кадра
 // F + 1 (ось прошлого кадра — с кадра F) их считают наш поиск и b3CollideHulls Box3D: нс на пару, пар с точками, точек.
 // Запуск: study-hull-swap [кадры через запятую, по умолчанию 20,60,110] [подшагов 8] [Гц 60]; одним потоком (KP_THREADS=1).
+// Цели CMake нет: обе стороны держат ядра массового режима под одними именами, сборка — вручную (clang++, сборка с KP_HOST_AVX2
+// и Box3D из validation/engines):
+//   clang++ -O3 -std=gnu++17 -mavx2 -ffp-contract=off -fno-math-errno -Iinclude -Isrc -c OurSide.cpp -o swap-our.o
+//   clang++ -O3 -DNDEBUG -std=gnu++17 -I<box3d>/include -c Box3dSide.cpp -o swap-box3d.o
+//   clang++ -O3 -std=gnu++17 -ffp-contract=off -Iinclude -Isrc -Igpu main.cpp swap-our.o swap-box3d.o libkinetica-gpu.a
+//           libkinetica-kernels-host.a libkinetica-physics.a libbox3d.a -Wl,--allow-multiple-definition -o study-hull-swap
 
 #include "Swap.h"
 
