@@ -88,9 +88,12 @@ extern "C" __global__ void cubeWideSolve(kp::gpu::RigidArrays b, void* colored, 
 // kWideChunk пачек счётчиком, куски цвета r ждут, пока решены все куски цвета r − 1 (kCounterStride). Цвета идут в том же порядке,
 // что и запусками по цвету, — ответ бит в бит; ждать без сна дешевле, чем будить пул на каждый цвет. Взятый кусок ждёт только
 // взятые раньше, поэтому ожидание кончается при любом числе потоков; долгое — уступает ядро (relax). runs — цвета и строка-
-// ограничитель (WideRun). fresh ≠ 0 — позы сдвинулись: пачка сперва размещается (place) здесь же, без отдельного прохода.
+// ограничитель (WideRun). fresh ≠ 0 — позы сдвинулись: пачка сперва размещается (place) здесь же, без отдельного прохода. Группы
+// пар цвета (составные тела) принимает поток, решивший последний кусок цвета (sumGroup, как cubeSumGroups), и лишь затем цвет готов:
+// группы пишут каждая в свои тела, порядок групп ответа не меняет.
+__device__ void sumGroup(kp::gpu::RigidArrays& b, SolverPair* pairs, const int* inIsland, const int* groupSlots, const PairChange* change, int g, int phase);
 extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, const int* chain, PairChange* change,
-                                               void* packs, const kp::gpu::WideRun* runs, int runCount, int* claims, int phase, SolverStep step, int fresh) {
+                                               const int* groupSlots, void* packs, const kp::gpu::WideRun* runs, int runCount, int* claims, int phase, SolverStep step, int fresh) {
     using kp::gpu::kCounterStride;
     const MapBodies bodies{b.state, b.dynamic, b.massive};
     const MapSlots slots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)};
@@ -99,7 +102,8 @@ extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* col
     for (int r = 0, k = __atomic_fetch_add(taken, 1, __ATOMIC_RELAXED);; k = __atomic_fetch_add(taken, 1, __ATOMIC_RELAXED)) {
         while (r < runCount && k >= runs[r + 1].chunk) ++r;
         if (r >= runCount) return;
-        for (long spins = 0; r > 0 && __atomic_load_n(done(r - 1), __ATOMIC_ACQUIRE) < runs[r].chunk - runs[r - 1].chunk; ++spins) kp::relax(spins);
+        const auto ready = [&](int c) { return runs[c + 1].chunk - runs[c].chunk + (runs[c].groupCount > 0); }; // куски цвета c и его суммы
+        for (long spins = 0; r > 0 && __atomic_load_n(done(r - 1), __ATOMIC_ACQUIRE) < ready(r - 1); ++spins) kp::relax(spins);
         const kp::gpu::WideRun& run = runs[r];
         for (int t = (k - run.chunk) * kp::gpu::kWideChunk, end = t + kp::gpu::kWideChunk; t < end && t * kWide < run.count; ++t) {
             PairsW& pack = packsOf(packs)[run.packBase + t];
@@ -108,7 +112,10 @@ extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* col
             if (fresh && alone.n > 0) place(alone);
             solveBigPack(pack, alone, bodies, slots, change, phase, step);
         }
-        __atomic_fetch_add(done(r), 1, __ATOMIC_RELEASE);
+        if (__atomic_fetch_add(done(r), 1, __ATOMIC_ACQ_REL) + 1 == runs[r + 1].chunk - run.chunk && run.groupCount > 0) {
+            for (int g = run.groupFirst; g < run.groupFirst + run.groupCount; ++g) sumGroup(b, slots.colored, inIsland, groupSlots, change, g, phase);
+            __atomic_fetch_add(done(r), 1, __ATOMIC_RELEASE);
+        }
     }
 }
 
@@ -133,13 +140,10 @@ __device__ void giveBack(SolverPair& p, const PairChange& c, kp::Real back) {
 // Пары в одном месте не складываются впустую (первая берёт всё, остальным — ноль), не связанные между собой проходят целиком;
 // непринятая доля приращения импульсов возвращается. Тёплый старт — сумма: принимается всё. Суммы импульсов сжатия у пар с
 // отскоком (PairExtra) копятся в полную силу — у пар групп отскоку разрешено чуть больше.
-extern "C" __global__ void cubeSumGroups(kp::gpu::RigidArrays b, void* colored, const int* inIsland, const int* groupSlots, const PairChange* change, int first,
-                                         int count, int phase) {
-    const int t = threadNumber();
-    if (t >= count) return;
-    const int start = groupSlots[2 * (first + t)], size = groupSlots[2 * (first + t) + 1];
+// Группа g (места groupSlots) принимает приращения своих пар — тело cubeSumGroups.
+__device__ void sumGroup(kp::gpu::RigidArrays& b, SolverPair* pairs, const int* inIsland, const int* groupSlots, const PairChange* change, int g, int phase) {
+    const int start = groupSlots[2 * g], size = groupSlots[2 * g + 1];
     if (size == 1 || inIsland[start]) return;
-    SolverPair* pairs = static_cast<SolverPair*>(colored);
     kp::Vector3 velocityA, spinA, velocityB, spinB; // принятые приращения скоростей тел
     for (int k = start; k < start + size; ++k) {
         // Всё нужное шагу очереди читается разом, до счёта: нить, читающая по числу, ждала память на каждом (2–4 мкс на пару).
@@ -155,6 +159,12 @@ extern "C" __global__ void cubeSumGroups(kp::gpu::RigidArrays b, void* colored, 
     const SolverPair& head = pairs[start];
     b.state[head.a].velocity += velocityA, b.state[head.a].spin += spinA;
     if (head.b < b.massive) b.state[head.b].velocity += velocityB, b.state[head.b].spin += spinB;
+}
+
+extern "C" __global__ void cubeSumGroups(kp::gpu::RigidArrays b, void* colored, const int* inIsland, const int* groupSlots, const PairChange* change, int first,
+                                         int count, int phase) {
+    const int t = threadNumber();
+    if (t < count) sumGroup(b, static_cast<SolverPair*>(colored), inIsland, groupSlots, change, first + t, phase);
 }
 
 // Нечисла в позициях подвижных тел.

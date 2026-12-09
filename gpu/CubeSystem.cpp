@@ -239,7 +239,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     if (Buffers& b = *buffers_; layout.packWidth > 0)
         wide_ = std::make_unique<CubeWide>(device_, layout.packWidth, layout.packBytes,
                                            WideArrays{&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), b.islands.inIsland.argument(),
-                                                      b.colors.chain.argument(), b.colors.change.argument()});
+                                                      b.colors.chain.argument(), b.colors.change.argument(), b.colors.groupSlots.argument()});
     attach(bodies, scene.order, scene.filter, joints);
     void* place[] = {&buffers_->rigid};
     device_.launch(kernels_->placePieces, pieces_, place);

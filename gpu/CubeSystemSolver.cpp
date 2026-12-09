@@ -26,10 +26,10 @@ SoftnessF softness(float hertz, float zeta, float h) {
 // Фаза phase по цветам больших островов, цвет за цветом: пары цвета разом (cubeSolvePairs, у процессора — пачками, CubeWide), затем
 // группа принимает приращения своих пар (cubeSumGroups); step — постоянные подшага (StepF). У процессора все цвета с пачками идут
 // одним запуском (CubeWide::solveColors) — ответ тот же, что у запуска на цвет: переполнение, единственный цвет без пачек, идёт
-// последним и так и так; у составных тел после каждого цвета — суммы групп, поэтому там цвет за цветом.
+// последним и так и так; суммы групп цвета делает там поток, решивший последний кусок цвета, до начала следующего цвета.
 void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *buffers_;
-    const bool packed = wide_ && phase <= 2, together = packed && pieces_ == count_;
+    const bool packed = wide_ && phase <= 2, together = packed;
     if (together) wide_->solveColors(phase, step);
     for (size_t c = 0; c < colorCount_.size(); ++c) {
         int first = colorStart_[c], count = colorCount_[c], firstGroup = groupStart_[c], groups = groupCount_[c];
@@ -75,7 +75,10 @@ void CubeSystem::substeps(float dt) {
         solve(phase, &step);
     };
     if (islands_ > 0) solveIslands(&step, h);
-    if (wide_) wide_->prepare(colorStart_, colorCount_, bigCount_, kOverflow, &step);
+    if (wide_) { // у простых тел групп нет: каждая пара одна у своей пары тел
+        const std::vector<int> none(groupCount_.size(), 0);
+        wide_->prepare(colorStart_, colorCount_, groupStart_, pieces_ == count_ ? none : groupCount_, bigCount_, kOverflow, &step);
+    }
     for (int s = 0; s < settings_.substeps; ++s) {
         backward = s % 2 == 1;
         bodies_->push(h);

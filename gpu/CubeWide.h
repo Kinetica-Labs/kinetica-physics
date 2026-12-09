@@ -16,7 +16,7 @@ namespace kp::gpu {
 // Адреса аргументов ядер пачек — поля с адресами массивов CubeSystem, как у Device::launch (живут дольше CubeWide): записи тел, пары
 // по местам и их добавочные записи, признак «пара малого острова», число пар группы у места, приращения пар групп.
 struct WideArrays {
-    void *rigid, *colored, *coloredExtra, *inIsland, *chain, *change;
+    void *rigid, *colored, *coloredExtra, *inIsland, *chain, *change, *groupSlots;
 };
 
 class CubeWide {
@@ -24,14 +24,17 @@ public:
     // width — пар в пачке, packBytes — размер пачки (cubeLayout).
     CubeWide(const Device& device, int width, int packBytes, WideArrays arrays);
     // Пачки кадра: цвета с парами больших островов (big[c] > 0) кроме переполнения; starts и counts — их места в списке по цветам;
-    // step — постоянные подшага. Позы до первого решения считаются сдвинутыми (posesMoved).
-    void prepare(const std::vector<int>& starts, const std::vector<int>& counts, const std::vector<int>& big, int overflow, const void* step);
+    // groupStarts и groupCounts — группы пар цвета (у простых тел пусто); step — постоянные подшага. Позы до первого решения
+    // считаются сдвинутыми (posesMoved).
+    void prepare(const std::vector<int>& starts, const std::vector<int>& counts, const std::vector<int>& groupStarts, const std::vector<int>& groupCounts,
+                 const std::vector<int>& big, int overflow, const void* step);
     // Позы тел сдвинулись: плечи, зазоры и массы вдоль нормали пачек — пересчитать до их решения. Сам пересчёт — в первом решении
     // после правки (solveColors, у составных тел — placeNow перед solve): позы меняет только cubeIntegratePositions.
     void posesMoved() { stale_ = total_ > 0; }
     // Фаза 0–2 цвета color пачками; false — у цвета нет пачек (решает cubeSolvePairs).
     bool solve(size_t color, int first, int count, int phase, const void* step);
-    // Фаза 0–2 всех цветов с пачками одним запуском, цвет за цветом: потоки идут по цветам по очереди, не засыпая между ними.
+    // Фаза 0–2 всех цветов с пачками одним запуском, цвет за цветом: потоки идут по цветам по очереди, не засыпая между ними;
+    // суммы групп цвета делает поток, решивший его последний кусок.
     void solveColors(int phase, const void* step);
     bool has(size_t color) const { return color < base_.size() && base_[color] >= 0; }
     void keep(); // импульсы пачек — в записи пар: их читают отскок и следующий кадр
@@ -54,7 +57,7 @@ private:
 
     int packsOf(int pairs) const { return (pairs + width_ - 1) / width_; }
     void placeNow(); // размещение всех пачек отдельным проходом, если оно нужно
-    void uploadRuns(const std::vector<int>& starts, const std::vector<int>& counts);
+    void uploadRuns(const std::vector<int>& starts, const std::vector<int>& counts, const std::vector<int>& groupStarts, const std::vector<int>& groupCounts);
 };
 
 } // namespace kp::gpu
