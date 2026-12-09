@@ -98,6 +98,31 @@ __device__ bool contactAxis(const kp::TransformedView& A, const kp::TransformedV
     return !separated;
 }
 
+// Опорная вершина многогранника в его осях вдоль d — как TransformedView::support: первая с наибольшим v · d.
+__device__ kp::Vector3 localSupport(const kp::HullView& hull, kp::Vector3 d) {
+    int best = 0;
+    kp::Real most = hull.vertices[0].dot(d);
+    for (int i = 1; i < hull.vertexCount; ++i)
+        if (const kp::Real along = hull.vertices[i].dot(d); along > most) most = along, best = i;
+    return hull.vertices[best];
+}
+
+// Ось грани из кэша ещё разделяет тела дальше запаса — доказательство без перевода всего многогранника, как у Box3D
+// (b3CollideHulls: одна опорная точка). Грань B: те же числа, что cachedAxis по полным видам, — ответ тот же. Грань A: опорная
+// вершина B ищется в осях B, переводится одна; выбранная вершина может отличаться от полного перебора на округление, поэтому
+// отказ — только с запасом slack, иначе решает полный путь (contactAxis). false — доказать не вышло.
+__device__ bool cachedApart(const kp::HullView& a, const kp::HullView& b, const kp::Transform& pose, const AxisCache& cache, kp::Real margin) {
+    using Kind = kp::SeparatingAxis::Kind;
+    if (cache.kind == int(Kind::FaceB)) {
+        const kp::Vector3 n = pose.direction(b.faces[cache.featureB].normal), onB = pose.point(b.vertices[b.loops[b.faces[cache.featureB].first]]);
+        return n.dot(localSupport(a, -1 * n) - onB) > margin;
+    }
+    if (cache.kind != int(Kind::FaceA)) return false;
+    const kp::Vector3 n = a.faces[cache.featureA].normal, onA = a.vertices[a.loops[a.faces[cache.featureA].first]];
+    const kp::Real slack = 1024 * std::numeric_limits<kp::Real>::epsilon() * (a.boundingRadius + b.boundingRadius + pose.position.length());
+    return n.dot(pose.point(localSupport(b, pose.localDirection(-1 * n))) - onA) > margin + slack;
+}
+
 // Точки контакта двух многогранников в contact — как HullVsHullAlgorithm::clipFaces на CPU: разделяющая ось (HullCore.h),
 // её уточнение и отсечение граней (HullClip.h). Смешанные произведения рёбер с гранями считаются на месте, без таблиц.
 // cache — ось пары прошлого кадра (contactAxis); на выходе — ось этого кадра, у тел дальше запаса — пусто.
@@ -109,6 +134,7 @@ __device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA,
         contact.count = -1;
         return;
     }
+    if (cachedApart(a, b, poseA.relative(poseB), cache, margin)) return;
     Vector3 vertices[gpu::kHullVertices], normals[2][gpu::kHullFaces];
     const TransformedView A = localView(a, normals[0]), B = transformedView(b, poseA.relative(poseB), vertices, normals[1]);
     SeparatingAxis axis;
