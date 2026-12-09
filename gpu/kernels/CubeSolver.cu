@@ -66,7 +66,8 @@ extern "C" __global__ void cubeWidePrepare(kp::gpu::RigidArrays b, void* colored
     constexpr int kSpan = kp::gpu::kWideChunk * kWide;
     const int t = threadNumber(), from = t * kWide;
     if (t % kp::gpu::kWideChunk != 0 || from >= count) return;
-    preparePacks(packsOf(packs) + packBase + t, MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
+    preparePacks(packsOf(packs) + packBase + t, packsOf(packs) + packBase + packCount(count) + t, MapBodies{b.state, b.dynamic, b.massive},
+                 MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
                  inIsland, chain, first + from, count - from < kSpan ? count - from : kSpan, step);
 }
 
@@ -79,8 +80,8 @@ extern "C" __global__ void cubeWideSolve(kp::gpu::RigidArrays b, void* colored, 
                                          int count, void* packs, int packBase, int phase, SolverStep step) {
     const int t = threadNumber();
     if (t * kWide >= count) return;
-    solveBigPack(packsOf(packs)[packBase + t], MapBodies{b.state, b.dynamic, b.massive}, MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)},
-                 inIsland, chain, change, first + t * kWide, packLength(count - t * kWide), phase, step);
+    solveBigPack(packsOf(packs)[packBase + t], packsOf(packs)[packBase + packCount(count) + t], MapBodies{b.state, b.dynamic, b.massive},
+                 MapSlots{static_cast<SolverPair*>(colored), static_cast<PairExtra*>(coloredExtra)}, change, phase, step);
 }
 
 // Все цвета одним запуском (CubeWide::solveColors), как стадии решателя Box3D (b3ExecuteMainStage): поток берёт кусок из
@@ -102,8 +103,10 @@ extern "C" __global__ void cubeWideSolveColors(kp::gpu::RigidArrays b, void* col
         const kp::gpu::WideRun& run = runs[r];
         for (int t = (k - run.chunk) * kp::gpu::kWideChunk, end = t + kp::gpu::kWideChunk; t < end && t * kWide < run.count; ++t) {
             PairsW& pack = packsOf(packs)[run.packBase + t];
+            PairsW& alone = packsOf(packs)[run.packBase + packCount(run.count) + t];
             if (fresh && pack.points > 0) place(pack);
-            solveBigPack(pack, bodies, slots, inIsland, chain, change, run.first + t * kWide, packLength(run.count - t * kWide), phase, step);
+            if (fresh && alone.n > 0) place(alone);
+            solveBigPack(pack, alone, bodies, slots, change, phase, step);
         }
         __atomic_fetch_add(done(r), 1, __ATOMIC_RELEASE);
     }

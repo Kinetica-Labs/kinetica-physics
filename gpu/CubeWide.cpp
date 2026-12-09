@@ -18,7 +18,7 @@ CubeWide::CubeWide(const Device& device, int width, int packBytes, WideArrays ar
 void CubeWide::prepare(const std::vector<int>& starts, const std::vector<int>& counts, const std::vector<int>& big, int overflow, const void* step) {
     base_.assign(counts.size(), -1), total_ = 0;
     for (size_t c = 0; c < counts.size(); ++c)
-        if (big[c] > 0 && int(c) != overflow) base_[c] = total_, total_ += packsOf(counts[c]);
+        if (big[c] > 0 && int(c) != overflow) base_[c] = total_, total_ += 2 * packsOf(counts[c]); // пачки пар, за ними пачки пар групп
     if (size_t(total_) > capacity_) {
         capacity_ = size_t(total_) + size_t(total_) / 2;
         packs_ = std::make_unique<DeviceArray<std::uint8_t>>(device_, capacity_ * size_t(packBytes_) + kPackAlignment);

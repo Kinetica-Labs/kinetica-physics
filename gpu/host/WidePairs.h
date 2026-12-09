@@ -19,6 +19,7 @@ typedef std::int32_t MaskW __attribute__((vector_size(4 * kWide))); // итог 
 #define KP_WIDE __attribute__((always_inline)) inline
 
 KP_WIDE int packLength(int left) { return left < kWide ? left : kWide; } // пар в пачке, когда left пар ещё не разложены
+KP_WIDE int packCount(int pairs) { return (pairs + kWide - 1) / kWide; } // пачек на pairs мест цвета
 
 KP_WIDE RealW wide(kp::Real v) { // число на все дорожки одной командой (у цикла вставок по дорожке компилятор её не находил)
 #if defined(__AVX2__)
@@ -92,6 +93,8 @@ struct SoftW { // Softness: у пары с неподвижным телом с�
 struct PairsW {
     int slot[kWide], n, points;                // места пар дорожек, их число и наибольшее число точек у пар; дорожки сверх n
                                                // повторяют первую пару
+    int rest[kWide], restCount;                // пачка пар групп (alone): пары групп без пачки — без точек или без тел с массой
+    bool alone;                                // пачка пар групп: решает их от общих скоростей и пишет приращения (solveAlone)
     kp::gpu::SolverState *a[kWide], *b[kWide]; // тела дорожек
     unsigned writesB, bouncy;                  // по биту на дорожку: телу B решатель пишет скорость; у пары есть отскок
     // Постоянное за кадр: пара, массы её тел и то, что из них выводится (tangents, frictionOf).
@@ -350,6 +353,7 @@ KP_WIDE void noteCompression(const Island& island, const PairsW& w) {
 // Импульсы пачки — в записи её пар (keepImpulses у solvePair).
 template <class Island>
 KP_WIDE void keepImpulses(const Island& island, const PairsW& w) {
+    if (w.alone) return; // импульсы пар групп записи держат сами: их правит cubeSumGroups
     for (int lane = 0; lane < w.n; ++lane) {
         SolverPair& p = island.pair(w.slot[lane]);
         for (int q = 0; q < p.count; ++q) p.points[q].normalImpulse = w.normalImpulse[q][lane];
@@ -379,7 +383,7 @@ bool sharedBodies(const Island& island, const Bodies& bodies, int first, int n) 
 // Пачка из m пар по местам slots, у которых не больше points точек: постоянное за кадр и импульсы.
 template <class Island, class Bodies>
 KP_WIDE void loadPack(PairsW& w, const Island& island, const Bodies& bodies, const SolverStep& step, const int* slots, int m, int points) {
-    w.n = m, w.points = points, w.writesB = w.bouncy = 0;
+    w.n = m, w.points = points, w.writesB = w.bouncy = 0, w.alone = false, w.restCount = 0;
     for (int lane = 0; lane < kWide; ++lane) w.slot[lane] = slots[lane < m ? lane : 0], loadLane(w, lane, island.pair(w.slot[lane]), bodies, step);
     w.bouncy &= (1u << m) - 1;
 }
@@ -485,34 +489,78 @@ KP_WIDE PairsW* packsOf(void* raw) {
 // у её первой пары, — как packPairs у малых островов. Порядок пар внутри цвета ответа не меняет: у них нет общих тел. Меньше
 // kNarrow пар — пачки нет (points = 0), они решаются по одной.
 template <class Bodies>
-void preparePacks(PairsW* w, const Bodies& bodies, const MapSlots& slots, const int* inIsland, const int* chain, int first, int n, const SolverStep& step) {
+void preparePacks(PairsW* w, PairsW* alone, const Bodies& bodies, const MapSlots& slots, const int* inIsland, const int* chain, int first, int n, const SolverStep& step) {
     constexpr int kSpan = kp::gpu::kWideChunk * kWide;
-    int bucket[kSolverPoints + 1][kSpan], size[kSolverPoints + 1] = {}, sorted[kSpan], m = 0;
+    int bucket[2][kSolverPoints + 1][kSpan], size[2][kSolverPoints + 1] = {}, sorted[2][kSpan], m[2] = {}, rest[kSpan], restCount = 0;
     for (int s = first; s < first + n; ++s) {
         const SolverPair& p = slots.pair(s);
-        if (!inIsland[s] && chain[s] == 1 && p.count > 0 && (bodies[p.a].inverseMass != 0 || bodies[p.b].inverseMass != 0)) bucket[p.count][size[p.count]++] = s;
+        if (inIsland[s]) continue;
+        const int kind = chain[s] == 1 ? 0 : 1;
+        if (p.count > 0 && (bodies[p.a].inverseMass != 0 || bodies[p.b].inverseMass != 0)) bucket[kind][p.count][size[kind][p.count]++] = s;
+        else if (kind == 1) rest[restCount++] = s;
     }
-    for (int points = kSolverPoints; points > 0; --points)
-        for (int k = 0; k < size[points]; ++k) sorted[m++] = bucket[points][k];
+    for (int kind = 0; kind < 2; ++kind)
+        for (int points = kSolverPoints; points > 0; --points)
+            for (int k = 0; k < size[kind][points]; ++k) sorted[kind][m[kind]++] = bucket[kind][points][k];
     for (int t = 0, from = 0; t * kWide < n; ++t, from += kWide) {
-        const int lanes = from < m ? packLength(m - from) : 0;
+        const int lanes = from < m[0] ? packLength(m[0] - from) : 0;
+        w[t].alone = false, w[t].restCount = 0;
         if (lanes < kNarrow) {
             w[t].n = lanes, w[t].points = 0;
-            for (int k = 0; k < lanes; ++k) w[t].slot[k] = sorted[from + k];
-            continue;
-        }
-        loadPack(w[t], slots, bodies, step, sorted + from, lanes, slots.pair(sorted[from]).count);
-        tangents(w[t]), frictionOf(w[t]);
+            for (int k = 0; k < lanes; ++k) w[t].slot[k] = sorted[0][from + k];
+        } else loadPack(w[t], slots, bodies, step, sorted[0] + from, lanes, slots.pair(sorted[0][from]).count), tangents(w[t]), frictionOf(w[t]);
+        // Пары групп решаются от общих скоростей и в тела не пишут: пачка берёт любое их число, хоть одну.
+        PairsW& g = alone[t];
+        const int own = from < m[1] ? packLength(m[1] - from) : 0;
+        if (own == 0) g.n = 0, g.points = 0;
+        else loadPack(g, slots, bodies, step, sorted[1] + from, own, slots.pair(sorted[1][from]).count), tangents(g), frictionOf(g);
+        g.alone = true, g.restCount = from < restCount ? packLength(restCount - from) : 0;
+        for (int k = 0; k < g.restCount; ++k) g.rest[k] = rest[from + k];
     }
 }
 
-// Фаза (0–2) мест [first, first + n) цвета большого острова: пары групп (chain > 1) — по одной (solveAlone), пачка — разом, пары
-// без пачки — по одной (solvePair). Пары малых островов (inIsland) решает их ядро.
+// Импульсы пачки пар групп — из записей пар перед каждой фазой: между фазами их правит cubeSumGroups (loadLane).
+KP_WIDE void loadImpulses(const MapSlots& slots, PairsW& w) {
+    for (int lane = 0; lane < kWide; ++lane) {
+        const SolverPair& p = slots.pair(w.slot[lane]);
+        for (int q = 0; q < w.points; ++q) w.normalImpulse[q][lane] = q < p.count ? p.points[q].normalImpulse : SolverPoint{}.normalImpulse;
+        w.frictionImpulse[0][lane] = p.frictionImpulse[0], w.frictionImpulse[1][lane] = p.frictionImpulse[1], w.twistImpulse[lane] = p.twistImpulse;
+    }
+}
+
+// Фаза (0–2) пачки пар групп — как solveAlone у каждой: от общих скоростей тел, тела не трогаются; приращения скоростей и
+// импульсов — в change, импульсы (кроме тёплого старта) — в записи пар.
+KP_WIDE void solveAlonePack(const MapSlots& slots, PairsW& w, PairChange* change, int phase, const SolverStep& step) {
+    loadImpulses(slots, w);
+    RealW normal[kSolverPoints], friction[2] = {w.frictionImpulse[0], w.frictionImpulse[1]}, twist = w.twistImpulse;
+    for (int q = 0; q < w.points; ++q) normal[q] = w.normalImpulse[q];
+    MotionsW m = motionsOf(w);
+    const MotionsW start = m;
+    if (phase == 0) warmStart(w, m);
+    else if (phase == 1) push(w, m, step);
+    else relax(w, m, step.inverseH), noteCompression(slots, w);
+    const auto diff = [](const VectorW& to, const VectorW& from, int lane) { return kp::Vector3{to.x[lane] - from.x[lane], to.y[lane] - from.y[lane], to.z[lane] - from.z[lane]}; };
+    for (int lane = 0; lane < w.n; ++lane) {
+        PairChange& c = change[w.slot[lane]];
+        SolverPair& p = slots.pair(w.slot[lane]);
+        for (int q = 0; q < kSolverPoints; ++q) c.normal[q] = q < p.count ? w.normalImpulse[q][lane] - normal[q][lane] : kp::Real(0);
+        c.friction[0] = w.frictionImpulse[0][lane] - friction[0][lane], c.friction[1] = w.frictionImpulse[1][lane] - friction[1][lane];
+        c.twist = w.twistImpulse[lane] - twist[lane];
+        c.velocityA = diff(m.a.velocity, start.a.velocity, lane), c.spinA = diff(m.a.spin, start.a.spin, lane);
+        c.velocityB = diff(m.b.velocity, start.b.velocity, lane), c.spinB = diff(m.b.spin, start.b.spin, lane);
+        if (phase == 0) continue;
+        for (int q = 0; q < p.count; ++q) p.points[q].normalImpulse = w.normalImpulse[q][lane];
+        p.frictionImpulse[0] = w.frictionImpulse[0][lane], p.frictionImpulse[1] = w.frictionImpulse[1][lane], p.twistImpulse = w.twistImpulse[lane];
+    }
+}
+
+// Фаза (0–2) куска цвета большого острова: пачка пар групп (chain > 1, alone) — разом от общих скоростей (solveAlonePack), её
+// пары без пачки — по одной (solveAlone); пачка пар — разом, пары без пачки — по одной (solvePair). Пары малых островов
+// (inIsland) решает их ядро. Пары групп одного цвета делят тела только внутри группы и в тела не пишут: порядок им не важен.
 template <class Bodies>
-void solveBigPack(PairsW& w, const Bodies& bodies, const MapSlots& slots, const int* inIsland, const int* chain, PairChange* change, int first, int n, int phase,
-                  const SolverStep& step) {
-    for (int s = first; s < first + n; ++s)
-        if (!inIsland[s] && chain[s] != 1) solveAlone(bodies, slots.pair(s), slots.cold(s), phase, step, change[s]);
+void solveBigPack(PairsW& w, PairsW& alone, const Bodies& bodies, const MapSlots& slots, PairChange* change, int phase, const SolverStep& step) {
+    for (int k = 0; k < alone.restCount; ++k) solveAlone(bodies, slots.pair(alone.rest[k]), slots.cold(alone.rest[k]), phase, step, change[alone.rest[k]]);
+    if (alone.n > 0) solveAlonePack(slots, alone, change, phase, step);
     if (w.points > 0) return solvePack(slots, w, phase, step);
     for (int k = 0; k < w.n; ++k) solvePair(bodies, slots.pair(w.slot[k]), slots.cold(w.slot[k]), phase, step);
 }
