@@ -9,6 +9,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#if defined(KP_HOST_KERNELS) && defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 namespace kp {
 
@@ -204,9 +207,54 @@ struct EdgeMask {
 };
 
 // Рёбра of, прошедшие отсев edgeMayBeat, — в mask; их строки таблицы заполнены.
+#if defined(KP_HOST_KERNELS) && defined(__AVX2__)
+// arcReaches на 8 дорожках float: те же действия в том же порядке (max и min с тем же выбором при равенстве), ответ — те же биты.
+inline __m256 arcReachesWide(__m256 a1, __m256 a2, __m256 c, __m256 bound) {
+    const __m256 hi = _mm256_max_ps(a2, a1), lo = _mm256_min_ps(a2, a1), u = _mm256_sub_ps(lo, _mm256_mul_ps(c, hi));
+    const __m256 s = _mm256_sub_ps(_mm256_set1_ps(1), _mm256_mul_ps(c, c));
+    const __m256 inner = _mm256_or_ps(_mm256_cmp_ps(s, _mm256_set1_ps(float(Real(1e-4))), _CMP_LT_OQ),
+                                      _mm256_cmp_ps(_mm256_mul_ps(u, u), _mm256_mul_ps(_mm256_mul_ps(_mm256_sub_ps(bound, hi), _mm256_add_ps(bound, hi)), s), _CMP_GE_OQ));
+    return _mm256_or_ps(_mm256_cmp_ps(hi, bound, _CMP_GE_OQ), _mm256_and_ps(_mm256_cmp_ps(u, _mm256_setzero_ps(), _CMP_GE_OQ), inner));
+}
+
+// edgeMayBeat рёбер [e, e + 8) разом (ядра процессора массового режима): биты прошедших — как у edgeMayBeat по одному.
+inline unsigned edgesMayBeatWide(const TransformedView& of, int e, Vector3 otherCentre, Real otherRadius, Vector3 deep, Real floor) {
+    alignas(32) float column[9][8];
+    for (int k = 0; k < 8; ++k) {
+        const HullEdge& edge = of.shape.edges[e + k];
+        const Vector3 p = of.vertices[edge.tail], n1 = of.normals[edge.left], n2 = of.normals[edge.right];
+        column[0][k] = p.x, column[1][k] = p.y, column[2][k] = p.z, column[3][k] = n1.x, column[4][k] = n1.y, column[5][k] = n1.z;
+        column[6][k] = n2.x, column[7][k] = n2.y, column[8][k] = n2.z;
+    }
+    const auto load = [&](int i) { return _mm256_load_ps(column[i]); };
+    const __m256 px = load(0), py = load(1), pz = load(2), ax = load(3), ay = load(4), az = load(5), bx = load(6), by = load(7), bz = load(8);
+    const auto dot = [](__m256 x1, __m256 y1, __m256 z1, __m256 x2, __m256 y2, __m256 z2) {
+        return _mm256_add_ps(_mm256_add_ps(_mm256_mul_ps(x1, x2), _mm256_mul_ps(y1, y2)), _mm256_mul_ps(z1, z2));
+    };
+    const auto from = [&](Vector3 q, __m256& x, __m256& y, __m256& z) {
+        x = _mm256_sub_ps(_mm256_set1_ps(float(q.x)), px), y = _mm256_sub_ps(_mm256_set1_ps(float(q.y)), py), z = _mm256_sub_ps(_mm256_set1_ps(float(q.z)), pz);
+    };
+    __m256 dx, dy, dz, vx, vy, vz;
+    from(otherCentre, dx, dy, dz), from(deep, vx, vy, vz);
+    const __m256 c = dot(ax, ay, az, bx, by, bz);
+    const __m256 centreOk = arcReachesWide(dot(ax, ay, az, dx, dy, dz), dot(bx, by, bz, dx, dy, dz), c, _mm256_set1_ps(float(floor + otherRadius)));
+    const __m256 deepOk = arcReachesWide(dot(ax, ay, az, vx, vy, vz), dot(bx, by, bz, vx, vy, vz), c, _mm256_set1_ps(float(floor)));
+    return unsigned(_mm256_movemask_ps(_mm256_and_ps(centreOk, deepOk)));
+}
+#endif
+
 inline void edgesMayBeat(const TransformedView& of, const TransformedView& other, Real radius, Vector3 deep, const ArcSides& sides, Real floor, EdgeMask mask) {
     for (int w = 0; w < mask.words; ++w) mask.bits[w] = 0;
-    for (int e = 0; e < of.shape.edgeCount; ++e)
+    int e = 0;
+#if defined(KP_HOST_KERNELS) && defined(__AVX2__)
+    if constexpr (sizeof(Real) == sizeof(float))
+        for (; e + 8 <= of.shape.edgeCount && (e >> 6) < mask.words; e += 8)
+            for (unsigned passed = edgesMayBeatWide(of, e, other.centre, radius, deep, floor); passed; passed &= passed - 1) {
+                const int k = e + __builtin_ctz(passed);
+                mask.bits[k >> 6] |= std::uint64_t(1) << (k & 63), sides.fill(k);
+            }
+#endif
+    for (; e < of.shape.edgeCount; ++e)
         if (edgeMayBeat(of, of.shape.edges[e], other.centre, radius, deep, floor)) mask.bits[e >> 6] |= std::uint64_t(1) << (e & 63), sides.fill(e);
 }
 
