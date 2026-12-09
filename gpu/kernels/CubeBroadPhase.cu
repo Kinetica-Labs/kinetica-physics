@@ -160,8 +160,19 @@ __device__ void piecesOf(const kp::gpu::RigidArrays& b, int body, Visit&& visit)
 }
 
 // Соседей куска, которых счёт пар (cubePairCount) запоминает для записи пар (cubePairWrite): с ними соседей перебирают один
-// раз, а не два; у куска с большим числом соседей и у составных тел запись перебирает их заново — в том же порядке.
+// раз, а не два; у куска с большим числом соседей запись перебирает их заново — в том же порядке.
 constexpr int kFoundPairs = 16;
+
+// Пары составного тела, найденные счётом пар, — парами чисел (кусок, сосед) в памяти найденного его кусков: куски тела идут подряд,
+// память — по kFoundPairs чисел на кусок, по номеру куска (в сценах с составными телами память по местам не используется).
+// Порядок записи пар тела ответа не меняет: cubeSortPairs упорядочивает их полностью.
+template <class Found>
+__device__ Found* foundOfBody(const kp::gpu::RigidArrays& b, Found* found, int body) { return found + kFoundPairs * b.firstPiece[body]; }
+__device__ int foundRoom(const kp::gpu::RigidArrays& b, int body) {
+    int pieces = 0;
+    piecesOf(b, body, [&](int) { ++pieces; });
+    return kFoundPairs * pieces / 2;
+}
 
 // Счёт подвижных кусков по ячейкам двух сеток (cellOfPiece): ячейка куска — в cellOf.
 extern "C" __global__ void cubeGridCount(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, int* count, int* cellOf) {
@@ -208,13 +219,18 @@ extern "C" __global__ void cubePairCount(kp::gpu::RigidArrays b, kp::gpu::CubeCo
     const bool stands = restsOf(b, body);
     int n = 0;
     bool alive = b.asleep && b.asleep[body] != 0 && !stands;
-    if (b.firstPiece[body] == i && b.inverseMass[body] != 0)
+    if (b.firstPiece[body] == i && b.inverseMass[body] != 0) {
+        const bool plain = b.pieces == b.count;
+        int* const mine = plain ? found + kFoundPairs * slot : foundOfBody(b, found, body);
+        const int room = plain ? kFoundPairs : foundRoom(b, body);
         piecesOf(b, body, [&](int q) {
             neighboursOf(b, k, start, count, cells, q, [&](int j) {
-                if (n < kFoundPairs) found[kFoundPairs * slot + n] = j;
+                if (n < room && plain) mine[n] = j;
+                else if (n < room) mine[2 * n] = q, mine[2 * n + 1] = j;
                 ++n, alive = alive || !stands || !restsOf(b, b.bodyOf[j]);
             });
         });
+    }
     pairsOf[slot] = n;
     if (alive) __atomic_store_n(live, frame, __ATOMIC_RELAXED);
 }
@@ -260,6 +276,8 @@ extern "C" __global__ void cubePairWrite(kp::gpu::RigidArrays b, kp::gpu::CubeCo
     } else if (b.pieces == b.count && pairsOf[slot] <= kFoundPairs) // соседи, найденные при счёте: перебор второй раз не нужен
         for (int n = 0; n < pairsOf[slot]; ++n) write(i, found[kFoundPairs * slot + n]);
     else if (b.pieces == b.count) neighboursOf(b, k, start, count, cells, i, [&](int j) { write(i, j); });
+    else if (const int* mine = foundOfBody(b, found, body); pairsOf[slot] <= foundRoom(b, body))
+        for (int n = 0; n < pairsOf[slot]; ++n) write(mine[2 * n], mine[2 * n + 1]);
     else writeGrouped(b, k, start, count, cells, body, write);
     pairCount[i] = (at < capacity ? at : capacity) - firstPair[i];
 }
