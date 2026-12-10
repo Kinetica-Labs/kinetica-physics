@@ -33,9 +33,8 @@ public:
     void adopt(const ContactPair& pair, const std::vector<Body>& bodies, bool withContact);
     // Пустая пара может пересечься и выйти за один подшаг. Подготовить связь до сдвига.
     bool activate(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const StepArray<SolverBody>& states, Real h, const Maker& make);
-    // Глубина каждой пары до сдвига — наибольшая по её контактам: forget перед сдвигом, затем note на
-    // каждый контакт. Глубину контакт отдаёт в том же проходе, в котором идёт за телами (follow):
-    // отдельный проход по всем точкам ради неё стоил восьмой части обращений шага в память.
+    // Глубина, учтённая решателем: наибольшая по контактам одной пары, м. При
+    // конечной полосе сравниваются геометрия и точки в одной пробной позе.
     void forget() { known_.assign(pairCount(), 0); }
     void note(size_t contact, Real depth) { known_[owner_[contact]] = std::max(known_[owner_[contact]], depth); }
     // Проверяет пары в позах после сдвига и дописывает недостающие контакты (их создаёт make);

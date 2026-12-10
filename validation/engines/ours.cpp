@@ -7,6 +7,8 @@
 //   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)
 //   KP_THREADS=1 — число потоков пула: Box3D в сравнении считает одним потоком; KP_OVERLAP=1 — ещё и наибольшая глубина
 //   перекрытия тел по кадрам (overlapDepth; время кадра тогда не в счёт)
+//   KP_STEP_DETAIL=файл вместе с KP_FRAME_STAGES — доиск/проверка (мс), пробные/принятые сдвиги, глубина (мм) и ключ пары.
+//   KP_WATCH_PAIR=a,b,partA,partB и KP_PAIR_LOG=файл — зазоры пары при обновлении и после каждого принятого подшага.
 #include "bodies.h"
 #include "stress/Stress1000.h"
 #include <physics.h>
@@ -16,6 +18,7 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <stdexcept>
 
 using namespace kp;
 
@@ -34,6 +37,32 @@ struct StageLog : StepObserver {
     int trials = 0, accepted = 0;
     StepStage previous = StepStage::Memory;
     std::chrono::steady_clock::time_point last;
+    static std::FILE* output(const char* name) {
+        const char* path = std::getenv(name);
+        if (!path) return nullptr;
+        if (auto* stream = std::fopen(path, "w")) return stream;
+        throw std::runtime_error(std::string("Cannot open ") + path);
+    }
+    void attach(World& world) {
+        file = output("KP_FRAME_STAGES"), detail = output("KP_STEP_DETAIL"), watch = output("KP_PAIR_LOG");
+        const char* key = std::getenv("KP_WATCH_PAIR");
+        if (!file && (detail || watch || key)) throw std::runtime_error("KP_FRAME_STAGES is required for the step observer");
+        if (watch || key) {
+            char extra;
+            if (!watch || !key || std::sscanf(key, "%d,%d,%d,%d%c", &watched[0], &watched[1], &watched[2], &watched[3], &extra) != 4)
+                throw std::runtime_error("Expected KP_PAIR_LOG and KP_WATCH_PAIR=a,b,partA,partB");
+            for (size_t i = 0; i < 2; ++i) {
+                const auto& b = world.bodies().at(size_t(watched[i]));
+                if (watched[i+2] < 0 || watched[i+2] >= b.partCount() || !b.part(watched[i+2]).shape) throw std::out_of_range("KP_WATCH_PAIR part");
+            }
+        }
+        if (file) world.observer = this;
+    }
+    ~StageLog() override {
+        if (file) std::fclose(file);
+        if (detail) std::fclose(detail);
+        if (watch) std::fclose(watch);
+    }
     void tracePair(const World& world, StepStage stage) {
         const auto& bodies = world.bodies();
         const Body a = bodies.at(size_t(watched[0])).part(watched[2]), b = bodies.at(size_t(watched[1])).part(watched[3]);
@@ -41,7 +70,7 @@ struct StageLog : StepObserver {
         int count = -1;
         double gap = 0, along = 0;
         for (const auto& p : contactPairs(world)) {
-            if (std::array<int,4>{p.a, p.b, p.partA, p.partB} != watched) continue;
+            if (std::array<int, 4>{p.a, p.b, p.partA, p.partB} != watched) continue;
             count = p.manifold.count;
             if (count == 0) break;
             gap = p.manifold.points[0].separation;
@@ -50,7 +79,7 @@ struct StageLog : StepObserver {
             break;
         }
         std::fprintf(watch, "%d %d %d %d %d %.8f %.8f %.8f\n", frame, int(stage), trials, count, fresh ? fresh->manifold.count : 0,
-                     1000 * gap, 1000 * along, 1000 * overlapDepth(a,b));
+                     1000 * gap, 1000 * along, 1000 * overlapDepth(a, b));
     }
     void after(StepStage stage, const World& world) override {
         const auto now = std::chrono::steady_clock::now();
@@ -66,7 +95,7 @@ struct StageLog : StepObserver {
     void finish(const World& world) {
         int pairs = 0, points = 0;
         double depth = 0;
-        std::array<int, 4> key{-1,-1,-1,-1};
+        std::array<int, 4> key{-1, -1, -1, -1};
         for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {
             if (pair.inContact()) ++pairs, points += pair.manifold.count;
             if (!detail) continue;
@@ -136,13 +165,7 @@ int main(int argc, char** argv) {
         }
         const bool overlaps = std::getenv("KP_OVERLAP") != nullptr;
         StageLog stages;
-        if (const char* path = std::getenv("KP_FRAME_STAGES")) stages.file = std::fopen(path, "w"), world.observer = &stages;
-        if (const char* path = std::getenv("KP_STEP_DETAIL")) stages.detail = std::fopen(path, "w");
-        if (const char* key = std::getenv("KP_WATCH_PAIR")) {
-            auto& w = stages.watched;
-            if (std::sscanf(key, "%d,%d,%d,%d", &w[0], &w[1], &w[2], &w[3]) == 4 && std::getenv("KP_PAIR_LOG"))
-                stages.watch = std::fopen(std::getenv("KP_PAIR_LOG"), "w");
-        }
+        stages.attach(world);
         double deepest = 0, deepSum = 0;
         int frames = 0;
         play([&](double dt) {
@@ -170,9 +193,6 @@ int main(int argc, char** argv) {
                 st.push_back({{b.position.x, b.position.y, b.position.z}, {b.orientation.w, b.orientation.x, b.orientation.y, b.orientation.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, world.asleep(BodyId(int(i)))});
             }
             return st; });
-        if (stages.file) std::fclose(stages.file);
-        if (stages.detail) std::fclose(stages.detail);
-        if (stages.watch) std::fclose(stages.watch);
         if (overlaps) std::printf("перекрытие: наибольшее %.2f мм, наибольшее в кадре в среднем %.3f мм\n", 1e3 * deepest, 1e3 * deepSum / std::max(frames, 1));
     });
 }

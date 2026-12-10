@@ -230,7 +230,7 @@ struct LiveContacts {
             notify(observer, StepStage::Recheck);
             if (supports) normals.solveSupports(contacts, moving.bodies, moving.states, gravity, h);
             missed.forget(), moving.advance(h);
-            StepArray<Real> depth(contacts.size()); // глубина до пересчёта: её записывает общий проход ниже
+            StepArray<Real> depth(contacts.size());
             eachOf(contacts.size(), [&](size_t c) {
                 SoftContact::prefetch(contacts, moving.states, c + SoftContact::kNear, c + SoftContact::kFar);
                 if (reach.band <= 0) depth[c] = deepestOf(contacts[c]);
