@@ -174,7 +174,10 @@ void SoftContact::follow(const StepArray<SolverBody>& states) {
     for (Point& p : points_) p.gap = meet(p.coreA, p.coreB, p.rA, p.rB).dot(normal_) + p.base;
 }
 
+// Пока контактов меньше kPrefetchFrom, их данные лежат во втором уровне кэша (куча из 64 составных тел — 283 контакта, ~0,5 МБ):
+// ждать нечего, а ~30 команд подкачки на контакт на проход стоили там 2–5 % кадра (пирамида из 1 015 кубов, 10 МБ, их выигрывает).
 void SoftContact::prefetch(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far) {
+    if (contacts.size() < kPrefetchFrom) return;
     constexpr size_t kLine = 64;
     const auto fetch = [](const void* memory, size_t bytes) {
         for (size_t offset = 0; offset < bytes; offset += kLine) __builtin_prefetch(static_cast<const char*>(memory) + offset);
