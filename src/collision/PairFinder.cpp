@@ -105,7 +105,7 @@ private:
 // Пары частей двух тел, из которых хотя бы одно составное: каждая часть одного с каждой частью
 // другого. Если у одного из тел есть дерево частей, кандидатов отбирает оно; проверяет их тот же
 // examinePair, и пары идут в том же порядке, поэтому ответ тот же, что у перебора.
-StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 gravity, Real h) {
+StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 gravity, Real h, Real limit) {
     StepArray<std::pair<int, int>> together;
     const Body& treed = a.partTree ? a : b;
     if (treed.partTree) {
@@ -117,7 +117,7 @@ StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 g
         for (int q = 0; q < other.partCount(); ++q) {
             const Body& part = parts.at(q);
             const Vector3 centre = frameOf(treed).localPoint(part.pose().position);
-            const Real reach = (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h + kContactDistance;
+            const Real path = (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h, reach = (limit > 0 ? std::min(path, limit) : path) + kContactDistance;
             // Часть — брусок в осях treed (halfExtents), не шире охватывающего шара: шар части-пола брал все части звена.
             const Vector3 box = halfExtents(*part.shape, treed.orientation.conjugate() * part.pose().orientation);
             const Real radius = part.shape->boundingRadius();
@@ -189,7 +189,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far
     PartCursor cursorA(a), cursorB(b);
     Real speedA = 0;
     int taken = -1;
-    StepArray<QuietPairs::Part> together = partPairs(a, b, gravity_, h);
+    StepArray<QuietPairs::Part> together = partPairs(a, b, gravity_, h, reachLimit);
     if (quietHolds(i, j, a, b, together, h, found)) return found;
     if (far) far->fresh.reserve(together.size()); // у пары частей не больше одной новой записи: указатели на них не сдвигаются
     for (const auto& [p, q] : together) {
@@ -197,7 +197,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far
         if (p != taken) speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), taken = p;
         const Body& partB = cursorB.at(q);
         if (!partA.shape || !partB.shape || (partA.isStatic() && partB.isStatic())) continue;
-        part(partA, partB, {i, j, p, q}, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h), found);
+        part(partA, partB, {i, j, p, q}, capped(approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h)), found);
     }
     quietRemember(i, j, a, b, together, found);
     return found;
@@ -221,7 +221,7 @@ bool PairFinder::quietHolds(int i, int j, const Body& a, const Body& b, const St
     if (!quiet) return false;
     const QuietPairs::Part* parts = memory->quiet.partsOf(*quiet);
     if (!std::includes(parts, parts + quiet->count, together.begin(), together.end())) return false;
-    if (!QuietPairs::holds(*quiet, a, b, approachReach(partSpeedBound(a, h), partSpeedBound(b, h), gravity_, h))) return false;
+    if (!QuietPairs::holds(*quiet, a, b, capped(approachReach(partSpeedBound(a, h), partSpeedBound(b, h), gravity_, h)))) return false;
     Far& far = *found.far;
     far.quietHeld = quiet, far.quietParts = parts, far.quietCount = quiet->count;
     const auto [first, last] = memory->separation.range(i, j);
@@ -265,7 +265,7 @@ bool PairFinder::carryAll(Real h, const StepArray<Real>& fastest, const StepArra
     for (const auto& [i, j] : candidates) {
         const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
         if (a.parts || b.parts) return false;
-        const Real reach = approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h);
+        const Real reach = capped(approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h));
         const auto* entry = memory->valid({i, j, 0, 0}, a, b, reach);
         if (!entry) return false;
         auto& pair = pairs.emplace_back();
@@ -299,7 +299,7 @@ void PairFinder::collect(Real h, std::vector<ContactPair>& pairs) const {
     StepArray<Far> far(memory && !known && compound ? candidates.size() : 0); // память далёких пар ведётся, только пока в мире есть составные тела
     const auto examine = [&](size_t k) {
         const auto [i, j] = candidates[k];
-        found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h), far.empty() ? nullptr : &far[k]);
+        found[k] = between(i, j, h, capped(approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h)), far.empty() ? nullptr : &far[k]);
     };
     if (parts < kParallelParts) for (size_t k = 0; k < candidates.size(); ++k) examine(k);
     else WorkerPool::shared().run(candidates.size(), examine);

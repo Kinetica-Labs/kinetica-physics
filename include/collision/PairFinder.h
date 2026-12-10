@@ -23,6 +23,8 @@ public:
     // внутри. У кубов в стопке рёбра совпадают, и без запаса шире дрожи тел вершина то остаётся,
     // то заменяется точкой пересечения почти параллельных рёбер — а та прыгает вдоль ребра.
     Real boundary = kOnBoundary;
+    // Предел досягаемости пары, м (SoftStep::speculativeDistance): пути сближения, который считает поиск, не больше него. Ноль — без предела.
+    Real reachLimit = 0;
     // Память площадок (ManifoldMemory): пара простых тел, чья запись ещё годится, получает площадку
     // из неё, без поиска; записи обновляются каждым вызовом pairs. Без памяти ищется каждая пара.
     ManifoldMemory* memory = nullptr;
@@ -98,6 +100,7 @@ private:
     StepArray<std::pair<int, int>> candidates(Real h, const StepArray<Real>& fastest) const;
     Found between(int i, int j, Real h, Real reach, Far* far) const;
     bool listed(int i, int j, int partA, int partB) const;
+    Real capped(Real reach) const { return reachLimit > 0 ? std::min(reach, reachLimit) : reach; }
     bool carryAll(Real h, const StepArray<Real>& fastest, const StepArray<std::pair<int, int>>& candidates, std::vector<ContactPair>& pairs) const;
     void collect(Real h, std::vector<ContactPair>& pairs) const;
 

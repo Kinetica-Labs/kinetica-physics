@@ -1,7 +1,7 @@
 // Наш движок на общих сценах (common.h).
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
-//   --direct-rows=N, --recheck=м — SoftStep::directContactRows и recheckDepth; KP_FRAME_STAGES=файл — время стадий шага по кадрам
+//   --direct-rows=N, --recheck=м, --spec=м — SoftStep::directContactRows, recheckDepth и speculativeDistance (предел досягаемости пары; 0 — по скоростям); KP_FRAME_STAGES=файл — время стадий шага по кадрам
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
 //   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
 //   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)
@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
     bool sleep = false, support = World::kDefaultShockPropagation;
     Real hertz = SoftStep{}.contactHertz, recycle = SoftStep{}.recycleDistance;
     int updates = SoftStep{}.contactUpdates, directRows = SoftStep{}.directContactRows;
-    Real recheck = SoftStep{}.recheckDepth;
+    Real recheck = SoftStep{}.recheckDepth, speculative = SoftStep{}.speculativeDistance;
     Real sleepSpeed = Real(0.05); // порог окна, как у Box3D
     for (int i = mode == "exact" ? 2 : 3; i < argc; ++i) {
         const std::string option = argv[i];
@@ -62,6 +62,7 @@ int main(int argc, char** argv) {
         else if (option.rfind("--sleep-speed=", 0) == 0) sleepSpeed = Real(std::atof(option.c_str() + 14));
         else if (option.rfind("--direct-rows=", 0) == 0) directRows = std::atoi(option.c_str() + 14);
         else if (option.rfind("--recheck=", 0) == 0) recheck = Real(std::atof(option.c_str() + 10));
+        else if (option.rfind("--spec=", 0) == 0) speculative = Real(std::atof(option.c_str() + 7));
         else { std::fprintf(stderr, "unknown option: %s\n", argv[i]); return 2; }
     }
     if (const char* threads = std::getenv("KP_THREADS")) WorkerPool::shared().resize(std::atoi(threads));
@@ -74,7 +75,7 @@ int main(int argc, char** argv) {
         world.gravity = {0, Real(-gravity()), 0};
         world.shockPropagation = support;
         world.soft.substeps = substeps, world.soft.contactHertz = hertz, world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
-        world.soft.directContactRows = directRows, world.soft.recheckDepth = recheck;
+        world.soft.directContactRows = directRows, world.soft.recheckDepth = recheck, world.soft.speculativeDistance = speculative;
         if (stressRun) {
             world.soft.contactUpdates = 1;
             world.soft.coupledFriction = world.soft.reuseEquilibrium = true;
