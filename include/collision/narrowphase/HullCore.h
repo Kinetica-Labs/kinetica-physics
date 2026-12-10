@@ -305,9 +305,9 @@ inline SeparatingAxis bestFaceInA(const TransformedView& A, const TransformedVie
 }
 
 // stop — как у bestEdgePair: зазор по граням уже дальше — рёбра не перебираются. faceAxis (если задан) получает лучшую ось граней —
-// ту, что bestFaceInA(A, B, preference, axisRoundoff(A, B), …) дал бы и отдельно. distance — расстояние между телами (GJK), если оно
-// известно (тела не пересеклись): зазор любой оси не больше него, а ось пары рёбер заменяет ось граней, только когда лучше её больше чем
-// на preference; пока distance не дальше зазора граней с таким запасом (и kBeyondMargin — на округление GJK), рёбра не перебираются.
+// ту, что bestFaceInA(A, B, preference, axisRoundoff(A, B), …) дал бы и отдельно. distance — верхняя граница зазора любой оси, если она
+// известна: расстояние между телами (GJK), у вошедших друг в друга — ноль. Ось пары рёбер заменяет ось граней, только когда лучше её
+// больше чем на preference; пока distance не дальше зазора граней с таким запасом (и 10⁻⁹ — на округление GJK), рёбра не перебираются.
 inline SeparatingAxis scanAxes(const TransformedView& A, const TransformedView& B, Real preference, Real& maximum, const ArcSides& sidesA, const ArcSides& sidesB,
                                Real stop = std::numeric_limits<Real>::infinity(), SeparatingAxis* faceAxis = nullptr, Real distance = std::numeric_limits<Real>::infinity()) {
     const Real tie = axisRoundoff(A, B);

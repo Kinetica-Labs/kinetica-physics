@@ -25,7 +25,8 @@ SeparatingAxis findSeparatingAxis(const TransformedHull& A, const TransformedHul
 // Любая разделяющая ось за пределами margin исключает контакт, включая внутренний стык частей.
 // При успехе response содержит геометрически предпочтительную ось для построения площадки. faceAxis (если задан) — лучшая ось
 // среди нормалей граней: её же ищет clip::settleAxis, когда победила пара рёбер, и повторять перебор граней ему незачем. distance —
-// расстояние между телами, если оно известно (sat::scanAxes: пока ось пары рёбер не может победить ось граней, рёбра не перебираются).
+// верхняя граница зазора любой оси, если известна: расстояние между телами, у вошедших друг в друга — ноль (sat::scanAxes: пока ось
+// пары рёбер не может победить ось граней, рёбра не перебираются).
 bool findContactAxis(const TransformedHull& A, const TransformedHull& B, Real margin, Real preference, SeparatingAxis& response, SeparatingAxis* faceAxis = nullptr,
                      Real distance = std::numeric_limits<Real>::infinity());
 // Лучшая ось только среди нормалей граней. Нужна контакту почти параллельных граней: точная ось

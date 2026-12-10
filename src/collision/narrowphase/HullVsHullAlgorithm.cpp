@@ -68,7 +68,7 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
 ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB, const ClosestPoints& closest, Real margin,
                                              Real touching, Real boundary) const {
     const ConvexHull &hullA = *a.hull(), &hullB = *b.hull();
-    ContactManifold manifold = clip(hullA, poseA, hullB, poseB, margin, touching, boundary, true, closest.coresOverlap ? std::numeric_limits<Real>::infinity() : closest.distance);
+    ContactManifold manifold = clip(hullA, poseA, hullB, poseB, margin, touching, boundary, true, closest.coresOverlap ? Real(0) : closest.distance);
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,
     // хотя касание есть; тогда контакт — ближайшие точки, как у скруглённых форм.
