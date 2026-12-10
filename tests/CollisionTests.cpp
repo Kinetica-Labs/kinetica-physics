@@ -498,26 +498,6 @@ void separatedWitnessUsesNormalMotion() {
     }
 }
 
-void sweptGjkChecksTheWholeInterval() {
-    Body a = Body::box({0.1, 0.1, 0.1}, 1000), b = Body::box({0.1, 0.1, 0.1}, 1000, {0.22, 0, 0});
-    const Real h = 0.1;
-    a.linearMomentum.x = 1 / a.mass.inverseMass;
-    for (Real speed : {Real(1), Real(-1)}) {
-        b.linearMomentum.x = speed / b.mass.inverseMass;
-        FarBound separated;
-        const auto pair = examinePairWithin(a, b, 2 * h, kOnBoundary, &separated, 0.02, h);
-        CHECK(bool(pair) == (speed < 0), "общее движение или встречный ход, vB=%g м/с", double(speed));
-        if (speed > 0) {
-            CHECK(separated.axis.lengthSquare() > 0, "ожидалась опорная ось GJK");
-            CHECK_NEAR(separated.distance, 0.02, 1e-12);
-        }
-    }
-    a.linearMomentum = b.linearMomentum = {};
-    a.angularMomentum.z = 5 / a.mass.inverseInertia.z;
-    const auto turning = examinePairWithin(a, b, maxPointSpeed(a) * h, kOnBoundary, nullptr, 0.02, h);
-    CHECK(bool(turning), "вращающийся брусок может выбрать зазор 20 мм");
-}
-
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -533,6 +513,5 @@ void collisionTests() {
     finiteFaceUsesOnlyItsInterior();
     preparedNormalBalancesLinearImpulse();
     separatedWitnessUsesNormalMotion();
-    sweptGjkChecksTheWholeInterval();
     filterExcludesPairs();
 }

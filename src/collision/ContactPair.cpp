@@ -115,17 +115,6 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witn
 
 bool hasSeams(const Body& b) { return b.shape->hull() && hasSeams(*b.shape->hull()); }
 
-ClosestPoints gapOverMotion(const Body& a, const Body& b, Real reach, Real h) {
-    const Transform poseA = a.pose(), poseB = b.pose();
-    const auto *ha = a.shape->hull(), *hb = b.shape->hull();
-    if (!ha || !hb || hasSeams(*ha) || hasSeams(*hb))
-        return closestPoints(*a.shape, poseA, *b.shape, poseB, reach + kContactDistance);
-    const Vector3 va = a.linearVelocity(), vb = b.linearVelocity();
-    const Real remaining = std::max(Real(0), reach - h * (va.length() + vb.length()));
-    const gjk::SweptProjection segment{poseA.localDirection(h * (va - vb))};
-    return gjk::betweenCores(ha->data(), ha->vertices().data(), poseA, hb->data(), hb->vertices().data(), poseB, remaining + kContactDistance, segment);
-}
-
 } // namespace
 
 Real overlapDepth(const Body& a, const Body& b) { return -separationOf(a, b).distance; }
@@ -177,7 +166,7 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     if (spheresApart(a, b, reach)) return std::nullopt;
     std::optional<ContactPair> plane;
     if (band > 0 && againstPlane(a, b, reach, band, witnessTime, separated, plane)) return plane;
-    const ClosestPoints gap = witnessTime > 0 ? gapOverMotion(a, b, reach, witnessTime) : closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
+    const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
     if (gap.beyond || distance > reach + kContactDistance) {
         if (separated) *separated = gap.beyond ? FarBound{distance, gap.axis} : FarBound{distance - gjk::kBeyondMargin, {}}; // у beyond distance — доказанная нижняя граница

@@ -57,7 +57,6 @@ public:
     // сдвигаются). a и b — части (Body::part): позы тел они несут сами. at — место, где кончился прошлый поиск этого тела (seekEntry).
     // margin, если задан, получает запас доказательства над farther: на сколько ещё могла бы вырасти досягаемость пары.
     const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh, Real* margin = nullptr) const;
-    const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh, Real* margin, Real horizon) const;
     // Записи пары тел a и b — подряд, по ключам (до первой записи, не меньшей пары, и после последней, равной ей).
     std::pair<const Entry*, const Entry*> range(int a, int b) const;
     // Запись пары частей a и b, которые GJK при нынешних позах доказал дальше bound.distance.
