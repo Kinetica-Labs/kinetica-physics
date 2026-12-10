@@ -139,10 +139,7 @@ bool PairFinder::listed(int i, int j, int partA, int partB) const { return known
 // Пара с далёкими охватывающими шарами отвергается и так, записи ей не нужны.
 bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (!memory || !memory->separation.tracking() || !a.shape || !b.shape) return false;
-    if (spheresApart(a, b, reach)) return true;
-    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, reach + kContactDistance, &found.apartAt);
-    if (held) found.apart.push_back(*held);
-    return held != nullptr;
+    return spheresApart(a, b, reach) || memory->separation.holding(key, a, b, reach + kContactDistance, &found.apartAt, found.apart);
 }
 
 // Пара частей: площадка из памяти, если запись пары ещё годится, иначе поиск; найденная далёкой пишется в память разделённых.
@@ -151,11 +148,11 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     if (listed(key[0], key[1], key[2], key[3])) return;
     const ManifoldMemory::Entry* carried = memory ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (!carried && keptApart(a, b, key, reach, found)) return;
-    Real separated = 0;
+    FarBound separated;
     if (carried) found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
     else if (const std::optional<ContactPair> pair = examinePairWithin(a, b, reach, boundary, &separated)) found.pairs.push_back({*pair, nullptr, -1});
     else {
-        if (separated > 0 && memory && memory->separation.tracking()) found.apart.push_back(memory->separation.entryOf(key, a, b, separated));
+        if (separated.distance > 0 && memory && memory->separation.tracking()) found.apart.push_back(memory->separation.entryOf(key, a, b, separated));
         return;
     }
     Found::Pair& last = found.pairs.back();

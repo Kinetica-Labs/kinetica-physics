@@ -9,9 +9,15 @@
 // части). С записи x сместилась на (p − p₀) + (Q − Q₀) r, и |(Q − Q₀) r| <= χ R, где χ = 2 sin(θ/2) — хорда поворота Q Q₀ᵀ.
 // Расстояние между точками частей поэтому изменилось не больше чем на |Δp_A − Δp_B| + χ_A R_A + χ_B R_B: общий сдвиг двух тел
 // (куча падает вместе) его не меняет. Пока L минус это выше запаса (reach + kContactDistance) с запасом kBeyondMargin GJK,
-// пара отвергнута бы и заново. Ответ поиска от этой памяти не зависит; она лишь пропускает доказанное.
+// пара отвергнута бы и заново.
+//
+// Когда дрейф съел границу, остаётся проверить опорную плоскость записи: GJK выходит по beyond на плоскости с нормалью v (ClosestPoints::axis),
+// и пока та же v, пересчитанная в осях A по нынешним позам, по-прежнему разделяет формы дальше запаса, пара далёкая — одна пара опорных
+// точек вместо спуска (в Box3D так же, по запомненной оси). Такая запись пишется заново с нынешними позами и новой границей.
+// Ответ поиска от этой памяти не зависит; она лишь пропускает доказанное.
 
 #include <body/Body.h>
+#include <collision/ContactPair.h>
 #include <collision/EntrySearch.h>
 #include <collision/narrowphase/GjkCore.h>
 #include <math/StepMemory.h>
@@ -31,6 +37,7 @@ public:
         Vector3 positionA, positionB;       // центры масс тел при записи
         Quaternion orientationA, orientationB;
         Real radiusA, radiusB;              // R частей
+        Vector3 axis;                       // опорная ось границы в осях A (FarBound::axis); ноль — оси нет
     };
     // Память ведётся, только пока в мире есть составные тела: у простых тел пар мало, а отсев у них — carryAll.
     bool tracking() const { return tracking_; }
@@ -38,12 +45,12 @@ public:
         tracking_ = compound;
         if (!compound) entries_.clear();
     }
-    // Запись пары, если она ещё доказывает «далеко» при запасе farther (метры) — иначе nullptr. a и b — части (Body::part): позы тел
-    // они несут сами.
-    // at — место, где кончился прошлый поиск этого тела (seekEntry).
-    const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at = nullptr) const;
-    // Запись пары частей a и b, которые GJK при нынешних позах доказал дальше bound.
-    static Entry entryOf(const Key& key, const Body& a, const Body& b, Real bound);
+    // Держится ли пара при запасе farther (метры): запись остаётся доказательством, пока дрейф не съел границу; когда съел — пока
+    // запомненная ось ещё разделяет формы (holdsAlong). Если держится, запись следующего поиска дописывается в kept (при оси — заново, по
+    // нынешним позам). a и b — части (Body::part): позы тел они несут сами. at — место, где кончился прошлый поиск этого тела (seekEntry).
+    bool holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& kept) const;
+    // Запись пары частей a и b, которые GJK при нынешних позах доказал дальше bound.distance.
+    static Entry entryOf(const Key& key, const Body& a, const Body& b, const FarBound& bound);
     // Записи следующего поиска, по возрастанию ключей.
     void replace(const StepArray<Entry>& entries) { entries_.assign(entries.begin(), entries.end()); }
 

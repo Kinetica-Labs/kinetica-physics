@@ -260,7 +260,7 @@ static void separationMemoryHoldsOnlyFarPairs() {
     };
     const auto spin = [&](size_t i, Vector3 jitter, Real angle) { bodies[i].orientation = (Quaternion::cayley(angle * jitter) * bodies[i].orientation).unit(); };
     SeparationMemory memory;
-    int held = 0, heldTogether = 0, searched = 0;
+    int held = 0, heldTogether = 0, heldAlong = 0, searched = 0;
     for (int round = 0; round < 600; ++round) {
         // Круги шести видов: все шаги малы; большой сдвиг второго; большой поворот второго; большой сдвиг первого; большой поворот первого;
         // оба сдвигаются на один вектор.
@@ -278,18 +278,19 @@ static void separationMemoryHoldsOnlyFarPairs() {
             for (int q = 0; q < bodies[1].partCount(); ++q) {
                 const Body a = bodies[0].part(p), b = bodies[1].part(q);
                 const SeparationMemory::Key key{0, 1, p, q};
-                const SeparationMemory::Entry* kept = memory.holding(key, a, b, reach + kContactDistance);
-                Real separated = 0;
+                const bool kept = memory.holding(key, a, b, reach + kContactDistance, nullptr, next);
+                FarBound separated;
                 const bool far = !examinePairWithin(a, b, reach, kOnBoundary, &separated);
                 CHECK(!kept || far, "круг %d, части %d и %d: запись держится, а пара не далёкая", round, p, q);
-                held += kept != nullptr, heldTogether += kept != nullptr && kind == 5, ++searched;
-                if (kept) next.push_back(*kept);
-                else if (separated > 0) next.push_back(memory.entryOf(key, a, b, separated));
+                held += kept, heldTogether += kept && kind == 5, ++searched;
+                heldAlong += kept && (next.back().positionA - a.position).lengthSquare() == 0; // запись перезаписана по нынешним позам: держит ось
+                if (!kept && separated.distance > 0) next.push_back(memory.entryOf(key, a, b, separated));
             }
         memory.replace(next);
     }
     CHECK(held > searched / 10, "запись держалась в %d проверках из %d: память ничего не пропускает", held, searched);
     CHECK(heldTogether > 100, "при общем сдвиге обоих тел записи держались %d раз: сдвиг считается за разницу", heldTogether);
+    CHECK(heldAlong > 50, "ось держала запись %d раз: опорная плоскость записи ничего не пропускает", heldAlong);
 }
 
 void collisionTests() {
