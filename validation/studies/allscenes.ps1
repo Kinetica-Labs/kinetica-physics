@@ -14,11 +14,20 @@ $binary = @{
     base = '..\kinetica-c\build\validation\engines\compare-ours.exe'
     before = '..\kinetica-p3\build\validation\engines\compare-ours.exe'
     after = '.\build\validation\engines\compare-ours.exe'
+    newbase = '.\build\validation\engines\compare-ours.exe'
     box = '..\kinetica-gpu\build-box3d-mt\compare-box3d-split.exe'
 }
 $normal = @('realtime','32')
 $editor = @('realtime','8','--updates=1','--recycle=0.05','--spec=0.02')
 $options = @{base=$normal; before=$editor; after=$editor; box=@('32','240','480')}
+$options.newbase = $normal
+foreach ($steps in 1,2,4) {
+    $name = "sub$steps"
+    $binary[$name] = $binary.after
+    $options[$name] = @('realtime',"$steps") + $editor[2..4]
+}
+$binary.local = $binary.after
+$options.local = $editor + @('--direct-rows=0')
 if ($Study -eq 'detail') {
     # Снимок программы с наблюдателем на исходной физике при тех же настройках.
     $binary.base = $binary.before = '.\raw\observer-before.exe'

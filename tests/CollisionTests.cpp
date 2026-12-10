@@ -414,7 +414,7 @@ void narrowBandKeepsNearPoints() {
 // За один подшаг шар может полностью пересечь стенку. Геометрия в обеих концевых
 // позах раздельна; односторонняя связь нужна ещё до пробного сдвига.
 void narrowBandStopsCrossing() {
-    for (Real v : {Real(120), Real(240), Real(480)}) {
+    for (Real v : {Real(-120), Real(0), Real(120), Real(240), Real(480)}) {
         World world;
         world.realtime = true, world.gravity = {};
         world.soft.substeps = 8, world.soft.contactUpdates = 1, world.soft.speculativeDistance = Real(0.02);
@@ -423,7 +423,28 @@ void narrowBandStopsCrossing() {
         ball.linearMomentum.x = v / ball.mass.inverseMass;
         const auto id = world.addBody(ball);
         world.step(Real(1) / 60);
-        CHECK(world.body(id).position.x <= -0.015 + kContactDistance, "шар %g м/с прошёл стенку, x=%g м", double(v), double(world.body(id).position.x));
+        const Real x = world.body(id).position.x;
+        if (v > 0) CHECK(x <= -0.015 + kContactDistance && x >= -0.015 - kContactDistance, "шар %g м/с, x=%g м у стенки x=-0,015 м", double(v), double(x));
+        else CHECK_NEAR(x, Real(-0.15) + v / 60, 1e-10);
+    }
+}
+
+// После смены наклона опирается противоположное ребро. Дрейф меньше 5 см,
+// но две старые точки поднялись, пока в пол вошли две другие.
+void recycledEdgeCoversDepth() {
+    std::vector<Body> bodies{Body::box({1, 0.1, 1}, 0, {0, -0.1, 0}), Body::box({0.2, 0.1, 0.2}, 1000, {0, 0.1, 0})};
+    ManifoldMemory memory;
+    memory.tolerance = Real(0.05);
+    PairFinder finder(bodies, {});
+    finder.memory = &memory, finder.band = Real(0.02);
+    for (Real angle : {Real(0.05), Real(-0.05)}) {
+        bodies[1].orientation = Quaternion::fromRotationVector({0, 0, angle});
+        const auto found = finder.pairs(0);
+        Real depth = 0;
+        for (const auto& pair : found)
+            for (const auto& p : pair.manifold.points) depth = std::max(depth, -p.separation);
+        const Real truth = overlapDepth(bodies[0], bodies[1]);
+        CHECK(truth > Real(0.009) && abs(truth - depth) <= kContactDistance, "ребро после поворота %g рад: геометрия %g м, точки %g м", double(angle), double(truth), double(depth));
     }
 }
 
@@ -438,5 +459,6 @@ void collisionTests() {
     quietPairsKeepAnswer();
     narrowBandKeepsNearPoints();
     narrowBandStopsCrossing();
+    recycledEdgeCoversDepth();
     filterExcludesPairs();
 }
