@@ -15,7 +15,7 @@ Real chord(const Quaternion& now, const Quaternion& then) {
 } // namespace
 
 const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at) const {
-    const size_t place = seekEntry(entries_, key, at, [](const Entry& entry) { return entry.key; });
+    const size_t place = seekEntry(entries_, key, at, [](const Entry& entry, const EntryKey& wanted) { return entry.key < wanted; });
     if (place == entries_.size()) return nullptr;
     const auto known = entries_.begin() + std::ptrdiff_t(place);
     if (known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;

@@ -28,10 +28,15 @@ std::optional<ManifoldMemory::Entry> ManifoldMemory::entryOf(const ContactPair& 
 
 // a и b — части, как их отдаёт Body::part: у простого тела оно само. key — {тело a, тело b, часть a, часть b}.
 const ManifoldMemory::Entry* ManifoldMemory::valid(const std::array<int, 4>& key, const Body& a, const Body& b, Real reach, size_t* at) const {
-    const auto keyOf = [](const Entry& entry) { return EntryKey{entry.a, entry.b, entry.partA, entry.partB}; };
-    const size_t place = seekEntry(entries_, key, at, keyOf);
-    if (place == entries_.size() || keyOf(entries_[place]) != key) return nullptr;
+    const auto before = [](const Entry& entry, const EntryKey& wanted) {
+        if (entry.a != wanted[0]) return entry.a < wanted[0];
+        if (entry.b != wanted[1]) return entry.b < wanted[1];
+        return entry.partA != wanted[2] ? entry.partA < wanted[2] : entry.partB < wanted[3];
+    };
+    const size_t place = seekEntry(entries_, key, at, before);
+    if (place == entries_.size()) return nullptr;
     const auto known = entries_.begin() + std::ptrdiff_t(place);
+    if (known->a != key[0] || known->b != key[1] || known->partA != key[2] || known->partB != key[3]) return nullptr;
     if (known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;
     const Transform now = apartOf(a, b);
     // 2 sin(θ/2) — удвоенная длина векторной части кватерниона относительного поворота.
