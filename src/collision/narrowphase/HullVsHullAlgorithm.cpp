@@ -6,8 +6,41 @@
 #include <math/StepMemory.h>
 
 namespace kp {
+namespace {
+
+// Тела вошли друг в друга глубже запаса boundary (на столько ось грани предпочитается паре рёбер и обрезка терпит совпадающие рёбра),
+// а обрезка по контуру опорной грани не оставила точек: контакт у края грани, где ось выбрана гранью. Без точки такая пара не
+// расталкивалась вовсе и стояла в перекрытии (куча из 64 составных тел: до 16 мм). Точка — самая глубокая вершина вошедшего тела вдоль
+// оси: её зазор — зазор оси, и тела расходятся по оси наименьшего проникновения. Как точки обрезки (HullClip.h, contactPoints): у грани
+// A точка лежит на B, у грани B — на A. У призмы рельефа (outerFace) контакт идёт только через наружную грань, и запасной точки нет.
+void addDeepestVertex(const TransformedView& A, const TransformedView& B, const SeparatingAxis& axis, const Transform& poseA, ContactManifold& manifold) {
+    const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
+    const TransformedView& incident = onB ? A : B;
+    const Vector3 into = onB ? axis.normal : -1 * axis.normal; // внутрь опорного тела
+    int deepest = 0;
+    Real most = incident.vertices[0].dot(into);
+    for (int i = 1; i < incident.shape.vertexCount; ++i)
+        if (const Real along = incident.vertices[i].dot(into); along > most) most = along, deepest = i;
+    const Vector3 vertex = incident.vertices[deepest];
+    const std::uint32_t id = clip::vertexId(deepest);
+    if (onB) {
+        const Vector3 n = B.normals[axis.featureB];
+        const Real separation = n.dot(vertex - B.pointOnFace(axis.featureB));
+        manifold.add({poseA.point(vertex), poseA.point(vertex + separation * axis.normal), separation, 0x40000000u | id});
+    } else {
+        const Real separation = axis.normal.dot(vertex - A.pointOnFace(axis.featureA));
+        manifold.add({poseA.point(vertex - separation * axis.normal), poseA.point(vertex), separation, id});
+    }
+}
+
+} // namespace
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary) {
+    return clip(a, poseA, b, poseB, margin, touching, boundary, false);
+}
+
+ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary,
+                                          bool pushOut) {
     // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после пары: следующая пара берёт ту же, ещё горячую
     // память, а не сдвигает запас шага дальше. Ответ — ContactManifold — в запасе не лежит.
     const StepMemory::Scope scope;
@@ -27,13 +60,15 @@ ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transf
     clip::contactPoints(A.view, B.view, axis, margin, touching, boundary, scratch, [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
         manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
     });
+    if (pushOut && manifold.count == 0 && axis.separation < -boundary && axis.kind != SeparatingAxis::Kind::EdgePair && a.outerFace < 0 && b.outerFace < 0)
+        addDeepestVertex(A.view, B.view, axis, poseA, manifold);
     return manifold;
 }
 
 ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB, const ClosestPoints& closest, Real margin,
                                              Real touching, Real boundary) const {
     const ConvexHull &hullA = *a.hull(), &hullB = *b.hull();
-    ContactManifold manifold = clipFaces(hullA, poseA, hullB, poseB, margin, touching, boundary);
+    ContactManifold manifold = clip(hullA, poseA, hullB, poseB, margin, touching, boundary, true);
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,
     // хотя касание есть; тогда контакт — ближайшие точки, как у скруглённых форм.
