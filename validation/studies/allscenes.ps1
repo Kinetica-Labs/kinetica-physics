@@ -60,7 +60,7 @@ try {
                 $stem = "$OutputDir\$Study-$round-$scene-$engine"
                 if ($Study -eq 'depth') { $env:KP_OVERLAP = '1' }
                 if ($Study -eq 'detail') { $env:KP_FRAME_STAGES = "$stem.stages"; $env:KP_STEP_DETAIL = "$stem.detail" }
-                if ($Study -eq 'box-depth') { $env:POSES_OUT = "$stem.poses" }
+                if ($Study -eq 'box-depth') { $env:POSES_OUT = "$stem.poses"; $env:B3_PROFILE = '1' }
                 $load = Wait-EditorCore
                 $arguments = $options[$engine]
                 & $binary[$engine] @arguments > "$stem.log"
