@@ -100,6 +100,16 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, FarBound*
     return true;
 }
 
+// Верхняя граница сближения за h: из полного пути убирается только вклад
+// переноса, который заведомо не уменьшает текущий зазор вдоль n.
+Real reachableAlong(const Body& a, const Body& b, Vector3 n, Real reach, Real h) {
+    const Vector3 va = a.linearVelocity(), vb = b.linearVelocity();
+    const Real closing = std::max(Real(0), n.dot(va - vb));
+    return std::max(Real(0), reach - h * (va.length() + vb.length() - closing));
+}
+
+bool hasOuterFace(const Body& b) { return b.shape->hull() && b.shape->hull()->outerFace >= 0; }
+
 } // namespace
 
 Real overlapDepth(const Body& a, const Body& b) { return -separationOf(a, b).distance; }
@@ -142,7 +152,7 @@ Real sphereGap(const Body& a, const Body& b) { return (b.pose().position - a.pos
 
 bool spheresApart(const Body& a, const Body& b, Real reach) { return sphereGap(a, b) > reach + kContactDistance; }
 
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band) {
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     if (spheresApart(a, b, reach)) return std::nullopt;
     std::optional<ContactPair> plane;
@@ -155,6 +165,12 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     }
     ContactPair pair;
     pair.distance = distance, pair.reach = reach;
+    if (witnessTime > 0 && distance > kContactDistance && !hasOuterFace(a) && !hasOuterFace(b)) {
+        if (distance > reachableAlong(a, b, gap.normal, reach, witnessTime) + kContactDistance) return std::nullopt;
+        pair.manifold.normal = gap.normal, pair.manifold.roundA = a.shape->radius, pair.manifold.roundB = b.shape->radius;
+        pair.manifold.add({gap.onA, gap.onB, distance, kSeparatedWitness});
+        return pair;
+    }
     // Расстояние формы не меньше зазора лучшей оси: за полосой точек нет, и поиск оси (SAT) не нужен — Box3D так же не строит площадку дальше
     // b3_speculativeDistance (convex_manifold.c:1132, 1313).
     const Real margin = kContactDistance + (band > 0 ? std::min(reach, band) : reach);

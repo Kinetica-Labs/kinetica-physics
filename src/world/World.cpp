@@ -34,6 +34,7 @@ void World::step(Real dt) {
             PairFinder finder(bodies_, gravity);
             finder.boundary = soft.edgeSlop, finder.memory = &manifolds_, finder.remembered = &candidates_, finder.band = soft.speculativeDistance;
             finder.substepFraction = Real(1) / part.substeps;
+            finder.witnessTime = soft.speculativeDistance > 0 && !soft.coupledFriction ? dt / updates : 0;
             finder.collect(dt / updates, joints_, pairs_);
             notify(watch, StepStage::Pairs);
             part.step(bodies_, pairs_, joints_, gravity, dt / updates, contactForces_, jointImpulses_, shockPropagation);

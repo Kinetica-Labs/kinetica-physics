@@ -297,7 +297,8 @@ void SoftContact::bounce(StepArray<SolverBody>& states, Real bounceSpeed) {
 void SoftContact::remember(ContactForces& memory, Real h) const {
     const Real share = 1 / (h * Real(points_.size()));
     const CentreFriction::Carried kept = friction_.carried(frame());
-    for (const Point& p : points_) memory[p.key] = {p.impulse / h, share * kept.rubbed, share * kept.twist};
+    for (const Point& p : points_)
+        if (p.key.id != kSeparatedWitness) memory[p.key] = {p.impulse / h, share * kept.rubbed, share * kept.twist};
 }
 
 } // namespace kp
