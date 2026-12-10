@@ -9,14 +9,16 @@ from statistics import mean, median, stdev
 from zipfile import ZipFile
 
 SCENES = ("editor-scene", "editor-bounded", "heap-8", "heap-27", "heap-64", "heapb-27", "heapb-64")
-MODES = ("previous", "prepared", "after", "box")
+SERIES = {"primary": ("paired", ("previous", "prepared", "after", "box")),
+          "witness": ("witness-paired", ("previous", "after", "witness", "box"))}
 METRICS = ("p50", "p99", "max")
 STAGES = ("separation", "impact", "forces", "motion", "pairs", "contacts", "warm",
           "joints", "normals", "recheck", "friction", "memory")
 
 
 class Samples:
-    def __init__(self, source):
+    def __init__(self, source, series="primary"):
+        self.folder, self.modes = SERIES[series]
         self.source = Path(source)
         self.zip = ZipFile(source) if not self.source.is_dir() else None
 
@@ -33,12 +35,12 @@ class Samples:
 
 def paired(data):
     rows = {}
-    for line in data.lines("paired/time-load.txt"):
+    for line in data.lines(f"{data.folder}/time-load.txt"):
         r, scene, mode, load = line.split()
         core, sibling = map(int, load.split("/"))
         if core > 25 or sibling > 60:
             raise ValueError(line)
-        log = data.lines(f"paired/time-{r}-{scene}-{mode}.log")
+        log = data.lines(f"{data.folder}/time-{r}-{scene}-{mode}.log")
         if not any("кадров 600" in row for row in log):
             raise ValueError(f"600 кадров не подтверждены: {scene}, {mode}")
         summary = next(row for row in log if "медиана" in row)
@@ -47,7 +49,7 @@ def paired(data):
         if key in rows:
             raise ValueError(f"Повторная строка {key}")
         rows[key] = (p50, p99, maximum, core, sibling)
-    expected = {(s, m, r) for s in SCENES for m in MODES for r in (1, 2, 3)}
+    expected = {(s, m, r) for s in SCENES for m in data.modes for r in (1, 2, 3)}
     if rows.keys() != expected:
         raise ValueError(f"Нет результатов {expected - rows.keys()}")
     return rows
@@ -56,7 +58,12 @@ def paired(data):
 def depths(data, scene, mode):
     values = []
     for folder in ("depth0", "depth107"):
-        if mode == "box":
+        if mode == "witness" and folder == "depth0":
+            values.append(max(row[4] for row in data.frames(f"witness0/detail-1-{scene}-witness.detail", 9)))
+            continue
+        if mode == "witness":
+            text = data.lines(f"witness107/depth-1-{scene}-witness.log")[-1]
+        elif mode == "box":
             text = data.lines(f"{folder}/box-depth-1-{scene}-box.overlap")[-1]
             if "кадров 600" not in text:
                 raise ValueError(text)
@@ -70,11 +77,17 @@ def depths(data, scene, mode):
     return values
 
 
+def runs(data, out):
+    out.writerow(("scene", "mode", "round", "p50_ms", "p99_ms", "max_ms", "core13_pct", "core12_pct"))
+    for (scene, mode, r), values in sorted(paired(data).items()):
+        out.writerow((scene, mode, r, *values))
+
+
 def summary(data, out):
     rows = paired(data)
     out.writerow(("scene", "mode", "p50_ms", "p99_ms", "max_ms", "depth0_mm", "depth107_mm"))
     for s in SCENES:
-        for m in MODES:
+        for m in data.modes:
             a = [rows[s,m,r] for r in (1,2,3)]
             out.writerow((s, m, median(v[0] for v in a), median(v[1] for v in a), max(v[2] for v in a),
                           *(round(x, 5) for x in depths(data, s, m))))
@@ -84,8 +97,8 @@ def intervals(data, out):
     rows = paired(data)
     out.writerow(("scene", "mode", "reference", "metric", "mean_ratio", "lower95", "upper95"))
     for s in SCENES:
-        for m in MODES[:-1]:
-            for ref in ("box", "previous", "prepared"):
+        for m in data.modes[:-1]:
+            for ref in ("box", *data.modes[:-2]):
                 if m == ref:
                     continue
                 for i, metric in enumerate(METRICS):
@@ -97,8 +110,10 @@ def intervals(data, out):
 def slow(data, out):
     out.writerow(("scene", "mode", "frame", "total_ms", *STAGES, "discover_ms", "late_ms", "trials", "accepted", "depth_mm"))
     for s in SCENES:
-        for mode in ("before", "noact", "prepared", "after"):
+        for mode in ("before", "noact", *data.modes[1:-1]):
             prefix = f"ablation/{s}-{mode}" if mode in ("before","noact") else f"detail/detail-1-{s}-{mode}"
+            if mode == "witness":
+                prefix = f"witness0/detail-1-{s}-witness"
             for i, (stage, detail) in enumerate(zip(data.frames(prefix+".stages",14), data.frames(prefix+".detail",9))):
                 total = sum(stage[:12])
                 if total > 20:
@@ -108,6 +123,7 @@ def slow(data, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
-    parser.add_argument("--report", choices=("summary","intervals","slow"), default="summary")
+    parser.add_argument("--series", choices=SERIES, default="primary")
+    parser.add_argument("--report", choices=("summary","intervals","slow","runs"), default="summary")
     args = parser.parse_args()
-    {"summary":summary, "intervals":intervals, "slow":slow}[args.report](Samples(args.source), csv.writer(sys.stdout, lineterminator="\n"))
+    {"summary":summary, "intervals":intervals, "slow":slow, "runs":runs}[args.report](Samples(args.source, args.series), csv.writer(sys.stdout, lineterminator="\n"))
