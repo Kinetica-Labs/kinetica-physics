@@ -273,18 +273,22 @@ static void separationMemoryHoldsOnlyFarPairs() {
         spin(1, jitter, kind == 2 ? big : small / 2), spin(0, {jitter.y, jitter.z, jitter.x}, kind == 4 ? big : small / 2);
         memory.track(true);
         const Real reach = Real(0.001) + Real(0.02) * unitRandom(seed);
-        StepArray<SeparationMemory::Entry> next;
+        StepArray<const SeparationMemory::Entry*> next;
+        StepArray<SeparationMemory::Entry> fresh;
+        fresh.reserve(size_t(bodies[0].partCount() * bodies[1].partCount())); // указатели на новые записи не сдвигаются
         for (int p = 0; p < bodies[0].partCount(); ++p)
             for (int q = 0; q < bodies[1].partCount(); ++q) {
                 const Body a = bodies[0].part(p), b = bodies[1].part(q);
                 const SeparationMemory::Key key{0, 1, p, q};
-                const bool kept = memory.holding(key, a, b, reach + kContactDistance, nullptr, next);
+                const SeparationMemory::Entry* entry = memory.holding(key, a, b, reach + kContactDistance, nullptr, fresh);
+                const bool kept = entry != nullptr;
                 FarBound separated;
                 const bool far = !examinePairWithin(a, b, reach, kOnBoundary, &separated);
                 CHECK(!kept || far, "круг %d, части %d и %d: запись держится, а пара не далёкая", round, p, q);
                 held += kept, heldTogether += kept && kind == 5, ++searched;
-                heldAlong += kept && (next.back().positionA - a.position).lengthSquare() == 0; // запись перезаписана по нынешним позам: держит ось
-                if (!kept && separated.distance > 0) next.push_back(memory.entryOf(key, a, b, separated));
+                heldAlong += kept && (entry->positionA - a.position).lengthSquare() == 0; // запись перезаписана по нынешним позам: держит ось
+                if (kept) next.push_back(entry);
+                else if (separated.distance > 0) fresh.push_back(memory.entryOf(key, a, b, separated)), next.push_back(&fresh.back());
             }
         memory.replace(next);
     }

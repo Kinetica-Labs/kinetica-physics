@@ -26,17 +26,24 @@ bool holdsAlong(const SeparationMemory::Entry& known, const Body& a, const Body&
 
 } // namespace
 
-bool SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& kept) const {
+const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh) const {
     const size_t place = seekEntry(entries_, key, at, [](const Entry& entry, const EntryKey& wanted) { return entry.key < wanted; });
-    if (place == entries_.size()) return false;
+    if (place == entries_.size()) return nullptr;
     const auto known = entries_.begin() + std::ptrdiff_t(place);
-    if (known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return false;
+    if (known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;
     const Real drift = ((a.position - known->positionA) - (b.position - known->positionB)).length() + chord(a.orientation, known->orientationA) * known->radiusA +
                        chord(b.orientation, known->orientationB) * known->radiusB;
-    if (known->bound - drift > farther + gjk::kBeyondMargin) return kept.push_back(*known), true;
+    if (known->bound - drift > farther + gjk::kBeyondMargin) return &*known;
     Real bound = 0;
-    if (!(known->axis.dot(known->axis) > 0) || !holdsAlong(*known, a, b, farther, &bound)) return false;
-    return kept.push_back(entryOf(key, a, b, {bound, known->axis})), true;
+    if (!(known->axis.dot(known->axis) > 0) || !holdsAlong(*known, a, b, farther, &bound)) return nullptr;
+    fresh.push_back(entryOf(key, a, b, {bound, known->axis}));
+    return &fresh.back();
+}
+
+void SeparationMemory::replace(const StepArray<const Entry*>& entries) {
+    next_.clear(), next_.reserve(entries.size());
+    for (const Entry* entry : entries) next_.push_back(*entry);
+    entries_.swap(next_);
 }
 
 SeparationMemory::Entry SeparationMemory::entryOf(const Key& key, const Body& a, const Body& b, const FarBound& bound) {

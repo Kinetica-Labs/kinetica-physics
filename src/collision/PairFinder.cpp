@@ -139,7 +139,10 @@ bool PairFinder::listed(int i, int j, int partA, int partB) const { return known
 // Пара с далёкими охватывающими шарами отвергается и так, записи ей не нужны.
 bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (!memory || !memory->separation.tracking() || !a.shape || !b.shape) return false;
-    return spheresApart(a, b, reach) || memory->separation.holding(key, a, b, reach + kContactDistance, &found.apartAt, found.apart);
+    if (spheresApart(a, b, reach)) return true;
+    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, reach + kContactDistance, &found.apartAt, found.newApart);
+    if (held) found.apart.push_back(held);
+    return held != nullptr;
 }
 
 // Пара частей: площадка из памяти, если запись пары ещё годится, иначе поиск; найденная далёкой пишется в память разделённых.
@@ -152,7 +155,10 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     if (carried) found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
     else if (const std::optional<ContactPair> pair = examinePairWithin(a, b, reach, boundary, &separated)) found.pairs.push_back({*pair, nullptr, -1});
     else {
-        if (separated.distance > 0 && memory && memory->separation.tracking()) found.apart.push_back(memory->separation.entryOf(key, a, b, separated));
+        if (separated.distance > 0 && memory && memory->separation.tracking()) {
+            found.newApart.push_back(memory->separation.entryOf(key, a, b, separated));
+            found.apart.push_back(&found.newApart.back());
+        }
         return;
     }
     Found::Pair& last = found.pairs.back();
@@ -166,13 +172,15 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
 PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach) const {
     const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
     Found found;
-    if (!a.parts && !b.parts) return part(a, b, {i, j, 0, 0}, reach, found), found;
+    if (!a.parts && !b.parts) return memory ? found.newApart.reserve(1) : void(), part(a, b, {i, j, 0, 0}, reach, found), found;
     found.manifolds = !memory || memory->has(i, j);
     // Пары частей идут по возрастанию p, поэтому скорость части A берётся раз на свои пары.
     PartCursor cursorA(a), cursorB(b);
     Real speedA = 0;
     int taken = -1;
-    for (const auto& [p, q] : partPairs(a, b, gravity_, h)) {
+    const StepArray<std::pair<int, int>> together = partPairs(a, b, gravity_, h);
+    if (memory) found.newApart.reserve(together.size()); // у пары частей не больше одной новой записи: указатели на них не сдвигаются
+    for (const auto& [p, q] : together) {
         const Body& partA = cursorA.at(p);
         if (p != taken) speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), taken = p;
         const Body& partB = cursorB.at(q);
@@ -215,7 +223,7 @@ bool PairFinder::carryAll(Real h, const StepArray<Real>& fastest, const StepArra
 }
 
 void PairFinder::rememberApart(const StepArray<Found>& found) const {
-    StepArray<SeparationMemory::Entry> next;
+    StepArray<const SeparationMemory::Entry*> next;
     size_t total = 0;
     for (const Found& some : found) total += some.apart.size();
     next.reserve(total);

@@ -45,18 +45,21 @@ public:
         tracking_ = compound;
         if (!compound) entries_.clear();
     }
-    // Держится ли пара при запасе farther (метры): запись остаётся доказательством, пока дрейф не съел границу; когда съел — пока
-    // запомненная ось ещё разделяет формы (holdsAlong). Если держится, запись следующего поиска дописывается в kept (при оси — заново, по
-    // нынешним позам). a и b — части (Body::part): позы тел они несут сами. at — место, где кончился прошлый поиск этого тела (seekEntry).
-    bool holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& kept) const;
+    // Запись пары, если она ещё доказывает «далеко» при запасе farther (метры), иначе nullptr: прежняя запись остаётся доказательством,
+    // пока дрейф не съел границу; когда съел — пока запомненная ось ещё разделяет формы (holdsAlong), и тогда запись следующего поиска
+    // пишется заново, по нынешним позам, в конец fresh (указатель — на неё; fresh зарезервирован вызывающим по числу пар: указатели не
+    // сдвигаются). a и b — части (Body::part): позы тел они несут сами. at — место, где кончился прошлый поиск этого тела (seekEntry).
+    const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh) const;
     // Запись пары частей a и b, которые GJK при нынешних позах доказал дальше bound.distance.
     static Entry entryOf(const Key& key, const Body& a, const Body& b, const FarBound& bound);
-    // Записи следующего поиска, по возрастанию ключей.
-    void replace(const StepArray<Entry>& entries) { entries_.assign(entries.begin(), entries.end()); }
+    // Записи следующего поиска, по возрастанию ключей: указатели на прежние записи памяти и на новые. Каждая копируется один раз, в
+    // место под новый состав, которое занимает прежнее.
+    void replace(const StepArray<const Entry*>& entries);
 
 private:
     bool tracking_ = false;
     std::vector<Entry> entries_;
+    std::vector<Entry> next_; // место под новый состав: между поисками не освобождается
 };
 
 } // namespace kp

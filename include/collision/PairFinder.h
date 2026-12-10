@@ -58,7 +58,8 @@ private:
         };
         StepArray<Pair> pairs;
         StepArray<ManifoldMemory::Entry> fresh;
-        StepArray<SeparationMemory::Entry> apart; // далёкие пары частей: записи следующего поиска (SeparationMemory)
+        StepArray<const SeparationMemory::Entry*> apart; // далёкие пары частей: записи следующего поиска (SeparationMemory) — прежние в памяти или в fresh
+        StepArray<SeparationMemory::Entry> newApart;      // новые записи далёких пар; зарезервированы по числу пар частей: указатели в apart не сдвигаются
         size_t manifoldAt = kNoPlace, apartAt = kNoPlace; // места поиска в памятях (seekEntry): пары частей идут по возрастанию ключей
         bool manifolds = true; // есть ли у пары тел записи площадок: без них valid пуст у каждой пары частей и не зовётся
     };
