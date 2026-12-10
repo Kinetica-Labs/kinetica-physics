@@ -7,8 +7,31 @@ namespace kp {
 
 namespace {
 
-// Охватывающий радиус части тела от его центра масс; простое тело ради этого не копируется.
-Real radiusOf(const Body& body, int part) { return body.parts ? body.part(part).boundingRadius() : body.boundingRadius(); }
+// Часть тела без копии тела: Body::part копирует тело целиком вместе с двумя shared_ptr (атомарные счётчики), а нужны форма и поза.
+// Поза — та же формула, что у Body::pose части (placed).
+struct PartView {
+    const ConvexShape* shape;
+    Transform pose;
+};
+PartView viewOf(const Body& body, int part) {
+    if (!body.parts) return {body.shape.get(), body.pose()};
+    const Body::Part& piece = (*body.parts)[size_t(part)];
+    return {piece.shape.get(), {body.position + body.orientation.rotate(piece.placement.position), body.orientation * piece.placement.orientation}};
+}
+
+// Охватывающий радиус части тела от его центра масс.
+Real radiusOf(const Body& body, int part) {
+    if (!body.parts) return body.boundingRadius();
+    const Body::Part& piece = (*body.parts)[size_t(part)];
+    return piece.shape ? piece.placement.position.length() + piece.shape->boundingRadius() : Real(0);
+}
+
+// gapAlong (collision/ContactPair.cpp) по частям без копий тел: те же действия над теми же числами.
+Real gapAlongParts(const PartView& a, const PartView& b, Vector3 n) {
+    const Vector3 onA = a.pose.point(a.shape->support(a.pose.localDirection(n)));
+    const Vector3 onB = b.pose.point(b.shape->support(b.pose.localDirection(-1 * n)));
+    return n.dot(onB - onA) - a.shape->radius - b.shape->radius;
+}
 
 } // namespace
 
@@ -49,8 +72,8 @@ bool MissedContacts::find(StepArray<SoftContact>& contacts, const std::vector<Bo
         if ((speed[a] + spin[a] * radiusA_[p] + speed[b] + spin[b] * radiusB_[p]) * h <= depth_) continue;
         const ContactPair& pair = this->pair(p);
         if (pair.distance - (shift[a] + chord[a] * radiusA_[p] + shift[b] + chord[b] * radiusB_[p]) >= -depth_) continue;
+        if (pair.manifold.count > 0 && gapAlongParts(viewOf(bodies[a], pair.partA), viewOf(bodies[b], pair.partB), pair.manifold.normal) >= -(known_[p] + depth_)) continue;
         const Body partA = bodies[a].part(pair.partA), partB = bodies[b].part(pair.partB);
-        if (pair.manifold.count > 0 && gapAlong(partA, partB, pair.manifold.normal) >= -(known_[p] + depth_)) continue;
         std::optional<ContactPair> now = examinePair(partA, partB, Vector3{}, 0, boundary_);
         if (!now) continue;
         Real deepest = 0;
