@@ -195,7 +195,7 @@ struct LiveContacts {
         moving.sync();
         bool added = false;
         if (reach.exceeded(moving.bodies, h)) {
-            for (const ContactPair& pair : reach.discover(moving.bodies, joints, remaining, boundary)) {
+            for (const ContactPair& pair : reach.discover(moving.bodies, joints, remaining, boundary, h / remaining)) {
                 missed.adopt(pair, moving.bodies, pair.manifold.count > 0);
                 if (pair.manifold.count > 0) contacts.push_back(maker.make(pair, true)), added = true;
             }
@@ -231,7 +231,12 @@ struct LiveContacts {
             if (supports) normals.solveSupports(contacts, moving.bodies, moving.states, gravity, h);
             missed.forget(), moving.advance(h);
             StepArray<Real> depth(contacts.size()); // глубина до пересчёта: её записывает общий проход ниже
-            eachOf(contacts.size(), [&](size_t c) { SoftContact::prefetch(contacts, moving.states, c + SoftContact::kNear, c + SoftContact::kFar), depth[c] = deepestOf(contacts[c]), contacts[c].follow(moving.states); });
+            eachOf(contacts.size(), [&](size_t c) {
+                SoftContact::prefetch(contacts, moving.states, c + SoftContact::kNear, c + SoftContact::kFar);
+                if (reach.band <= 0) depth[c] = deepestOf(contacts[c]);
+                contacts[c].follow(moving.states);
+                if (reach.band > 0) depth[c] = deepestOf(contacts[c]);
+            });
             for (size_t c = 0; c < contacts.size(); ++c) missed.note(c, depth[c]);
             notify(observer, StepStage::Motion);
             const size_t known = contacts.size();

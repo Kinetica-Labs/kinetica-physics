@@ -37,7 +37,7 @@ public:
     void spend();
     // Пары заново, на время remaining; возвращает те, которых в списке не было. Границы всех тел
     // ставятся по нынешним скоростям. boundary — PairFinder::boundary.
-    StepArray<ContactPair> discover(const std::vector<Body>& bodies, const JointSet& joints, Real remaining, Real boundary);
+    StepArray<ContactPair> discover(const std::vector<Body>& bodies, const JointSet& joints, Real remaining, Real boundary, Real substepFraction = 1);
     // Полоса точек контакта найденных пар, м (PairFinder::band): ноль — по пути сближения.
     Real band = 0;
 

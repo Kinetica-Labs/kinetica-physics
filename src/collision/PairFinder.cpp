@@ -170,7 +170,7 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     if (!carried) {
         if (keptApart(a, b, key, reach, found)) return;
         FarBound separated;
-        const auto pair = examinePairWithin(a, b, reach, boundary, &separated, band);
+        const auto pair = examinePairWithin(a, b, reach, boundary, &separated, std::min(band, substepFraction * reach));
         if (!pair) {
             found.farness(separated.distance > 0 ? separated.distance - (reach + kContactDistance) : Real(-1));
             if (separated.distance > 0 && found.far) {

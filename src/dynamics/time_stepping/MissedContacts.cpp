@@ -84,9 +84,9 @@ bool MissedContacts::activate(StepArray<SoftContact>& contacts, const std::vecto
         const Real closing = std::max(Real(0), -h * plane.normal.dot(velocity)) + rotation;
         const Real shift = plane.normal.dot((b.position - a.position) - plane.apart);
         const Real turn = rotationChord(a.orientation, plane.turnA) * radiusA_[p] + rotationChord(b.orientation, plane.turnB) * radiusB_[p];
-        if (plane.gap + shift - turn > std::max(band_, closing) + kContactDistance) return false;
+        if (plane.gap + shift - turn > closing + kContactDistance) return false;
         rememberPlane(plane, bodies);
-        if (plane.gap > std::max(band_, closing) + kContactDistance) return false;
+        if (plane.gap > closing + kContactDistance) return false;
         const Real reach = std::max(band_, h * velocity.length() + rotation);
         auto now = examinePairWithin(a.part(key.partA), b.part(key.partB), reach, boundary_);
         if (!now || !now->manifold.count) return false;
