@@ -3,7 +3,8 @@ import argparse
 import csv
 import re
 import sys
-from statistics import median
+from math import sqrt
+from statistics import mean, median, stdev
 from zipfile import ZipFile
 
 
@@ -61,23 +62,57 @@ def summary(archive, out):
 
 
 def tails(archive, out):
-    out.writerow(("scene", "mode", "frame", "sum_ms", *STAGES, "discover_ms", "missed_ms", "trials", "substeps", "retries", "depth_mm", "body_a", "body_b", "part_a", "part_b"))
+    out.writerow(("round", "scene", "mode", "frame", "sum_ms", *STAGES, "discover_ms", "missed_ms", "trials", "substeps", "retries", "depth_mm", "body_a", "body_b", "part_a", "part_b"))
+    for run in range(1, 4):
+        tail_round(archive, out, run)
+
+
+def tail_round(archive, out, run):
     for scene in SCENES:
         for engine in ("base", "before", "after"):
-            prefix = "horizon/" if engine == "after" else ""
+            prefix = f"detail{run}/" if run != 1 else ("horizon/" if engine == "after" else "")
             stem = f"{prefix}detail-1-{scene}-{engine}"
             stages = frame_rows(archive, stem + ".stages", 14)
             detail = frame_rows(archive, stem + ".detail", 9)
             for i, (s, d) in enumerate(zip(stages, detail)):
                 total = sum(s[:12])
                 if total > 20:
-                    out.writerow((scene, engine, i, round(total, 4), *s[:12], *d[:2], int(d[2]), int(d[3]), int(d[2]-d[3]), d[4], *map(int, d[5:])))
+                    out.writerow((run, scene, engine, i, round(total, 4), *s[:12], *d[:2], int(d[2]), int(d[3]), int(d[2]-d[3]), d[4], *map(int, d[5:])))
+
+
+def intervals(archive, out):
+    out.writerow(("scene", "metric", "mean_after_over_before", "lower_95", "upper_95"))
+    for scene in SCENES:
+        before = timings(archive, "horizon/", scene, "before")
+        after = timings(archive, "horizon/", scene, "after")
+        for i, metric in enumerate(("median", "p99", "maximum")):
+            ratios = [a[i] / b[i] for a, b in zip(after, before)]
+            centre = mean(ratios)
+            radius = 4.30265 * stdev(ratios) / sqrt(len(ratios))  # t(0.975, 2)
+            out.writerow((scene, metric, *(round(x, 5) for x in (centre, centre-radius, centre+radius))))
+
+
+def ordinary(archive, out):
+    out.writerow(("scene", "mode", "median_ms", "p99_ms", "maximum_ms", "median_mm", "maximum_mm", "same_depth_frames"))
+    for scene in SCENES:
+        base = frame_rows(archive, f"detail-1-{scene}-base.detail", 9)
+        for mode in ("base", "newbase"):
+            prefix = "" if mode == "base" else "ordinary/"
+            detail = frame_rows(archive, f"{prefix}detail-1-{scene}-{mode}.detail", 9)
+            depths = [row[4] for row in detail]
+            matched = sum(row[4] == d for row, d in zip(base, depths))
+            m, p99, worst = zip(*timings(archive, "ordinary/", scene, mode))
+            out.writerow((scene, mode, median(m), median(p99), max(worst), round(median(depths), 8), max(depths), matched))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
-    parser.add_argument("--tails", action="store_true", help="все кадры дольше 20 мс в прогоне с наблюдателем")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--tails", dest="report", action="store_const", const=tails, help="все кадры дольше 20 мс в трёх прогонах с наблюдателем")
+    modes.add_argument("--intervals", dest="report", action="store_const", const=intervals, help="парный интервал Стьюдента для изменения времени")
+    modes.add_argument("--ordinary", dest="report", action="store_const", const=ordinary, help="обычный шаг до и после и сравнение 600 значений глубины")
+    parser.set_defaults(report=summary)
     args = parser.parse_args()
     with ZipFile(args.archive) as data:
-        (tails if args.tails else summary)(data, csv.writer(sys.stdout, lineterminator="\n"))
+        args.report(data, csv.writer(sys.stdout, lineterminator="\n"))

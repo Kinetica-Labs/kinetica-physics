@@ -58,7 +58,7 @@ private:
     StepArray<size_t> owner_;
     StepArray<int> bodyA_, bodyB_;      // тела пары: первый отсев идёт по плотным массивам, запись пары (624 байта) не читается
     StepArray<Real> radiusA_, radiusB_; // охватывающие радиусы частей пары от центров масс тел
-    StepArray<Real> known_;             // глубина пары до сдвига
+    StepArray<Real> known_;             // глубина, учтённая точками пары; при положительной полосе — в пробной позе
     StepArray<Plane> pending_;
     Real depth_, boundary_, band_;
 };
