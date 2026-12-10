@@ -52,9 +52,8 @@ def overlap(archive, scene, engine):
 def summary(archive, out):
     out.writerow(("scene", "mode", "median_ms", "p99_ms", "maximum_ms", "maximum_mm", "rounds_passing_both_times"))
     for scene in SCENES:
-        for mode in ("base", "before", "after", "box", "sub1", "sub2", "sub4", "local", "box-operating"):
-            prefix = "operating/" if mode in ("sub1", "sub2", "sub4", "local", "box-operating") else "horizon/"
-            engine = "box" if mode == "box-operating" else mode
+        for mode in ("base", "before", "after", "box"):
+            prefix, engine = "horizon/", mode
             rows = timings(archive, prefix, scene, engine)
             box = timings(archive, prefix, scene, "box")
             passed = sum(a[1] <= 1.5*b[1] and a[2] <= 1.5*b[2] for a, b in zip(rows, box))
@@ -64,8 +63,7 @@ def summary(archive, out):
 
 def tails(archive, out):
     out.writerow(("round", "scene", "mode", "frame", "sum_ms", *STAGES, "discover_ms", "missed_ms", "trials", "substeps", "retries", "depth_mm", "body_a", "body_b", "part_a", "part_b"))
-    for run in range(1, 4):
-        tail_round(archive, out, run)
+    tail_round(archive, out, 1)
 
 
 def tail_round(archive, out, run):
@@ -93,26 +91,12 @@ def intervals(archive, out):
             out.writerow((scene, metric, *(round(x, 5) for x in (centre, centre-radius, centre+radius))))
 
 
-def ordinary(archive, out):
-    out.writerow(("scene", "mode", "median_ms", "p99_ms", "maximum_ms", "median_mm", "maximum_mm", "same_depth_frames"))
-    for scene in SCENES:
-        base = frame_rows(archive, f"detail-1-{scene}-base.detail", 9)
-        for mode in ("base", "newbase"):
-            prefix = "" if mode == "base" else "ordinary/"
-            detail = frame_rows(archive, f"{prefix}detail-1-{scene}-{mode}.detail", 9)
-            depths = [row[4] for row in detail]
-            matched = sum(row[4] == d for row, d in zip(base, depths))
-            m, p99, worst = zip(*timings(archive, "ordinary/", scene, mode))
-            out.writerow((scene, mode, median(m), median(p99), max(worst), round(median(depths), 8), max(depths), matched))
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive")
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--tails", dest="report", action="store_const", const=tails, help="все кадры дольше 20 мс в трёх прогонах с наблюдателем")
+    modes.add_argument("--tails", dest="report", action="store_const", const=tails, help="все кадры дольше 20 мс в сохранённом прогоне каждого режима с наблюдателем")
     modes.add_argument("--intervals", dest="report", action="store_const", const=intervals, help="парный интервал Стьюдента для изменения времени")
-    modes.add_argument("--ordinary", dest="report", action="store_const", const=ordinary, help="обычный шаг до и после и сравнение 600 значений глубины")
     parser.set_defaults(report=summary)
     args = parser.parse_args()
     with ZipFile(args.archive) as data:

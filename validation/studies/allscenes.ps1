@@ -65,12 +65,15 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "$engine $scene exit $LASTEXITCODE" }
                 if ($Study -eq 'box-depth') {
                     if (@(Get-Content $env:POSES_OUT).Count -ne 600) { throw "Incomplete poses $scene" }
+                    $oracleLoad = Wait-EditorCore
+                    Add-Content -Encoding utf8 "$OutputDir\$Study-load.txt" "$round $scene oracle $oracleLoad"
                     & ..\kinetica-gpu\build\overlap.exe $env:EDITOR_SCENE $env:POSES_OUT > "$stem.overlap"
                     if ($LASTEXITCODE -ne 0) { throw "overlap $scene exit $LASTEXITCODE" }
                 }
                 if ($Study -eq 'detail' -and @(Get-Content "$stem.detail").Count -ne 600) { throw "Incomplete detail $stem" }
                 Add-Content -Encoding utf8 "$OutputDir\$Study-load.txt" "$round $scene $engine $load"
-                Write-Output "$round $scene $engine load=$load"
+                $metric = (Select-String -Path "$stem.log" -Pattern "медиана" | Select-Object -First 1).Line
+                Write-Output "$round $scene $engine load=$load | $metric"
             }
         }
     }
