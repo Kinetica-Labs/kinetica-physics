@@ -139,13 +139,13 @@ bool PairFinder::listed(int i, int j, int partA, int partB) const { return known
 // Пара, которую память разделённых (SeparationMemory) ещё считает далёкой: её запись остаётся, а искать пару незачем.
 // Пара с далёкими охватывающими шарами отвергается и так, записи ей не нужны.
 bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
-    if (!memory || !memory->separation.tracking() || !a.shape || !b.shape) return false;
+    if (!found.far || !a.shape || !b.shape) return false;
     const Real farther = reach + kContactDistance, gap = sphereGap(a, b);
     if (gap > farther) return found.farness(gap - farther), true;
     Real margin = 0;
-    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, farther, &found.apartAt, found.newApart, &margin);
+    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, farther, &found.far->apartAt, found.far->fresh, &margin);
     if (!held) return false;
-    found.apart.push_back(held), found.farness(margin);
+    found.far->apart.push_back(held), found.farness(margin);
     return true;
 }
 
@@ -153,7 +153,7 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
 // a и b — части (Body::part).
 void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (listed(key[0], key[1], key[2], key[3])) return;
-    found.reachLeast = std::min(found.reachLeast, reach);
+    if (found.far) found.far->reachLeast = std::min(found.far->reachLeast, reach);
     const ManifoldMemory::Entry* carried = memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (!carried && keptApart(a, b, key, reach, found)) return;
     FarBound separated;
@@ -161,13 +161,13 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     else if (const std::optional<ContactPair> pair = examinePairWithin(a, b, reach, boundary, &separated)) found.pairs.push_back({*pair, nullptr, -1});
     else {
         found.farness(separated.distance > 0 ? separated.distance - (reach + kContactDistance) : Real(-1)); // без границы расстояния пара тихой не считается
-        if (separated.distance > 0 && memory && memory->separation.tracking()) {
-            found.newApart.push_back(memory->separation.entryOf(key, a, b, separated));
-            found.apart.push_back(&found.newApart.back());
+        if (separated.distance > 0 && found.far) {
+            found.far->fresh.push_back(memory->separation.entryOf(key, a, b, separated));
+            found.far->apart.push_back(&found.far->fresh.back());
         }
         return;
     }
-    found.live = true;
+    if (found.far) found.far->live = true;
     Found::Pair& last = found.pairs.back();
     last.pair.a = key[0], last.pair.b = key[1], last.pair.partA = key[2], last.pair.partB = key[3];
     if (carried || !memory) return;
@@ -176,10 +176,14 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
 
 // Пары частей тел i и j — в порядке partPairs. reach — путь сближения простых тел (approachReach); у пары
 // частей он свой, по границам скорости точек этих частей.
-PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach) const {
+PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far) const {
     const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
     Found found;
-    if (!a.parts && !b.parts) return memory ? found.newApart.reserve(1) : void(), part(a, b, {i, j, 0, 0}, reach, found), found;
+    found.far = far;
+    if (!a.parts && !b.parts) {
+        if (far) far->fresh.reserve(1);
+        return part(a, b, {i, j, 0, 0}, reach, found), found;
+    }
     found.manifolds = !memory || memory->has(i, j);
     // Пары частей идут по возрастанию p, поэтому скорость части A берётся раз на свои пары.
     PartCursor cursorA(a), cursorB(b);
@@ -187,7 +191,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach) const {
     int taken = -1;
     StepArray<QuietPairs::Part> together = partPairs(a, b, gravity_, h);
     if (quietHolds(i, j, a, b, together, h, found)) return found;
-    if (memory) found.newApart.reserve(together.size()); // у пары частей не больше одной новой записи: указатели на них не сдвигаются
+    if (far) far->fresh.reserve(together.size()); // у пары частей не больше одной новой записи: указатели на них не сдвигаются
     for (const auto& [p, q] : together) {
         const Body& partA = cursorA.at(p);
         if (p != taken) speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), taken = p;
@@ -212,30 +216,32 @@ Real partSpeedBound(const Body& body, Real h) {
 } // namespace
 
 bool PairFinder::quietHolds(int i, int j, const Body& a, const Body& b, const StepArray<QuietPairs::Part>& together, Real h, Found& found) const {
-    if (!memory || known || !memory->separation.tracking()) return false;
+    if (!found.far) return false;
     const QuietPairs::Entry* quiet = memory->quiet.find(i, j, a, b);
     if (!quiet) return false;
     const QuietPairs::Part* parts = memory->quiet.partsOf(*quiet);
     if (!std::includes(parts, parts + quiet->count, together.begin(), together.end())) return false;
     if (!QuietPairs::holds(*quiet, a, b, approachReach(partSpeedBound(a, h), partSpeedBound(b, h), gravity_, h))) return false;
-    found.quiet = *quiet, found.quietParts = parts, found.quietCount = quiet->count;
+    Far& far = *found.far;
+    far.quietHeld = quiet, far.quietParts = parts, far.quietCount = quiet->count;
     const auto [first, last] = memory->separation.range(i, j);
-    for (const SeparationMemory::Entry* entry = first; entry != last; ++entry) found.apart.push_back(entry);
+    far.apart.reserve(size_t(last - first));
+    for (const SeparationMemory::Entry* entry = first; entry != last; ++entry) far.apart.push_back(entry);
     return true;
 }
 
 void PairFinder::quietRemember(int i, int j, const Body& a, const Body& b, StepArray<QuietPairs::Part>& together, Found& found) const {
-    const Real unbounded = std::numeric_limits<Real>::infinity();
-    if (!memory || known || !memory->separation.tracking() || found.live || together.empty() || !(found.slack > 0) || found.slack == unbounded) return;
-    found.quiet = QuietPairs::entryOf(i, j, a, b, found.slack, found.reachLeast);
-    found.quietOwn = std::move(together);
-    found.quietParts = found.quietOwn.data(), found.quietCount = found.quietOwn.size();
+    Far* far = found.far;
+    if (!far || far->live || together.empty() || !(far->slack > 0) || far->slack == std::numeric_limits<Real>::infinity()) return;
+    far->quiet.push_back(QuietPairs::entryOf(i, j, a, b, far->slack, far->reachLeast));
+    far->quietOwn = std::move(together);
+    far->quietParts = far->quietOwn.data(), far->quietCount = far->quietOwn.size();
 }
 
-void PairFinder::rememberQuiet(const StepArray<Found>& found) const {
+void PairFinder::rememberQuiet(const StepArray<Far>& far) const {
     StepArray<QuietPairs::Kept> kept;
-    for (const Found& some : found)
-        if (some.quiet) kept.push_back({&*some.quiet, some.quietParts, some.quietCount});
+    for (const Far& some : far)
+        if (const QuietPairs::Entry* entry = some.quietHeld ? some.quietHeld : some.quiet.empty() ? nullptr : &some.quiet.front()) kept.push_back({entry, some.quietParts, some.quietCount});
     memory->quiet.replace(kept);
 }
 
@@ -271,12 +277,12 @@ bool PairFinder::carryAll(Real h, const StepArray<Real>& fastest, const StepArra
     return true;
 }
 
-void PairFinder::rememberApart(const StepArray<Found>& found) const {
+void PairFinder::rememberApart(const StepArray<Far>& far) const {
     StepArray<const SeparationMemory::Entry*> next;
     size_t total = 0;
-    for (const Found& some : found) total += some.apart.size();
+    for (const Far& some : far) total += some.apart.size();
     next.reserve(total);
-    for (const Found& some : found) next.insert(next.end(), some.apart.begin(), some.apart.end());
+    for (const Far& some : far) next.insert(next.end(), some.apart.begin(), some.apart.end());
     memory->separation.replace(next);
 }
 
@@ -290,9 +296,10 @@ void PairFinder::collect(Real h, std::vector<ContactPair>& pairs) const {
     const StepArray<std::pair<int, int>> candidates = this->candidates(h, fastest);
     if (parts < kParallelParts && carryAll(h, fastest, candidates, pairs)) return;
     StepArray<Found> found(candidates.size());
+    StepArray<Far> far(memory && !known && compound ? candidates.size() : 0); // память далёких пар ведётся, только пока в мире есть составные тела
     const auto examine = [&](size_t k) {
         const auto [i, j] = candidates[k];
-        found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h));
+        found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h), far.empty() ? nullptr : &far[k]);
     };
     if (parts < kParallelParts) for (size_t k = 0; k < candidates.size(); ++k) examine(k);
     else WorkerPool::shared().run(candidates.size(), examine);
@@ -305,7 +312,7 @@ void PairFinder::collect(Real h, std::vector<ContactPair>& pairs) const {
             if (one.carried || one.fresh >= 0) kept.push_back(one.carried ? one.carried : &some.fresh[size_t(one.fresh)]);
     }
     if (memory) memory->replace(kept);
-    if (memory && !known && compound) rememberApart(found), rememberQuiet(found);
+    if (memory && !known && compound) rememberApart(far), rememberQuiet(far);
     pairs.clear(), pairs.reserve(total);
     for (const Found& some : found)
         for (const Found::Pair& one : some.pairs) pairs.push_back(one.pair);

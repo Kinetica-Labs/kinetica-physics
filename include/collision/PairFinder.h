@@ -52,6 +52,22 @@ public:
     void collect(Real h, const JointSet& joints, std::vector<ContactPair>& pairs) const;
 
 private:
+    // Что поиск узнал о далёких парах частей пары тел (память разделённых и тихих пар): ведётся только пока в мире есть составные тела, поэтому
+    // лежит отдельным массивом на кандидатов, а не в Found — у простых тел Found мал.
+    struct Far {
+        StepArray<const SeparationMemory::Entry*> apart; // записи следующего поиска (SeparationMemory): прежние в памяти или в fresh
+        StepArray<SeparationMemory::Entry> fresh;        // новые записи; зарезервированы по числу пар частей: указатели в apart не сдвигаются
+        size_t apartAt = kNoPlace;                       // место поиска в памяти (seekEntry): пары частей идут по возрастанию ключей
+        // Для QuietPairs: наименьший запас далёких пар частей над reach + kContactDistance, наименьший их путь сближения и нашлась ли живая пара
+        // (перенесённая или с точками).
+        Real slack = std::numeric_limits<Real>::infinity(), reachLeast = std::numeric_limits<Real>::infinity();
+        bool live = false;
+        const QuietPairs::Entry* quietHeld = nullptr; // прежняя запись тихой пары, которая держит
+        StepArray<QuietPairs::Entry> quiet;           // или новая — одна или ни одной
+        StepArray<QuietPairs::Part> quietOwn;         // перечень пар частей новой записи
+        const QuietPairs::Part* quietParts = nullptr;
+        size_t quietCount = 0;
+    };
     // Пары частей двух тел и записи памяти площадок для следующего обновления.
     struct Found {
         struct Pair {
@@ -61,33 +77,26 @@ private:
         };
         StepArray<Pair> pairs;
         StepArray<ManifoldMemory::Entry> fresh;
-        StepArray<const SeparationMemory::Entry*> apart; // далёкие пары частей: записи следующего поиска (SeparationMemory) — прежние в памяти или в fresh
-        StepArray<SeparationMemory::Entry> newApart;      // новые записи далёких пар; зарезервированы по числу пар частей: указатели в apart не сдвигаются
-        size_t manifoldAt = kNoPlace, apartAt = kNoPlace; // места поиска в памятях (seekEntry): пары частей идут по возрастанию ключей
+        size_t manifoldAt = kNoPlace;                     // место поиска в памяти площадок (seekEntry)
         bool manifolds = true; // есть ли у пары тел записи площадок: без них valid пуст у каждой пары частей и не зовётся
-        // Далёкость пары тел для QuietPairs: наименьший запас её далёких пар частей над reach + kContactDistance, наименьший их путь
-        // сближения и нашлась ли живая пара (перенесённая или с точками).
-        Real slack = std::numeric_limits<Real>::infinity(), reachLeast = std::numeric_limits<Real>::infinity();
-        bool live = false;
-        void farness(Real margin) { slack = std::min(slack, margin); }
-        std::optional<QuietPairs::Entry> quiet; // запись тихой пары следующего поиска: прежняя или новая
-        StepArray<QuietPairs::Part> quietOwn;   // перечень пар частей новой записи
-        const QuietPairs::Part* quietParts = nullptr;
-        size_t quietCount = 0;
+        Far* far = nullptr;    // далёкие пары частей; nullptr — память далёких пар не ведётся
+        void farness(Real margin) {
+            if (far) far->slack = std::min(far->slack, margin);
+        }
     };
     // Пара частей: площадка из памяти, если запись ещё годится, иначе поиск; найденное — в found.
     void part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const;
     // Далёкая по памяти разделённых пара: её запись остаётся в found, поиск пары не нужен.
     bool keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const;
     // Записи далёких пар всех кандидатов — в память разделённых (кандидаты по возрастанию, внутри — тоже, поэтому записи упорядочены).
-    void rememberApart(const StepArray<Found>& found) const;
+    void rememberApart(const StepArray<Far>& far) const;
     // Тихая пара тел (QuietPairs): держит ли её запись при нынешних позах; если да, found получает запись и записи её далёких пар частей.
     bool quietHolds(int i, int j, const Body& a, const Body& b, const StepArray<QuietPairs::Part>& together, Real h, Found& found) const;
     // После перебора пар частей: пара тел без живых пар и с конечным положительным запасом становится тихой записью.
     void quietRemember(int i, int j, const Body& a, const Body& b, StepArray<QuietPairs::Part>& together, Found& found) const;
-    void rememberQuiet(const StepArray<Found>& found) const;
+    void rememberQuiet(const StepArray<Far>& far) const;
     StepArray<std::pair<int, int>> candidates(Real h, const StepArray<Real>& fastest) const;
-    Found between(int i, int j, Real h, Real reach) const;
+    Found between(int i, int j, Real h, Real reach, Far* far) const;
     bool listed(int i, int j, int partA, int partB) const;
     bool carryAll(Real h, const StepArray<Real>& fastest, const StepArray<std::pair<int, int>>& candidates, std::vector<ContactPair>& pairs) const;
     void collect(Real h, std::vector<ContactPair>& pairs) const;
