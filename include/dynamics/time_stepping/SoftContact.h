@@ -77,7 +77,7 @@ public:
     // её перед контактом, до которого от near kNear шагов, а от far — kFar. Номер за концом списка
     // пропускается. Аппаратная подкачка останавливается на границе страницы, и первый доступ на каждой
     // странице ждал основную память: 13,5 % тактов кадра пирамиды из 1 015 кубов. Ответ от неё не зависит.
-    static constexpr size_t kNear = 4, kFar = 8; // 2 и 4, 8 и 16 дают то же
+    static constexpr size_t kNear = 4, kFar = 8, kPrefetchFrom = 1024; // 2 и 4, 8 и 16 дают то же; контактов меньше — не подкачивать
     static void prefetch(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far);
 
 private:
