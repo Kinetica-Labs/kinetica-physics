@@ -11,6 +11,8 @@
 //   0 — искать каждый кадр); B3_SLEEP=1 — сон островов Box3D (0,05 м/с дольше 0,5 с), без ключа выключен;
 //   B3_PROFILE=1 — стадии кадра Box3D (b3World_GetProfile) в среднем за кадр: поиск пар, точки контакта, решатель и его части
 //   B3_TOUCH=1 — сколько контактов с точками и сколько точек в решателе Box3D за кадр (вторая половина прогона)
+//   B3_SPLIT=N — кадр N шагами Box3D по dt/N и ПОДШАГОВ/N подшагов: те же подшаги, но N поисков контакта за кадр, как у
+//   быстрого шага Kinetica (SoftStep::contactUpdates = 4) — сколько стоил бы Box3D наш порядок кадра
 #include "stress/Stress1000.h"
 #include <box3d/box3d.h>
 
@@ -141,6 +143,7 @@ int main(int argc, char** argv) {
     const float jointHertz = argc > 3 ? float(std::atof(argv[3])) : b3DefaultWeldJointDef().base.constraintHertz;
     const std::string stiffness = argc > 3 ? " " + std::string(argv[2]) + "/" + argv[3] + " Гц" : "";
     const bool stressRun = stress::requested();
+    const int split = std::getenv("B3_SPLIT") ? std::max(1, std::atoi(std::getenv("B3_SPLIT"))) : 1;
     if (stressRun) stress::require(substeps == 1, "stress requires one substep per external call");
     stress::compareOrStress("box3d " + std::to_string(substeps) + stiffness, [&](const SceneSpec& s, const Play& play) {
         b3WorldDef wd = b3DefaultWorldDef();
@@ -179,8 +182,13 @@ int main(int argc, char** argv) {
         for (const JointSpec& j : s.joints) addJoint(world, ids, s, j, jointHertz);
         play([&](double dt) {
             for (const PushSpec& p : s.pushes) b3Body_ApplyForceToCenter(ids[size_t(p.body)], toBox3d(p.force), true), b3Body_ApplyTorque(ids[size_t(p.body)], toBox3d(p.torque), true);
-            b3World_Step(world, float(dt), substeps);
-            if (std::getenv("B3_PROFILE")) stages.push_back(b3World_GetProfile(world)), counters.push_back(b3World_GetCounters(world));
+            b3Profile frame{};
+            for (int k = 0; k < split; ++k) {
+                b3World_Step(world, float(dt / split), substeps / split);
+                const b3Profile step = b3World_GetProfile(world); // поля — только float: сумма по шагам кадра поле за полем
+                for (size_t f = 0; f < sizeof(b3Profile) / sizeof(float); ++f) reinterpret_cast<float*>(&frame)[f] += reinterpret_cast<const float*>(&step)[f];
+            }
+            if (std::getenv("B3_PROFILE")) stages.push_back(frame), counters.push_back(b3World_GetCounters(world));
             if (std::getenv("B3_TOUCH")) touch.push_back(touching(ids));
         }, [&] {
             std::vector<State> st;
