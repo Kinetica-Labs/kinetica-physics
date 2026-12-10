@@ -22,6 +22,7 @@ $binary = @{
     witness = '.\raw\round2\witness.exe'
     finalist = '.\raw\round2\finalist.exe'
     swept = '.\raw\round2\swept.exe'
+    chosen = '.\raw\round2\chosen.exe'
     box = '..\kinetica-gpu\build-box3d-mt\compare-box3d-split.exe'
 }
 $normal = @('realtime','32')
@@ -34,6 +35,7 @@ $options.prepared = $editor
 $options.witness = $editor
 $options.finalist = $editor
 $options.swept = $editor
+$options.chosen = $editor
 foreach ($steps in 1,2,4) {
     $name = "sub$steps"
     $binary[$name] = $binary.after
