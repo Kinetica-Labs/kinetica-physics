@@ -6,12 +6,6 @@ namespace kp {
 
 namespace {
 
-// χ = 2 sin(θ/2) — удвоенная длина векторной части кватерниона поворота с записи.
-Real chord(const Quaternion& now, const Quaternion& then) {
-    const Quaternion turn = now * then.conjugate();
-    return 2 * Vector3{turn.x, turn.y, turn.z}.length();
-}
-
 // Пара всё ещё разделена опорной плоскостью записи (GJK, descend): вся разность ядер лежит по ту сторону плоскости через опорную точку
 // w = support(−axis) с нормалью axis, то есть не ближе axis·w / |axis| к началу координат — при любых позах, ось лишь должна оставаться
 // разделяющей. Условие то же, что у выхода GJK по beyond, поэтому такую пару полный поиск отверг бы и заново.
@@ -26,17 +20,34 @@ bool holdsAlong(const SeparationMemory::Entry& known, const Body& a, const Body&
 
 } // namespace
 
-bool SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& kept) const {
+const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh,
+                                                         Real* margin) const {
     const size_t place = seekEntry(entries_, key, at, [](const Entry& entry, const EntryKey& wanted) { return entry.key < wanted; });
-    if (place == entries_.size()) return false;
+    if (place == entries_.size()) return nullptr;
     const auto known = entries_.begin() + std::ptrdiff_t(place);
-    if (known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return false;
-    const Real drift = ((a.position - known->positionA) - (b.position - known->positionB)).length() + chord(a.orientation, known->orientationA) * known->radiusA +
-                       chord(b.orientation, known->orientationB) * known->radiusB;
-    if (known->bound - drift > farther + gjk::kBeyondMargin) return kept.push_back(*known), true;
+    if (known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;
+    const Real drift = ((a.position - known->positionA) - (b.position - known->positionB)).length() + rotationChord(a.orientation, known->orientationA) * known->radiusA +
+                       rotationChord(b.orientation, known->orientationB) * known->radiusB;
+    if (known->bound - drift > farther + gjk::kBeyondMargin) return margin ? (*margin = known->bound - drift - farther, &*known) : &*known;
     Real bound = 0;
-    if (!(known->axis.dot(known->axis) > 0) || !holdsAlong(*known, a, b, farther, &bound)) return false;
-    return kept.push_back(entryOf(key, a, b, {bound, known->axis})), true;
+    if (!(known->axis.dot(known->axis) > 0) || !holdsAlong(*known, a, b, farther, &bound)) return nullptr;
+    fresh.push_back(entryOf(key, a, b, {bound, known->axis}));
+    return margin ? (*margin = bound - farther, &fresh.back()) : &fresh.back();
+}
+
+std::pair<const SeparationMemory::Entry*, const SeparationMemory::Entry*> SeparationMemory::range(int a, int b) const {
+    const std::pair<int, int> wanted{a, b};
+    const auto before = [](const Entry& entry, const std::pair<int, int>& pair) { return entry.key[0] != pair.first ? entry.key[0] < pair.first : entry.key[1] < pair.second; };
+    const auto after = [](const std::pair<int, int>& pair, const Entry& entry) { return pair.first != entry.key[0] ? pair.first < entry.key[0] : pair.second < entry.key[1]; };
+    const auto first = std::lower_bound(entries_.begin(), entries_.end(), wanted, before);
+    const auto last = std::upper_bound(first, entries_.end(), wanted, after);
+    return {entries_.data() + (first - entries_.begin()), entries_.data() + (last - entries_.begin())};
+}
+
+void SeparationMemory::replace(const StepArray<const Entry*>& entries) {
+    next_.clear(), next_.reserve(entries.size());
+    for (const Entry* entry : entries) next_.push_back(*entry);
+    entries_.swap(next_);
 }
 
 SeparationMemory::Entry SeparationMemory::entryOf(const Key& key, const Body& a, const Body& b, const FarBound& bound) {

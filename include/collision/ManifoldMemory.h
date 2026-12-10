@@ -15,6 +15,7 @@
 
 #include <collision/ContactPair.h>
 #include <collision/EntrySearch.h>
+#include <collision/QuietPairs.h>
 #include <collision/SeparationMemory.h>
 #include <math/StepMemory.h>
 #include <math/Transform.h>
@@ -45,6 +46,13 @@ public:
     Real tolerance = 0; // м
     // Пары частей, доказанно далёкие: к площадкам они не относятся, но живут и сменяются вместе с ними.
     SeparationMemory separation;
+    // Пары составных тел, у которых нет ни одной живой пары частей: перебор их пар частей пропускается, пока запас держит (QuietPairs).
+    QuietPairs quiet;
+    // Память далёких и тихих пар ведётся, только пока в мире есть составные тела.
+    void trackFar(bool compound) {
+        separation.track(compound);
+        quiet.track(compound);
+    }
 
     // Запись свежей площадки пары простых тел; nullopt — такую площадку память не ведёт: контакт
     // не по грани (одна точка: пара рёбер, ближайшие точки) или тело не многогранник.
@@ -52,6 +60,8 @@ public:
     // Запись пары тел i и j, если она есть и при нынешних позах ещё годится; reach — нынешний путь
     // сближения пары. at — место, где кончился прошлый поиск этого тела (seekEntry); без него — бинарный поиск.
     const Entry* valid(const std::array<int, 4>& key, const Body& a, const Body& b, Real reach, size_t* at = nullptr) const;
+    // Есть ли хоть одна запись пары тел i и j: без неё valid любой пары их частей пуст, и искать запись у каждой пары частей незачем.
+    bool has(int a, int b) const;
     // Площадка записи в нынешних позах тел.
     static ContactPair carried(const Entry& entry, const Body& a, const Body& b, Real reach);
     // Обновить геометрию в выходной паре. Идентификаторы задаёт нашедший пару.

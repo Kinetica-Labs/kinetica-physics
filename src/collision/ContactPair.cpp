@@ -81,9 +81,9 @@ std::optional<ContactPair> examinePair(const Body& a, const Body& b, Vector3 gra
     return examinePairWithin(a, b, approachReach(maxPointSpeed(a) + forcedSpeedGain(a, h), maxPointSpeed(b) + forcedSpeedGain(b, h), gravity, h), boundary);
 }
 
-bool spheresApart(const Body& a, const Body& b, Real reach) {
-    return (b.pose().position - a.pose().position).length() - a.shape->boundingRadius() - b.shape->boundingRadius() > reach + kContactDistance;
-}
+Real sphereGap(const Body& a, const Body& b) { return (b.pose().position - a.pose().position).length() - a.shape->boundingRadius() - b.shape->boundingRadius(); }
+
+bool spheresApart(const Body& a, const Body& b, Real reach) { return sphereGap(a, b) > reach + kContactDistance; }
 
 std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
