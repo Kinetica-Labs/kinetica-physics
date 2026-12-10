@@ -448,6 +448,40 @@ void recycledEdgeCoversDepth() {
     }
 }
 
+// У внутренней области плоской грани зазор равен высоте нижней вершины.
+void finiteFaceUsesOnlyItsInterior() {
+    const Body floor = Body::box({2, 1, 2}, 0, {0, -1, 0});
+    for (Real gap : {Real(-0.007), Real(0.004), Real(0.035)}) {
+        const Body cube = Body::box({0.1, 0.1, 0.1}, 1000, {0, 0.1 + gap, 0});
+        for (int swap = 0; swap < 2; ++swap) {
+            const auto p = examinePairWithin(swap ? cube : floor, swap ? floor : cube, 0.05, kOnBoundary, nullptr, 0.02);
+            CHECK(bool(p), "пол и куб при зазоре %g м", double(gap));
+            if (!p) continue;
+            CHECK_NEAR(p->distance, std::max(Real(0), gap), 1e-12);
+            CHECK_NEAR(p->manifold.normal.y, swap ? -1. : 1., 1e-12);
+            CHECK(p->manifold.count == (gap < 0.02 ? 4 : 0), "зазор %g м, точек %d", double(gap), p->manifold.count);
+            for (const auto& point : p->manifold.points) CHECK_NEAR(point.separation, gap, 1e-12);
+        }
+    }
+    const Body outside = Body::box({0.1, 0.1, 0.1}, 1000, {2.3, 0.095, 0});
+    CHECK(!examinePairWithin(floor, outside, 0.05, kOnBoundary, nullptr, 0.02), "грань конечна, куб за кромкой");
+}
+
+// Центральный неупругий удар. Без сил сумма импульсов двух шаров в кг·м/с
+// постоянна; после касания относительная нормальная скорость обращается в ноль.
+void preparedNormalBalancesLinearImpulse() {
+    World world;
+    world.realtime = true, world.gravity = {};
+    world.soft.contactUpdates = 1, world.soft.substeps = 8, world.soft.speculativeDistance = Real(0.02);
+    Body a = Body::sphere(0.1, 1000, {-0.1, 0, 0}), b = Body::sphere(0.1, 2000, {0.1, 0, 0});
+    a.linearMomentum.x = 1 / a.mass.inverseMass;
+    const Real momentum = a.linearMomentum.x;
+    const auto ia = world.addBody(a), ib = world.addBody(b);
+    world.step(Real(1) / 60);
+    CHECK_NEAR(world.body(ia).linearMomentum.x + world.body(ib).linearMomentum.x, momentum, 1e-11);
+    CHECK_NEAR(world.body(ib).linearVelocity().x - world.body(ia).linearVelocity().x, 0., 1e-10);
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -460,5 +494,7 @@ void collisionTests() {
     narrowBandKeepsNearPoints();
     narrowBandStopsCrossing();
     recycledEdgeCoversDepth();
+    finiteFaceUsesOnlyItsInterior();
+    preparedNormalBalancesLinearImpulse();
     filterExcludesPairs();
 }
