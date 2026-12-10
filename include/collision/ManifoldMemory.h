@@ -14,6 +14,7 @@
 // точка пересечения рёбер уйдёт вдоль ребра не дальше tolerance.
 
 #include <collision/ContactPair.h>
+#include <collision/SeparationMemory.h>
 #include <math/StepMemory.h>
 #include <math/Transform.h>
 
@@ -41,6 +42,8 @@ public:
         } points[kPoints];
     };
     Real tolerance = 0; // м
+    // Пары частей, доказанно далёкие: к площадкам они не относятся, но живут и сменяются вместе с ними.
+    SeparationMemory separation;
 
     // Запись свежей площадки пары простых тел; nullopt — такую площадку память не ведёт: контакт
     // не по грани (одна точка: пара рёбер, ближайшие точки) или тело не многогранник.

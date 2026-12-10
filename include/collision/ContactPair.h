@@ -79,8 +79,12 @@ std::optional<ContactPair> examinePair(const Body& a, const Body& b, Vector3 gra
 // (speedA + speedB + g h) h — за время h сила тяжести добавляет к скорости не больше g h.
 inline Real approachReach(Real speedA, Real speedB, Vector3 gravity, Real h) { return (speedA + speedB + gravity.length() * h) * h; }
 // То же, что examinePair, когда путь сближения reach уже посчитан: поиск пар считает наибольшую
-// скорость точки раз на тело, а не на каждую его пару.
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary);
+// скорость точки раз на тело, а не на каждую его пару. Если пара отвергнута как далёкая и расстояние между формами
+// доказано не меньше нижней границы, она пишется в *separated (иначе *separated не меняется): так поиск пар помнит, до
+// каких пор пара останется далёкой (SeparationMemory).
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, Real* separated = nullptr);
+// Первый отсев examinePairWithin: охватывающие шары форм дальше запаса reach + kContactDistance. Формы обязаны быть.
+bool spheresApart(const Body& a, const Body& b, Real reach);
 // То же для простых тел i и j.
 std::optional<ContactPair> examinePair(const std::vector<Body>& bodies, int i, int j, Vector3 gravity, Real h, Real boundary = kOnBoundary);
 

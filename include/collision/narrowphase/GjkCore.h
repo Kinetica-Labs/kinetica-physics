@@ -24,8 +24,8 @@ struct ClosestPoints {
     // перекрытии глубже самого цилиндра: его ядро ужимается, пока глубина не найдётся (closestPointsOf).
     bool coresOverlap = false;
     int iterations = 0;
-    // Формы дальше запрошенного предела (closestPoints, farther): это доказано, точное расстояние, точки и
-    // нормаль не досчитаны.
+    // Формы дальше запрошенного предела (closestPoints, farther): это доказано, точки и нормаль не досчитаны, а distance —
+    // нижняя граница расстояния между поверхностями (опорная плоскость последнего шага спуска), не меньше farther.
     bool beyond = false;
 };
 
@@ -142,20 +142,21 @@ inline bool solve(Simplex& s) {
 constexpr Real kBeyondMargin = Real(1e-9);
 
 // Спуск GJK: симплекс и ближайшая к началу координат точка v разности ядер. Ложь — ядра перекрылись.
-// apart — расстояние между ядрами, дальше которого точный ответ не нужен; beyond — оно превышено.
+// apart — расстояние между ядрами, дальше которого точный ответ не нужен; result.beyond — оно превышено, а result.distance —
+// нижняя граница расстояния между ядрами, по которой это доказано.
 //
 // Опорная точка w = support(−v) даёт нижнюю границу расстояния: вся разность ядер лежит по ту сторону
 // плоскости через w с нормалью v, то есть не ближе v·w / |v| к началу координат (van den Bergen, «Collision
 // Detection in Interactive 3D Environments», 2003, раздел 4.3.4).
 template <class Support>
-bool descend(Support&& support, Simplex& simplex, Vector3& v, int& iterations, Real apart, bool& beyond) {
+bool descend(Support&& support, Simplex& simplex, Vector3& v, ClosestPoints& result, Real apart) {
     // Квадрат длины, ниже которого v считается нулём: относительно размера самой разности.
     Real scale = v.dot(v);
-    for (iterations = 1; iterations <= 64; ++iterations) {
+    for (result.iterations = 1; result.iterations <= 64; ++result.iterations) {
         if (v.dot(v) <= kEpsilon * kEpsilon * scale) return false;
         const Vertex next = support(-v);
         const Real along = v.dot(next.w);
-        if (along > 0 && along * along > apart * apart * v.dot(v)) return beyond = true, true;
+        if (along > 0 && along * along > apart * apart * v.dot(v)) return result.distance = along / v.length(), result.beyond = true, true;
         scale = std::max(scale, next.w.dot(next.w));
         // v·v − v·w — насколько новая опорная точка ближе к началу вдоль v. Если продвижения
         // нет, v уже ближайшая точка разности.
@@ -239,8 +240,8 @@ inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const T
         return pointCoreGap(a, poseA.position, b, poseB.position, farther);
 
     ClosestPoints result;
-    if (!descend(support, simplex, v, result.iterations, farther + a.radius + b.radius + kBeyondMargin, result.beyond)) return result.coresOverlap = true, result;
-    if (result.beyond) return result;
+    if (!descend(support, simplex, v, result, farther + a.radius + b.radius + kBeyondMargin)) return result.coresOverlap = true, result;
+    if (result.beyond) return result.distance -= a.radius + b.radius, result;
 
     const Real coreDistance = v.length();
     if (coreDistance == 0) return result.coresOverlap = true, result;
