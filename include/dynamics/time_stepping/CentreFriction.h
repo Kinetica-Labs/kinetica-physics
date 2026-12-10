@@ -27,6 +27,8 @@ public:
     void warmStart(SolverBody& a, SolverBody& b, const Frame& at) const;
     // load — сумма нормальных импульсов точек, leverLoad — сумма их произведений на плечо до центра.
     void solve(SolverBody& a, SolverBody& b, const Frame& at, Real load, Real leverLoad, Real rollingArm);
+    // Ни силы трения, ни момента, ни качения не накоплено: тёплый старт и проход трения при нулевой нагрузке ничего не меняют.
+    bool idle() const { return rub_.x == 0 && rub_.y == 0 && twistImpulse_ == 0 && !rolling_.hasImpulse(); }
     Carried carried(const Frame& at) const { return {rub_.x * at.tangent1 + rub_.y * at.tangent2, twistImpulse_}; }
 
 private:

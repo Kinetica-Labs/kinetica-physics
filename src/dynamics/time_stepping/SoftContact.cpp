@@ -187,6 +187,7 @@ void SoftContact::prefetch(const StepArray<SoftContact>& contacts, const StepArr
 }
 
 void SoftContact::warmStart(StepArray<SolverBody>& states) const {
+    if (idle()) return;
     SolverBody &a = states[size_t(a_)], &b = states[size_t(b_)];
     for (const Point& p : points_) SolverBody::push(a, b, p.rA, p.rB, p.impulse * normal_);
     friction_.warmStart(a, b, frame());
@@ -206,8 +207,20 @@ void SoftContact::respond(const SolverBody& a, const SolverBody& b, const BlockW
             w.matrix[i * count + j] = w.matrix[j * count + i] = a.inverseMass + b.inverseMass + w.armA[i].dot(w.spinA[j]) + w.armB[i].dot(w.spinB[j]);
 }
 
+// Свободный член точки без вклада импульсов площадки: n · (v_b − v_a) + ω_b · (r_b × n) − ω_a · (r_a × n) + цель сближения
+// (n · (ω × r) = ω · (r × n)); scale — доля импульса точки: massScale у вошедшей при withBias, иначе не меняется.
+Real SoftContact::freeSpeed(const Point& p, const SolverBody& a, const SolverBody& b, bool withBias, Real h, Real pushSpeed, Real& scale) const {
+    Real bias = 0;
+    if (p.gap > 0) bias = p.gap / h; // до касания ещё далеко: сближаться можно не быстрее gap / h
+    else if (withBias) scale = soft_.massScale, bias = std::max(soft_.massScale * soft_.biasRate * p.gap, -pushSpeed) / soft_.massScale;
+    return normal_.dot(b.v - a.v) + b.w.dot(p.rB.cross(normal_)) - a.w.dot(p.rA.cross(normal_)) + bias;
+}
+
 void SoftContact::solveNormals(StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed) {
     SolverBody &a = states[size_t(a_)], &b = states[size_t(b_)];
+    // Площадка без импульсов, чьи точки не сближаются быстрее, чем позволяет зазор: решение — нули, матрицу отклика строить незачем.
+    Real unchanged = 1;
+    if (std::all_of(points_.begin(), points_.end(), [&](const Point& p) { return p.impulse == 0 && freeSpeed(p, a, b, withBias, h, pushSpeed, unchanged) >= 0; })) return;
     const Vector3 n = normal_;
     const size_t count = points_.size();
     SmallBlock small;
@@ -215,12 +228,7 @@ void SoftContact::solveNormals(StepArray<SolverBody>& states, bool withBias, Rea
     const BlockWork w = count > kSmallBlock ? BlockWork(large.vectors.data(), large.numbers.data(), count) : BlockWork(small.vectors, small.numbers, count);
     respond(a, b, w);
     for (size_t i = 0; i < count; ++i) {
-        const Point& p = points_[i];
-        const Real gap = p.gap;
-        Real bias = 0;
-        if (gap > 0) bias = gap / h; // до касания ещё далеко: сближаться можно не быстрее gap / h
-        else if (withBias) w.scale[i] = soft_.massScale, bias = std::max(soft_.massScale * soft_.biasRate * gap, -pushSpeed) / soft_.massScale;
-        w.q[i] = n.dot(b.v - a.v) + b.w.dot(w.armB[i]) - a.w.dot(w.armA[i]) + bias; // n · (ω × r) = ω · (r × n)
+        w.q[i] = freeSpeed(points_[i], a, b, withBias, h, pushSpeed, w.scale[i]);
         for (size_t j = 0; j < count; ++j) w.q[i] -= w.matrix[i * count + j] * points_[j].impulse;
     }
     // Проксимальная поправка: у площадки с лишними опорами одно равновесие держат многие наборы сил,
@@ -262,6 +270,7 @@ void SoftContact::matchTrial(const StepArray<SolverBody>& states, Real h) {
 }
 
 void SoftContact::solveFriction(StepArray<SolverBody>& states, Real rollingArm) {
+    if (idle()) return;
     Real load = 0, leverLoad = 0;
     for (const Point& p : points_) load += p.impulse, leverLoad += p.lever * p.impulse;
     friction_.solve(states[size_t(a_)], states[size_t(b_)], frame(), load, leverLoad, rollingArm);

@@ -12,6 +12,7 @@
 #include <dynamics/time_stepping/SolverBody.h>
 #include <dynamics/time_stepping/TrackedShapes.h>
 
+#include <algorithm>
 #include <vector>
 
 namespace kp {
@@ -108,6 +109,9 @@ private:
     // Слежение за формами: у двух круглых тел и у круглого тела с многогранником при одной точке.
     TrackedShapes shapes_;
     bool faceOnB_ = false, edges_ = false;
+    Real freeSpeed(const Point& p, const SolverBody& a, const SolverBody& b, bool withBias, Real h, Real pushSpeed, Real& scale) const;
+    // Ни нормальных импульсов, ни накопленного трения: тёплый старт и проход трения ничего бы не изменили.
+    bool idle() const { return friction_.idle() && std::all_of(points_.begin(), points_.end(), [](const Point& p) { return p.impulse == 0; }); }
     CentreFriction::Frame frame() const { return {normal_, tangent1_, tangent2_, centreA_, centreB_}; }
     Real restitution_ = 0;
     Softness soft_;
