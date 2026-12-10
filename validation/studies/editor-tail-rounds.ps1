@@ -37,7 +37,8 @@ foreach ($round in 1..$Rounds) {
                 else { $env:KP_WITNESS_AUDIT="$stem.audit" }
             }
             if ($Phase -eq 'poses') { $env:POSES_OUT="$stem.poses" }
-            $load = Wait-EditorCore 25
+            $load = Wait-EditorCore 25 -BothSnapshots
+            "$script:FirstCoreSample $load" | Set-Content -Encoding utf8 "$stem.loads"
             & $exe @argsForStep | Out-File -Encoding utf8 "$stem.log"
             if ($LASTEXITCODE -ne 0) { throw "$exe exit $LASTEXITCODE" }
             if (@([IO.File]::ReadLines((Resolve-Path "$stem.times"))).Count -ne 600) { throw "$stem missing frames" }
@@ -51,10 +52,10 @@ foreach ($round in 1..$Rounds) {
             }
             if ($Phase -eq 'poses') {
                 if (@([IO.File]::ReadLines((Resolve-Path "$stem.poses"))).Count -ne 600) { throw "$stem poses" }
-                $oracleLoad=Wait-EditorCore 25
+                $oracleLoad=Wait-EditorCore 25 -BothSnapshots
                 & ..\kinetica-gpu\build\overlap.exe $env:EDITOR_SCENE "$stem.poses" | Out-File -Encoding utf8 "$stem.overlap"
                 if ($LASTEXITCODE) { throw "$stem overlap" }
-                "$oracleLoad" | Out-File -Encoding utf8 "$stem.oracle-load"
+                "$script:FirstCoreSample $oracleLoad" | Out-File -Encoding utf8 "$stem.oracle-load"
             }
             "$round $scene $mode $load" | Out-File -Encoding utf8 "$stem.ok"
             foreach($v in 'B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES','KP_TAIL_PROBE','KP_WITNESS_AUDIT','POSES_OUT') {

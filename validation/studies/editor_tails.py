@@ -43,6 +43,15 @@ def floor(rows):
 def top(times):
     return sorted(range(600),key=lambda i:(-times[i],i))[:6]
 
+def verify_snapshots(src, stem, latest):
+    samples = src.lines(stem + ".loads")[0].split()
+    if len(samples) != 2 or samples[-1] != latest:
+        raise ValueError(stem + " processor samples")
+    for sample in samples:
+        pair = sample.split("/")
+        if len(pair) != 2 or any(not 0 <= int(v) <= 25 for v in pair):
+            raise ValueError(stem + " processor load")
+
 def timing(src, group, modes, count):
     times={}; loads={}
     for s in SCENES:
@@ -53,6 +62,7 @@ def timing(src, group, modes, count):
                 r,scene,mode,load=src.lines(stem+'.ok')[0].split()
                 c,h=map(int,load.split('/'))
                 if (int(r),scene,mode)!=(n,s,m) or not 0<=c<=25 or not 0<=h<=25: raise ValueError(stem)
+                if group == "comparison": verify_snapshots(src, stem, load)
                 raw=list(csv.reader(src.lines(stem+'.times')))
                 if len(raw)!=600 or any(int(i)!=k for k,(i,v) in enumerate(raw)): raise ValueError(stem)
                 ts=[float(v) for i,v in raw]
@@ -104,6 +114,7 @@ def profile(src,group,modes,count):
                 stem=f"{group}-profile/{r}-{s}-{m}"
                 rr,ss,mm,ll=src.lines(stem+'.ok')[0].split();c,h=map(int,ll.split('/'))
                 if (int(rr),ss,mm)!=(r,s,m) or max(c,h)>25 or min(c,h)<0:raise ValueError(stem)
+                if group == "comparison": verify_snapshots(src, stem, ll)
                 fine=src.csv(stem+'.probe')
                 if m=="box":native=src.csv(stem+'.box')
                 else:
@@ -124,6 +135,8 @@ def components(m,f,b):
                     tracked_pairs=b["contacts"],active_contacts=b["manifolds"],rows=b["rows"],transferred=b["recycled"],sat_hits=b["sat_hits"],
                     broad_body=None,part_bounds=None,body_pairs=None,part_pairs=None,normals=None,friction=None,follow=None,distance_cache=None,
                     plane=None,manifold=None,witnesses=None,far_gjk=None,overlap_gjk=None)
+        for field in ("setup", "velocities", "push", "relax", "bounce", "store", "transforms", "tree", "islands", "awake"):
+            vals[field] = b[field]
     else:
         geo=sum(f[k+"_ms"] for k in ("search","broad","part_bounds","distance_cache","carry","plane","gjk","sat","clip","manifold"))
         totals=sum(b.values())
@@ -133,6 +146,7 @@ def components(m,f,b):
                     broad_body=f["broad_ms"],part_bounds=f["part_bounds_ms"],body_pairs=f["body_pairs"],part_pairs=f["part_pairs"],
                     normals=b["normals"],friction=b["friction"],follow=f["follow_ms"],distance_cache=f["distance_cache_ms"],plane=f["plane_ms"],
                     manifold=f["manifold_ms"],witnesses=f["witnesses"],far_gjk=f["gjk_beyond"],overlap_gjk=f["gjk_overlap"])
+        vals["recheck"] = b["recheck"]
     return vals
 
 def profstats(times, prof, modes, count, report, write):
