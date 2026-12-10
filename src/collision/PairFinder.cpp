@@ -82,6 +82,25 @@ StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Re
 
 namespace {
 
+// Части составного тела по очереди как тела (Body::part), без счёта ссылок: копия Body::part трогает три shared_ptr — восемь
+// атомарных операций, а на пару тел приходятся десятки пар частей и сотни тысяч за кадр. Тело копируется один раз, форма части —
+// указатель без владения (она живёт в parts тела, пока живо тело). at(i) годится до следующего at; у простого тела — оно само.
+class PartCursor {
+public:
+    explicit PartCursor(const Body& whole) : whole_(whole), part_(whole) { part_.parts = nullptr; }
+    const Body& at(int index) {
+        if (!whole_.parts) return whole_;
+        const Body::Part& part = (*whole_.parts)[size_t(index)];
+        part_.shape = std::shared_ptr<const ConvexShape>(std::shared_ptr<const ConvexShape>(), part.shape.get());
+        part_.placement = part.placement, part_.placed = true;
+        return part_;
+    }
+
+private:
+    const Body& whole_;
+    Body part_;
+};
+
 // Пары частей двух тел, из которых хотя бы одно составное: каждая часть одного с каждой частью
 // другого. Если у одного из тел есть дерево частей, кандидатов отбирает оно; проверяет их тот же
 // examinePair, и пары идут в том же порядке, поэтому ответ тот же, что у перебора.
@@ -93,8 +112,9 @@ StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 g
         // Наибольший путь сближения, какой examinePair насчитает паре частей этих тел.
         const Vector3 inverse = treed.mass.inverseInertia;
         const Real fastest = treed.linearVelocity().length() + treed.angularMomentum.length() * std::max({inverse.x, inverse.y, inverse.z}) * treed.shape->boundingRadius() + forcedSpeedGain(treed, h);
+        PartCursor parts(other);
         for (int q = 0; q < other.partCount(); ++q) {
-            const Body part = other.part(q);
+            const Body& part = parts.at(q);
             const Vector3 centre = frameOf(treed).localPoint(part.pose().position);
             const Real reach = (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h + kContactDistance;
             // Часть — брусок в осях treed (halfExtents), не шире охватывающего шара: шар части-пола брал все части звена.
@@ -120,7 +140,7 @@ bool PairFinder::listed(int i, int j, int partA, int partB) const { return known
 bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (!memory || !memory->separation.tracking() || !a.shape || !b.shape) return false;
     if (spheresApart(a, b, reach)) return true;
-    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, reach + kContactDistance);
+    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, reach + kContactDistance, &found.apartAt);
     if (held) found.apart.push_back(*held);
     return held != nullptr;
 }
@@ -129,7 +149,7 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
 // a и b — части (Body::part).
 void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (listed(key[0], key[1], key[2], key[3])) return;
-    const ManifoldMemory::Entry* carried = memory ? memory->valid(key, a, b, reach) : nullptr;
+    const ManifoldMemory::Entry* carried = memory ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (!carried && keptApart(a, b, key, reach, found)) return;
     Real separated = 0;
     if (carried) found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
@@ -150,14 +170,14 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach) const {
     const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
     Found found;
     if (!a.parts && !b.parts) return part(a, b, {i, j, 0, 0}, reach, found), found;
-    // Пары частей идут по возрастанию p, поэтому часть A и её скорость берутся раз на свои пары: копия Body::part трогает три
-    // shared_ptr тела — восемь атомарных операций, а на пару звеньев цепи приходятся десятки пар частей.
-    Body partA;
+    // Пары частей идут по возрастанию p, поэтому скорость части A берётся раз на свои пары.
+    PartCursor cursorA(a), cursorB(b);
     Real speedA = 0;
-    int copied = -1;
+    int taken = -1;
     for (const auto& [p, q] : partPairs(a, b, gravity_, h)) {
-        if (p != copied) partA = a.part(p), speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), copied = p;
-        const Body partB = b.part(q);
+        const Body& partA = cursorA.at(p);
+        if (p != taken) speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), taken = p;
+        const Body& partB = cursorB.at(q);
         if (!partA.shape || !partB.shape || (partA.isStatic() && partB.isStatic())) continue;
         part(partA, partB, {i, j, p, q}, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h), found);
     }

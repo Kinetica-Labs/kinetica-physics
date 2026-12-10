@@ -301,11 +301,13 @@ inline SeparatingAxis bestFaceInA(const TransformedView& A, const TransformedVie
     return {SeparatingAxis::Kind::FaceA, a.gap, A.normals[a.face], a.face, 0};
 }
 
-// stop — как у bestEdgePair: зазор по граням уже дальше — рёбра не перебираются.
+// stop — как у bestEdgePair: зазор по граням уже дальше — рёбра не перебираются. faceAxis (если задан) получает лучшую ось граней —
+// ту, что bestFaceInA(A, B, preference, axisRoundoff(A, B), …) дал бы и отдельно.
 inline SeparatingAxis scanAxes(const TransformedView& A, const TransformedView& B, Real preference, Real& maximum, const ArcSides& sidesA, const ArcSides& sidesB,
-                               Real stop = std::numeric_limits<Real>::infinity()) {
+                               Real stop = std::numeric_limits<Real>::infinity(), SeparatingAxis* faceAxis = nullptr) {
     const Real tie = axisRoundoff(A, B);
     const SeparatingAxis face = bestFaceInA(A, B, preference, tie, maximum);
+    if (faceAxis) *faceAxis = face;
     return maximum > stop ? face : bestEdgePair(A, B, face, preference, tie, maximum, sidesA, sidesB, stop);
 }
 

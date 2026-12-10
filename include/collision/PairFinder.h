@@ -59,6 +59,7 @@ private:
         StepArray<Pair> pairs;
         StepArray<ManifoldMemory::Entry> fresh;
         StepArray<SeparationMemory::Entry> apart; // далёкие пары частей: записи следующего поиска (SeparationMemory)
+        size_t manifoldAt = kNoPlace, apartAt = kNoPlace; // места поиска в памятях (seekEntry): пары частей идут по возрастанию ключей
     };
     // Пара частей: площадка из памяти, если запись ещё годится, иначе поиск; найденное — в found.
     void part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const;

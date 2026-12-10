@@ -14,6 +14,7 @@
 // точка пересечения рёбер уйдёт вдоль ребра не дальше tolerance.
 
 #include <collision/ContactPair.h>
+#include <collision/EntrySearch.h>
 #include <collision/SeparationMemory.h>
 #include <math/StepMemory.h>
 #include <math/Transform.h>
@@ -49,8 +50,8 @@ public:
     // не по грани (одна точка: пара рёбер, ближайшие точки) или тело не многогранник.
     static std::optional<Entry> entryOf(const ContactPair& pair, const Body& a, const Body& b);
     // Запись пары тел i и j, если она есть и при нынешних позах ещё годится; reach — нынешний путь
-    // сближения пары.
-    const Entry* valid(const std::array<int, 4>& key, const Body& a, const Body& b, Real reach) const;
+    // сближения пары. at — место, где кончился прошлый поиск этого тела (seekEntry); без него — бинарный поиск.
+    const Entry* valid(const std::array<int, 4>& key, const Body& a, const Body& b, Real reach, size_t* at = nullptr) const;
     // Площадка записи в нынешних позах тел.
     static ContactPair carried(const Entry& entry, const Body& a, const Body& b, Real reach);
     // Обновить геометрию в выходной паре. Идентификаторы задаёт нашедший пару.

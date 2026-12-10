@@ -13,15 +13,15 @@ ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transf
     const StepMemory::Scope scope;
     ContactManifold manifold;
     // Как и разделяющая ось, работа идёт в осях тела A; в мир переводится ответ.
-    const TransformedHull A(a, Transform{}), B(b, poseA.relative(poseB));
-    SeparatingAxis axis;
-    if (!findContactAxis(A, B, margin, boundary, axis)) return manifold;
+    const TransformedHull A(a), B(b, poseA.relative(poseB));
+    SeparatingAxis axis, faces;
+    if (!findContactAxis(A, B, margin, boundary, axis, &faces)) return manifold;
     const int capacity = clipCapacity(A.view.shape, B.view.shape);
     const size_t points = size_t(capacity);
     StepArray<ContactCandidate> first(points), second(points);
     StepArray<int> firstOf(points), secondOf(points);
     const ClipScratch scratch{{first.data(), second.data()}, {firstOf.data(), secondOf.data()}, capacity};
-    if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch)) return manifold;
+    if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch, &faces)) return manifold;
     manifold.normal = poseA.direction(axis.normal);
     manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
     clip::contactPoints(A.view, B.view, axis, margin, touching, boundary, scratch, [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
