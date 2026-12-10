@@ -136,6 +136,14 @@ StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 g
 
 bool PairFinder::listed(int i, int j, int partA, int partB) const { return known && std::binary_search(known->begin(), known->end(), Key{i, j, partA, partB}); }
 
+// Зазор опорных плоскостей ограничивает снизу расстояние со знаком. Если он
+// не меньше глубочайшей учтённой точки минус полоса касания, новой глубокой вершины нет.
+static bool coversDepth(const ContactPair& carried, const Body& a, const Body& b) {
+    Real least = 0;
+    for (const auto& point : carried.manifold.points) least = std::min(least, point.separation);
+    return gapAlong(a, b, carried.manifold.normal) >= least - kContactDistance;
+}
+
 // Пара, которую память разделённых (SeparationMemory) ещё считает далёкой: её запись остаётся, а искать пару незачем.
 // Пара с далёкими охватывающими шарами отвергается и так, записи ей не нужны.
 bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
@@ -155,17 +163,22 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     if (listed(key[0], key[1], key[2], key[3])) return;
     if (found.far) found.far->reachLeast = std::min(found.far->reachLeast, reach);
     const ManifoldMemory::Entry* carried = memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
-    if (!carried && keptApart(a, b, key, reach, found)) return;
-    FarBound separated;
-    if (carried) found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
-    else if (const std::optional<ContactPair> pair = examinePairWithin(a, b, reach, boundary, &separated, band)) found.pairs.push_back({*pair, nullptr, -1});
-    else {
+    if (carried) {
+        found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
+        if (band > 0 && !coversDepth(found.pairs.back().pair, a, b)) found.pairs.pop_back(), carried = nullptr;
+    }
+    if (!carried) {
+        if (keptApart(a, b, key, reach, found)) return;
+        FarBound separated;
+        if (const auto pair = examinePairWithin(a, b, reach, boundary, &separated, band)) found.pairs.push_back({*pair, nullptr, -1});
+        else {
         found.farness(separated.distance > 0 ? separated.distance - (reach + kContactDistance) : Real(-1)); // без границы расстояния пара тихой не считается
         if (separated.distance > 0 && found.far) {
             found.far->fresh.push_back(memory->separation.entryOf(key, a, b, separated));
             found.far->apart.push_back(&found.far->fresh.back());
         }
-        return;
+            return;
+        }
     }
     if (found.far) found.far->live = true;
     Found::Pair& last = found.pairs.back();
@@ -270,6 +283,7 @@ bool PairFinder::carryAll(Real h, const StepArray<Real>& fastest, const StepArra
         if (!entry) return false;
         auto& pair = pairs.emplace_back();
         ManifoldMemory::carryInto(*entry, a, b, reach, pair);
+        if (band > 0 && !coversDepth(pair, a, b)) return false;
         pair.a = i, pair.b = j;
         kept.push_back(entry);
     }

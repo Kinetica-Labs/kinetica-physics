@@ -99,7 +99,10 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     // Расстояние формы не меньше зазора лучшей оси: за полосой точек нет, и поиск оси (SAT) не нужен — Box3D так же не строит площадку дальше
     // b3_speculativeDistance (convex_manifold.c:1132, 1313).
     const Real margin = kContactDistance + (band > 0 ? std::min(reach, band) : reach);
-    if (band > 0 && distance > margin) return pair;
+    if (band > 0 && distance > margin) {
+        pair.manifold.normal = gap.normal; // ось пустой пары для проверки сближения до сдвига
+        return pair;
+    }
     pair.manifold = manifoldOf(a, b, gap, margin, boundary);
     return pair;
 }

@@ -8,6 +8,7 @@
 #include <collision/RayCast.h>
 #include <collision/SeparationMemory.h>
 #include <body/CompoundBodyBuilder.h>
+#include <world/World.h>
 
 #include <algorithm>
 
@@ -410,6 +411,22 @@ void narrowBandKeepsNearPoints() {
     CHECK(inside > 20 && pending > 20, "проб в полосе %d, за полосой %d: мало входов", inside, pending);
 }
 
+// За один подшаг шар может полностью пересечь стенку. Геометрия в обеих концевых
+// позах раздельна; односторонняя связь нужна ещё до пробного сдвига.
+void narrowBandStopsCrossing() {
+    for (Real v : {Real(120), Real(240), Real(480)}) {
+        World world;
+        world.realtime = true, world.gravity = {};
+        world.soft.substeps = 8, world.soft.contactUpdates = 1, world.soft.speculativeDistance = Real(0.02);
+        world.addBody(Body::box({0.005, 1, 1}, 0, {}));
+        Body ball = Body::sphere(0.01, 1000, {-0.15, 0, 0});
+        ball.linearMomentum.x = v / ball.mass.inverseMass;
+        const auto id = world.addBody(ball);
+        world.step(Real(1) / 60);
+        CHECK(world.body(id).position.x <= -0.015 + kContactDistance, "шар %g м/с прошёл стенку, x=%g м", double(v), double(world.body(id).position.x));
+    }
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -420,5 +437,6 @@ void collisionTests() {
     separationMemoryHoldsOnlyFarPairs();
     quietPairsKeepAnswer();
     narrowBandKeepsNearPoints();
+    narrowBandStopsCrossing();
     filterExcludesPairs();
 }
