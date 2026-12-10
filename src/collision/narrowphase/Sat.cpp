@@ -27,10 +27,11 @@ struct ArcTables {
     }
 };
 
-SeparatingAxis scanAxes(const TransformedHull& A, const TransformedHull& B, Real preference, Real& maximum, SeparatingAxis* faceAxis = nullptr) {
+SeparatingAxis scanAxes(const TransformedHull& A, const TransformedHull& B, Real preference, Real& maximum, SeparatingAxis* faceAxis = nullptr,
+                        Real distance = std::numeric_limits<Real>::infinity()) {
     ArcTables tables(A.view, B.view);
     return sat::scanAxes(A.view, B.view, preference, maximum, tables.sides(A.view, B.view, -1, tables.ofA, tables.keptA), tables.sides(B.view, A.view, 1, tables.ofB, tables.keptB),
-                         std::numeric_limits<Real>::infinity(), faceAxis);
+                         std::numeric_limits<Real>::infinity(), faceAxis, distance);
 }
 
 } // namespace
@@ -40,9 +41,9 @@ SeparatingAxis findSeparatingAxis(const TransformedHull& A, const TransformedHul
     return scanAxes(A, B, preference, maximum);
 }
 
-bool findContactAxis(const TransformedHull& A, const TransformedHull& B, Real margin, Real preference, SeparatingAxis& response, SeparatingAxis* faceAxis) {
+bool findContactAxis(const TransformedHull& A, const TransformedHull& B, Real margin, Real preference, SeparatingAxis& response, SeparatingAxis* faceAxis, Real distance) {
     Real maximum;
-    response = scanAxes(A, B, preference, maximum, faceAxis);
+    response = scanAxes(A, B, preference, maximum, faceAxis, distance);
     return maximum <= margin;
 }
 
