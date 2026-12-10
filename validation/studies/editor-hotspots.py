@@ -9,9 +9,10 @@ from zipfile import ZipFile
 GROUPS = {
     "GJK": ("kp::gjk::", "kp::closestPoints"),
     "SAT": ("kp::sat::", "kp::findContactAxis", "kp::findFaceAxis", "kp::findSeparatingAxis"),
-    "clip": ("kp::clip::",),
+    "clip": ("kp::clip::", "kp::HullVsHullAlgorithm::clip"),
     "manifold": ("kp::HullVsHullAlgorithm::", "kp::ContactManifold::add", "kp::ManifoldMemory::entryOf",
-                 "kp::ManifoldMemory::carryInto", "kp::(anonymous namespace)::planePoints"),
+                 "kp::ManifoldMemory::carryInto", "kp::ContactPatch::", "kp::patchOf", "kp::verticesOnPlane",
+                 "kp::(anonymous namespace)::verticesOnPlane"),
     "constraint_setup": ("kp::SoftContact::SoftContact", "kp::SoftContact::takePoints", "kp::MissedContacts::adopt"),
     "pair_finder": ("kp::PairFinder::",),
     "hull_support": ("kp::ConvexHull::support",),

@@ -3,7 +3,7 @@ import argparse
 import csv
 import re
 import sys
-from math import sqrt
+from math import isfinite, sqrt
 from pathlib import Path
 from statistics import mean, median, stdev
 from zipfile import ZipFile
@@ -33,9 +33,15 @@ class Samples:
 
     def frames(self, path, columns):
         rows = [list(map(float, line.split())) for line in self.lines(path)]
-        if len(rows) != 600 or any(len(row) != columns for row in rows):
+        if len(rows) != 600 or any(len(row) != columns or not all(map(isfinite, row)) for row in rows):
             raise ValueError(f"Неполная запись {path}")
         return rows
+
+    def depth(self, path):
+        rows = self.lines(path)
+        if not any("кадров 600" in line for line in rows):
+            raise ValueError(f"600 кадров не подтверждены: {path}")
+        return float(re.search(r"наибольшее (\d+\.\d+) мм", rows[-1])[1])
 
 
 def paired(data):
@@ -43,7 +49,7 @@ def paired(data):
     for line in data.lines(f"{data.folder}/time-load.txt"):
         r, scene, mode, load = line.split()
         core, sibling = map(int, load.split("/"))
-        if core > 25 or sibling > 60:
+        if not 0 <= core <= 25 or not 0 <= sibling <= 60:
             raise ValueError(line)
         log = data.lines(f"{data.folder}/time-{r}-{scene}-{mode}.log")
         if not any("кадров 600" in row for row in log):
@@ -64,33 +70,28 @@ def depths(data, scene, mode):
     if mode == "chosen":
         return depths(data, scene, data.lines("chosen.txt")[0].strip())
     if mode in ("base", "before"):
-        lines = [data.lines(f"reference-depth-{shift}/depth-1-{scene}-{mode}.log")[-1] for shift in ("0", "0.107")]
-        return [float(re.search(r"наибольшее (\d+\.\d+) мм", line)[1]) for line in lines]
+        return [data.depth(f"reference-depth-{shift}/depth-1-{scene}-{mode}.log") for shift in ("0", "0.107")]
     if mode == "swept":
         values = [max(r[4] for r in data.frames(f"swept0/detail-1-{scene}-swept.detail", 9))]
-        line = data.lines(f"swept107/depth-1-{scene}-swept.log")[-1]
-        return values + [float(re.search(r"наибольшее (\d+\.\d+) мм", line)[1])]
+        return values + [data.depth(f"swept107/depth-1-{scene}-swept.log")]
     if mode == "finalist":
-        lines = [data.lines(f"final-depth-{shift}/depth-1-{scene}-finalist.log")[-1] for shift in ("0", "0.107")]
-        return [float(re.search(r"наибольшее (\d+\.\d+) мм", line)[1]) for line in lines]
+        return [data.depth(f"final-depth-{shift}/depth-1-{scene}-finalist.log") for shift in ("0", "0.107")]
     values = []
     for folder in ("depth0", "depth107"):
         if mode == "witness" and folder == "depth0":
             values.append(max(row[4] for row in data.frames(f"witness0/detail-1-{scene}-witness.detail", 9)))
             continue
         if mode == "witness":
-            text = data.lines(f"witness107/depth-1-{scene}-witness.log")[-1]
+            path = f"witness107/depth-1-{scene}-witness.log"
         elif mode == "box":
-            text = data.lines(f"{folder}/box-depth-1-{scene}-box.overlap")[-1]
-            if "кадров 600" not in text:
-                raise ValueError(text)
+            path = f"{folder}/box-depth-1-{scene}-box.overlap"
         elif folder == "depth0":
             path = f"ablation/{scene}-before.detail" if mode == "previous" else f"detail/detail-1-{scene}-{mode}.detail"
             values.append(max(row[4] for row in data.frames(path, 9)))
             continue
         else:
-            text = data.lines(f"{folder}/depth-1-{scene}-{mode}.log")[-1]
-        values.append(float(re.search(r"наибольшее (\d+\.\d+) мм", text)[1]))
+            path = f"{folder}/depth-1-{scene}-{mode}.log"
+        values.append(data.depth(path))
     return values
 
 
@@ -158,10 +159,24 @@ def stage_summary(data, out):
                           round(geometry[594],4), round(geometry[-1],4)))
 
 
+def stage_limits(data, out):
+    out.writerow(("scene", "mode", "components", "p50_ms", "p99_ms", "max_ms"))
+    # Сначала убираем измеренные стадии из каждого кадра, затем сортируем 600 сумм.
+    groups = {"all": set(STAGES), "all_except_normals": set(STAGES) - {"normals"},
+              "all_except_pairs": set(STAGES) - {"pairs"}, "pairs": {"pairs"},
+              "pairs_contacts": {"pairs", "contacts"}}
+    for scene in SCENES:
+        for mode, stages, _ in traces(data, scene):
+            for label, components in groups.items():
+                indices = [i for i, name in enumerate(STAGES) if name in components]
+                times = sorted(sum(row[i] for i in indices) for row in stages)
+                out.writerow((scene, mode, label, *(round(times[i], 4) for i in (300, 594, 599))))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("--series", choices=SERIES, default="primary")
-    parser.add_argument("--report", choices=("summary","intervals","slow","runs","stages"), default="summary")
+    parser.add_argument("--report", choices=("summary","intervals","slow","runs","stages","limits"), default="summary")
     args = parser.parse_args()
-    {"summary":summary, "intervals":intervals, "slow":slow, "runs":runs, "stages":stage_summary}[args.report](Samples(args.source, args.series), csv.writer(sys.stdout, lineterminator="\n"))
+    {"summary":summary, "intervals":intervals, "slow":slow, "runs":runs, "stages":stage_summary, "limits":stage_limits}[args.report](Samples(args.source, args.series), csv.writer(sys.stdout, lineterminator="\n"))
