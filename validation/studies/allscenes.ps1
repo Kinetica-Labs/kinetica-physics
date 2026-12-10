@@ -18,6 +18,7 @@ $binary = @{
     newbase = '.\build\validation\engines\compare-ours.exe'
     previous = '.\raw\round2\before.exe'
     noact = '.\raw\round2\noact.exe'
+    prepared = '.\raw\round2\prepared.exe'
     box = '..\kinetica-gpu\build-box3d-mt\compare-box3d-split.exe'
 }
 $normal = @('realtime','32')
@@ -26,6 +27,7 @@ $options = @{base=$normal; before=$editor; after=$editor; box=@('32','240','480'
 $options.newbase = $normal
 $options.previous = $editor
 $options.noact = $editor
+$options.prepared = $editor
 foreach ($steps in 1,2,4) {
     $name = "sub$steps"
     $binary[$name] = $binary.after
