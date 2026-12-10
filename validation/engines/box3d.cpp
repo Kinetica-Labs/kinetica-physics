@@ -79,6 +79,26 @@ static void printTouch(const std::vector<std::array<int, 3>>& frames) {
     std::printf("касающиеся контакты Box3D за кадр (вторая половина): с точками %.0f, точек %.0f (%.2f на контакт, наибольшее %.0f)\n", contacts / n, points / n, points / std::max(contacts, 1.0), widest);
 }
 
+// Одна строка на шаг, до усреднения профиля. Внешний таймер запускается отдельно.
+static void writeFrameProfiles(const std::vector<b3Profile>& stages, const std::vector<b3Counters>& counters,
+                               const std::vector<std::array<int, 3>>& touch) {
+    const char* path = std::getenv("B3_FRAMES_OUT");
+    if (!path) return;
+    if (touch.size() != stages.size() || counters.size() != stages.size() || stages.empty()) throw std::runtime_error("B3_PROFILE and B3_TOUCH required");
+    std::FILE* f = std::fopen(path, "w");
+    if (!f) throw std::runtime_error(std::string("Cannot open ") + path);
+    std::fputs("frame,step,pairs,collide,solve,setup,prepare,velocities,warm,push,motion,relax,bounce,store,transforms,tree,islands,contacts,awake,recycled,sat,sat_hits,manifolds,rows\n", f);
+    for (size_t i = 0; i < stages.size(); ++i) {
+        const auto& p = stages[i];
+        const auto& c = counters[i];
+        std::fprintf(f, "%zu,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d\n",
+                     i, p.step, p.pairs, p.collide, p.solve, p.solverSetup, p.prepareConstraints, p.integrateVelocities, p.warmStart, p.solveImpulses,
+                     p.integratePositions, p.relaxImpulses, p.restitution, p.storeImpulses, p.transforms, p.refit, p.splitIslands, c.contactCount, c.awakeContactCount,
+                     c.recycledContactCount, c.satCallCount, c.satCacheHitCount, touch[i][0], touch[i][1]);
+    }
+    if (std::fclose(f) != 0) throw std::runtime_error(std::string("Cannot write ") + path);
+}
+
 static b3Vec3 toBox3d(V3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 
 // Рамка сочленения в осях тела: начало — точка сочленения, главная ось Box3D (z у шарнира, x у ползуна) — вдоль оси сцены.
@@ -199,6 +219,7 @@ int main(int argc, char** argv) {
                 st.push_back({{p.x, p.y, p.z}, {q.s, q.v.x, q.v.y, q.v.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, !b3Body_IsAwake(id)});
             }
             return st; });
+        writeFrameProfiles(stages, counters, touch);
         if (!stages.empty()) printStages(stages), printCounters(counters);
         if (!touch.empty()) printTouch(touch);
         b3DestroyWorld(world);

@@ -933,6 +933,16 @@ inline void printJointGap(const SceneSpec& scene, const std::vector<State>& st) 
                 "\"floor_depth_max_mm\":%.4f,\"on_floor\":%d,\"broken\":%d}\n", speed.size(), gap.size(), median(gap), worst, median(speed), deepest, resting, broken);
 }
 
+// Сохраняем уже измеренные времена в порядке симуляции. Внутри таймера нет вывода.
+inline void writeFrameTimes(const std::vector<double>& times) {
+    const char* path = std::getenv("FRAME_TIMES_OUT");
+    if (!path) return;
+    std::FILE* file = std::fopen(path, "w");
+    if (!file) throw std::runtime_error(std::string("Cannot open ") + path);
+    for (size_t i = 0; i < times.size(); ++i) std::fprintf(file, "%zu,%.9f\n", i, times[i]);
+    if (std::fclose(file) != 0) throw std::runtime_error(std::string("Cannot write ") + path);
+}
+
 inline void benchmark(const std::string& engine, const Simulate& simulate, const SceneSpec& given, int frames) {
     const SceneSpec scene = moved(given);
     simulate(scene, [&](const Step& step, const Read& read) {
@@ -950,6 +960,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
                 std::fputc('\n', poses);
             }
         }
+        writeFrameTimes(times);
         if (poses) std::fclose(poses);
         const std::vector<State> st = read();
         int bodies = 0, moved = 0;
