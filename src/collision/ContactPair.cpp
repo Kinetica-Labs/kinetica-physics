@@ -81,13 +81,19 @@ std::optional<ContactPair> examinePair(const Body& a, const Body& b, Vector3 gra
     return examinePairWithin(a, b, approachReach(maxPointSpeed(a) + forcedSpeedGain(a, h), maxPointSpeed(b) + forcedSpeedGain(b, h), gravity, h), boundary);
 }
 
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary) {
+bool spheresApart(const Body& a, const Body& b, Real reach) {
+    return (b.pose().position - a.pose().position).length() - a.shape->boundingRadius() - b.shape->boundingRadius() > reach + kContactDistance;
+}
+
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, Real* separated) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
-    if ((b.pose().position - a.pose().position).length() - a.shape->boundingRadius() - b.shape->boundingRadius() > reach + kContactDistance) return std::nullopt;
+    if (spheresApart(a, b, reach)) return std::nullopt;
     const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
-    if (gap.beyond) return std::nullopt;
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
-    if (distance > reach + kContactDistance) return std::nullopt;
+    if (gap.beyond || distance > reach + kContactDistance) {
+        if (separated) *separated = gap.beyond ? distance : distance - gjk::kBeyondMargin; // у beyond distance — доказанная нижняя граница
+        return std::nullopt;
+    }
     ContactPair pair;
     pair.distance = distance, pair.reach = reach, pair.manifold = manifoldOf(a, b, gap, kContactDistance + reach, boundary);
     return pair;

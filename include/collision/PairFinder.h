@@ -58,9 +58,14 @@ private:
         };
         StepArray<Pair> pairs;
         StepArray<ManifoldMemory::Entry> fresh;
+        StepArray<SeparationMemory::Entry> apart; // далёкие пары частей: записи следующего поиска (SeparationMemory)
     };
     // Пара частей: площадка из памяти, если запись ещё годится, иначе поиск; найденное — в found.
     void part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const;
+    // Далёкая по памяти разделённых пара: её запись остаётся в found, поиск пары не нужен.
+    bool keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const;
+    // Записи далёких пар всех кандидатов — в память разделённых (кандидаты по возрастанию, внутри — тоже, поэтому записи упорядочены).
+    void rememberApart(const StepArray<Found>& found) const;
     StepArray<std::pair<int, int>> candidates(Real h, const StepArray<Real>& fastest) const;
     Found between(int i, int j, Real h, Real reach) const;
     bool listed(int i, int j, int partA, int partB) const;

@@ -6,6 +6,8 @@
 #include <collision/ContactPair.h>
 #include <collision/ManifoldMemory.h>
 #include <collision/RayCast.h>
+#include <collision/SeparationMemory.h>
+#include <body/CompoundBodyBuilder.h>
 
 #include <algorithm>
 
@@ -235,6 +237,61 @@ static void filterExcludesPairs() {
     }
 }
 
+// Составное тело из трёх тонких палок разной длины и направления: охватывающий шар каждой много больше самой палки, поэтому
+// пар с близкими шарами и далёкими формами среди частей много.
+static Body barOfThree(Vector3 at) {
+    return CompoundBodyBuilder::compound({Body::box({0.4, 0.02, 0.02}, 500, at + Vector3{0, -0.1, 0}), Body::box({0.02, 0.3, 0.02}, 500, at),
+                                          Body::box({0.02, 0.02, 0.35}, 500, at + Vector3{0, 0.1, 0})});
+}
+
+// Память разделённых пар частей: пока запись держится, поиск с нуля пару тоже отвергает — как бы тела ни сдвигались и ни
+// вращались между поисками, шагами в доли миллиметра и в десятки сантиметров, при любом запасе reach. Записи собираются так же,
+// как у PairFinder: удержанные остаются, найденные далёкими пишутся заново. Каждое слагаемое сдвига тела (сдвиг и поворот
+// каждого из двух) проверяется кругом, в котором двигается только оно: без него запись держалась бы там, где пара уже близка.
+// Общий сдвиг обоих тел расстояние между ними не меняет — в таком круге записи обязаны держаться.
+static void separationMemoryHoldsOnlyFarPairs() {
+    std::uint64_t seed = 31;
+    std::vector<Body> bodies = {barOfThree({0, 0, 0}), barOfThree({0.1, 0.3, 0.02})};
+    const Vector3 home[2] = {bodies[0].position, bodies[1].position};
+    const auto wander = [&](size_t i, Vector3 jitter, Real shift) { // блуждает возле своего места, не дальше 0,3 м: пары то далёкие, то близкие
+        const auto limited = [](Real offset) { return std::clamp(offset, Real(-0.3), Real(0.3)); };
+        const Vector3 offset = bodies[i].position - home[i];
+        bodies[i].position = home[i] + Vector3{limited(offset.x + shift * jitter.x), limited(offset.y + shift * jitter.y), limited(offset.z + shift * jitter.z)};
+    };
+    const auto spin = [&](size_t i, Vector3 jitter, Real angle) { bodies[i].orientation = (Quaternion::cayley(angle * jitter) * bodies[i].orientation).unit(); };
+    SeparationMemory memory;
+    int held = 0, heldTogether = 0, searched = 0;
+    for (int round = 0; round < 600; ++round) {
+        // Круги шести видов: все шаги малы; большой сдвиг второго; большой поворот второго; большой сдвиг первого; большой поворот первого;
+        // оба сдвигаются на один вектор.
+        const int kind = round % 6;
+        const Real small = Real(0.002), big = kind == 0 ? small : Real(0.6);
+        const Vector3 jitter{unitRandom(seed) - Real(0.5), unitRandom(seed) - Real(0.5), unitRandom(seed) - Real(0.5)};
+        wander(1, jitter, kind == 1 ? Real(0.2) : small), wander(0, jitter, kind == 3 ? Real(0.2) : small);
+        if (kind == 5)
+            for (Body& body : bodies) body.position += Real(0.5) * jitter;
+        spin(1, jitter, kind == 2 ? big : small / 2), spin(0, {jitter.y, jitter.z, jitter.x}, kind == 4 ? big : small / 2);
+        memory.track(true);
+        const Real reach = Real(0.001) + Real(0.02) * unitRandom(seed);
+        StepArray<SeparationMemory::Entry> next;
+        for (int p = 0; p < bodies[0].partCount(); ++p)
+            for (int q = 0; q < bodies[1].partCount(); ++q) {
+                const Body a = bodies[0].part(p), b = bodies[1].part(q);
+                const SeparationMemory::Key key{0, 1, p, q};
+                const SeparationMemory::Entry* kept = memory.holding(key, a, b, reach + kContactDistance);
+                Real separated = 0;
+                const bool far = !examinePairWithin(a, b, reach, kOnBoundary, &separated);
+                CHECK(!kept || far, "круг %d, части %d и %d: запись держится, а пара не далёкая", round, p, q);
+                held += kept != nullptr, heldTogether += kept != nullptr && kind == 5, ++searched;
+                if (kept) next.push_back(*kept);
+                else if (separated > 0) next.push_back(memory.entryOf(key, a, b, separated));
+            }
+        memory.replace(next);
+    }
+    CHECK(held > searched / 10, "запись держалась в %d проверках из %d: память ничего не пропускает", held, searched);
+    CHECK(heldTogether > 100, "при общем сдвиге обоих тел записи держались %d раз: сдвиг считается за разницу", heldTogether);
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -242,5 +299,6 @@ void collisionTests() {
     treeStaysBalanced();
     treeRemovesAndReinsertsLeaves();
     candidateMemoryKeepsEveryOverlap();
+    separationMemoryHoldsOnlyFarPairs();
     filterExcludesPairs();
 }
