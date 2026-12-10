@@ -395,7 +395,10 @@ int main(int argc, char** argv) {
     // Клетки независимы и считаются параллельно; случайные числа клетки зависят только от её
     // номера, поэтому таблица не зависит от числа потоков. Сторож называет клетки, которые
     // считаются дольше полминуты: шаг без предела числа отрезков может и не кончиться.
-    const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
+    const unsigned available = std::max(1u, std::thread::hardware_concurrency());
+    const char* limit = std::getenv("KP_THREADS");
+    const int requested = limit ? std::atoi(limit) : 0;
+    const unsigned threads = requested > 0 ? std::min(available, static_cast<unsigned>(requested)) : available;
     std::atomic<size_t> next{0}, done{0};
     std::vector<std::atomic<long>> current(threads); // клетка потока или −1
     std::vector<std::thread> workers;
