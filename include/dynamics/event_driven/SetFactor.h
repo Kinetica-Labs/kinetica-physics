@@ -11,7 +11,9 @@ namespace kp {
 
 class SetFactor {
 public:
-    explicit SetFactor(size_t lines) : place_(lines, lines) {}
+    explicit SetFactor(size_t lines) : place_(lines, lines) {
+        factor_.reserve(lines), lines_.reserve(lines), leaving_.reserve(lines), entering_.reserve(lines), work_.reserve(lines);
+    }
     // Приводит разложение к набору member (по линиям system): вышедшие линии убираются, вошедшие добавляются.
     void follow(const ContactSystem& system, const StepArray<char>& member);
     // Силы линий набора при правой части −free; у остальных линий — ноль.

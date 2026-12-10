@@ -68,6 +68,7 @@ ContactSystem::SparseMatrix ContactSystem::responseMatrix(Span<Body> bodies, con
         }
     }
     StepArray<Entry> merged;
+    merged.reserve(lines.size());
     for (StepArray<Entry>& row : matrix) mergeColumns(row, merged);
     return matrix;
 }

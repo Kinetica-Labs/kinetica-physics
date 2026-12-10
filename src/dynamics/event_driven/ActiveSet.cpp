@@ -6,6 +6,7 @@
 #include <dynamics/event_driven/SetFactor.h>
 
 #include <algorithm>
+#include <optional>
 
 namespace kp {
 
@@ -27,7 +28,7 @@ namespace kp {
 // наборы не повторяются и перебор конечен.
 void ActiveSet::solve(const StepArray<char>& unknown, const StepArray<Real>& free, StepArray<Real>& force) {
     unknown_ = &unknown, free_ = &free;
-    sided_.clear();
+    sided_.clear(), sided_.reserve(system_.lines.size());
     for (size_t i = 0; i < system_.lines.size(); ++i)
         if (unknown[i] && oneSided(i)) sided_.push_back(i);
     margin_.assign(system_.lines.size(), 0), spent_ = 0;
@@ -138,9 +139,11 @@ StepArray<Real> ActiveSet::descentStart() {
 void ActiveSet::descend(StepArray<Real>& force) {
     StepArray<Real> held = descentStart();
     StepArray<char> member(system_.lines.size());
-    SetFactor own(system_.lines.size());
-    SetFactor& factor = kept ? *kept : own;
+    std::optional<SetFactor> own;
+    if (!kept) own.emplace(system_.lines.size());
+    SetFactor& factor = kept ? *kept : *own;
     Entering entering{{}, StepArray<char>(system_.lines.size(), 0), true};
+    entering.lines.reserve(sided_.size());
     for (size_t round = 0; round < 3 * sided_.size() + 50; ++round) {
         if (!settle(factor, member, held, force)) return void(force = held); // предел работы: допустимая точка
         held = force;
