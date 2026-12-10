@@ -33,33 +33,44 @@ if ($Study -eq 'detail') {
     $binary.base = $binary.before = '.\raw\observer-before.exe'
 }
 if ($Study -eq 'box-depth') { $Engines = @('box') }
-foreach ($name in 'POSES_OUT','KP_OVERLAP','KP_FRAME_STAGES','KP_STEP_DETAIL','B3_PROFILE','TRACE','B3_SLEEP') {
-    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+# Сценарий можно вызвать из серии VTune. Иначе последний путь KP_FRAME_STAGES
+# включает геометрический наблюдатель в следующем процессе и перезаписывает его файл.
+$diagnostics = @('POSES_OUT','KP_OVERLAP','KP_FRAME_STAGES','KP_STEP_DETAIL','KP_WATCH_PAIR','KP_PAIR_LOG','B3_PROFILE','TRACE','B3_SLEEP')
+$saved = @{}
+foreach ($name in $diagnostics) {
+    $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    [Environment]::SetEnvironmentVariable($name, $null, 'Process')
 }
-$roundCount = if ($Study -eq 'time') { $Rounds } else { 1 }
-foreach ($round in 1..$roundCount) {
-    foreach ($scene in $Scenes) {
-        $env:EDITOR_SCENE = "..\kp-scenes\$scene.txt"
-        if (!(Test-Path $env:EDITOR_SCENE)) { throw "Missing $scene" }
-        for ($i = 0; $i -lt $Engines.Count; ++$i) {
-            $engine = $Engines[($i + $round - 1) % $Engines.Count]
-            if ($Study -ne 'time' -and $Study -ne 'box-depth' -and $engine -eq 'box') { continue }
-            $stem = "$OutputDir\$Study-$round-$scene-$engine"
-            if ($Study -eq 'depth') { $env:KP_OVERLAP = '1' }
-            if ($Study -eq 'detail') { $env:KP_FRAME_STAGES = "$stem.stages"; $env:KP_STEP_DETAIL = "$stem.detail" }
-            if ($Study -eq 'box-depth') { $env:POSES_OUT = "$stem.poses" }
-            do { $load = (Get-CimInstance Win32_Processor).LoadPercentage; if ($load -gt 30) { Start-Sleep 4 } } while ($load -gt 30)
-            $arguments = $options[$engine]
-            & $binary[$engine] @arguments > "$stem.log"
-            if ($LASTEXITCODE -ne 0) { throw "$engine $scene exit $LASTEXITCODE" }
-            if ($Study -eq 'box-depth') {
-                if (@(Get-Content $env:POSES_OUT).Count -ne 600) { throw "Incomplete poses $scene" }
-                & ..\kinetica-gpu\build\overlap.exe $env:EDITOR_SCENE $env:POSES_OUT > "$stem.overlap"
-                if ($LASTEXITCODE -ne 0) { throw "overlap $scene exit $LASTEXITCODE" }
+try {
+    $roundCount = if ($Study -eq 'time') { $Rounds } else { 1 }
+    foreach ($round in 1..$roundCount) {
+        foreach ($scene in $Scenes) {
+            $env:EDITOR_SCENE = "..\kp-scenes\$scene.txt"
+            if (!(Test-Path $env:EDITOR_SCENE)) { throw "Missing $scene" }
+            for ($i = 0; $i -lt $Engines.Count; ++$i) {
+                $engine = $Engines[($i + $round - 1) % $Engines.Count]
+                if ($Study -ne 'time' -and $Study -ne 'box-depth' -and $engine -eq 'box') { continue }
+                $stem = "$OutputDir\$Study-$round-$scene-$engine"
+                if ($Study -eq 'depth') { $env:KP_OVERLAP = '1' }
+                if ($Study -eq 'detail') { $env:KP_FRAME_STAGES = "$stem.stages"; $env:KP_STEP_DETAIL = "$stem.detail" }
+                if ($Study -eq 'box-depth') { $env:POSES_OUT = "$stem.poses" }
+                do { $load = (Get-CimInstance Win32_Processor).LoadPercentage; if ($load -gt 30) { Start-Sleep 4 } } while ($load -gt 30)
+                $arguments = $options[$engine]
+                & $binary[$engine] @arguments > "$stem.log"
+                if ($LASTEXITCODE -ne 0) { throw "$engine $scene exit $LASTEXITCODE" }
+                if ($Study -eq 'box-depth') {
+                    if (@(Get-Content $env:POSES_OUT).Count -ne 600) { throw "Incomplete poses $scene" }
+                    & ..\kinetica-gpu\build\overlap.exe $env:EDITOR_SCENE $env:POSES_OUT > "$stem.overlap"
+                    if ($LASTEXITCODE -ne 0) { throw "overlap $scene exit $LASTEXITCODE" }
+                }
+                if ($Study -eq 'detail' -and @(Get-Content "$stem.detail").Count -ne 600) { throw "Incomplete detail $stem" }
+                Add-Content -Encoding utf8 "$OutputDir\$Study-load.txt" "$round $scene $engine $load"
+                Write-Output "$round $scene $engine load=$load"
             }
-            if ($Study -eq 'detail' -and @(Get-Content "$stem.detail").Count -ne 600) { throw "Incomplete detail $stem" }
-            Add-Content -Encoding utf8 "$OutputDir\$Study-load.txt" "$round $scene $engine $load"
-            Write-Output "$round $scene $engine load=$load"
         }
+    }
+} finally {
+    foreach ($name in $diagnostics) {
+        [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process')
     }
 }
