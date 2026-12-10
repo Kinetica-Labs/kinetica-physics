@@ -107,7 +107,7 @@ def summary(data, out):
     for s in SCENES:
         for m in data.modes:
             a = [rows[s,m,r] for r in data.rounds]
-            out.writerow((s, m, median(v[0] for v in a), median(v[1] for v in a), max(v[2] for v in a),
+            out.writerow((s, m, round(median(v[0] for v in a), 4), round(median(v[1] for v in a), 4), max(v[2] for v in a),
                           *(round(x, 5) for x in depths(data, s, m))))
 
 
@@ -173,10 +173,26 @@ def stage_limits(data, out):
                 out.writerow((scene, mode, label, *(round(times[i], 4) for i in (300, 594, 599))))
 
 
+def box_profile(data, out):
+    out.writerow(("scene", "shift_m", "pairs_ms", "contacts_ms", "solver_ms", "frame_ms",
+                  "contacts", "updated", "recycled", "axis_searches", "cached_axes"))
+    for scene in SCENES:
+        for folder, shift in (("depth0", 0), ("depth107", 0.107)):
+            rows = data.lines(f"{folder}/box-depth-1-{scene}-box.log")
+            if not any("кадров 600" in row for row in rows):
+                raise ValueError(scene)
+            stage = dict(re.findall(r"стадия Box3D\s+(.+?)\s+([\d.]+) мс на кадр", "\n".join(rows)))
+            counters = next(row for row in rows if row.startswith("счётчики Box3D за кадр"))
+            counts = re.findall(r"\b\d+\b", counters)
+            if len(counts) != 5:
+                raise ValueError(counters)
+            out.writerow((scene, shift, *(stage[k] for k in ("поиск пар", "точки контакта", "решатель", "кадр")), *counts))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("--series", choices=SERIES, default="primary")
-    parser.add_argument("--report", choices=("summary","intervals","slow","runs","stages","limits"), default="summary")
+    parser.add_argument("--report", choices=("summary","intervals","slow","runs","stages","limits","box"), default="summary")
     args = parser.parse_args()
-    {"summary":summary, "intervals":intervals, "slow":slow, "runs":runs, "stages":stage_summary, "limits":stage_limits}[args.report](Samples(args.source, args.series), csv.writer(sys.stdout, lineterminator="\n"))
+    {"summary":summary, "intervals":intervals, "slow":slow, "runs":runs, "stages":stage_summary, "limits":stage_limits, "box":box_profile}[args.report](Samples(args.source, args.series), csv.writer(sys.stdout, lineterminator="\n"))
