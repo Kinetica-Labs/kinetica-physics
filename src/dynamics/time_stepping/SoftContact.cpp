@@ -40,6 +40,13 @@ StepArray<int> fourOf(const ContactManifold& manifold) {
     return kept;
 }
 
+StepArray<int> pointIndices(const ContactManifold& manifold, bool fourPoints) {
+    if (fourPoints && manifold.count > 4) return fourOf(manifold);
+    StepArray<int> result(size_t(manifold.count));
+    std::iota(result.begin(), result.end(), 0);
+    return result;
+}
+
 // Память площадки на count точек: векторов 4 · count, чисел count² + 3 · count. Площадке до kSmallBlock точек
 // её даёт стек вызова, большей — массивы потока: проход по контакту не выделяет память.
 struct SmallBlock {
@@ -96,9 +103,7 @@ CentreFriction::Carried SoftContact::takePoints(const ContactPair& pair, Vector3
     const Vector3 n = normal_;
     Real weights = 0;
     CentreFriction::Carried rubbed;
-    StepArray<int> kept(size_t(pair.manifold.count));
-    if (fourPoints && pair.manifold.count > 4) kept = fourOf(pair.manifold);
-    else std::iota(kept.begin(), kept.end(), 0);
+    const StepArray<int> kept = pointIndices(pair.manifold, fourPoints);
     points_.reserve(kept.size());
     for (int k : kept) {
         const ContactPoint& contact = pair.manifold.points[size_t(k)];
