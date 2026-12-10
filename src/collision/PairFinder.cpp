@@ -170,15 +170,16 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     if (!carried) {
         if (keptApart(a, b, key, reach, found)) return;
         FarBound separated;
-        if (const auto pair = examinePairWithin(a, b, reach, boundary, &separated, band)) found.pairs.push_back({*pair, nullptr, -1});
-        else {
-        found.farness(separated.distance > 0 ? separated.distance - (reach + kContactDistance) : Real(-1)); // без границы расстояния пара тихой не считается
-        if (separated.distance > 0 && found.far) {
-            found.far->fresh.push_back(memory->separation.entryOf(key, a, b, separated));
-            found.far->apart.push_back(&found.far->fresh.back());
-        }
+        const auto pair = examinePairWithin(a, b, reach, boundary, &separated, band);
+        if (!pair) {
+            found.farness(separated.distance > 0 ? separated.distance - (reach + kContactDistance) : Real(-1));
+            if (separated.distance > 0 && found.far) {
+                found.far->fresh.push_back(memory->separation.entryOf(key, a, b, separated));
+                found.far->apart.push_back(&found.far->fresh.back());
+            }
             return;
         }
+        found.pairs.push_back({*pair, nullptr, -1});
     }
     if (found.far) found.far->live = true;
     Found::Pair& last = found.pairs.back();

@@ -104,6 +104,7 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
         return pair;
     }
     pair.manifold = manifoldOf(a, b, gap, margin, boundary);
+    if (band > 0 && pair.manifold.count == 0 && !gap.coresOverlap) pair.manifold.normal = gap.normal;
     return pair;
 }
 

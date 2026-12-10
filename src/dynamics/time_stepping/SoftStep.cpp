@@ -193,12 +193,14 @@ struct LiveContacts {
     // true — какое-то тело выходит за досягаемость списка пар, и нашлись новые пары с точками контакта.
     bool discover(Moving& moving, Real h, Real remaining) {
         moving.sync();
-        if (!reach.exceeded(moving.bodies, h)) return false;
         bool added = false;
-        for (const ContactPair& pair : reach.discover(moving.bodies, joints, remaining, boundary)) {
-            missed.adopt(pair, moving.bodies, pair.manifold.count > 0);
-            if (pair.manifold.count > 0) contacts.push_back(maker.make(pair, true)), added = true;
+        if (reach.exceeded(moving.bodies, h)) {
+            for (const ContactPair& pair : reach.discover(moving.bodies, joints, remaining, boundary)) {
+                missed.adopt(pair, moving.bodies, pair.manifold.count > 0);
+                if (pair.manifold.count > 0) contacts.push_back(maker.make(pair, true)), added = true;
+            }
         }
+        if (reach.band > 0 && missed.activate(contacts, moving.bodies, moving.states, h, [&](const ContactPair& p) { return maker.make(p, true); })) added = true;
         return added;
     }
     // Нормали с поправкой положения и отскок точек, принявших удар.
@@ -266,7 +268,7 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     const ContactMaker maker{bodies, states, soft, staticSoft, h, fourContactPoints};
     StepArray<size_t> owner;
     StepArray<SoftContact> contacts = maker.all(pairs, contactMemory, owner);
-    MissedContacts missed(pairs, bodies, owner, recheckDepth, edgeSlop);
+    MissedContacts missed(pairs, bodies, owner, recheckDepth, edgeSlop, speculativeDistance);
     PairReach reach(bodies, pairs, gravity, dt, recheckDepth / 2);
     reach.band = speculativeDistance;
     Moving moving(bodies, states);
