@@ -8,6 +8,20 @@
 namespace kp {
 namespace {
 
+// Рабочий массив отсечения из запаса шага без заполнения: его пишет само отсечение, а нули в двух массивах точек и двух массивах номеров
+// (по три вершины самой крупной оболочки на точку — у оболочек в 86 вершин 22 КБ) стоили на каждой паре заметной доли её поиска.
+template <class T> class Uninitialized {
+public:
+    explicit Uninitialized(size_t count) : data_(static_cast<T*>(StepMemory::take(count * sizeof(T)))) {}
+    ~Uninitialized() { StepMemory::give(data_); }
+    Uninitialized(const Uninitialized&) = delete;
+    Uninitialized& operator=(const Uninitialized&) = delete;
+    T* data() const { return data_; }
+
+private:
+    T* data_;
+};
+
 // Тела вошли друг в друга глубже запаса boundary (на столько ось грани предпочитается паре рёбер и обрезка терпит совпадающие рёбра),
 // а обрезка по контуру опорной грани не оставила точек: контакт у края грани, где ось выбрана гранью. Без точки такая пара не
 // расталкивалась вовсе и стояла в перекрытии (куча из 64 составных тел: до 16 мм). Точка — самая глубокая вершина вошедшего тела вдоль
@@ -51,8 +65,8 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
     if (!findContactAxis(A, B, margin, boundary, axis, &faces, distance)) return manifold;
     const int capacity = clipCapacity(A.view.shape, B.view.shape);
     const size_t points = size_t(capacity);
-    StepArray<ContactCandidate> first(points), second(points);
-    StepArray<int> firstOf(points), secondOf(points);
+    const Uninitialized<ContactCandidate> first(points), second(points);
+    const Uninitialized<int> firstOf(points), secondOf(points);
     const ClipScratch scratch{{first.data(), second.data()}, {firstOf.data(), secondOf.data()}, capacity};
     if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch, &faces)) return manifold;
     manifold.normal = poseA.direction(axis.normal);
