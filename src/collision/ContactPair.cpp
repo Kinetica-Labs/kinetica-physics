@@ -43,6 +43,63 @@ ContactManifold manifoldOf(const Body& a, const Body& b, const ClosestPoints& ga
     return NarrowPhaseAlgorithm::between(*a.shape, *b.shape).collide(*a.shape, a.pose(), *b.shape, b.pose(), gap, margin, kContactDistance, boundary);
 }
 
+// Грань неподвижной части заменяет полупространство, когда и тело, и его проекция
+// целиком за остальными гранями. Радиус и путь за интервал даны в метрах.
+const ConvexHull::Face* exposedPlane(const ConvexHull& fixed, Vector3 centre, Real radius) {
+    const ConvexHull::Face* closest = nullptr;
+    Real height = -std::numeric_limits<Real>::infinity();
+    for (const auto& face : fixed.faces()) {
+        const Real d = face.normal.dot(centre) - face.offset;
+        if (d > height) height = d, closest = &face;
+    }
+    if (!closest || closest->internal || height < 0) return nullptr;
+    const Vector3 projected = centre - height * closest->normal;
+    for (const auto& other : fixed.faces()) {
+        if (&other == closest) continue;
+        if (std::max(other.normal.dot(centre), other.normal.dot(projected)) + radius >= other.offset) return nullptr;
+    }
+    return closest;
+}
+
+// В пределах такой грани ограничения всех вершин эквивалентны непроникновению
+// выпуклой оболочки в плоскость. Идентификатор вершины совпадает с HullClip.
+void verticesOnPlane(ContactManifold& patch, const ConvexHull& shape, const Transform& pose, Vector3 local, Real height, Real margin) {
+    for (size_t i = 0; i < shape.vertices().size(); ++i) {
+        const Vector3 vertex = shape.vertices()[i];
+        const Real gap = height + local.dot(vertex);
+        if (gap > margin) continue;
+        const Vector3 at = pose.point(vertex);
+        const auto id = static_cast<std::uint32_t>(i);
+        if (patch.faceOnB) patch.add({at, at + gap * patch.normal, gap, 0x40000000u | id});
+        else patch.add({at - gap * patch.normal, at, gap, id});
+    }
+}
+
+bool againstPlane(const Body& a, const Body& b, Real reach, Real band, FarBound* far, std::optional<ContactPair>& answer) {
+    if (a.isStatic() == b.isStatic()) return false;
+    const Body &fixed = a.isStatic() ? a : b, &moving = a.isStatic() ? b : a;
+    const auto *reference = fixed.shape->hull(), *incident = moving.shape->hull();
+    if (!reference || !incident || reference->outerFace >= 0 || incident->outerFace >= 0 || reference->radius != 0 || incident->radius != 0) return false;
+    const Transform base = fixed.pose(), pose = moving.pose();
+    const Vector3 centre = base.localPoint(pose.position);
+    const auto* face = exposedPlane(*reference, centre, incident->boundingRadius() + reach + kContactDistance);
+    if (!face) return false;
+    const Vector3 normal = base.direction(face->normal), local = pose.localDirection(normal);
+    const Real height = face->normal.dot(centre) - face->offset;
+    const Real gap = height + local.dot(incident->support(-local));
+    if (gap > reach + kContactDistance) {
+        if (far) *far = {gap, {}};
+        return true;
+    }
+    ContactPair& pair = answer.emplace();
+    pair.reach = reach, pair.distance = std::max(Real(0), gap);
+    pair.manifold.faceOnB = b.isStatic();
+    pair.manifold.normal = b.isStatic() ? -normal : normal;
+    const Real margin = kContactDistance + std::min(reach, band);
+    if (gap <= margin) verticesOnPlane(pair.manifold, *incident, pose, local, height, margin);
+    return true;
+}
+
 } // namespace
 
 Real overlapDepth(const Body& a, const Body& b) { return -separationOf(a, b).distance; }
@@ -88,6 +145,8 @@ bool spheresApart(const Body& a, const Body& b, Real reach) { return sphereGap(a
 std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     if (spheresApart(a, b, reach)) return std::nullopt;
+    std::optional<ContactPair> plane;
+    if (band > 0 && againstPlane(a, b, reach, band, separated, plane)) return plane;
     const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
     if (gap.beyond || distance > reach + kContactDistance) {
