@@ -18,6 +18,12 @@ struct TransformedHull {
         vertices.resize(hull.vertices().size()), normals.resize(hull.faces().size());
         view = transformedView(viewOf(hull), pose, vertices.data(), normals.data());
     }
+    // Многогранник в своих осях: вершины — его же массив, переносится одни нормали (localView). Числа те же, что у pose = {}, кроме
+    // знака нулевой координаты; поиск работает в осях тела A, и это его оболочка.
+    explicit TransformedHull(const ConvexHull& hull) {
+        normals.resize(hull.faces().size());
+        view = localView(viewOf(hull), normals.data());
+    }
     TransformedHull(const TransformedHull&) = delete;
     TransformedHull& operator=(const TransformedHull&) = delete;
 };

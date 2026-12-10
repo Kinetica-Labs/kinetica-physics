@@ -159,8 +159,10 @@ inline void closestOnEdges(Vector3 p1, Vector3 d1, Vector3 p2, Vector3 d2, Vecto
     on2 = p2 + t * d2;
 }
 
-// Окончательная ось контакта; false — тела дальше запаса.
-inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const TransformedView& B, Real margin, Real touching, Real boundary, const ClipScratch& scratch) {
+// Окончательная ось контакта; false — тела дальше запаса. faces — лучшая ось граней, если поиск оси её уже знает (sat::scanAxes,
+// faceAxis): тот же bestFaceInA с теми же preference = boundary и запасом axisRoundoff, перебор граней не повторяется.
+inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const TransformedView& B, Real margin, Real touching, Real boundary, const ClipScratch& scratch,
+                       const SeparatingAxis* faces = nullptr) {
     // С телом, у которого наружу обращена одна грань, контакт идёт только через неё.
     if (SeparatingAxis outer; sat::outerFaceAxis(A, B, outer)) {
         if (outer.separation > margin) return false;
@@ -173,7 +175,7 @@ inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const Tra
     // от плоскости грани в самой точке, поэтому точность касания от замены оси не страдает.
     if (axis.kind != SeparatingAxis::Kind::EdgePair) return true;
     Real maximum;
-    const SeparatingAxis face = sat::bestFaceInA(A, B, boundary, sat::axisRoundoff(A, B), maximum);
+    const SeparatingAxis face = faces ? *faces : sat::bestFaceInA(A, B, boundary, sat::axisRoundoff(A, B), maximum);
     // Замена оправдана, когда добавляет опору в нескольких точках. При одиночном
     // касании ребра с вершиной сохраняем точную ось SAT.
     if (axis.separation - face.separation > touching) return true;
