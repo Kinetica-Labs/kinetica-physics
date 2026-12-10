@@ -1,0 +1,56 @@
+# Запуск из каталога kinetica-x. Позы, диагностика и таймер снимаются разными прогонами.
+param([ValidateSet('time','depth','detail','box-depth')] [string]$Study = 'time',
+      [string[]]$Scenes = @('editor-scene','editor-bounded','heap-8','heap-27','heap-64','heapb-27','heapb-64'),
+      [string[]]$Engines = @('base','before','after','box'), [int]$Rounds = 3)
+$ErrorActionPreference = 'Stop'
+(Get-Process -Id $PID).ProcessorAffinity = 0x2000
+$env:KP_THREADS = '1'
+$env:FRAMES = '600'
+$env:B3_SPLIT = '1'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'
+New-Item -Type Directory -Force raw | Out-Null
+$binary = @{
+    base = '..\kinetica-c\build\validation\engines\compare-ours.exe'
+    before = '..\kinetica-p3\build\validation\engines\compare-ours.exe'
+    after = '.\build\validation\engines\compare-ours.exe'
+    box = '..\kinetica-gpu\build-box3d-mt\compare-box3d-split.exe'
+}
+$normal = @('realtime','32')
+$editor = @('realtime','8','--updates=1','--recycle=0.05','--spec=0.02')
+$options = @{base=$normal; before=$editor; after=$editor; box=@('32','240','480')}
+if ($Study -eq 'detail') {
+    # Снимок программы с наблюдателем на исходной физике при тех же настройках.
+    $binary.base = $binary.before = '.\raw\observer-before.exe'
+}
+if ($Study -eq 'box-depth') { $Engines = @('box') }
+foreach ($name in 'POSES_OUT','KP_OVERLAP','KP_FRAME_STAGES','KP_STEP_DETAIL','B3_PROFILE','TRACE','B3_SLEEP') {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
+$roundCount = if ($Study -eq 'time') { $Rounds } else { 1 }
+foreach ($round in 1..$roundCount) {
+    foreach ($scene in $Scenes) {
+        $env:EDITOR_SCENE = "..\kp-scenes\$scene.txt"
+        if (!(Test-Path $env:EDITOR_SCENE)) { throw "Missing $scene" }
+        for ($i = 0; $i -lt $Engines.Count; ++$i) {
+            $engine = $Engines[($i + $round - 1) % $Engines.Count]
+            if ($Study -ne 'time' -and $Study -ne 'box-depth' -and $engine -eq 'box') { continue }
+            $stem = "raw\$Study-$round-$scene-$engine"
+            if ($Study -eq 'depth') { $env:KP_OVERLAP = '1' }
+            if ($Study -eq 'detail') { $env:KP_FRAME_STAGES = "$stem.stages"; $env:KP_STEP_DETAIL = "$stem.detail" }
+            if ($Study -eq 'box-depth') { $env:POSES_OUT = "$stem.poses" }
+            do { $load = (Get-CimInstance Win32_Processor).LoadPercentage; if ($load -gt 30) { Start-Sleep 4 } } while ($load -gt 30)
+            $arguments = $options[$engine]
+            & $binary[$engine] @arguments > "$stem.log"
+            if ($LASTEXITCODE -ne 0) { throw "$engine $scene exit $LASTEXITCODE" }
+            if ($Study -eq 'box-depth') {
+                if (@(Get-Content $env:POSES_OUT).Count -ne 600) { throw "Incomplete poses $scene" }
+                & ..\kinetica-gpu\build\overlap.exe $env:EDITOR_SCENE $env:POSES_OUT > "$stem.overlap"
+                if ($LASTEXITCODE -ne 0) { throw "overlap $scene exit $LASTEXITCODE" }
+            }
+            if ($Study -eq 'detail' -and @(Get-Content "$stem.detail").Count -ne 600) { throw "Incomplete detail $stem" }
+            Add-Content -Encoding utf8 "raw\$Study-load.txt" "$round $scene $engine $load"
+            Write-Output "$round $scene $engine load=$load"
+        }
+    }
+}

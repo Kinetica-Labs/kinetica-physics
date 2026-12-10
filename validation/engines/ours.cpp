@@ -25,19 +25,36 @@ namespace {
 // затем пары с точками и точки контакта после кадра. Из неё видно, из чего состоят дорогие кадры.
 struct StageLog : StepObserver {
     std::FILE* file = nullptr;
+    std::FILE* detail = nullptr;
     std::array<double, size_t(StepStage::Memory) + 1> spent{};
+    double discover = 0, missed = 0;
+    int trials = 0, accepted = 0;
+    StepStage previous = StepStage::Memory;
     std::chrono::steady_clock::time_point last;
     void after(StepStage stage, const World&) override {
         const auto now = std::chrono::steady_clock::now();
-        spent[size_t(stage)] += std::chrono::duration<double, std::milli>(now - last).count(), last = now;
+        const double ms = std::chrono::duration<double, std::milli>(now - last).count();
+        spent[size_t(stage)] += ms, last = now;
+        if (stage == StepStage::Recheck) (previous == StepStage::Motion ? missed : discover) += ms;
+        trials += stage == StepStage::Motion;
+        accepted += stage == StepStage::Friction;
+        previous = stage;
     }
-    void start() { spent.fill(0), last = std::chrono::steady_clock::now(); }
+    void start() { spent.fill(0), discover = missed = 0, trials = accepted = 0, last = std::chrono::steady_clock::now(); }
     void finish(const World& world) {
         int pairs = 0, points = 0;
-        for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0))
+        double depth = 0;
+        std::array<int, 4> key{-1,-1,-1,-1};
+        for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {
             if (pair.inContact()) ++pairs, points += pair.manifold.count;
+            if (!detail) continue;
+            const auto& bodies = world.bodies();
+            const double d = overlapDepth(bodies[size_t(pair.a)].part(pair.partA), bodies[size_t(pair.b)].part(pair.partB));
+            if (d > depth) depth = d, key = {pair.a, pair.b, pair.partA, pair.partB};
+        }
         for (double ms : spent) std::fprintf(file, "%.4f ", ms);
         std::fprintf(file, "%d %d\n", pairs, points);
+        if (detail) std::fprintf(detail, "%.4f %.4f %d %d %.8f %d %d %d %d\n", discover, missed, trials, accepted, 1000 * depth, key[0], key[1], key[2], key[3]);
     }
 };
 
@@ -98,6 +115,7 @@ int main(int argc, char** argv) {
         const bool overlaps = std::getenv("KP_OVERLAP") != nullptr;
         StageLog stages;
         if (const char* path = std::getenv("KP_FRAME_STAGES")) stages.file = std::fopen(path, "w"), world.observer = &stages;
+        if (const char* path = std::getenv("KP_STEP_DETAIL")) stages.detail = std::fopen(path, "w");
         double deepest = 0, deepSum = 0;
         int frames = 0;
         play([&](double dt) {
@@ -126,6 +144,7 @@ int main(int argc, char** argv) {
             }
             return st; });
         if (stages.file) std::fclose(stages.file);
+        if (stages.detail) std::fclose(stages.detail);
         if (overlaps) std::printf("перекрытие: наибольшее %.2f мм, наибольшее в кадре в среднем %.3f мм\n", 1e3 * deepest, 1e3 * deepSum / std::max(frames, 1));
     });
 }
