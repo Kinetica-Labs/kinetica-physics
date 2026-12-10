@@ -27,8 +27,10 @@ foreach ($round in 1..$Rounds) {
             if ($mode -eq 'box') { $argsForStep = @('32','240','480') }
             $env:FRAME_TIMES_OUT = "$stem.times"
             if ($Phase -eq 'profile') {
+                $exe=".\raw\round3\$mode-diag.exe"
+                $env:KP_TAIL_PROBE="$stem.probe"
                 if ($mode -eq 'box') { $env:B3_PROFILE='1'; $env:B3_TOUCH='1'; $env:B3_FRAMES_OUT="$stem.box" }
-                else { $env:KP_FRAME_STAGES="$stem.stages"; $env:KP_TAIL_PROBE="$stem.probe"; $exe=".\raw\round3\$mode-diag.exe" }
+                else { $env:KP_FRAME_STAGES="$stem.stages" }
             }
             if ($Phase -eq 'poses') { $env:POSES_OUT="$stem.poses" }
             $load = Wait-EditorCore 25
@@ -37,7 +39,7 @@ foreach ($round in 1..$Rounds) {
             if (@([IO.File]::ReadLines((Resolve-Path "$stem.times"))).Count -ne 600) { throw "$stem missing frames" }
             if ($Phase -eq 'profile') {
                 if ($mode -eq 'box' -and @([IO.File]::ReadLines((Resolve-Path "$stem.box"))).Count -ne 601) { throw "$stem box profile" }
-                if ($mode -ne 'box' -and @([IO.File]::ReadLines((Resolve-Path "$stem.probe"))).Count -ne 601) { throw "$stem probe" }
+                if (@([IO.File]::ReadLines((Resolve-Path "$stem.probe"))).Count -ne 601) { throw "$stem probe" }
             }
             if ($Phase -eq 'poses') {
                 if (@([IO.File]::ReadLines((Resolve-Path "$stem.poses"))).Count -ne 600) { throw "$stem poses" }
