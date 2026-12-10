@@ -52,13 +52,14 @@ def overlap(archive, scene, engine):
 def summary(archive, out):
     out.writerow(("scene", "mode", "median_ms", "p99_ms", "maximum_ms", "maximum_mm", "rounds_passing_both_times"))
     for scene in SCENES:
-        for engine in ("base", "before", "after", "box", "sub1", "sub2", "sub4", "local"):
-            prefix = "operating/" if engine in ("sub1", "sub2", "sub4", "local") else "horizon/"
+        for mode in ("base", "before", "after", "box", "sub1", "sub2", "sub4", "local", "box-operating"):
+            prefix = "operating/" if mode in ("sub1", "sub2", "sub4", "local", "box-operating") else "horizon/"
+            engine = "box" if mode == "box-operating" else mode
             rows = timings(archive, prefix, scene, engine)
             box = timings(archive, prefix, scene, "box")
             passed = sum(a[1] <= 1.5*b[1] and a[2] <= 1.5*b[2] for a, b in zip(rows, box))
             m, p99, worst = zip(*rows)
-            out.writerow((scene, engine, median(m), median(p99), max(worst), round(overlap(archive, scene, engine), 5), passed))
+            out.writerow((scene, mode, median(m), median(p99), max(worst), round(overlap(archive, scene, engine), 5), passed))
 
 
 def tails(archive, out):
