@@ -12,6 +12,10 @@ public:
                             Real touching, Real boundary) const override;
     // Только отсечение граней, без запасного контакта ближайшими точками.
     static ContactManifold clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching = 0, Real boundary = kOnBoundary);
+
+private:
+    // clipFaces; pushOut — если тела вошли друг в друга глубже boundary, а обрезка не оставила точек, точка — самая глубокая вершина по оси.
+    static ContactManifold clip(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary, bool pushOut);
 };
 
 } // namespace kp
