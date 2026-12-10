@@ -52,6 +52,8 @@ public:
     // Запись пары тел i и j, если она есть и при нынешних позах ещё годится; reach — нынешний путь
     // сближения пары. at — место, где кончился прошлый поиск этого тела (seekEntry); без него — бинарный поиск.
     const Entry* valid(const std::array<int, 4>& key, const Body& a, const Body& b, Real reach, size_t* at = nullptr) const;
+    // Есть ли хоть одна запись пары тел i и j: без неё valid любой пары их частей пуст, и искать запись у каждой пары частей незачем.
+    bool has(int a, int b) const;
     // Площадка записи в нынешних позах тел.
     static ContactPair carried(const Entry& entry, const Body& a, const Body& b, Real reach);
     // Обновить геометрию в выходной паре. Идентификаторы задаёт нашедший пару.

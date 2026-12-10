@@ -46,6 +46,12 @@ const ManifoldMemory::Entry* ManifoldMemory::valid(const std::array<int, 4>& key
     return drift + std::max(Real(0), reach - known->reach) <= tolerance ? &*known : nullptr;
 }
 
+bool ManifoldMemory::has(int a, int b) const {
+    const auto before = [](const Entry& entry, const std::pair<int, int>& wanted) { return entry.a != wanted.first ? entry.a < wanted.first : entry.b < wanted.second; };
+    const auto at = std::lower_bound(entries_.begin(), entries_.end(), std::pair<int, int>{a, b}, before);
+    return at != entries_.end() && at->a == a && at->b == b;
+}
+
 // Точка лежащего тела идёт с ним; её зазор — расстояние до плоскости опорной грани вдоль нормали
 // площадки (от A к B), а точка на грани — её проекция на эту плоскость (HullVsHullAlgorithm).
 ContactPair ManifoldMemory::carried(const Entry& entry, const Body& a, const Body& b, Real reach) {

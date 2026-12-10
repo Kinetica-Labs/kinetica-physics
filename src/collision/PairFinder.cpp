@@ -146,7 +146,7 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
 // a и b — части (Body::part).
 void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (listed(key[0], key[1], key[2], key[3])) return;
-    const ManifoldMemory::Entry* carried = memory ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
+    const ManifoldMemory::Entry* carried = memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (!carried && keptApart(a, b, key, reach, found)) return;
     FarBound separated;
     if (carried) found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
@@ -167,6 +167,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach) const {
     const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
     Found found;
     if (!a.parts && !b.parts) return part(a, b, {i, j, 0, 0}, reach, found), found;
+    found.manifolds = !memory || memory->has(i, j);
     // Пары частей идут по возрастанию p, поэтому скорость части A берётся раз на свои пары.
     PartCursor cursorA(a), cursorB(b);
     Real speedA = 0;
