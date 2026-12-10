@@ -1,6 +1,6 @@
 # Запускать из kinetica-x. Один каталог соответствует одной серии с неизменными exe.
 param([string]$Out, [string[]]$Modes = @('base','box'), [int]$Rounds = 25,
-      [ValidateSet('time','profile','poses')] [string]$Phase = 'time', [string]$Shift = '0')
+      [ValidateSet('time','profile','poses','audit')] [string]$Phase = 'time', [string]$Shift = '0')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/stand-core.ps1"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -9,7 +9,7 @@ $env:KP_THREADS = '1'
 $env:FRAMES = '600'
 $env:B3_SPLIT = '1'
 $env:SHIFT_M = $Shift
-foreach ($v in 'B3_SLEEP','KP_OVERLAP','POSES_OUT','B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES','KP_STEP_DETAIL','TRACE','KP_TAIL_PROBE') {
+foreach ($v in 'B3_SLEEP','KP_OVERLAP','POSES_OUT','B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES','KP_STEP_DETAIL','TRACE','KP_TAIL_PROBE','KP_WITNESS_AUDIT') {
     [Environment]::SetEnvironmentVariable($v,$null,'Process')
 }
 $scenes = @('editor-scene','editor-bounded','heap-8','heap-27','heap-64','heapb-27','heapb-64')
@@ -32,6 +32,10 @@ foreach ($round in 1..$Rounds) {
                 if ($mode -eq 'box') { $env:B3_PROFILE='1'; $env:B3_TOUCH='1'; $env:B3_FRAMES_OUT="$stem.box" }
                 else { $env:KP_FRAME_STAGES="$stem.stages" }
             }
+            if ($Phase -eq 'audit') {
+                if ($mode -eq 'box') { $env:B3_PROFILE='1'; $env:B3_TOUCH='1'; $env:B3_FRAMES_OUT="$stem.box" }
+                else { $env:KP_WITNESS_AUDIT="$stem.audit" }
+            }
             if ($Phase -eq 'poses') { $env:POSES_OUT="$stem.poses" }
             $load = Wait-EditorCore 25
             & $exe @argsForStep | Out-File -Encoding utf8 "$stem.log"
@@ -41,6 +45,10 @@ foreach ($round in 1..$Rounds) {
                 if ($mode -eq 'box' -and @([IO.File]::ReadLines((Resolve-Path "$stem.box"))).Count -ne 601) { throw "$stem box profile" }
                 if (@([IO.File]::ReadLines((Resolve-Path "$stem.probe"))).Count -ne 601) { throw "$stem probe" }
             }
+            if ($Phase -eq 'audit') {
+                $auditFile = if ($mode -eq 'box') { "$stem.box" } else { "$stem.audit" }
+                if (@([IO.File]::ReadLines((Resolve-Path $auditFile))).Count -ne 601) { throw "$stem audit" }
+            }
             if ($Phase -eq 'poses') {
                 if (@([IO.File]::ReadLines((Resolve-Path "$stem.poses"))).Count -ne 600) { throw "$stem poses" }
                 $oracleLoad=Wait-EditorCore 25
@@ -49,7 +57,7 @@ foreach ($round in 1..$Rounds) {
                 "$oracleLoad" | Out-File -Encoding utf8 "$stem.oracle-load"
             }
             "$round $scene $mode $load" | Out-File -Encoding utf8 "$stem.ok"
-            foreach($v in 'B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES','KP_TAIL_PROBE','POSES_OUT') {
+            foreach($v in 'B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES','KP_TAIL_PROBE','KP_WITNESS_AUDIT','POSES_OUT') {
                 [Environment]::SetEnvironmentVariable($v,$null,'Process')
             }
         }
