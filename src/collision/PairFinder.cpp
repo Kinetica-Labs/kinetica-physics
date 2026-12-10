@@ -64,8 +64,11 @@ DynamicTree PairFinder::tree(Real h) const { return reachTree(bodies_, speedsOf(
 // возрастанию номеров: порядок пар не должен зависеть от формы дерева.
 StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Real>& fastest) const {
     StepArray<std::pair<int, int>> candidates;
+    // Пара двух тел без массы контакта не даёт (examinePairWithin) — её не проверяют: стоящая пирамида из 385 спящих
+    // кубов без этого тратила на такие пары 1,45 мс за кадр, у Box3D спящие стоят микросекунды.
     const auto keep = [&](int a, int b) {
-        const bool wanted = !involving || (*involving)[size_t(a)] || (*involving)[size_t(b)];
+        const bool massless = bodies_[size_t(a)].isStatic() && bodies_[size_t(b)].isStatic();
+        const bool wanted = !massless && (!involving || (*involving)[size_t(a)] || (*involving)[size_t(b)]);
         if (wanted && touches(bodies_[size_t(a)].filter, bodies_[size_t(b)].filter)) candidates.emplace_back(std::min(a, b), std::max(a, b));
     };
     if (remembered) {

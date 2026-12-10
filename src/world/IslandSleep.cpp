@@ -66,6 +66,9 @@ void IslandSleep::wakeTouched(std::vector<Body>& bodies, const JointSet& joints,
     // Стоящий сосед с зазором больше kContactDistance не будит: такие пары засыпали двумя островами
     // и будили друг друга по кругу — соседи мигали сном каждые полсекунды, хотя стояли. Ищутся только пары
     // со спящим телом: пара двух бодрствующих не будит никого, а пробуждение в цикле сна не добавляет.
+    // Спящее тело — без массы, а пара двух тел без массы контакта не даёт: без бодрствующего тела с массой будить некому,
+    // и дерево брусков всех тел не строится (спящая пирамида из 385 кубов: треть кадра).
+    if (std::all_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.isStatic(); })) return;
     PairFinder finder(bodies, gravity);
     finder.involving = &asleep_;
     for (const ContactPair& pair : finder.pairs(dt)) {
