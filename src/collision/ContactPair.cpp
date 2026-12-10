@@ -85,13 +85,13 @@ bool spheresApart(const Body& a, const Body& b, Real reach) {
     return (b.pose().position - a.pose().position).length() - a.shape->boundingRadius() - b.shape->boundingRadius() > reach + kContactDistance;
 }
 
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, Real* separated) {
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     if (spheresApart(a, b, reach)) return std::nullopt;
     const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
     if (gap.beyond || distance > reach + kContactDistance) {
-        if (separated) *separated = gap.beyond ? distance : distance - gjk::kBeyondMargin; // у beyond distance — доказанная нижняя граница
+        if (separated) *separated = gap.beyond ? FarBound{distance, gap.axis} : FarBound{distance - gjk::kBeyondMargin, {}}; // у beyond distance — доказанная нижняя граница
         return std::nullopt;
     }
     ContactPair pair;

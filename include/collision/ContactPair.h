@@ -36,6 +36,13 @@ struct ContactPair {
     bool inContact() const { return distance <= kContactDistance; }
 };
 
+// Доказательство «пара далёкая» (examinePairWithin): нижняя граница расстояния между формами и опорная ось спуска GJK, по которой она
+// получена (ClosestPoints::axis, в осях A; ноль — границу дал расчёт расстояния, а не опорная плоскость).
+struct FarBound {
+    Real distance = 0;
+    Vector3 axis;
+};
+
 // Верхняя граница скорости любой точки тела — что бы ни происходило с его ориентацией, пока
 // импульсы прежние. От неё зависит, насколько далеко поиск времени удара может шагнуть, не
 // рискуя пропустить столкновение: завышенная граница делает шаги мелкими, заниженная была бы
@@ -82,7 +89,7 @@ inline Real approachReach(Real speedA, Real speedB, Vector3 gravity, Real h) { r
 // скорость точки раз на тело, а не на каждую его пару. Если пара отвергнута как далёкая и расстояние между формами
 // доказано не меньше нижней границы, она пишется в *separated (иначе *separated не меняется): так поиск пар помнит, до
 // каких пор пара останется далёкой (SeparationMemory).
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, Real* separated = nullptr);
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, FarBound* separated = nullptr);
 // Первый отсев examinePairWithin: охватывающие шары форм дальше запаса reach + kContactDistance. Формы обязаны быть.
 bool spheresApart(const Body& a, const Body& b, Real reach);
 // То же для простых тел i и j.

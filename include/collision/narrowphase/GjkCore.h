@@ -27,6 +27,9 @@ struct ClosestPoints {
     // Формы дальше запрошенного предела (closestPoints, farther): это доказано, точки и нормаль не досчитаны, а distance —
     // нижняя граница расстояния между поверхностями (опорная плоскость последнего шага спуска), не меньше farther.
     bool beyond = false;
+    // При beyond — нормаль той опорной плоскости (вектор v спуска) в осях A, не единичная: по ней граница пересчитывается при других позах
+    // (SeparationMemory, одна пара опорных точек вместо спуска). Без beyond — ноль.
+    Vector3 axis;
 };
 
 namespace gjk {
@@ -156,7 +159,7 @@ bool descend(Support&& support, Simplex& simplex, Vector3& v, ClosestPoints& res
         if (v.dot(v) <= kEpsilon * kEpsilon * scale) return false;
         const Vertex next = support(-v);
         const Real along = v.dot(next.w);
-        if (along > 0 && along * along > apart * apart * v.dot(v)) return result.distance = along / v.length(), result.beyond = true, true;
+        if (along > 0 && along * along > apart * apart * v.dot(v)) return result.axis = v, result.distance = along / v.length(), result.beyond = true, true;
         scale = std::max(scale, next.w.dot(next.w));
         // v·v − v·w — насколько новая опорная точка ближе к началу вдоль v. Если продвижения
         // нет, v уже ближайшая точка разности.
