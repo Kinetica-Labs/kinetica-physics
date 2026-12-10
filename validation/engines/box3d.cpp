@@ -10,12 +10,15 @@
 //   B3_RECYCLE=метров — сдвиг пары, до которого Box3D не ищет площадку заново (b3World_SetContactRecycleDistance; у него 5 см,
 //   0 — искать каждый кадр); B3_SLEEP=1 — сон островов Box3D (0,05 м/с дольше 0,5 с), без ключа выключен;
 //   B3_PROFILE=1 — стадии кадра Box3D (b3World_GetProfile) в среднем за кадр: поиск пар, точки контакта, решатель и его части
+//   B3_TOUCH=1 — сколько контактов с точками и сколько точек в решателе Box3D за кадр (вторая половина прогона)
 #include "stress/Stress1000.h"
 #include <box3d/box3d.h>
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -44,6 +47,34 @@ static void printStages(const std::vector<b3Profile>& frames) {
         for (const b3Profile& p : frames) sum += p.*field;
         std::printf("стадия Box3D %-22s %8.3f мс на кадр\n", name, frames.empty() ? 0.0 : sum / double(frames.size()));
     }
+}
+
+// Касающиеся контакты тел ids в этот момент (B3_TOUCH): число контактов с точками, число точек, наибольшее число точек у контакта.
+// Контакт лежит у обоих тел — считается по номеру один раз.
+static std::array<int, 3> touching(const std::vector<b3BodyId>& ids) {
+    std::set<int> seen;
+    std::array<int, 3> total{0, 0, 0};
+    std::vector<b3ContactData> data;
+    for (b3BodyId id : ids) {
+        data.resize(size_t(b3Body_GetContactCapacity(id)));
+        const int n = b3Body_GetContactData(id, data.data(), int(data.size()));
+        for (int k = 0; k < n; ++k) {
+            if (!seen.insert(data[size_t(k)].contactId.index1).second) continue;
+            int points = 0;
+            for (int m = 0; m < data[size_t(k)].manifoldCount; ++m) points += data[size_t(k)].manifolds[m].pointCount;
+            if (points > 0) ++total[0], total[1] += points, total[2] = std::max(total[2], points);
+        }
+    }
+    return total;
+}
+
+// Среднее по кадрам второй половины прогона (первая — падение): контактов с точками, точек, точек на контакт.
+static void printTouch(const std::vector<std::array<int, 3>>& frames) {
+    double contacts = 0, points = 0, widest = 0;
+    const size_t from = frames.size() / 2;
+    for (size_t f = from; f < frames.size(); ++f) contacts += frames[f][0], points += frames[f][1], widest = std::max(widest, double(frames[f][2]));
+    const double n = double(frames.size() - from);
+    std::printf("касающиеся контакты Box3D за кадр (вторая половина): с точками %.0f, точек %.0f (%.2f на контакт, наибольшее %.0f)\n", contacts / n, points / n, points / std::max(contacts, 1.0), widest);
 }
 
 static b3Vec3 toBox3d(V3 v) { return {float(v.x), float(v.y), float(v.z)}; }
@@ -123,6 +154,7 @@ int main(int argc, char** argv) {
         std::vector<b3BodyId> ids;
         std::vector<b3Profile> stages;
         std::vector<b3Counters> counters;
+        std::vector<std::array<int, 3>> touch; // за кадр: контактов с точками, точек, наибольшее число точек у контакта (B3_TOUCH)
         std::map<std::vector<double>, b3HullData*> hulls;
         for (const BoxSpec& b : s.boxes) {
             b3BodyDef bd = b3DefaultBodyDef();
@@ -149,6 +181,7 @@ int main(int argc, char** argv) {
             for (const PushSpec& p : s.pushes) b3Body_ApplyForceToCenter(ids[size_t(p.body)], toBox3d(p.force), true), b3Body_ApplyTorque(ids[size_t(p.body)], toBox3d(p.torque), true);
             b3World_Step(world, float(dt), substeps);
             if (std::getenv("B3_PROFILE")) stages.push_back(b3World_GetProfile(world)), counters.push_back(b3World_GetCounters(world));
+            if (std::getenv("B3_TOUCH")) touch.push_back(touching(ids));
         }, [&] {
             std::vector<State> st;
             for (b3BodyId id : ids) {
@@ -159,6 +192,7 @@ int main(int argc, char** argv) {
             }
             return st; });
         if (!stages.empty()) printStages(stages), printCounters(counters);
+        if (!touch.empty()) printTouch(touch);
         b3DestroyWorld(world);
         for (auto& [points, hull] : hulls) b3DestroyHull(hull);
     });
