@@ -44,6 +44,7 @@ public:
     // вплотную к соседним призмам. Контакт с таким телом идёт только через наружную грань: иначе
     // брусок, скользящий по полу из треугольников, упирался бы в бок следующей призмы на шве.
     int outerFace = -1;
+    bool hasSeams() const { return outerFace >= 0 || internalFaces_; }
 
     const std::vector<Vector3>& vertices() const { return vertices_; }
     const std::vector<Face>& faces() const { return faces_; }
@@ -52,7 +53,8 @@ public:
 private:
     friend class CompoundBodyBuilder; // отмечает стыки до передачи частей составному телу (markInternal)
     friend HullView viewOf(const ConvexHull& hull);
-    void markInternal(int face) { faces_[size_t(face)].internal = flatFaces_[size_t(face)].internal = true; }
+    void markInternal(int face) { internalFaces_ = faces_[size_t(face)].internal = flatFaces_[size_t(face)].internal = true; }
+    bool internalFaces_ = false;
     Vector3 coreExtents() const override { return coreExtents_; }
     Vector3 coreExtents_;
     std::vector<Vector3> vertices_;

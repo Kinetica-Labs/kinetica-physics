@@ -107,23 +107,42 @@ def intervals(data, out):
                     out.writerow((s, m, ref, metric, *(round(v, 5) for v in (centre, centre-radius, centre+radius))))
 
 
+def traces(data, scene):
+    for mode in ("before", "noact", *data.modes[1:-1]):
+        prefix = f"ablation/{scene}-{mode}" if mode in ("before","noact") else f"detail/detail-1-{scene}-{mode}"
+        if mode == "witness":
+            prefix = f"witness0/detail-1-{scene}-witness"
+        yield mode, data.frames(prefix+".stages",14), data.frames(prefix+".detail",9)
+
+
 def slow(data, out):
     out.writerow(("scene", "mode", "frame", "total_ms", *STAGES, "discover_ms", "late_ms", "trials", "accepted", "depth_mm"))
-    for s in SCENES:
-        for mode in ("before", "noact", *data.modes[1:-1]):
-            prefix = f"ablation/{s}-{mode}" if mode in ("before","noact") else f"detail/detail-1-{s}-{mode}"
-            if mode == "witness":
-                prefix = f"witness0/detail-1-{s}-witness"
-            for i, (stage, detail) in enumerate(zip(data.frames(prefix+".stages",14), data.frames(prefix+".detail",9))):
+    for scene in SCENES:
+        for mode, stages, details in traces(data, scene):
+            for i, (stage, detail) in enumerate(zip(stages, details)):
                 total = sum(stage[:12])
                 if total > 20:
-                    out.writerow((s,mode,i,round(total,4),*stage[:12],*detail[:5]))
+                    out.writerow((scene,mode,i,round(total,4),*stage[:12],*detail[:5]))
+
+
+def stage_summary(data, out):
+    out.writerow(("scene", "mode", "frames_over_20ms", "retries", "mean_worst_6_total_ms",
+                  *("mean_worst_6_"+name+"_ms" for name in STAGES), "p99_pairs_contacts_ms", "max_pairs_contacts_ms"))
+    for scene in SCENES:
+        for mode, stages, details in traces(data, scene):
+            totals = [sum(row[:12]) for row in stages]
+            slowest = sorted(range(600), key=totals.__getitem__)[-6:]
+            geometry = sorted(row[4]+row[5] for row in stages)
+            parts = (mean(stages[i][k] for i in slowest) for k in range(12))
+            out.writerow((scene, mode, sum(x>20 for x in totals), int(sum(r[2]-r[3] for r in details)),
+                          round(mean(totals[i] for i in slowest),4), *(round(t,4) for t in parts),
+                          round(geometry[594],4), round(geometry[-1],4)))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("--series", choices=SERIES, default="primary")
-    parser.add_argument("--report", choices=("summary","intervals","slow","runs"), default="summary")
+    parser.add_argument("--report", choices=("summary","intervals","slow","runs","stages"), default="summary")
     args = parser.parse_args()
-    {"summary":summary, "intervals":intervals, "slow":slow, "runs":runs}[args.report](Samples(args.source, args.series), csv.writer(sys.stdout, lineterminator="\n"))
+    {"summary":summary, "intervals":intervals, "slow":slow, "runs":runs, "stages":stage_summary}[args.report](Samples(args.source, args.series), csv.writer(sys.stdout, lineterminator="\n"))

@@ -87,7 +87,7 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witn
     if (a.isStatic() == b.isStatic()) return false;
     const Body &fixed = a.isStatic() ? a : b, &moving = a.isStatic() ? b : a;
     const auto *reference = fixed.shape->hull(), *incident = moving.shape->hull();
-    if (!reference || !incident || reference->outerFace >= 0 || incident->outerFace >= 0 || reference->radius != 0 || incident->radius != 0) return false;
+    if (!reference || !incident || reference->hasSeams() || incident->hasSeams() || reference->radius != 0 || incident->radius != 0) return false;
     const Transform base = fixed.pose(), pose = moving.pose();
     const Vector3 centre = base.localPoint(pose.position);
     const auto* face = exposedPlane(*reference, centre, incident->boundingRadius() + reach + kContactDistance);
@@ -113,7 +113,7 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witn
     return true;
 }
 
-bool hasOuterFace(const Body& b) { return b.shape->hull() && b.shape->hull()->outerFace >= 0; }
+bool hasSeams(const Body& b) { return b.shape->hull() && b.shape->hull()->hasSeams(); }
 
 } // namespace
 
@@ -174,7 +174,7 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     }
     ContactPair pair;
     pair.distance = distance, pair.reach = reach;
-    if (witnessTime > 0 && distance > kContactDistance && !hasOuterFace(a) && !hasOuterFace(b)) {
+    if (witnessTime > 0 && distance > kContactDistance && !hasSeams(a) && !hasSeams(b)) {
         if (distance > reachableAlong(a, b, gap.normal, reach, witnessTime) + kContactDistance) return std::nullopt;
         pair.manifold.normal = gap.normal, pair.manifold.roundA = a.shape->radius, pair.manifold.roundB = b.shape->radius;
         pair.manifold.add({gap.onA, gap.onB, distance, kSeparatedWitness});
