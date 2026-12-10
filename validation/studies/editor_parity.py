@@ -65,7 +65,8 @@ def depths(data, scene, mode):
         line = data.lines(f"swept107/depth-1-{scene}-swept.log")[-1]
         return values + [float(re.search(r"наибольшее (\d+\.\d+) мм", line)[1])]
     if mode == "finalist":
-        mode = "witness"
+        lines = [data.lines(f"final-depth-{shift}/depth-1-{scene}-finalist.log")[-1] for shift in ("0", "0.107")]
+        return [float(re.search(r"наибольшее (\d+\.\d+) мм", line)[1]) for line in lines]
     values = []
     for folder in ("depth0", "depth107"):
         if mode == "witness" and folder == "depth0":
