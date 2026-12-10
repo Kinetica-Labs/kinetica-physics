@@ -1,5 +1,5 @@
 # Запуск из каталога сборки kinetica-x, после серии времени. Физика и таймер записаны в разных процессах.
-param([string]$Out = 'raw\round2\checks')
+param([string]$Out = 'raw\round2\checks', [string]$BuildDir = '.\build')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/stand-core.ps1"
 New-Item -Type Directory -Force $Out | Out-Null
@@ -12,7 +12,7 @@ function Record([string]$line) {
     Write-Output $line
 }
 $load = Wait-EditorCore
-& .\build\tests\unit-tests.exe | Out-File -Encoding utf8 "$Out/unit.txt"
+& "$BuildDir/tests/unit-tests.exe" | Out-File -Encoding utf8 "$Out/unit.txt"
 Record "unit exit=$LASTEXITCODE load=$load"
 $reference = @(Get-Content -Encoding utf8 docs\reports\data\state-hash.txt)
 foreach ($memory in 'default','check') {
@@ -22,7 +22,7 @@ foreach ($memory in 'default','check') {
         $env:KP_THREADS = "$threads"
         $load = Wait-EditorCore
         $file = "$Out/hash-$memory-$threads.txt"
-        & .\build\validation\studies\study-state-hash.exe 60 | Out-File -Encoding utf8 $file
+        & "$BuildDir/validation/studies/study-state-hash.exe" 60 | Out-File -Encoding utf8 $file
         $exit = $LASTEXITCODE
         $actual = @(Get-Content -Encoding utf8 $file)
         $diff = @(Compare-Object $reference $actual -SyncWindow 0 -CaseSensitive).Count
@@ -34,7 +34,7 @@ $env:KP_THREADS = '1'
 foreach ($scene in 'editor-scene','editor-bounded','heap-8','heap-27','heap-64','heapb-27','heapb-64') {
     $env:EDITOR_SCENE = "..\kp-scenes\$scene.txt"
     foreach ($mode in 'base','newbase') {
-        $bin = if ($mode -eq 'base') {'..\kinetica-c\build\validation\engines\compare-ours.exe'} else {'.\build\validation\engines\compare-ours.exe'}
+        $bin = if ($mode -eq 'base') {'..\kinetica-c\build\validation\engines\compare-ours.exe'} else {"$BuildDir/validation/engines/compare-ours.exe"}
         $env:POSES_OUT = "$Out/$scene-$mode.poses"
         $load = Wait-EditorCore
         & $bin realtime 32 | Out-File -Encoding utf8 "$Out/$scene-$mode.log"

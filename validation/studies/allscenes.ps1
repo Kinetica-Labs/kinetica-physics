@@ -19,6 +19,7 @@ $binary = @{
     previous = '.\raw\round2\before.exe'
     noact = '.\raw\round2\noact.exe'
     prepared = '.\raw\round2\prepared.exe'
+    witness = '.\raw\round2\witness.exe'
     box = '..\kinetica-gpu\build-box3d-mt\compare-box3d-split.exe'
 }
 $normal = @('realtime','32')
@@ -28,6 +29,7 @@ $options.newbase = $normal
 $options.previous = $editor
 $options.noact = $editor
 $options.prepared = $editor
+$options.witness = $editor
 foreach ($steps in 1,2,4) {
     $name = "sub$steps"
     $binary[$name] = $binary.after
