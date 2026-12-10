@@ -87,7 +87,7 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witn
     if (a.isStatic() == b.isStatic()) return false;
     const Body &fixed = a.isStatic() ? a : b, &moving = a.isStatic() ? b : a;
     const auto *reference = fixed.shape->hull(), *incident = moving.shape->hull();
-    if (!reference || !incident || reference->hasSeams() || incident->hasSeams() || reference->radius != 0 || incident->radius != 0) return false;
+    if (!reference || !incident || hasSeams(*reference) || hasSeams(*incident) || reference->radius != 0 || incident->radius != 0) return false;
     const Transform base = fixed.pose(), pose = moving.pose();
     const Vector3 centre = base.localPoint(pose.position);
     const auto* face = exposedPlane(*reference, centre, incident->boundingRadius() + reach + kContactDistance);
@@ -113,7 +113,7 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witn
     return true;
 }
 
-bool hasSeams(const Body& b) { return b.shape->hull() && b.shape->hull()->hasSeams(); }
+bool hasSeams(const Body& b) { return b.shape->hull() && hasSeams(*b.shape->hull()); }
 
 } // namespace
 

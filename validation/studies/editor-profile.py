@@ -12,12 +12,12 @@ out.mkdir(parents=True, exist_ok=True)
 flags = ["-O3", "-DNDEBUG", "-g", "-gcodeview", "-ffp-contract=off"]
 
 
-def build(name, source):
+def build(name, source, binary):
     common = [*flags, "-std=c++17", "-I", str(source / "include")]
     obj, app = out / f"{name}.obj", out / f"{name}.exe"
-    original = source / "build/validation/engines/CMakeFiles/compare-ours.dir/ours.cpp.obj"
+    original = binary / "validation/engines/CMakeFiles/compare-ours.dir/ours.cpp.obj"
     subprocess.run(["llvm-objcopy", "--redefine-sym", "main=editorProfileMain", original, obj], check=True)
-    subprocess.run(["clang++", *common, root / "validation/studies/ProfileAttach.cpp", obj, source / "build/src/libkinetica-physics.a", "-lpthread", f"-Wl,--pdb={app.with_suffix('.pdb')}", "-o", app], check=True)
+    subprocess.run(["clang++", *common, root / "validation/studies/ProfileAttach.cpp", obj, binary / "src/libkinetica-physics.a", "-lpthread", f"-Wl,--pdb={app.with_suffix('.pdb')}", "-o", app], check=True)
 
 
 def run(name, scene):
@@ -49,9 +49,10 @@ def run(name, scene):
 
 
 if __name__ == "__main__":
-    mode, name, arg = sys.argv[1:]
+    mode, name, arg, *directories = sys.argv[1:]
     if mode == "build":
-        build(name, Path(arg).resolve())
+        source = Path(arg).resolve()
+        build(name, source, Path(directories[0]).resolve() if directories else source / "build")
     elif mode == "run":
         run(name, arg)
     else:
