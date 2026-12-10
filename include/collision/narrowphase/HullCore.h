@@ -176,9 +176,11 @@ inline Real innerRadius(const HullView& hull) {
 // Box3D b3TestEdgeCandidateSorted (src/convex_manifold_wide.inl, MIT; Cairn Overturf, Dirk Gregorius): у крайних точек дуги —
 // a1, a2; внутри максимум есть, только если u = min − c · max ≥ 0, и тогда его квадрат (max² (1 − c²) + u²) / (1 − c²).
 // Почти совпадающие нормали (1 − c² < 10⁻⁴) — ребро остаётся.
+// Условия складываются побитово, а не через || и &&: ответ тот же, а переходов нет, и процессор считает соседние рёбра одновременно —
+// у крупных оболочек из 170 рёбер отсев проходит одно из шести, и каждый переход по отдельности предсказывался бы наугад.
 inline bool arcReaches(Real a1, Real a2, Real c, Real bound) {
     const Real hi = std::max(a1, a2), lo = std::min(a1, a2), u = lo - c * hi, s = 1 - c * c;
-    return hi >= bound || (u >= 0 && (s < Real(1e-4) || u * u >= (bound - hi) * (bound + hi) * s));
+    return (hi >= bound) | ((u >= 0) & ((s < Real(1e-4)) | (u * u >= (bound - hi) * (bound + hi) * s)));
 }
 
 // Может ли ось пары с ребром edge тела of дать зазор больше floor. Ось пары лежит на дуге ребра (между нормалями его граней), а
@@ -188,7 +190,7 @@ inline bool arcReaches(Real a1, Real a2, Real c, Real bound) {
 inline bool edgeMayBeat(const TransformedView& of, const HullEdge& edge, Vector3 otherCentre, Real otherRadius, Vector3 deep, Real floor) {
     const Vector3 p = of.vertices[edge.tail], n1 = of.normals[edge.left], n2 = of.normals[edge.right], d = otherCentre - p, v = deep - p;
     const Real c = n1.dot(n2);
-    return arcReaches(n1.dot(d), n2.dot(d), c, floor + otherRadius) && arcReaches(n1.dot(v), n2.dot(v), c, floor);
+    return arcReaches(n1.dot(d), n2.dot(d), c, floor + otherRadius) & arcReaches(n1.dot(v), n2.dot(v), c, floor);
 }
 
 // Отметки рёбер: бит e % 64 слова e / 64 — ребро e. Слов хватает на все рёбра: у CPU по слову на 64 ребра (ArcTables), у карты
@@ -254,8 +256,9 @@ inline void edgesMayBeat(const TransformedView& of, const TransformedView& other
                 mask.bits[k >> 6] |= std::uint64_t(1) << (k & 63), sides.fill(k);
             }
 #endif
-    for (; e < of.shape.edgeCount; ++e)
-        if (edgeMayBeat(of, of.shape.edges[e], other.centre, radius, deep, floor)) mask.bits[e >> 6] |= std::uint64_t(1) << (e & 63), sides.fill(e);
+    const int scalar = e;
+    for (; e < of.shape.edgeCount; ++e) mask.bits[e >> 6] |= std::uint64_t(edgeMayBeat(of, of.shape.edges[e], other.centre, radius, deep, floor)) << (e & 63);
+    for (int k = mask.next(scalar); k >= 0; k = mask.next(k + 1)) sides.fill(k);
 }
 
 // Оси пар рёбер: лучше оси best — заменяют её. sidesA — рёбра A против граней B (знак −1), sidesB — наоборот (+1). Зазор больше
