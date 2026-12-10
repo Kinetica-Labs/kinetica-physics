@@ -15,6 +15,7 @@
 
 #include <collision/ContactPair.h>
 #include <collision/EntrySearch.h>
+#include <collision/QuietPairs.h>
 #include <collision/SeparationMemory.h>
 #include <math/StepMemory.h>
 #include <math/Transform.h>
@@ -45,6 +46,13 @@ public:
     Real tolerance = 0; // м
     // Пары частей, доказанно далёкие: к площадкам они не относятся, но живут и сменяются вместе с ними.
     SeparationMemory separation;
+    // Пары составных тел, у которых нет ни одной живой пары частей: перебор их пар частей пропускается, пока запас держит (QuietPairs).
+    QuietPairs quiet;
+    // Память далёких и тихих пар ведётся, только пока в мире есть составные тела.
+    void trackFar(bool compound) {
+        separation.track(compound);
+        quiet.track(compound);
+    }
 
     // Запись свежей площадки пары простых тел; nullopt — такую площадку память не ведёт: контакт
     // не по грани (одна точка: пара рёбер, ближайшие точки) или тело не многогранник.

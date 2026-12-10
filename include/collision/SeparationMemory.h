@@ -27,6 +27,12 @@
 
 namespace kp {
 
+// χ = 2 sin(θ/2) — удвоенная длина векторной части кватерниона поворота now · thenᵀ: на столько метров на метр радиуса сместилась точка.
+inline Real rotationChord(const Quaternion& now, const Quaternion& then) {
+    const Quaternion turn = now * then.conjugate();
+    return 2 * Vector3{turn.x, turn.y, turn.z}.length();
+}
+
 class SeparationMemory {
 public:
     using Key = std::array<int, 4>; // тело a, тело b, часть a, часть b
@@ -49,7 +55,10 @@ public:
     // пока дрейф не съел границу; когда съел — пока запомненная ось ещё разделяет формы (holdsAlong), и тогда запись следующего поиска
     // пишется заново, по нынешним позам, в конец fresh (указатель — на неё; fresh зарезервирован вызывающим по числу пар: указатели не
     // сдвигаются). a и b — части (Body::part): позы тел они несут сами. at — место, где кончился прошлый поиск этого тела (seekEntry).
-    const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh) const;
+    // margin, если задан, получает запас доказательства над farther: на сколько ещё могла бы вырасти досягаемость пары.
+    const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh, Real* margin = nullptr) const;
+    // Записи пары тел a и b — подряд, по ключам (до первой записи, не меньшей пары, и после последней, равной ей).
+    std::pair<const Entry*, const Entry*> range(int a, int b) const;
     // Запись пары частей a и b, которые GJK при нынешних позах доказал дальше bound.distance.
     static Entry entryOf(const Key& key, const Body& a, const Body& b, const FarBound& bound);
     // Записи следующего поиска, по возрастанию ключей: указатели на прежние записи памяти и на новые. Каждая копируется один раз, в

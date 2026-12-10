@@ -16,6 +16,7 @@ add_library(kinetica-physics STATIC
   collision/ManifoldMemory.cpp
   collision/CandidateMemory.cpp
   collision/SeparationMemory.cpp
+  collision/QuietPairs.cpp
   collision/PairFinder.cpp
   collision/RayCast.cpp
   collision/broadphase/DynamicTree.cpp

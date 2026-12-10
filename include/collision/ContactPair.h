@@ -90,6 +90,8 @@ inline Real approachReach(Real speedA, Real speedB, Vector3 gravity, Real h) { r
 // доказано не меньше нижней границы, она пишется в *separated (иначе *separated не меняется): так поиск пар помнит, до
 // каких пор пара останется далёкой (SeparationMemory).
 std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, FarBound* separated = nullptr);
+// Зазор между охватывающими шарами форм — нижняя граница расстояния между формами. Формы обязаны быть.
+Real sphereGap(const Body& a, const Body& b);
 // Первый отсев examinePairWithin: охватывающие шары форм дальше запаса reach + kContactDistance. Формы обязаны быть.
 bool spheresApart(const Body& a, const Body& b, Real reach);
 // То же для простых тел i и j.

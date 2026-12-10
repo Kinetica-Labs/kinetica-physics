@@ -297,6 +297,86 @@ static void separationMemoryHoldsOnlyFarPairs() {
     CHECK(heldAlong > 50, "ось держала запись %d раз: опорная плоскость записи ничего не пропускает", heldAlong);
 }
 
+// Тихая пара составных тел (QuietPairs): запись пропускает перебор пар частей, но список пар от этого не меняется — поиск с памятью (площадки не
+// переносятся) даёт тот же список, что поиск без неё, бит в бит, как бы тела ни двигались: круги девяти видов — все шаги малы
+// (запись держится много кругов подряд), большой сдвиг каждого из трёх тел, большой поворот каждого из трёх, и два круга подряд на месте — с
+// нулевыми и с большими импульсами (растёт только путь сближения: пара частей, отсечённая деревом в первом, может стать живой во втором).
+static void quietPairsKeepAnswerOf(std::vector<Body> bodies, std::uint64_t seed) {
+    const Vector3 home[3] = {bodies[0].position, bodies[1].position, bodies[2].position};
+    const Vector3 gravity{0, Real(-9.81), 0};
+    ManifoldMemory memory;
+    memory.tolerance = -1; // площадки не переносятся и у тел, которые не сдвинулись: перенос меняет числа пары, а проверяется только отсев
+    int recorded = 0, different = 0;
+    for (int round = 0; round < 2700; ++round) {
+        const int kind = round % 9;
+        const auto random = [&] { return Vector3{unitRandom(seed) - Real(0.5), unitRandom(seed) - Real(0.5), unitRandom(seed) - Real(0.5)}; };
+        for (size_t i = 0; i < bodies.size(); ++i) {
+            const Vector3 jitter = random();
+            if (kind >= 7) { // тела стоят; растёт или нет только путь сближения
+                const Real speed = kind == 7 ? Real(0) : Real(14) * unitRandom(seed);
+                bodies[i].linearMomentum = speed * random(), bodies[i].angularMomentum = (speed / 40) * random();
+                continue;
+            }
+            const bool bigStep = kind >= 1 && kind <= 3 && size_t(kind - 1) == i, bigSpin = kind >= 4 && kind <= 6 && size_t(kind - 4) == i;
+            const Vector3 offset = bodies[i].position - home[i] + (bigStep ? Real(0.3) : Real(0.0015)) * jitter;
+            bodies[i].position = home[i] + Vector3{std::clamp(offset.x, Real(-0.3), Real(0.3)), std::clamp(offset.y, Real(-0.3), Real(0.3)), std::clamp(offset.z, Real(-0.3), Real(0.3))};
+            bodies[i].orientation = (Quaternion::cayley((bigSpin ? Real(0.6) : Real(0.001)) * Vector3{jitter.y, jitter.z, jitter.x}) * bodies[i].orientation).unit();
+            bodies[i].linearMomentum = (Real(4) * unitRandom(seed)) * random();
+            bodies[i].angularMomentum = Real(0.05) * random();
+        }
+        const Real h = Real(0.001) + Real(0.008) * unitRandom(seed);
+        const std::vector<ContactPair> expected = PairFinder(bodies, gravity).pairs(h);
+        PairFinder finder(bodies, gravity);
+        finder.memory = &memory;
+        const std::vector<ContactPair> got = finder.pairs(h);
+        recorded += int(memory.quiet.size());
+        bool same = got.size() == expected.size();
+        for (size_t k = 0; same && k < got.size(); ++k)
+            same = got[k].a == expected[k].a && got[k].b == expected[k].b && got[k].partA == expected[k].partA && got[k].partB == expected[k].partB && got[k].distance == expected[k].distance &&
+                   got[k].manifold.count == expected[k].manifold.count;
+        different += !same;
+        CHECK(same, "круг %d: с памятью тихих пар найдено %d пар частей, без неё %d", round, int(got.size()), int(expected.size()));
+    }
+    CHECK(recorded > 150, "записей тихих пар за 2700 кругов %d: память ничего не пропускает", recorded);
+    CHECK(different == 0, "списков, не совпавших с поиском без памяти: %d", different);
+}
+
+// Девять брусков в ряд: у такого тела есть дерево частей (CompoundBodyBuilder), пары частей отсекаются им по пути сближения.
+static Body ladderOfNine(Vector3 at) {
+    std::vector<Body> boxes;
+    for (int k = 0; k < 9; ++k) boxes.push_back(Body::box({0.03, 0.03, 0.03}, 500, at + Vector3{Real(0.1) * Real(k) - Real(0.4), 0, 0}));
+    return CompoundBodyBuilder::compound(boxes);
+}
+
+// Запас пары, отвергнутой по шарам: две палки торец к торцу (зазор 5 мм, шары врозь с запасом мм) и палка поперёк (шары пересекаются, формы дальше 8 см,
+// пару отвергает GJK). Тела стоят — запись тихой пары есть; затем второе тело получает скорость, и путь сближения вырастает выше зазора торцов: запись,
+// которая брала запас только у пары GJK (8 см), пропустила бы живую пару торцов.
+static void quietPairsKeepSphereMargin() {
+    const Vector3 gravity{0, Real(-9.81), 0};
+    const Body a = CompoundBodyBuilder::compound({Body::box({0.2, 0.01, 0.01}, 500, {0, 0, 0}), Body::box({0.02, 0.02, 0.02}, 500, {0, 3, 0})});
+    Body b = CompoundBodyBuilder::compound({Body::box({0.2, 0.01, 0.01}, 500, {0.405, 0, 0}), Body::box({0.01, 0.01, 0.2}, 500, {0, 0.1, 0})});
+    ManifoldMemory memory;
+    memory.tolerance = -1;
+    int misses = 0, found = 0;
+    for (int round = 0; round < 40; ++round) {
+        b.linearMomentum = round % 2 == 0 ? Vector3{} : (Real(1) / b.mass.inverseMass) * Vector3{Real(2) + Real(0.1) * Real(round % 7), 0, 0};
+        const std::vector<Body> bodies = {a, b};
+        const std::vector<ContactPair> expected = PairFinder(bodies, gravity).pairs(Real(0.005));
+        PairFinder finder(bodies, gravity);
+        finder.memory = &memory;
+        const std::vector<ContactPair> got = finder.pairs(Real(0.005));
+        misses += got.size() != expected.size(), found += int(expected.size());
+    }
+    CHECK(misses == 0, "кругов, где память тихих пар потеряла пару частей: %d", misses);
+    CHECK(found > 10, "пар частей за 40 кругов %d: торцы палок ни разу не сблизились на путь сближения", found);
+}
+
+static void quietPairsKeepAnswer() {
+    quietPairsKeepSphereMargin();
+    quietPairsKeepAnswerOf({barOfThree({0, 0, 0}), barOfThree({0.1, 0.3, 0.02}), barOfThree({-0.2, 0.1, 0.3})}, 123);
+    quietPairsKeepAnswerOf({ladderOfNine({0, 0, 0}), ladderOfNine({0.03, 0.09, 0}), barOfThree({-0.2, 0.1, 0.3})}, 321);
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -305,5 +385,6 @@ void collisionTests() {
     treeRemovesAndReinsertsLeaves();
     candidateMemoryKeepsEveryOverlap();
     separationMemoryHoldsOnlyFarPairs();
+    quietPairsKeepAnswer();
     filterExcludesPairs();
 }
