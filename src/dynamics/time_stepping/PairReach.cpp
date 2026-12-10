@@ -32,22 +32,38 @@ PairReach::PairReach(const std::vector<Body>& bodies, const std::vector<ContactP
     allow(bodies, time);
 }
 
+// Наибольший путь точки тела за время time: (|v| + g t + F t / m) t по линейной части и (|L| + |τ| t) t по угловой.
+PairReach::Path PairReach::budget(const Body& body, Real time) const {
+    if (body.isStatic()) return {};
+    return {(body.linearVelocity().length() + gravity_.length() * time + body.mass.inverseMass * body.force.length() * time) * time,
+            (body.angularMomentum.length() + body.torque.length() * time) * time};
+}
+
 void PairReach::allow(const std::vector<Body>& bodies, Real time) {
     allowed_.assign(bodies.size(), {}), spent_.assign(bodies.size(), {});
-    for (size_t i = 0; i < bodies.size(); ++i)
-        if (!bodies[i].isStatic())
-            allowed_[i] = {(bodies[i].linearVelocity().length() + gravity_.length() * time + bodies[i].mass.inverseMass * bodies[i].force.length() * time) * time,
-                           (bodies[i].angularMomentum.length() + bodies[i].torque.length() * time) * time};
+    for (size_t i = 0; i < bodies.size(); ++i) allowed_[i] = budget(bodies[i], time);
+}
+
+// Тела, чьи пары доищутся: вышедшие за границу и те, чей путь за remaining при нынешних скоростях длиннее остатка прежней границы —
+// только у такого тела досягаемость больше проверенной списком. Путь линеен по c, поэтому хватает концов отрезка c.
+void PairReach::mark(const std::vector<Body>& bodies, Real remaining) {
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        const Path fresh = budget(bodies[i], remaining);
+        const Real linear = fresh.linear - (allowed_[i].linear - spent_[i].linear), angular = fresh.angular - (allowed_[i].angular - spent_[i].angular);
+        over_[i] = over_[i] || std::max(linear + least_[i] * angular, linear + most_[i] * angular) > 0;
+    }
 }
 
 // Путь линеен по c, поэтому выход за границу у какой-нибудь части тела виден на концах отрезка c.
 bool PairReach::exceeded(const std::vector<Body>& bodies, Real h) {
     bool any = false;
+    over_.assign(bodies.size(), 0);
     for (size_t i = 0; i < bodies.size(); ++i) {
         if (bodies[i].isStatic()) continue;
         next_[i] = {bodies[i].linearVelocity().length() * h, bodies[i].angularMomentum.length() * h};
         const Real linear = spent_[i].linear + next_[i].linear - allowed_[i].linear, angular = spent_[i].angular + next_[i].angular - allowed_[i].angular;
-        any = any || std::max(linear + least_[i] * angular, linear + most_[i] * angular) > slack_;
+        over_[i] = std::max(linear + least_[i] * angular, linear + most_[i] * angular) > slack_;
+        any = any || over_[i];
     }
     return any;
 }
@@ -57,8 +73,10 @@ void PairReach::spend() {
 }
 
 StepArray<ContactPair> PairReach::discover(const std::vector<Body>& bodies, const JointSet& joints, Real remaining, Real boundary) {
+    mark(bodies, remaining);
     PairFinder finder(bodies, gravity_);
     finder.boundary = boundary, finder.known = &listed_; // пары списка заново не проверяются: нужны только новые
+    finder.involving = &over_;                           // и только у тел с досягаемостью длиннее проверенной
     StepArray<ContactPair> fresh;
     for (const ContactPair& pair : finder.pairs(remaining, joints)) fresh.push_back(pair);
     for (const ContactPair& pair : fresh) listed_.push_back({pair.a, pair.b, pair.partA, pair.partB});
