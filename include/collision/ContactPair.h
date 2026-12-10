@@ -92,7 +92,10 @@ inline Real approachReach(Real speedA, Real speedB, Vector3 gravity, Real h) { r
 // band > 0 — полоса точек контакта, м: пара в пределах пути reach остаётся в ответе, но точки площадки берутся только не дальше
 // kContactDistance + min(reach, band); у пары за полосой площадка пуста, а distance — расстояние для перепроверки (MissedContacts).
 // Ноль — полоса равна пути, как прежде.
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, FarBound* separated = nullptr, Real band = 0, Real witnessTime = 0);
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, FarBound* separated = nullptr, Real band = 0);
+// При положительном witnessTime (с) раздельные формы получают строку ближайших
+// точек, если они могут достичь опорной плоскости к следующему обновлению.
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime);
 // Зазор между охватывающими шарами форм — нижняя граница расстояния между формами. Формы обязаны быть.
 Real sphereGap(const Body& a, const Body& b);
 // Первый отсев examinePairWithin: охватывающие шары форм дальше запаса reach + kContactDistance. Формы обязаны быть.

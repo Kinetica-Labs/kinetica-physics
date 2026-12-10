@@ -482,6 +482,22 @@ void preparedNormalBalancesLinearImpulse() {
     CHECK_NEAR(world.body(ib).linearVelocity().x - world.body(ia).linearVelocity().x, 0., 1e-10);
 }
 
+// В зазоре 20 мм при скорости 0,5 м/с и горизонте 0,1 с касание возможно
+// только при сближении. Плечи строки — ближайшие точки исходных сфер.
+void separatedWitnessUsesNormalMotion() {
+    Body a = Body::sphere(0.1, 1000, {0, 0, 0}), b = Body::sphere(0.1, 1000, {0.22, 0, 0});
+    for (Vector3 velocity : {Vector3{0.5, 0, 0}, Vector3{-0.5, 0, 0}, Vector3{0, 0.5, 0}}) {
+        a.linearMomentum = (1 / a.mass.inverseMass) * velocity;
+        const auto pair = examinePairWithin(a, b, 0.05, kOnBoundary, nullptr, 0.002, 0.1);
+        CHECK(bool(pair) == (velocity.x > 0), "пара при скорости (%g, %g) м/с", double(velocity.x), double(velocity.y));
+        if (!pair) continue;
+        CHECK(pair->manifold.count == 1 && pair->manifold.points[0].id == kSeparatedWitness, "ожидалась одна строка до касания");
+        CHECK_NEAR(pair->distance, 0.02, 1e-12);
+        CHECK_NEAR(pair->manifold.points[0].onA.x, 0.1, 1e-12);
+        CHECK_NEAR(pair->manifold.points[0].onB.x, 0.12, 1e-12);
+    }
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -496,5 +512,6 @@ void collisionTests() {
     recycledEdgeCoversDepth();
     finiteFaceUsesOnlyItsInterior();
     preparedNormalBalancesLinearImpulse();
+    separatedWitnessUsesNormalMotion();
     filterExcludesPairs();
 }
