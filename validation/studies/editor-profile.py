@@ -15,7 +15,8 @@ flags = ["-O3", "-DNDEBUG", "-g", "-gcodeview", "-ffp-contract=off"]
 def build(name, source):
     common = [*flags, "-std=c++17", "-I", str(source / "include")]
     obj, app = out / f"{name}.obj", out / f"{name}.exe"
-    subprocess.run(["clang++", *common, "-Dmain=editorProfileMain", "-c", source / "validation/engines/ours.cpp", "-o", obj], check=True)
+    original = source / "build/validation/engines/CMakeFiles/compare-ours.dir/ours.cpp.obj"
+    subprocess.run(["llvm-objcopy", "--redefine-sym", "main=editorProfileMain", original, obj], check=True)
     subprocess.run(["clang++", *common, root / "validation/studies/ProfileAttach.cpp", obj, source / "build/src/libkinetica-physics.a", "-lpthread", f"-Wl,--pdb={app.with_suffix('.pdb')}", "-o", app], check=True)
 
 

@@ -3,7 +3,7 @@
 #include <math/WorkerPool.h>
 #include <cstdio>
 
-int editorProfileMain(int argc, char** argv);
+extern "C" int editorProfileMain(int argc, char** argv);
 
 int main(int argc, char** argv) {
     kp::WorkerPool::shared().resize(1);

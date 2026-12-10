@@ -1,0 +1,113 @@
+"""Попеременные круги на семи сценах и независимые записи геометрии за 600 кадров."""
+import argparse
+import csv
+import re
+import sys
+from math import sqrt
+from pathlib import Path
+from statistics import mean, median, stdev
+from zipfile import ZipFile
+
+SCENES = ("editor-scene", "editor-bounded", "heap-8", "heap-27", "heap-64", "heapb-27", "heapb-64")
+MODES = ("previous", "prepared", "after", "box")
+METRICS = ("p50", "p99", "max")
+STAGES = ("separation", "impact", "forces", "motion", "pairs", "contacts", "warm",
+          "joints", "normals", "recheck", "friction", "memory")
+
+
+class Samples:
+    def __init__(self, source):
+        self.source = Path(source)
+        self.zip = ZipFile(source) if not self.source.is_dir() else None
+
+    def lines(self, path):
+        raw = self.zip.read(path) if self.zip else (self.source / path).read_bytes()
+        return raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig").splitlines()
+
+    def frames(self, path, columns):
+        rows = [list(map(float, line.split())) for line in self.lines(path)]
+        if len(rows) != 600 or any(len(row) != columns for row in rows):
+            raise ValueError(f"Неполная запись {path}")
+        return rows
+
+
+def paired(data):
+    rows = {}
+    for line in data.lines("paired/time-load.txt"):
+        r, scene, mode, load = line.split()
+        core, sibling = map(int, load.split("/"))
+        if core > 25 or sibling > 60:
+            raise ValueError(line)
+        log = data.lines(f"paired/time-{r}-{scene}-{mode}.log")
+        if not any("кадров 600" in row for row in log):
+            raise ValueError(f"600 кадров не подтверждены: {scene}, {mode}")
+        summary = next(row for row in log if "медиана" in row)
+        p50, _, p99, maximum, _ = map(float, re.findall(r"\d+\.\d+", summary))
+        key = (scene, mode, int(r))
+        if key in rows:
+            raise ValueError(f"Повторная строка {key}")
+        rows[key] = (p50, p99, maximum, core, sibling)
+    expected = {(s, m, r) for s in SCENES for m in MODES for r in (1, 2, 3)}
+    if rows.keys() != expected:
+        raise ValueError(f"Нет результатов {expected - rows.keys()}")
+    return rows
+
+
+def depths(data, scene, mode):
+    values = []
+    for folder in ("depth0", "depth107"):
+        if mode == "box":
+            text = data.lines(f"{folder}/box-depth-1-{scene}-box.overlap")[-1]
+            if "кадров 600" not in text:
+                raise ValueError(text)
+        elif folder == "depth0":
+            path = f"ablation/{scene}-before.detail" if mode == "previous" else f"detail/detail-1-{scene}-{mode}.detail"
+            values.append(max(row[4] for row in data.frames(path, 9)))
+            continue
+        else:
+            text = data.lines(f"{folder}/depth-1-{scene}-{mode}.log")[-1]
+        values.append(float(re.search(r"наибольшее (\d+\.\d+) мм", text)[1]))
+    return values
+
+
+def summary(data, out):
+    rows = paired(data)
+    out.writerow(("scene", "mode", "p50_ms", "p99_ms", "max_ms", "depth0_mm", "depth107_mm"))
+    for s in SCENES:
+        for m in MODES:
+            a = [rows[s,m,r] for r in (1,2,3)]
+            out.writerow((s, m, median(v[0] for v in a), median(v[1] for v in a), max(v[2] for v in a),
+                          *(round(x, 5) for x in depths(data, s, m))))
+
+
+def intervals(data, out):
+    rows = paired(data)
+    out.writerow(("scene", "mode", "reference", "metric", "mean_ratio", "lower95", "upper95"))
+    for s in SCENES:
+        for m in MODES[:-1]:
+            for ref in ("box", "previous", "prepared"):
+                if m == ref:
+                    continue
+                for i, metric in enumerate(METRICS):
+                    ratios = [rows[s,m,r][i] / rows[s,ref,r][i] for r in (1,2,3)]
+                    centre, radius = mean(ratios), 4.3026527297 * stdev(ratios) / sqrt(3)
+                    out.writerow((s, m, ref, metric, *(round(v, 5) for v in (centre, centre-radius, centre+radius))))
+
+
+def slow(data, out):
+    out.writerow(("scene", "mode", "frame", "total_ms", *STAGES, "discover_ms", "late_ms", "trials", "accepted", "depth_mm"))
+    for s in SCENES:
+        for mode in ("before", "noact", "prepared", "after"):
+            prefix = f"ablation/{s}-{mode}" if mode in ("before","noact") else f"detail/detail-1-{s}-{mode}"
+            for i, (stage, detail) in enumerate(zip(data.frames(prefix+".stages",14), data.frames(prefix+".detail",9))):
+                total = sum(stage[:12])
+                if total > 20:
+                    out.writerow((s,mode,i,round(total,4),*stage[:12],*detail[:5]))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source")
+    parser.add_argument("--report", choices=("summary","intervals","slow"), default="summary")
+    args = parser.parse_args()
+    {"summary":summary, "intervals":intervals, "slow":slow}[args.report](Samples(args.source), csv.writer(sys.stdout, lineterminator="\n"))
