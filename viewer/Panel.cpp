@@ -194,6 +194,8 @@ void drawSettings(Viewer& viewer) {
         ImGui::SliderInt("поисков контакта", &viewer.contactUpdates, 1, 4);
         hint("сколько раз за кадр заново ищутся пары и точки контакта");
     }
+    ImGui::SliderInt("точек в жёсткой задаче", &viewer.directContactRows, 0, 100000, "%d", ImGuiSliderFlags_Logarithmic);
+    hint("остров до стольких точек решается одной жёсткой задачей, больше — парами на пружинах");
     ImGui::SliderFloat("трение качения, мм", &viewer.rollingResistance, 0, 5, "%.1f");
     ImGui::Checkbox("четыре точки на пару", &viewer.world.soft.fourContactPoints);
     hint("иначе в решатель идут все точки площадки");

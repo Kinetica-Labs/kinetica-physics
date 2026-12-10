@@ -1,6 +1,6 @@
 // Окно просмотра: сцены движка в реальном времени на OpenGL.
 //
-//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1]
+//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N]
 //
 // Управление — на панели в окне и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг,
 // R — сцена заново, T — состояние мира в консоль, левая кнопка мыши на теле — взять и тянуть его,
@@ -162,7 +162,7 @@ void stopPanel() {
 
 int main(int argc, char** argv) {
     size_t firstScene = 0;
-    int frameLimit = 0, blastFrame = -1;
+    int frameLimit = 0, blastFrame = -1, directRows = -1;
     bool exact = false, measured = false, throughGdi = false;
     std::string screenshot, record;
     for (int i = 1; i + 1 < argc; i += 2) {
@@ -181,6 +181,7 @@ int main(int argc, char** argv) {
         if (key == "--record") record = argv[i + 1];
         if (key == "--blast") blastFrame = std::atoi(argv[i + 1]);
         if (key == "--present") throughGdi = std::string(argv[i + 1]) == "gdi"; // кадр в окно через GDI (GdiPresent.h)
+        if (key == "--direct-rows") directRows = std::atoi(argv[i + 1]); // SoftStep::directContactRows
         if (key == "--measured") measured = std::atoi(argv[i + 1]) != 0; // настройки прибора с замерами: кнопка «Считать как прибор»
     }
 
@@ -192,6 +193,7 @@ int main(int argc, char** argv) {
 
     Viewer viewer;
     viewer.realtime = !exact;
+    if (directRows >= 0) viewer.directContactRows = directRows;
     viewer.load(firstScene);
     if (measured) viewer.measure();
     if (blastFrame >= 0) viewer.impulses.push_back({}), viewer.impulses.back().center = viewer.camera.target;

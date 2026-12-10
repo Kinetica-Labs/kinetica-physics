@@ -34,6 +34,7 @@ struct Viewer {
     float damping = 0.1f;
     int contactUpdates = 4;        // обновлений контакта на кадр (SoftStep::contactUpdates)
     int substeps = 8;              // подшагов на кадр всего (SoftStep::substeps)
+    int directContactRows = 512;   // точек острова в одной жёсткой задаче, больше — пары на пружинах (SoftStep::directContactRows)
     double lag = 0;                // на сколько сцена отстала от часов из-за этого предела, с
 
     // Захват тела мышью. Луч от курсора находит тело и точку на нём; к точке цепляется упругая

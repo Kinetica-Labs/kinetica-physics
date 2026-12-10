@@ -40,6 +40,7 @@ void Viewer::step() {
     const Scene& current = scenes()[scene];
     world.soft.contactUpdates = current.singleSubstep ? 1 : contactUpdates;
     world.soft.substeps = current.singleSubstep ? 1 : substeps;
+    world.soft.directContactRows = directContactRows;
     const Real dt = kFrame / current.updatesPerFrame;
     lastStep = 0;
     for (int update = 0; update < current.updatesPerFrame; ++update) {
