@@ -78,10 +78,11 @@ public:
     // пропускается. Аппаратная подкачка останавливается на границе страницы, и первый доступ на каждой
     // странице ждал основную память: 13,5 % тактов кадра пирамиды из 1 015 кубов. Ответ от неё не зависит.
     static constexpr size_t kNear = 4, kFar = 8, kPrefetchFrom = 1024; // 2 и 4, 8 и 16 дают то же; контактов меньше — не подкачивать
-    static void prefetch(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far);
+    static void prefetch(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far) { if (contacts.size() >= kPrefetchFrom) fetchAhead(contacts, states, near, far); }
 
 private:
     friend class CoupledFriction;
+    static void fetchAhead(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far);
     CentreFriction::Carried takePoints(const ContactPair& pair, Vector3 xA, Vector3 xB, const SolverBody& a, const SolverBody& b, Span<ContactForces::Entry> known, Real h, bool fourPoints);
     // Нынешние нормаль и касательные; found — ближайшие точки форм, найденные заново, или nullptr.
     void aim(const BodyMotion& a, const BodyMotion& b, Vector3 apart, const ClosestPoints* found);

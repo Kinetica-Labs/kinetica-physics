@@ -20,13 +20,11 @@ struct Progress {
 
 } // namespace
 
-void ContactLevels::each(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const std::function<void(size_t)>& job) {
+bool ContactLevels::wide(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states) {
     const size_t count = contacts.size();
-    if (WorkerPool::shared().threads() > 1 && count >= kParallelContacts) {
-        if (order_.size() != count) build(contacts, states); // контакты за шаг только дописываются
-        if (count >= kMinWidth * (first_.size() - 1)) return together(contacts, states, job);
-    }
-    for (size_t c = 0; c < count; ++c) SoftContact::prefetch(contacts, states, c + SoftContact::kNear, c + SoftContact::kFar), job(c);
+    if (WorkerPool::shared().threads() <= 1 || count < kParallelContacts) return false;
+    if (order_.size() != count) build(contacts, states); // контакты за шаг только дописываются
+    return count >= kMinWidth * (first_.size() - 1);
 }
 
 void ContactLevels::build(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states) {

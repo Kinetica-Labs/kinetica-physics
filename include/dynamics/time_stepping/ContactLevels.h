@@ -21,10 +21,16 @@ namespace kp {
 class ContactLevels {
 public:
     // job(c) для каждого контакта. Ответ тот же, что у обхода по возрастанию c, если job пишет только в
-    // свой контакт и в подвижные тела этого контакта.
-    void each(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const std::function<void(size_t)>& job);
+    // свой контакт и в подвижные тела этого контакта. Шаблон: проход одним потоком — обычный цикл, и job
+    // встраивается (через std::function каждый вызов шёл косвенно, и пропуск пустого контакта не встраивался).
+    template <class Job> void each(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const Job& job) {
+        if (wide(contacts, states)) return together(contacts, states, std::cref(job));
+        for (size_t c = 0; c < contacts.size(); ++c) SoftContact::prefetch(contacts, states, c + SoftContact::kNear, c + SoftContact::kFar), job(c);
+    }
 
 private:
+    // Идти ли по уровням потоками: потоков больше одного, контактов хватает на каждый уровень (уровни считаются здесь же).
+    bool wide(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states);
     void build(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states);
     void together(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const std::function<void(size_t)>& job) const;
 
