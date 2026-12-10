@@ -42,6 +42,7 @@ add_library(kinetica-physics STATIC
   dynamics/time_stepping/SoftStep.cpp
   dynamics/time_stepping/EquilibriumStep.cpp
   dynamics/time_stepping/SoftContact.cpp
+  dynamics/time_stepping/PreparedNormals.cpp
   dynamics/time_stepping/IslandNormals.cpp
   dynamics/time_stepping/SupportNormals.cpp
   dynamics/time_stepping/ContactLevels.cpp

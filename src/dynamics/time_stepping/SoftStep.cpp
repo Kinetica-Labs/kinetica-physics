@@ -1,6 +1,7 @@
 #include <math/StepMemory.h>
 #include <dynamics/time_stepping/SoftStep.h>
 #include "EquilibriumStep.h"
+#include "PreparedNormals.h"
 #include "StepForces.h"
 #include "StepKinematics.h"
 
@@ -120,9 +121,12 @@ struct Moving {
         return now;
     }
     // Тела сдвигаются с найденными скоростями (step_motion::advanceBody — та же функция, что на видеокарте).
+    void advanceFixed(Real h) {
+        eachOf(bodies.size(), [&](size_t i) { step_motion::advanceBody(bodies[i], states[i], origin[i], h); });
+    }
     void advance(Real h) {
         before = poses(), statesBefore = states;
-        eachOf(bodies.size(), [&](size_t i) { step_motion::advanceBody(bodies[i], states[i], origin[i], h); });
+        advanceFixed(h);
     }
     // Скорости решателя — в импульсы тел: по ним считают досягаемость PairReach и PairFinder.
     void sync() {
@@ -200,6 +204,7 @@ struct LiveContacts {
                 if (pair.manifold.count > 0) contacts.push_back(maker.make(pair, true)), added = true;
             }
         }
+        if (reach.band > 0 && missed.activate(contacts, moving.bodies, moving.states, h, [&](const ContactPair& p) { return maker.make(p, true); })) added = true;
         return added;
     }
     // Нормали с поправкой положения и отскок точек, принявших удар.
@@ -250,6 +255,55 @@ struct LiveContacts {
     }
 };
 
+void advanceChecked(const SoftStep& settings, Moving& moving, StepArray<SoftContact>& contacts, const ContactMaker& maker, const JointSet& joints,
+                    JointRows& rows, std::vector<std::vector<Real>>& jointMemory, const Softness& jointSoft, MissedContacts& missed, PairReach& reach,
+                    Vector3 gravity, Real h, Real biasRate, bool shockPropagation) {
+    auto& states = moving.states;
+    IslandNormals normals(settings.directContactRows, biasRate, settings.directIterations);
+    LiveContacts live{contacts, normals, missed, reach, maker, joints, settings.pushSpeed, settings.bounceSpeed, settings.edgeSlop, settings.observer, gravity, shockPropagation,
+                      std::any_of(moving.bodies.begin(), moving.bodies.end(), [](const Body& body) { return body.restitution != 0; })};
+    notify(settings.observer, StepStage::Contacts);
+    for (int substep = 0; substep < settings.substeps; ++substep) {
+        step_motion::applyForces(states, moving.bodies, gravity, h);
+        // Тёплый старт: накопленные импульсы прикладываются к новым скоростям.
+        rows.warmStart(states);
+        normals.levels.each(contacts, states, [&](size_t c) { contacts[c].warmStart(states); });
+        notify(settings.observer, StepStage::WarmStart);
+        rows.solve(states, true, settings.jointCorrection, h, jointSoft, settings.pushSpeed), notify(settings.observer, StepStage::Joints);
+        live.solveAndMove(moving, h, (settings.substeps - substep) * h);
+        rows.build(joints, moving.bodies, states, jointMemory, settings.directJoints);
+        rows.solve(states, false, settings.jointCorrection, h, jointSoft, settings.pushSpeed), notify(settings.observer, StepStage::Joints);
+        live.relaxNormals(moving, h, settings.restSpeed), notify(settings.observer, StepStage::Normals);
+        if (settings.coupledFriction) solveFrictionIslands(contacts, states, rows.locked, rows.links, normals.levels, h, settings.rollingResistance);
+        else normals.levels.each(contacts, states, [&](size_t c) { contacts[c].solveFriction(states, settings.rollingResistance); });
+        notify(settings.observer, StepStage::Friction);
+    }
+}
+
+// Постоянное число проходов для режима с упреждающей полосой. Сочленения
+// сохраняют два решения по старой и новой позе, как в обычном шаге.
+void advancePrepared(const SoftStep& settings, Moving& moving, StepArray<SoftContact>& contacts, const JointSet& joints,
+                     JointRows& rows, std::vector<std::vector<Real>>& jointMemory, const Softness& jointSoft, Vector3 gravity, Real h) {
+    PreparedNormals normals(contacts, moving.states);
+    notify(settings.observer, StepStage::Contacts);
+    for (int substep = 0; substep < settings.substeps; ++substep) {
+        step_motion::applyForces(moving.states, moving.bodies, gravity, h);
+        rows.warmStart(moving.states);
+        for (auto& contact : contacts) contact.warmStart(moving.states);
+        notify(settings.observer, StepStage::WarmStart);
+        rows.solve(moving.states, true, settings.jointCorrection, h, jointSoft, settings.pushSpeed), notify(settings.observer, StepStage::Joints);
+        normals.solve(moving.states, h, settings.pushSpeed, true);
+        for (auto& contact : contacts) contact.bounce(moving.states, settings.bounceSpeed);
+        notify(settings.observer, StepStage::Normals);
+        moving.advanceFixed(h), normals.follow(moving.states), notify(settings.observer, StepStage::Motion);
+        rows.build(joints, moving.bodies, moving.states, jointMemory, settings.directJoints);
+        rows.solve(moving.states, false, settings.jointCorrection, h, jointSoft, settings.pushSpeed), notify(settings.observer, StepStage::Joints);
+        normals.solve(moving.states, h, settings.pushSpeed, false), notify(settings.observer, StepStage::Normals);
+        for (auto& contact : contacts) contact.solveFriction(moving.states, settings.rollingResistance);
+        notify(settings.observer, StepStage::Friction);
+    }
+}
+
 // Конец шага: скорости решателя — в импульсы тел, накопленные импульсы контактов — в память.
 void finish(std::vector<Body>& bodies, const StepArray<SolverBody>& states, const StepArray<SoftContact>& contacts, ContactForces& memory, Real h) {
     for (size_t i = 0; i < bodies.size(); ++i)
@@ -273,30 +327,18 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     StepArray<size_t> owner;
     StepArray<SoftContact> contacts = maker.all(pairs, contactMemory, owner);
     MissedContacts missed(pairs, bodies, owner, recheckDepth, edgeSlop, speculativeDistance);
-    PairReach reach(bodies, pairs, gravity, dt, recheckDepth / 2);
-    reach.band = speculativeDistance;
     Moving moving(bodies, states);
     jointMemory.resize(joints.size());
     JointRows rows;
     rows.build(joints, bodies, states, jointMemory, directJoints);
-    IslandNormals normals(directContactRows, soft.biasRate, directIterations);
-    LiveContacts live{contacts, normals, missed, reach, maker, joints, pushSpeed, bounceSpeed, edgeSlop, observer, gravity, shockPropagation,
-                      std::any_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.restitution != 0; })};
-    notify(observer, StepStage::Contacts);
-    for (int substep = 0; substep < substeps; ++substep) {
-        step_motion::applyForces(states, bodies, gravity, h);
-        // Тёплый старт: накопленные импульсы прикладываются к новым скоростям.
-        rows.warmStart(states);
-        normals.levels.each(contacts, states, [&](size_t c) { contacts[c].warmStart(states); });
-        notify(observer, StepStage::WarmStart);
-        rows.solve(states, true, jointCorrection, h, jointSoft, pushSpeed), notify(observer, StepStage::Joints);
-        live.solveAndMove(moving, h, (substeps - substep) * h);
-        rows.build(joints, bodies, states, jointMemory, directJoints);
-        rows.solve(states, false, jointCorrection, h, jointSoft, pushSpeed), notify(observer, StepStage::Joints);
-        live.relaxNormals(moving, h, restSpeed), notify(observer, StepStage::Normals);
-        if (coupledFriction) solveFrictionIslands(contacts, states, rows.locked, rows.links, normals.levels, h, rollingResistance);
-        else normals.levels.each(contacts, states, [&](size_t c) { contacts[c].solveFriction(states, rollingResistance); });
-        notify(observer, StepStage::Friction);
+    if (speculativeDistance > 0 && !coupledFriction) {
+        // Горизонт списка — весь интервал. Готовим пересекаемые опорные плоскости один раз.
+        missed.activate(contacts, bodies, states, dt, [&](const ContactPair& p) { return maker.make(p, true); });
+        advancePrepared(*this, moving, contacts, joints, rows, jointMemory, jointSoft, gravity, h);
+    } else {
+        PairReach reach(bodies, pairs, gravity, dt, recheckDepth / 2);
+        reach.band = speculativeDistance;
+        advanceChecked(*this, moving, contacts, maker, joints, rows, jointMemory, jointSoft, missed, reach, gravity, h, soft.biasRate, shockPropagation);
     }
     finish(bodies, states, contacts, contactMemory, h), notify(observer, StepStage::Memory);
 }

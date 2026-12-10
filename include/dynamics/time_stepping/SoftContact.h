@@ -82,6 +82,7 @@ public:
 
 private:
     friend class CoupledFriction;
+    friend class PreparedNormals;
     static void fetchAhead(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far);
     CentreFriction::Carried takePoints(const ContactPair& pair, Vector3 xA, Vector3 xB, const SolverBody& a, const SolverBody& b, Span<ContactForces::Entry> known, Real h, bool fourPoints);
     // Нынешние нормаль и касательные; found — ближайшие точки форм, найденные заново, или nullptr.

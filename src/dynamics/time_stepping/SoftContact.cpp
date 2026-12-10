@@ -11,6 +11,7 @@
 namespace kp {
 namespace {
 
+constexpr Real kRestitutionGap = Real(1e-3); // м: ближе этого упреждающая точка считается коснувшейся
 constexpr Real kSpeculative = Real(0.02); // м: точки дальше этого на центр трения почти не влияют
 constexpr Real kLeastWeight = Real(1e-3);
 constexpr Real kEquallyDeep = Real(1e-3); // м: точки, чьи глубины ближе этого, считаются одинаково глубокими
@@ -283,10 +284,9 @@ void SoftContact::solveFriction(StepArray<SolverBody>& states, Real rollingArm) 
 // следующее решение нормалей (оно ищет полный импульс точки) сняло бы отскок как лишний.
 void SoftContact::bounce(StepArray<SolverBody>& states, Real bounceSpeed) {
     if (restitution_ == 0) return;
-    constexpr Real kTouching = Real(1e-3); // м: ближе этого упреждающая точка считается коснувшейся
     SolverBody &a = states[size_t(a_)], &b = states[size_t(b_)];
     for (Point& p : points_) {
-        if (p.approach > -bounceSpeed || p.impulse <= 0 || p.gap > kTouching) continue;
+        if (p.approach > -bounceSpeed || p.impulse <= 0 || p.gap > kRestitutionGap) continue;
         const Real speed = normal_.dot(b.v + b.w.cross(p.rB) - a.v - a.w.cross(p.rA));
         const Real next = std::max(p.impulse - p.normalMass * (speed + restitution_ * p.approach), Real(0));
         SolverBody::push(a, b, p.rA, p.rB, (next - p.impulse) * normal_);
