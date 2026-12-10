@@ -12,6 +12,8 @@
 #include <math/StepMemory.h>
 #include <math/math_functions.h>
 
+#include <algorithm>
+
 namespace kp {
 
 class UpdatedCholesky {
@@ -20,6 +22,8 @@ public:
     // Сколько чисел хранит L: мера цены одной правки и одного решения.
     size_t stored() const { return values_.size(); }
     void clear() { first_.clear(), start_.clear(), values_.clear(), skipped_.clear(); }
+    // Место под матрицу до lines строк заранее: рост вставкой по одной строке перевыделял массивы (ответ от этого не зависит).
+    void reserve(size_t lines) { first_.reserve(lines), start_.reserve(lines), skipped_.reserve(lines), values_.reserve(std::min(lines * (lines + 1) / 2, lines * 12)); }
     // Новая последняя строка матрицы: row[j − first] — её элемент в столбце j, first <= j < size(),
     // левее first — нули; diagonal — элемент на диагонали. Строка, линейно выражающаяся через прежние
     // (ведущий элемент не больше dependent · diagonal), пропускается, как в solveCholesky: её
