@@ -56,8 +56,14 @@ foreach ($scene in 'editor-scene','editor-bounded','heap-8','heap-27','heap-64',
 Remove-Item Env:POSES_OUT -ErrorAction SilentlyContinue
 $load = Wait-EditorCore
 $env:EDITOR_CASE_EXE = (Resolve-Path "$BuildDir/validation/studies/study-case-table.exe").Path
-& python -X utf8 -c "import sys; from pathlib import Path; sys.path.insert(0,'validation'); import case_table as c; import os; c.STUDY=Path(os.environ['EDITOR_CASE_EXE']); sys.argv.append('--check'); c.main()" | Out-File -Encoding utf8 "$Out/case-table.txt"
-$caseExit = $LASTEXITCODE
+try {
+    # Прибор пишет ход перебора в stderr. Код завершения проверяется отдельно.
+    $ErrorActionPreference = 'Continue'
+    & python -X utf8 -c "import sys; from pathlib import Path; sys.path.insert(0,'validation'); import case_table as c; import os; c.STUDY=Path(os.environ['EDITOR_CASE_EXE']); sys.argv.append('--check'); c.main()" 2> "$Out/case-progress.txt" | Out-File -Encoding utf8 "$Out/case-table.txt"
+    $caseExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = 'Stop'
+}
 Record "case-table exit=$caseExit load=$load"
 if ($caseExit) { ++$failed }
 Record "failures=$failed"
