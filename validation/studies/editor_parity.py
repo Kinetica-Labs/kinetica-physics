@@ -9,8 +9,10 @@ from statistics import mean, median, stdev
 from zipfile import ZipFile
 
 SCENES = ("editor-scene", "editor-bounded", "heap-8", "heap-27", "heap-64", "heapb-27", "heapb-64")
-SERIES = {"primary": ("paired", ("previous", "prepared", "after", "box")),
-          "witness": ("witness-paired", ("previous", "after", "witness", "box"))}
+SERIES = {"primary": ("paired", ("previous", "prepared", "after", "box"), 3),
+          "witness": ("witness-paired", ("previous", "after", "witness", "box"), 3),
+          "confirm": ("confirmation", ("finalist", "box"), 10)}
+T95 = {3: 4.3026527297, 10: 2.2621571628}
 METRICS = ("p50", "p99", "max")
 STAGES = ("separation", "impact", "forces", "motion", "pairs", "contacts", "warm",
           "joints", "normals", "recheck", "friction", "memory")
@@ -18,7 +20,8 @@ STAGES = ("separation", "impact", "forces", "motion", "pairs", "contacts", "warm
 
 class Samples:
     def __init__(self, source, series="primary"):
-        self.folder, self.modes = SERIES[series]
+        self.folder, self.modes, self.count = SERIES[series]
+        self.rounds = range(1, self.count + 1)
         self.source = Path(source)
         self.zip = ZipFile(source) if not self.source.is_dir() else None
 
@@ -49,13 +52,15 @@ def paired(data):
         if key in rows:
             raise ValueError(f"Повторная строка {key}")
         rows[key] = (p50, p99, maximum, core, sibling)
-    expected = {(s, m, r) for s in SCENES for m in data.modes for r in (1, 2, 3)}
+    expected = {(s, m, r) for s in SCENES for m in data.modes for r in data.rounds}
     if rows.keys() != expected:
         raise ValueError(f"Нет результатов {expected - rows.keys()}")
     return rows
 
 
 def depths(data, scene, mode):
+    if mode == "finalist":
+        mode = "witness"
     values = []
     for folder in ("depth0", "depth107"):
         if mode == "witness" and folder == "depth0":
@@ -88,7 +93,7 @@ def summary(data, out):
     out.writerow(("scene", "mode", "p50_ms", "p99_ms", "max_ms", "depth0_mm", "depth107_mm"))
     for s in SCENES:
         for m in data.modes:
-            a = [rows[s,m,r] for r in (1,2,3)]
+            a = [rows[s,m,r] for r in data.rounds]
             out.writerow((s, m, median(v[0] for v in a), median(v[1] for v in a), max(v[2] for v in a),
                           *(round(x, 5) for x in depths(data, s, m))))
 
@@ -102,8 +107,8 @@ def intervals(data, out):
                 if m == ref:
                     continue
                 for i, metric in enumerate(METRICS):
-                    ratios = [rows[s,m,r][i] / rows[s,ref,r][i] for r in (1,2,3)]
-                    centre, radius = mean(ratios), 4.3026527297 * stdev(ratios) / sqrt(3)
+                    ratios = [rows[s,m,r][i] / rows[s,ref,r][i] for r in data.rounds]
+                    centre, radius = mean(ratios), T95[data.count] * stdev(ratios) / sqrt(data.count)
                     out.writerow((s, m, ref, metric, *(round(v, 5) for v in (centre, centre-radius, centre+radius))))
 
 
