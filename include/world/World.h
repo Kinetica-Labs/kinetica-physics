@@ -38,6 +38,8 @@ public:
     // Память тёплого старта после последнего решённого подшага. Касательная сила в мировых
     // осях действует на тело b. Для импульса всего кадра требуется учесть каждый подшаг и удар.
     static const ContactForces& cachedContactForces(const World& world);
+    // Список с начала последнего обновления быстрого шага, в момент StepStage::Pairs.
+    static const std::vector<ContactPair>& contactPairs(const World& world);
 };
 
 class World {
@@ -101,6 +103,7 @@ public:
     const Report& report() const { return report_; }
 private:
     friend const ContactForces& StepObserver::cachedContactForces(const World&);
+    friend const std::vector<ContactPair>& StepObserver::contactPairs(const World&);
     bool quiet(Real dt) const;
     std::vector<Body> bodies_;
     JointSet joints_;
@@ -116,6 +119,7 @@ private:
 };
 
 inline const ContactForces& StepObserver::cachedContactForces(const World& world) { return world.contactForces_; }
+inline const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) { return world.pairs_; }
 
 // Сочленения по общей точке и оси в мире, при нынешних позах тел; упругая привязь точки pointA тела a
 // к точке pointB тела b (точки — в мире). Удобства поверх World::addJoint.

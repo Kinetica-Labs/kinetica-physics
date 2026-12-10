@@ -26,12 +26,33 @@ namespace {
 struct StageLog : StepObserver {
     std::FILE* file = nullptr;
     std::FILE* detail = nullptr;
+    std::FILE* watch = nullptr;
+    std::array<int, 4> watched{};
+    int frame = -1;
     std::array<double, size_t(StepStage::Memory) + 1> spent{};
     double discover = 0, missed = 0;
     int trials = 0, accepted = 0;
     StepStage previous = StepStage::Memory;
     std::chrono::steady_clock::time_point last;
-    void after(StepStage stage, const World&) override {
+    void tracePair(const World& world, StepStage stage) {
+        const auto& bodies = world.bodies();
+        const Body a = bodies.at(size_t(watched[0])).part(watched[2]), b = bodies.at(size_t(watched[1])).part(watched[3]);
+        const auto fresh = examinePair(a, b, {}, 0);
+        int count = -1;
+        double gap = 0, along = 0;
+        for (const auto& p : contactPairs(world)) {
+            if (std::array<int,4>{p.a, p.b, p.partA, p.partB} != watched) continue;
+            count = p.manifold.count;
+            if (count == 0) break;
+            gap = p.manifold.points[0].separation;
+            for (int k = 1; k < count; ++k) gap = std::min(gap, p.manifold.points[size_t(k)].separation);
+            along = gapAlong(a, b, p.manifold.normal);
+            break;
+        }
+        std::fprintf(watch, "%d %d %d %d %d %.8f %.8f %.8f\n", frame, int(stage), trials, count, fresh ? fresh->manifold.count : 0,
+                     1000 * gap, 1000 * along, 1000 * overlapDepth(a,b));
+    }
+    void after(StepStage stage, const World& world) override {
         const auto now = std::chrono::steady_clock::now();
         const double ms = std::chrono::duration<double, std::milli>(now - last).count();
         spent[size_t(stage)] += ms, last = now;
@@ -39,8 +60,9 @@ struct StageLog : StepObserver {
         trials += stage == StepStage::Motion;
         accepted += stage == StepStage::Friction;
         previous = stage;
+        if (watch && (stage == StepStage::Pairs || stage == StepStage::Friction)) tracePair(world, stage);
     }
-    void start() { spent.fill(0), discover = missed = 0, trials = accepted = 0, last = std::chrono::steady_clock::now(); }
+    void start() { ++frame, spent.fill(0), discover = missed = 0, trials = accepted = 0, last = std::chrono::steady_clock::now(); }
     void finish(const World& world) {
         int pairs = 0, points = 0;
         double depth = 0;
@@ -116,6 +138,11 @@ int main(int argc, char** argv) {
         StageLog stages;
         if (const char* path = std::getenv("KP_FRAME_STAGES")) stages.file = std::fopen(path, "w"), world.observer = &stages;
         if (const char* path = std::getenv("KP_STEP_DETAIL")) stages.detail = std::fopen(path, "w");
+        if (const char* key = std::getenv("KP_WATCH_PAIR")) {
+            auto& w = stages.watched;
+            if (std::sscanf(key, "%d,%d,%d,%d", &w[0], &w[1], &w[2], &w[3]) == 4 && std::getenv("KP_PAIR_LOG"))
+                stages.watch = std::fopen(std::getenv("KP_PAIR_LOG"), "w");
+        }
         double deepest = 0, deepSum = 0;
         int frames = 0;
         play([&](double dt) {
@@ -145,6 +172,7 @@ int main(int argc, char** argv) {
             return st; });
         if (stages.file) std::fclose(stages.file);
         if (stages.detail) std::fclose(stages.detail);
+        if (stages.watch) std::fclose(stages.watch);
         if (overlaps) std::printf("перекрытие: наибольшее %.2f мм, наибольшее в кадре в среднем %.3f мм\n", 1e3 * deepest, 1e3 * deepSum / std::max(frames, 1));
     });
 }
