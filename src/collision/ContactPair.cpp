@@ -43,6 +43,14 @@ ContactManifold manifoldOf(const Body& a, const Body& b, const ClosestPoints& ga
     return NarrowPhaseAlgorithm::between(*a.shape, *b.shape).collide(*a.shape, a.pose(), *b.shape, b.pose(), gap, margin, kContactDistance, boundary);
 }
 
+// Верхняя граница сближения за h: из полного пути убирается только вклад
+// переноса, который заведомо не уменьшает текущий зазор вдоль n.
+Real reachableAlong(const Body& a, const Body& b, Vector3 n, Real reach, Real h) {
+    const Vector3 va = a.linearVelocity(), vb = b.linearVelocity();
+    const Real closing = std::max(Real(0), n.dot(va - vb));
+    return std::max(Real(0), reach - h * (va.length() + vb.length() - closing));
+}
+
 // Грань неподвижной части заменяет полупространство, когда и тело, и его проекция
 // целиком за остальными гранями. Радиус и путь за интервал даны в метрах.
 const ConvexHull::Face* exposedPlane(const ConvexHull& fixed, Vector3 centre, Real radius) {
@@ -75,7 +83,7 @@ void verticesOnPlane(ContactManifold& patch, const ConvexHull& shape, const Tran
     }
 }
 
-bool againstPlane(const Body& a, const Body& b, Real reach, Real band, FarBound* far, std::optional<ContactPair>& answer) {
+bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witnessTime, FarBound* far, std::optional<ContactPair>& answer) {
     if (a.isStatic() == b.isStatic()) return false;
     const Body &fixed = a.isStatic() ? a : b, &moving = a.isStatic() ? b : a;
     const auto *reference = fixed.shape->hull(), *incident = moving.shape->hull();
@@ -91,21 +99,18 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, FarBound*
         if (far) *far = {gap, {}};
         return true;
     }
+    Real margin = kContactDistance + std::min(reach, band);
+    if (witnessTime > 0 && gap > margin) {
+        const Vector3 fromA = b.isStatic() ? -normal : normal;
+        margin = kContactDistance + reachableAlong(a, b, fromA, reach, witnessTime);
+        if (gap > margin) return true;
+    }
     ContactPair& pair = answer.emplace();
     pair.reach = reach, pair.distance = std::max(Real(0), gap);
     pair.manifold.faceOnB = b.isStatic();
     pair.manifold.normal = b.isStatic() ? -normal : normal;
-    const Real margin = kContactDistance + std::min(reach, band);
     if (gap <= margin) verticesOnPlane(pair.manifold, *incident, pose, local, height, margin);
     return true;
-}
-
-// Верхняя граница сближения за h: из полного пути убирается только вклад
-// переноса, который заведомо не уменьшает текущий зазор вдоль n.
-Real reachableAlong(const Body& a, const Body& b, Vector3 n, Real reach, Real h) {
-    const Vector3 va = a.linearVelocity(), vb = b.linearVelocity();
-    const Real closing = std::max(Real(0), n.dot(va - vb));
-    return std::max(Real(0), reach - h * (va.length() + vb.length() - closing));
 }
 
 bool hasOuterFace(const Body& b) { return b.shape->hull() && b.shape->hull()->outerFace >= 0; }
@@ -156,7 +161,7 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     if (spheresApart(a, b, reach)) return std::nullopt;
     std::optional<ContactPair> plane;
-    if (band > 0 && againstPlane(a, b, reach, band, separated, plane)) return plane;
+    if (band > 0 && againstPlane(a, b, reach, band, witnessTime, separated, plane)) return plane;
     const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
     if (gap.beyond || distance > reach + kContactDistance) {

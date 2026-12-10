@@ -326,16 +326,20 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     const ContactMaker maker{bodies, states, soft, staticSoft, h, fourContactPoints};
     StepArray<size_t> owner;
     StepArray<SoftContact> contacts = maker.all(pairs, contactMemory, owner);
-    MissedContacts missed(pairs, bodies, owner, recheckDepth, edgeSlop, speculativeDistance);
     Moving moving(bodies, states);
     jointMemory.resize(joints.size());
     JointRows rows;
     rows.build(joints, bodies, states, jointMemory, directJoints);
     if (speculativeDistance > 0 && !coupledFriction) {
         // Горизонт списка — весь интервал. Готовим пересекаемые опорные плоскости один раз.
-        missed.activate(contacts, bodies, states, dt, [&](const ContactPair& p) { return maker.make(p, true); });
+        const auto pending = [](const ContactPair& p) { return p.manifold.count == 0 && p.manifold.normal.lengthSquare() > 0; };
+        if (std::any_of(pairs.begin(), pairs.end(), pending)) {
+            MissedContacts missed(pairs, bodies, std::move(owner), recheckDepth, edgeSlop, speculativeDistance);
+            missed.activate(contacts, bodies, states, dt, [&](const ContactPair& p) { return maker.make(p, true); });
+        }
         advancePrepared(*this, moving, contacts, joints, rows, jointMemory, jointSoft, gravity, h);
     } else {
+        MissedContacts missed(pairs, bodies, std::move(owner), recheckDepth, edgeSlop, speculativeDistance);
         PairReach reach(bodies, pairs, gravity, dt, recheckDepth / 2);
         reach.band = speculativeDistance;
         advanceChecked(*this, moving, contacts, maker, joints, rows, jointMemory, jointSoft, missed, reach, gravity, h, soft.biasRate, shockPropagation);
