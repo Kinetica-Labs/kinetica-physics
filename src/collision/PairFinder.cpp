@@ -151,7 +151,7 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
     const Real farther = reach + kContactDistance, gap = sphereGap(a, b);
     if (gap > farther) return found.farness(gap - farther), true;
     Real margin = 0;
-    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, farther, &found.far->apartAt, found.far->fresh, &margin);
+    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, farther, &found.far->apartAt, found.far->fresh, &margin, witnessTime);
     if (!held) return false;
     found.far->apart.push_back(held), found.farness(margin);
     return true;

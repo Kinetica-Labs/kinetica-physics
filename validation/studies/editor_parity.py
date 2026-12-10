@@ -11,6 +11,7 @@ from zipfile import ZipFile
 SCENES = ("editor-scene", "editor-bounded", "heap-8", "heap-27", "heap-64", "heapb-27", "heapb-64")
 SERIES = {"primary": ("paired", ("previous", "prepared", "after", "box"), 3),
           "witness": ("witness-paired", ("previous", "after", "witness", "box"), 3),
+          "swept": ("swept-paired", ("finalist", "swept", "box"), 3),
           "confirm": ("confirmation", ("finalist", "box"), 10)}
 T95 = {3: 4.3026527297, 10: 2.2621571628}
 METRICS = ("p50", "p99", "max")
@@ -59,6 +60,10 @@ def paired(data):
 
 
 def depths(data, scene, mode):
+    if mode == "swept":
+        values = [max(r[4] for r in data.frames(f"swept0/detail-1-{scene}-swept.detail", 9))]
+        line = data.lines(f"swept107/depth-1-{scene}-swept.log")[-1]
+        return values + [float(re.search(r"наибольшее (\d+\.\d+) мм", line)[1])]
     if mode == "finalist":
         mode = "witness"
     values = []
@@ -117,6 +122,8 @@ def traces(data, scene):
         prefix = f"ablation/{scene}-{mode}" if mode in ("before","noact") else f"detail/detail-1-{scene}-{mode}"
         if mode == "witness":
             prefix = f"witness0/detail-1-{scene}-witness"
+        if mode == "swept":
+            prefix = f"swept0/detail-1-{scene}-swept"
         yield mode, data.frames(prefix+".stages",14), data.frames(prefix+".detail",9)
 
 

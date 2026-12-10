@@ -9,12 +9,18 @@ namespace {
 // Пара всё ещё разделена опорной плоскостью записи (GJK, descend): вся разность ядер лежит по ту сторону плоскости через опорную точку
 // w = support(−axis) с нормалью axis, то есть не ближе axis·w / |axis| к началу координат — при любых позах, ось лишь должна оставаться
 // разделяющей. Условие то же, что у выхода GJK по beyond, поэтому такую пару полный поиск отверг бы и заново.
-bool holdsAlong(const SeparationMemory::Entry& known, const Body& a, const Body& b, Real farther, Real* bound) {
+bool holdsAlong(const SeparationMemory::Entry& known, const Body& a, const Body& b, Real farther, Real horizon, Real* bound) {
     const Vector3 axis = known.axis;
-    const Transform toB = a.pose().relative(b.pose());
+    const Transform poseA = a.pose(), toB = poseA.relative(b.pose());
     const Real along = axis.dot(a.shape->support(-1 * axis) - toB.point(b.shape->support(toB.localDirection(axis))));
+    Real lower = along;
+    if (horizon > 0) {
+        const Vector3 va = a.linearVelocity(), vb = b.linearVelocity();
+        lower = gjk::SweptProjection{poseA.localDirection(horizon * (va - vb))}(along, axis);
+        farther = std::max(kContactDistance, farther - horizon * (va.length() + vb.length()));
+    }
     const Real apart = farther + a.shape->radius + b.shape->radius + gjk::kBeyondMargin;
-    if (!(along > 0 && along * along > apart * apart * axis.dot(axis))) return false;
+    if (!(lower > 0 && lower * lower > apart * apart * axis.dot(axis))) return false;
     return *bound = along / axis.length() - a.shape->radius - b.shape->radius, true;
 }
 
@@ -22,6 +28,11 @@ bool holdsAlong(const SeparationMemory::Entry& known, const Body& a, const Body&
 
 const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh,
                                                          Real* margin) const {
+    return holding(key, a, b, farther, at, fresh, margin, 0);
+}
+
+const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh,
+                                                         Real* margin, Real horizon) const {
     const size_t place = seekEntry(entries_, key, at, [](const Entry& entry, const EntryKey& wanted) { return entry.key < wanted; });
     if (place == entries_.size()) return nullptr;
     const auto known = entries_.begin() + std::ptrdiff_t(place);
@@ -30,7 +41,7 @@ const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const B
                        rotationChord(b.orientation, known->orientationB) * known->radiusB;
     if (known->bound - drift > farther + gjk::kBeyondMargin) return margin ? (*margin = known->bound - drift - farther, &*known) : &*known;
     Real bound = 0;
-    if (!(known->axis.dot(known->axis) > 0) || !holdsAlong(*known, a, b, farther, &bound)) return nullptr;
+    if (!(known->axis.dot(known->axis) > 0) || !holdsAlong(*known, a, b, farther, horizon, &bound)) return nullptr;
     fresh.push_back(entryOf(key, a, b, {bound, known->axis}));
     return margin ? (*margin = bound - farther, &fresh.back()) : &fresh.back();
 }

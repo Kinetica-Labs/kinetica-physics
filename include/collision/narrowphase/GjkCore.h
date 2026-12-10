@@ -144,6 +144,17 @@ inline bool solve(Simplex& s) {
 // порядка 1e-13 м, поэтому пара, отвергнутая по границе, отвергается и полным счётом.
 constexpr Real kBeyondMargin = Real(1e-9);
 
+struct CurrentProjection {
+    Real operator()(Real lower, Vector3) const { return lower; }
+};
+
+// Минимум проекции A−B вдоль оси на всём отрезке относительного переноса.
+// displacement в осях A, м. Ось спуска не нормируется.
+struct SweptProjection {
+    Vector3 displacement;
+    Real operator()(Real lower, Vector3 axis) const { return lower + std::min(Real(0), axis.dot(displacement)); }
+};
+
 // Спуск GJK: симплекс и ближайшая к началу координат точка v разности ядер. Ложь — ядра перекрылись.
 // apart — расстояние между ядрами, дальше которого точный ответ не нужен; result.beyond — оно превышено, а result.distance —
 // нижняя граница расстояния между ядрами, по которой это доказано.
@@ -151,15 +162,16 @@ constexpr Real kBeyondMargin = Real(1e-9);
 // Опорная точка w = support(−v) даёт нижнюю границу расстояния: вся разность ядер лежит по ту сторону
 // плоскости через w с нормалью v, то есть не ближе v·w / |v| к началу координат (van den Bergen, «Collision
 // Detection in Interactive 3D Environments», 2003, раздел 4.3.4).
-template <class Support>
-bool descend(Support&& support, Simplex& simplex, Vector3& v, ClosestPoints& result, Real apart) {
+template <class Support, class Projection = CurrentProjection>
+bool descend(Support&& support, Simplex& simplex, Vector3& v, ClosestPoints& result, Real apart, Projection projection = {}) {
     // Квадрат длины, ниже которого v считается нулём: относительно размера самой разности.
     Real scale = v.dot(v);
     for (result.iterations = 1; result.iterations <= 64; ++result.iterations) {
         if (v.dot(v) <= kEpsilon * kEpsilon * scale) return false;
         const Vertex next = support(-v);
         const Real along = v.dot(next.w);
-        if (along > 0 && along * along > apart * apart * v.dot(v)) return result.axis = v, result.distance = along / v.length(), result.beyond = true, true;
+        const Real lower = projection(along, v);
+        if (lower > 0 && lower * lower > apart * apart * v.dot(v)) return result.axis = v, result.distance = along / v.length(), result.beyond = true, true;
         scale = std::max(scale, next.w.dot(next.w));
         // v·v − v·w — насколько новая опорная точка ближе к началу вдоль v. Если продвижения
         // нет, v уже ближайшая точка разности.
@@ -220,7 +232,8 @@ inline ClosestPoints pointCoreGap(const ShapeData& a, Vector3 ca, const ShapeDat
 }
 
 // Расстояние между ядрами как они есть; farther — предел расстояния между поверхностями (closestPoints).
-inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const Transform& poseA, const ShapeData& b, const Vector3* vb, const Transform& poseB, Real farther) {
+template <class Projection = CurrentProjection>
+inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const Transform& poseA, const ShapeData& b, const Vector3* vb, const Transform& poseB, Real farther, Projection projection = {}) {
     // Вся работа идёт в осях тела A: там числа порядка размеров тел, а не их удалённости от
     // начала координат. В мир переводится только ответ.
     const Transform toB = poseA.relative(poseB);
@@ -243,7 +256,7 @@ inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const T
         return pointCoreGap(a, poseA.position, b, poseB.position, farther);
 
     ClosestPoints result;
-    if (!descend(support, simplex, v, result, farther + a.radius + b.radius + kBeyondMargin)) return result.coresOverlap = true, result;
+    if (!descend(support, simplex, v, result, farther + a.radius + b.radius + kBeyondMargin, projection)) return result.coresOverlap = true, result;
     if (result.beyond) return result.distance -= a.radius + b.radius, result;
 
     const Real coreDistance = v.length();
