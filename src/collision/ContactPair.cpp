@@ -85,7 +85,7 @@ Real sphereGap(const Body& a, const Body& b) { return (b.pose().position - a.pos
 
 bool spheresApart(const Body& a, const Body& b, Real reach) { return sphereGap(a, b) > reach + kContactDistance; }
 
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated) {
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     if (spheresApart(a, b, reach)) return std::nullopt;
     const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
@@ -95,7 +95,12 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
         return std::nullopt;
     }
     ContactPair pair;
-    pair.distance = distance, pair.reach = reach, pair.manifold = manifoldOf(a, b, gap, kContactDistance + reach, boundary);
+    pair.distance = distance, pair.reach = reach;
+    // Расстояние формы не меньше зазора лучшей оси: за полосой точек нет, и поиск оси (SAT) не нужен — Box3D так же не строит площадку дальше
+    // b3_speculativeDistance (convex_manifold.c:1132, 1313).
+    const Real margin = kContactDistance + (band > 0 ? std::min(reach, band) : reach);
+    if (band > 0 && distance > margin) return pair;
+    pair.manifold = manifoldOf(a, b, gap, margin, boundary);
     return pair;
 }
 

@@ -377,6 +377,39 @@ static void quietPairsKeepAnswer() {
     quietPairsKeepAnswerOf({ladderOfNine({0, 0, 0}), ladderOfNine({0.03, 0.09, 0}), barOfThree({-0.2, 0.1, 0.3})}, 321);
 }
 
+// Полоса точек контакта (examinePairWithin, band): у пары внутри полосы площадка та же, что без неё, бит в бит; у пары в пределах пути сближения, но за
+// полосой, площадки нет, а расстояние то же — пара остаётся в списке для перепроверки (MissedContacts); нулевая полоса даёт прежний ответ. Два куба,
+// второй поднят над первым на зазор от 0,1 мм до 7,6 см и повёрнут вокруг вертикали: у всех точек площадки зазор равен подъёму.
+void narrowBandKeepsNearPoints() {
+    std::uint64_t random = 29;
+    const Real reach = Real(0.05), band = Real(0.02);
+    int inside = 0, pending = 0;
+    for (int trial = 0; trial < 300; ++trial) {
+        const Real lift = Real(0.0001 + 0.0759 * uniform(random));
+        if (std::fabs(lift - (band + kContactDistance)) < Real(1e-5)) continue; // у границы полосы решает округление
+        const double angle = 0.9 * uniform(random);
+        std::vector<Body> bodies = {Body::box({0.2, 0.2, 0.2}, 1000, {0, 0.2, 0}), Body::box({0.2, 0.2, 0.2}, 1000, {Real(0.1 * uniform(random)), Real(0.6) + lift, Real(0.1 * uniform(random))})};
+        bodies[1].orientation = Quaternion{Real(std::cos(angle / 2)), 0, Real(std::sin(angle / 2)), 0};
+        const std::optional<ContactPair> before = examinePairWithin(bodies[0], bodies[1], reach);
+        const std::optional<ContactPair> zero = examinePairWithin(bodies[0], bodies[1], reach, kOnBoundary, nullptr, 0);
+        const std::optional<ContactPair> narrow = examinePairWithin(bodies[0], bodies[1], reach, kOnBoundary, nullptr, band);
+        CHECK(bool(before) == bool(zero) && bool(before) == bool(narrow), "проба %d, подъём %.4f: пара найдена не у всех трёх вызовов", trial, double(lift));
+        if (!before || !zero || !narrow) continue;
+        CHECK(zero->manifold.count == before->manifold.count && zero->distance == before->distance, "проба %d: нулевая полоса меняет ответ", trial);
+        CHECK(narrow->distance == before->distance, "проба %d: полоса меняет расстояние пары", trial);
+        if (lift < band + kContactDistance) {
+            ++inside;
+            bool same = narrow->manifold.count == before->manifold.count && before->manifold.count >= 4;
+            for (int k = 0; same && k < before->manifold.count; ++k) same = narrow->manifold.points[size_t(k)].separation == before->manifold.points[size_t(k)].separation;
+            CHECK(same, "проба %d, подъём %.4f: площадка в полосе (%d точек) не совпала с полной (%d)", trial, double(lift), narrow->manifold.count, before->manifold.count);
+        } else {
+            ++pending;
+            CHECK(narrow->manifold.count == 0, "проба %d, подъём %.4f: за полосой осталось %d точек", trial, double(lift), narrow->manifold.count);
+        }
+    }
+    CHECK(inside > 20 && pending > 20, "проб в полосе %d, за полосой %d: мало входов", inside, pending);
+}
+
 void collisionTests() {
     carriedManifoldMatchesSearch();
     treeFindsEveryPair();
@@ -386,5 +419,6 @@ void collisionTests() {
     candidateMemoryKeepsEveryOverlap();
     separationMemoryHoldsOnlyFarPairs();
     quietPairsKeepAnswer();
+    narrowBandKeepsNearPoints();
     filterExcludesPairs();
 }

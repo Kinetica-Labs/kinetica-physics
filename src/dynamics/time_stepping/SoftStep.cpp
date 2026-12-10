@@ -268,6 +268,7 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     StepArray<SoftContact> contacts = maker.all(pairs, contactMemory, owner);
     MissedContacts missed(pairs, bodies, owner, recheckDepth, edgeSlop);
     PairReach reach(bodies, pairs, gravity, dt, recheckDepth / 2);
+    reach.band = speculativeDistance;
     Moving moving(bodies, states);
     jointMemory.resize(joints.size());
     JointRows rows;

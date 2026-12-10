@@ -1,7 +1,7 @@
 // Наш движок на общих сценах (common.h).
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
-//   --direct-rows=N, --recheck=м, --spec=м — SoftStep::directContactRows, recheckDepth и speculativeDistance (предел досягаемости пары; 0 — по скоростям); KP_FRAME_STAGES=файл — время стадий шага по кадрам
+//   --direct-rows=N, --recheck=м, --spec=м — SoftStep::directContactRows, recheckDepth и speculativeDistance (полоса точек контакта; 0 — по скоростям); режим редактора: --updates=1 --recycle=0.05 --spec=0.02; KP_FRAME_STAGES=файл — время стадий шага по кадрам
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
 //   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
 //   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)

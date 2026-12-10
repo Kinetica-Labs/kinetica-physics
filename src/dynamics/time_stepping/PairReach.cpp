@@ -75,7 +75,7 @@ void PairReach::spend() {
 StepArray<ContactPair> PairReach::discover(const std::vector<Body>& bodies, const JointSet& joints, Real remaining, Real boundary) {
     mark(bodies, remaining);
     PairFinder finder(bodies, gravity_);
-    finder.boundary = boundary, finder.known = &listed_; // пары списка заново не проверяются: нужны только новые
+    finder.boundary = boundary, finder.band = band, finder.known = &listed_; // пары списка заново не проверяются: нужны только новые
     finder.involving = &over_;                           // и только у тел с досягаемостью длиннее проверенной
     StepArray<ContactPair> fresh;
     for (const ContactPair& pair : finder.pairs(remaining, joints)) fresh.push_back(pair);
