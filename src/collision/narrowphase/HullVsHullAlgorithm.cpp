@@ -36,11 +36,11 @@ void addDeepestVertex(const TransformedView& A, const TransformedView& B, const 
 } // namespace
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary) {
-    return clip(a, poseA, b, poseB, margin, touching, boundary, false);
+    return clip(a, poseA, b, poseB, margin, touching, boundary, false, std::numeric_limits<Real>::infinity());
 }
 
 ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary,
-                                          bool pushOut) {
+                                          bool pushOut, Real distance) {
     // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после пары: следующая пара берёт ту же, ещё горячую
     // память, а не сдвигает запас шага дальше. Ответ — ContactManifold — в запасе не лежит.
     const StepMemory::Scope scope;
@@ -48,7 +48,7 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
     // Как и разделяющая ось, работа идёт в осях тела A; в мир переводится ответ.
     const TransformedHull A(a), B(b, poseA.relative(poseB));
     SeparatingAxis axis, faces;
-    if (!findContactAxis(A, B, margin, boundary, axis, &faces)) return manifold;
+    if (!findContactAxis(A, B, margin, boundary, axis, &faces, distance)) return manifold;
     const int capacity = clipCapacity(A.view.shape, B.view.shape);
     const size_t points = size_t(capacity);
     StepArray<ContactCandidate> first(points), second(points);
@@ -68,7 +68,7 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
 ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB, const ClosestPoints& closest, Real margin,
                                              Real touching, Real boundary) const {
     const ConvexHull &hullA = *a.hull(), &hullB = *b.hull();
-    ContactManifold manifold = clip(hullA, poseA, hullB, poseB, margin, touching, boundary, true);
+    ContactManifold manifold = clip(hullA, poseA, hullB, poseB, margin, touching, boundary, true, closest.coresOverlap ? Real(0) : closest.distance);
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,
     // хотя касание есть; тогда контакт — ближайшие точки, как у скруглённых форм.

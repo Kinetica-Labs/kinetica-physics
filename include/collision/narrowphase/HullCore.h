@@ -305,13 +305,16 @@ inline SeparatingAxis bestFaceInA(const TransformedView& A, const TransformedVie
 }
 
 // stop — как у bestEdgePair: зазор по граням уже дальше — рёбра не перебираются. faceAxis (если задан) получает лучшую ось граней —
-// ту, что bestFaceInA(A, B, preference, axisRoundoff(A, B), …) дал бы и отдельно.
+// ту, что bestFaceInA(A, B, preference, axisRoundoff(A, B), …) дал бы и отдельно. distance — верхняя граница зазора любой оси, если она
+// известна: расстояние между телами (GJK), у вошедших друг в друга — ноль. Ось пары рёбер заменяет ось граней, только когда лучше её
+// больше чем на preference; пока distance не дальше зазора граней с таким запасом (и 10⁻⁹ — на округление GJK), рёбра не перебираются.
 inline SeparatingAxis scanAxes(const TransformedView& A, const TransformedView& B, Real preference, Real& maximum, const ArcSides& sidesA, const ArcSides& sidesB,
-                               Real stop = std::numeric_limits<Real>::infinity(), SeparatingAxis* faceAxis = nullptr) {
+                               Real stop = std::numeric_limits<Real>::infinity(), SeparatingAxis* faceAxis = nullptr, Real distance = std::numeric_limits<Real>::infinity()) {
     const Real tie = axisRoundoff(A, B);
     const SeparatingAxis face = bestFaceInA(A, B, preference, tie, maximum);
     if (faceAxis) *faceAxis = face;
-    return maximum > stop ? face : bestEdgePair(A, B, face, preference, tie, maximum, sidesA, sidesB, stop);
+    const bool edgesCannotWin = distance + Real(1e-9) <= face.separation + preference;
+    return maximum > stop || edgesCannotWin ? face : bestEdgePair(A, B, face, preference, tie, maximum, sidesA, sidesB, stop);
 }
 
 // Ось наружной грани (ConvexHull::outerFace), если она есть у одного из тел; false — ни у одного.

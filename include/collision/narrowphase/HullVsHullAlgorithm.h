@@ -14,8 +14,10 @@ public:
     static ContactManifold clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching = 0, Real boundary = kOnBoundary);
 
 private:
-    // clipFaces; pushOut — если тела вошли друг в друга глубже boundary, а обрезка не оставила точек, точка — самая глубокая вершина по оси.
-    static ContactManifold clip(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary, bool pushOut);
+    // clipFaces; pushOut — если тела вошли друг в друга глубже boundary, а обрезка не оставила точек, точка — самая глубокая вершина по оси;
+    // distance — верхняя граница зазора любой оси: расстояние между телами, у вошедших друг в друга — ноль (бесконечность — не известна):
+    // оси пар рёбер, которые не могут победить, не ищутся.
+    static ContactManifold clip(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary, bool pushOut, Real distance);
 };
 
 } // namespace kp
