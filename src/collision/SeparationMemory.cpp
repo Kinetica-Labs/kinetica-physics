@@ -14,9 +14,11 @@ Real chord(const Quaternion& now, const Quaternion& then) {
 
 } // namespace
 
-const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther) const {
-    const auto known = std::lower_bound(entries_.begin(), entries_.end(), key, [](const Entry& entry, const Key& wanted) { return entry.key < wanted; });
-    if (known == entries_.end() || known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;
+const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at) const {
+    const size_t place = seekEntry(entries_, key, at, [](const Entry& entry) { return entry.key; });
+    if (place == entries_.size()) return nullptr;
+    const auto known = entries_.begin() + std::ptrdiff_t(place);
+    if (known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;
     const Real drift = ((a.position - known->positionA) - (b.position - known->positionB)).length() + chord(a.orientation, known->orientationA) * known->radiusA +
                        chord(b.orientation, known->orientationB) * known->radiusB;
     return known->bound - drift > farther + gjk::kBeyondMargin ? &*known : nullptr;

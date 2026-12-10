@@ -12,6 +12,7 @@
 // пара отвергнута бы и заново. Ответ поиска от этой памяти не зависит; она лишь пропускает доказанное.
 
 #include <body/Body.h>
+#include <collision/EntrySearch.h>
 #include <collision/narrowphase/GjkCore.h>
 #include <math/StepMemory.h>
 
@@ -39,7 +40,8 @@ public:
     }
     // Запись пары, если она ещё доказывает «далеко» при запасе farther (метры) — иначе nullptr. a и b — части (Body::part): позы тел
     // они несут сами.
-    const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther) const;
+    // at — место, где кончился прошлый поиск этого тела (seekEntry).
+    const Entry* holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at = nullptr) const;
     // Запись пары частей a и b, которые GJK при нынешних позах доказал дальше bound.
     static Entry entryOf(const Key& key, const Body& a, const Body& b, Real bound);
     // Записи следующего поиска, по возрастанию ключей.

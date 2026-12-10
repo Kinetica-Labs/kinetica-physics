@@ -140,7 +140,7 @@ bool PairFinder::listed(int i, int j, int partA, int partB) const { return known
 bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (!memory || !memory->separation.tracking() || !a.shape || !b.shape) return false;
     if (spheresApart(a, b, reach)) return true;
-    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, reach + kContactDistance);
+    const SeparationMemory::Entry* held = memory->separation.holding(key, a, b, reach + kContactDistance, &found.apartAt);
     if (held) found.apart.push_back(*held);
     return held != nullptr;
 }
@@ -149,7 +149,7 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
 // a и b — части (Body::part).
 void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (listed(key[0], key[1], key[2], key[3])) return;
-    const ManifoldMemory::Entry* carried = memory ? memory->valid(key, a, b, reach) : nullptr;
+    const ManifoldMemory::Entry* carried = memory ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (!carried && keptApart(a, b, key, reach, found)) return;
     Real separated = 0;
     if (carried) found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
