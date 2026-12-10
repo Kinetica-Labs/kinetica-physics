@@ -3,6 +3,7 @@ param([ValidateSet('time','depth','detail','box-depth')] [string]$Study = 'time'
       [string[]]$Scenes = @('editor-scene','editor-bounded','heap-8','heap-27','heap-64','heapb-27','heapb-64'),
       [string[]]$Engines = @('base','before','after','box'), [int]$Rounds = 3, [string]$OutputDir = 'raw')
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/stand-core.ps1"
 (Get-Process -Id $PID).ProcessorAffinity = 0x2000
 $env:KP_THREADS = '1'
 $env:FRAMES = '600'
@@ -15,12 +16,14 @@ $binary = @{
     before = '..\kinetica-p3\build\validation\engines\compare-ours.exe'
     after = '.\build\validation\engines\compare-ours.exe'
     newbase = '.\build\validation\engines\compare-ours.exe'
+    previous = '.\raw\round2\before.exe'
     box = '..\kinetica-gpu\build-box3d-mt\compare-box3d-split.exe'
 }
 $normal = @('realtime','32')
 $editor = @('realtime','8','--updates=1','--recycle=0.05','--spec=0.02')
 $options = @{base=$normal; before=$editor; after=$editor; box=@('32','240','480')}
 $options.newbase = $normal
+$options.previous = $editor
 foreach ($steps in 1,2,4) {
     $name = "sub$steps"
     $binary[$name] = $binary.after
@@ -54,7 +57,7 @@ try {
                 if ($Study -eq 'depth') { $env:KP_OVERLAP = '1' }
                 if ($Study -eq 'detail') { $env:KP_FRAME_STAGES = "$stem.stages"; $env:KP_STEP_DETAIL = "$stem.detail" }
                 if ($Study -eq 'box-depth') { $env:POSES_OUT = "$stem.poses" }
-                do { $load = (Get-CimInstance Win32_Processor).LoadPercentage; if ($load -gt 30) { Start-Sleep 4 } } while ($load -gt 30)
+                $load = Wait-EditorCore
                 $arguments = $options[$engine]
                 & $binary[$engine] @arguments > "$stem.log"
                 if ($LASTEXITCODE -ne 0) { throw "$engine $scene exit $LASTEXITCODE" }
