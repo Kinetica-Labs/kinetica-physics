@@ -444,7 +444,7 @@ void recycledEdgeCoversDepth() {
         for (const auto& pair : found)
             for (const auto& p : pair.manifold.points) depth = std::max(depth, -p.separation);
         const Real truth = overlapDepth(bodies[0], bodies[1]);
-        CHECK(truth > Real(0.009) && abs(truth - depth) <= kContactDistance, "ребро после поворота %g рад: геометрия %g м, точки %g м", double(angle), double(truth), double(depth));
+        CHECK(truth > Real(0.009) && std::fabs(truth - depth) <= kContactDistance, "ребро после поворота %g рад: геометрия %g м, точки %g м", double(angle), double(truth), double(depth));
     }
 }
 
