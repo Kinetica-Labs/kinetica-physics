@@ -143,7 +143,7 @@ public:
             for (int k=0;k<8;++k) readLane(list.contacts[p.contact[k]].load,p.l,k);
     }
 private:
-    std::vector<Packet> packets_; // operator new(align_val_t) выравнивает регистры AVX2 на 32 байта
+    StepArray<Packet> packets_;
     StepArray<Batch> batches_;
     template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step) {
         for (const auto& batch : batches_) {

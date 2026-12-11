@@ -3,6 +3,7 @@
 #include <dynamics/time_stepping/SoftJoint.h>
 #include <array>
 #include <limits>
+#include <type_traits>
 
 namespace kp::boxstep {
 
@@ -31,7 +32,10 @@ template<class T> struct Rotation {
     }
 };
 template<class T> inline Vec<T> operator*(Vec<T> v, float s) { return {v.x*s, v.y*s, v.z*s}; }
-template<class T> struct State { Vec<T> v; T padV{}; Vec<T> w; T padW{}; Vec<T> dp; T padP{}; Rotation<T> dq; };
+// Две загрузки AVX2 на тело. Его скорости и поза помещаются в одну 64-байтовую строку кеша.
+template<class T> struct alignas(std::is_same_v<T,float> ? 64 : alignof(T)) State {
+    Vec<T> v; T padV{}; Vec<T> w; T padW{}; Vec<T> dp; T padP{}; Rotation<T> dq;
+};
 
 using F3 = Vec<float>;
 using FState = State<float>;

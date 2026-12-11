@@ -30,6 +30,20 @@ void flight() {
     CHECK((b.position-p).length()<1e-7,"свободный полёт, м %.9g",(b.position-p).length());
     CHECK((b.linearVelocity()-initial.linearVelocity()-dt*world.gravity).length()<2e-6,"импульс тяжести");
 }
+void stepAlignment() {
+    struct alignas(64) Line { std::array<unsigned char,64> data; };
+    const auto check=[] {
+        StepArray<char> odd(19);
+        StepArray<Line> lines(13);
+        lines.front().data.fill(3);
+        lines.back().data.fill(7);
+        CHECK(reinterpret_cast<std::uintptr_t>(lines.data())%64==0 && lines.front().data[1]==3 &&
+              lines.back().data[63]==7 && odd.size()==19,"память шага для записей по 64 байта");
+    };
+    check();
+    const StepMemory step;
+    check();
+}
 void independentPairs() {
     auto nine=falling(9,true), one=falling(1,true);
     for (int frame=0;frame<45;++frame) {
@@ -210,4 +224,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); packetDependencies(); shapeCandidates(); }

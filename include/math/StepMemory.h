@@ -18,6 +18,9 @@
 // даёт мусор сразу, а не когда-нибудь (так проверяются правки).
 
 #include <cstddef>
+#include <cstring>
+#include <limits>
+#include <memory>
 #include <vector>
 
 namespace kp {
@@ -58,8 +61,24 @@ template <class T> struct StepAllocator {
     using value_type = T;
     StepAllocator() = default;
     template <class U> StepAllocator(const StepAllocator<U>&) {}
-    T* allocate(size_t count) { return static_cast<T*>(StepMemory::take(count * sizeof(T))); }
-    void deallocate(T* memory, size_t) noexcept { StepMemory::give(memory); }
+    T* allocate(size_t count) {
+        if constexpr (alignof(T) <= 16) return static_cast<T*>(StepMemory::take(count * sizeof(T)));
+        constexpr size_t extra = sizeof(void*) + alignof(T) - 1;
+        if (count > (std::numeric_limits<size_t>::max() - extra - 31) / sizeof(T)) throw std::bad_array_new_length();
+        const size_t bytes = count * sizeof(T);
+        void* raw = StepMemory::take(bytes + extra);
+        size_t space = bytes + extra - sizeof(void*);
+        void* aligned = static_cast<char*>(raw) + sizeof(void*);
+        std::align(alignof(T), bytes, aligned, space);
+        std::memcpy(static_cast<char*>(aligned) - sizeof(raw), &raw, sizeof(raw));
+        return static_cast<T*>(aligned);
+    }
+    void deallocate(T* memory, size_t) noexcept {
+        void* raw = memory;
+        if constexpr (alignof(T) > 16)
+            std::memcpy(&raw, reinterpret_cast<char*>(memory) - sizeof(raw), sizeof(raw));
+        StepMemory::give(raw);
+    }
     template <class U> bool operator==(const StepAllocator<U>&) const { return true; }
     template <class U> bool operator!=(const StepAllocator<U>&) const { return false; }
 };
