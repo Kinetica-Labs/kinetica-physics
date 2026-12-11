@@ -89,6 +89,23 @@ void release() {
     CHECK(b.linearMomentum.dot(b.linearMomentum)==0,"разомкнувшаяся пара получила импульс");
 }
 
+void changingSlots() {
+    auto pair=falling(2,true), single=falling(1,true);
+    const Real dt=Real(1)/60;
+    for (int frame=0; frame<48; ++frame) {
+        if (frame==12 || frame==31) pair.body(BodyId(1)).position.x+=6;
+        if (frame==21 || frame==40) pair.body(BodyId(1)).position.x-=6;
+        pair.step(dt);
+        single.step(dt);
+        const auto& actual=pair.body(BodyId(2));
+        const auto& expected=single.body(BodyId(1));
+        CHECK((actual.position-expected.position).lengthSquare()==0,
+              "кадр %d, смена ячейки независимой пары изменила положение",frame);
+        CHECK((actual.angularMomentum-expected.angularMomentum).lengthSquare()==0,
+              "кадр %d, смена ячейки независимой пары изменила момент",frame);
+    }
+}
+
 void thinWall() {
     const auto throwBall = [](Real speed, bool filtered) {
         World w;
@@ -248,4 +265,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }

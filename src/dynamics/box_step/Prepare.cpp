@@ -32,8 +32,8 @@ void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& l
     auto& p=c.patch;
     const auto selected=vertices(pair,bodies);
     c.count=next.count=selected.count;
-    if (pair.recycledIndex>=0) next.anchors=last.anchors;
-    else RecycledContacts::remember(next.anchors,bodies[c.a],bodies[c.b],pair);
+    if (pair.recycledIndex<0) RecycledContacts::remember(next.anchors,bodies[c.a],bodies[c.b],pair);
+    else if (&next!=&last) next.anchors=last.anchors;
     for (int i=0; i<c.count; ++i) {
         const auto& g=pair.manifold.points[selected.ids[i]];
         auto& v=p.points[i];
@@ -93,30 +93,45 @@ void color(PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxCon
     }
     for (size_t i=0;i<list.contacts.size();++i) list.colors[cache[list.contacts[i].cache].color].push_back(int(i));
 }
+
+// Признак относится только к местам хранения. Тела могут двигаться, все массы и импульсы считаются заново.
+bool retainsSlots(const std::vector<ContactPair>& pairs, size_t count) {
+    size_t slot=0;
+    for (const auto& pair : pairs) {
+        if (!pair.manifold.count) continue;
+        if (pair.recycledIndex<0 || size_t(pair.recycledIndex)!=slot) return false;
+        ++slot;
+    }
+    return slot==count;
+}
 } // namespace
 
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
              const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
              const Step& step, float warmScale) {
-    next.clear();
-    next.reserve(pairs.size()), out.contacts.reserve(pairs.size());
+    const bool retained=retainsSlots(pairs,cache.size());
+    auto& destination=retained ? cache : next;
+    if (!retained) destination.resize(pairs.size());
+    out.contacts.reserve(pairs.size());
     const std::array<ContactSoftness,2> coefficients{softness(step,false),softness(step,true)};
     size_t cursor=0;
     for (const auto& pair:pairs) {
         if (!pair.manifold.count) continue;
         const PairFinder::Key key{pair.a,pair.b,pair.partA,pair.partB};
-        while (cursor<cache.size() && cache[cursor].key<key) ++cursor;
+        if (retained) cursor=out.contacts.size();
+        else while (cursor<cache.size() && cache[cursor].key<key) ++cursor;
         static const BoxContactMemory empty{};
         const bool cached=cursor<cache.size() && cache[cursor].key==key &&
             (pair.recycledIndex>=0 || RecycledContacts::sameShapes(cache[cursor].anchors,bodies[pair.a],bodies[pair.b],key));
         const auto& last=cached ? cache[cursor] : empty;
-        auto& entry=next.emplace_back(); entry.key=key, entry.color=last.color;
-        auto& c=out.contacts.emplace_back(); c.cache=int(next.size()-1);
+        const size_t slot=out.contacts.size();
+        auto& entry=destination[slot];
+        if (!retained) { entry.key=key; entry.color=last.color; }
+        auto& c=out.contacts.emplace_back(); c.cache=int(slot);
         materials(c,pair,bodies,data,step,coefficients);
         takePoints(c,entry,last,pair,bodies,states,warmScale);
         if (c.count==0) {
             out.contacts.pop_back();
-            next.pop_back();
             continue;
         }
         if (c.patch.rolling>0) prepareRolling(c.patch);
@@ -126,7 +141,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         // Порог скорости относится к отскоку точки. Фаза коррекции включена для любой упругой площадки.
         out.bounce |= c.patch.restitution>0;
     }
-    cache.swap(next);
+    if (!retained) { next.resize(out.contacts.size()); cache.swap(next); }
     color(out,data,cache);
 }
 
