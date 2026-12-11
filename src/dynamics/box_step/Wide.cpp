@@ -1,4 +1,5 @@
 #include "ContactKernel.h"
+#include "ContactMasses.h"
 #include "PacketOrder.h"
 #include <cstring>
 
@@ -52,11 +53,24 @@ void scatter(StepArray<FState>& states,const Indices& ids,const State<Eight>& s,
         std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
 }
 
-template<class S,class W> void insertLane(W& dst,const S& src,int k) {
-    static_assert(std::is_trivially_copyable_v<W> && sizeof(W)==8*sizeof(S));
-    auto* to=reinterpret_cast<unsigned char*>(&dst)+k*sizeof(float);
-    const auto* from=reinterpret_cast<const unsigned char*>(&src);
-    for (size_t j=0;j<sizeof(S);j+=sizeof(float)) std::memcpy(to+8*j,from+j,sizeof(float));
+template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src) {
+    static_assert(std::is_trivially_copyable_v<S> && std::is_trivially_copyable_v<W> && sizeof(W)==8*sizeof(S));
+    static_assert(sizeof(S)%sizeof(float)==0 && sizeof(Row)==8*sizeof(Eight));
+    auto* to = reinterpret_cast<unsigned char*>(&dst);
+    size_t offset = 0;
+    for (; offset+sizeof(Eight)<=sizeof(S); offset+=sizeof(Eight)) {
+        Row tile;
+        for (int k=0;k<8;++k)
+            std::memcpy(&tile[k],reinterpret_cast<const unsigned char*>(src[k])+offset,sizeof(Eight));
+        const Row columns=transpose(tile);
+        std::memcpy(to+8*offset,columns.data(),sizeof(columns));
+    }
+    for (;offset<sizeof(S);offset+=sizeof(float)) {
+        std::array<float,8> column;
+        for (int k=0;k<8;++k)
+            std::memcpy(&column[k],reinterpret_cast<const unsigned char*>(src[k])+offset,sizeof(float));
+        std::memcpy(to+8*offset,column.data(),sizeof(column));
+    }
 }
 template<class S,class W> void readLane(S& dst,const W& src,int k) {
     static_assert(std::is_trivially_copyable_v<S> && sizeof(W)==8*sizeof(S));
@@ -71,12 +85,21 @@ struct Packet {
     Indices a{},b{},contact{};
     unsigned writeA{},writeB{};
     int count{};
-    void insert(int lane, int id, const Constraint& c) {
-        contact[lane]=id, a[lane]=c.a, b[lane]=c.b;
-        if (c.patch.ma>0) writeA|=1u<<lane;
-        if (c.patch.mb>0) writeB|=1u<<lane;
-        count=std::max(count,c.count);
-        insertLane(p,c.patch,lane), insertLane(l,c.load,lane);
+    void prepare(const Indices& ids, const PairList& list) {
+        contact=ids;
+        std::array<const Patch<float>*,8> patches;
+        std::array<const Load<float>*,8> loads;
+        Eight counts;
+        for (int k=0; k<8; ++k) {
+            const auto& c=list.contacts[ids[k]];
+            a[k]=c.a, b[k]=c.b;
+            if (c.patch.ma>0) writeA|=1u<<k;
+            if (c.patch.mb>0) writeB|=1u<<k;
+            count=std::max(count,c.count), counts[k]=float(c.count);
+            patches[k]=&c.patch, loads[k]=&c.load;
+        }
+        pack(p,patches), pack(l,loads);
+        prepareMasses(p,counts,count);
     }
     template<Pass phase> void solve(StepArray<FState>& states,const Step& s) {
         auto sa=gather<phase!=Pass::warm>(states,a), sb=gather<phase!=Pass::warm>(states,b);
@@ -86,7 +109,7 @@ struct Packet {
 };
 class PackedSolver final : public WideSolver {
 public:
-    PackedSolver(const PairList& list, size_t bodyCount) {
+    PackedSolver(PairList& list, size_t bodyCount) {
         PacketOrder order(bodyCount);
         const auto insert = [&](int id) {
             const auto& c = list.contacts[id];
@@ -98,10 +121,12 @@ public:
         batches_ = std::move(order.batches);
         packets_.reserve(list.contacts.size() / 8);
         for (Batch& batch : batches_) {
-            if (batch.count != 8) continue;
-            batch.packet = int(packets_.size());
-            auto& packet = packets_.emplace_back();
-            for (int k = 0; k < 8; ++k) packet.insert(k, batch.contact[k], list.contacts[batch.contact[k]]);
+            if (batch.count == 8) {
+                batch.packet = int(packets_.size());
+                packets_.emplace_back().prepare(batch.contact,list);
+            } else {
+                for (int k=0; k<batch.count; ++k) prepareScalar(list.contacts[batch.contact[k]]);
+            }
         }
     }
     int wideContacts() const override { return int(packets_.size()) * 8; }
@@ -130,5 +155,5 @@ private:
 };
 } // namespace
 
-std::unique_ptr<WideSolver> makeWide(const PairList& list, size_t bodyCount) { return std::make_unique<PackedSolver>(list, bodyCount); }
+std::unique_ptr<WideSolver> makeWide(PairList& list, size_t bodyCount) { return std::make_unique<PackedSolver>(list, bodyCount); }
 } // namespace kp::boxstep

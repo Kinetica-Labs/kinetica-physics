@@ -86,6 +86,7 @@ BodyData properties(const Body& b, Vector3 gravity, float h);
 void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h);
 void integratePosition(FState& state, float h, float maxSpin);
 void publish(Body& body, const FState& state);
+void prepareScalar(Constraint& c);
 void scalarPass(Constraint& c, StepArray<FState>& states, const Step& step, Pass pass);
 struct WideSolver {
     virtual ~WideSolver() = default;
@@ -94,6 +95,6 @@ struct WideSolver {
     virtual void finish(PairList&) = 0;
 };
 #ifdef KP_BOX_W8
-std::unique_ptr<WideSolver> makeWide(const PairList& list, size_t bodyCount);
+std::unique_ptr<WideSolver> makeWide(PairList& list, size_t bodyCount);
 #endif
 } // namespace kp::boxstep

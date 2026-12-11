@@ -1,6 +1,9 @@
 #include "ContactKernel.h"
+#include "ContactMasses.h"
 
 namespace kp::boxstep {
+void prepareScalar(Constraint& c) { prepareMasses(c.patch, float(c.count), c.count); }
+
 void scalarPass(Constraint& c, StepArray<FState>& states, const Step& step, Pass pass) {
     switch(pass) {
     case Pass::warm: scalarKernel<Pass::warm>(c,states,step); break;

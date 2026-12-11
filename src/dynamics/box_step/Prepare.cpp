@@ -47,32 +47,11 @@ void softness(Patch<float>& p, const Step& step, bool fixed) {
     p.bias=a>0 ? p.massScale*omega/a : 0.0f;
 }
 
-Point<float> preparePoint(const ContactPoint& geom, const Patch<float>& p, F3 anchorA, F3 anchorB,
-                          const FState& sa, const FState& sb) {
-    Point<float> v;
-    v.a=anchorA, v.b=anchorB;
-    const auto armA=v.a.cross(p.normal), armB=v.b.cross(p.normal);
-    v.mass=reciprocal(p.ma+p.mb+armA.dot(p.ia.apply(armA))+armB.dot(p.ib.apply(armB)));
-    v.separation=float(geom.separation)-(v.b-v.a).dot(p.normal);
-    v.approach=((sb.v+sb.w.cross(v.b))-(sa.v+sa.w.cross(v.a))).dot(p.normal);
-    return v;
-}
-
-void frictionMass(Patch<float>& p) {
-    const F3 a1=p.centerA.cross(p.t1), a2=p.centerA.cross(p.t2);
-    const F3 b1=p.centerB.cross(p.t1), b2=p.centerB.cross(p.t2);
-    const float xx=p.ma+p.mb+a1.dot(p.ia.apply(a1))+b1.dot(p.ib.apply(b1));
-    const float yy=p.ma+p.mb+a2.dot(p.ia.apply(a2))+b2.dot(p.ib.apply(b2));
-    const float xy=a1.dot(p.ia.apply(a2))+b1.dot(p.ib.apply(b2));
-    const float inverse=reciprocal(xx*yy-xy*xy);
-    p.tanXX=inverse*yy, p.tanXY=-inverse*xy, p.tanYY=inverse*xx;
-    p.twistMass=reciprocal(p.normal.dot(p.ia.apply(p.normal)+p.ib.apply(p.normal)));
-    if (p.rolling>0) {
-        const F3 x=p.ia.apply({1,0,0})+p.ib.apply({1,0,0}), y=p.ia.apply({0,1,0})+p.ib.apply({0,1,0});
-        const F3 z=p.ia.apply({0,0,1})+p.ib.apply({0,0,1});
-        const auto inertia=Matrix3x3::fromColumns(real(x),real(y),real(z));
-        if (inertia.determinant()>0) p.rollingMass=sym(inertia.inverse());
-    }
+void prepareRolling(Patch<float>& p) {
+    const F3 x=p.ia.apply({1,0,0})+p.ib.apply({1,0,0}), y=p.ia.apply({0,1,0})+p.ib.apply({0,1,0});
+    const F3 z=p.ia.apply({0,0,1})+p.ib.apply({0,0,1});
+    const auto inertia=Matrix3x3::fromColumns(real(x),real(y),real(z));
+    if (inertia.determinant()>0) p.rollingMass=sym(inertia.inverse());
 }
 
 void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& last, const ContactPair& pair,
@@ -82,7 +61,6 @@ void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& l
     c.count=next.count=std::min(4,pair.manifold.count);
     if (pair.recycledIndex>=0) next.anchors=last.anchors;
     else RecycledContacts::remember(next.anchors,bodies[c.a],bodies[c.b],pair);
-    float weights=0;
     for (int i=0; i<c.count; ++i) {
         const auto& g=pair.manifold.points[ids[i]];
         auto& v=p.points[i];
@@ -92,14 +70,15 @@ void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& l
             next.anchors.b[i]=at-bodies[c.b].position;
             next.anchors.gap[i]=float(g.separation);
         }
-        v=preparePoint(g,p,narrow(next.anchors.a[i]),narrow(next.anchors.b[i]),states[c.a],states[c.b]);
+        v.a=narrow(next.anchors.a[i]), v.b=narrow(next.anchors.b[i]);
+        v.separation=float(g.separation);
+        if (p.restitution>0) {
+            const auto& a=states[c.a]; const auto& b=states[c.b];
+            v.approach=((b.v+b.w.cross(v.b))-(a.v+a.w.cross(v.a))).dot(p.normal);
+        }
         next.features[i]=g.id;
         for (int j=0; j<last.count; ++j) if (g.id==last.features[j]) { c.load.normal[i]=warm*last.normal[j]; break; }
-        const float w=std::clamp(2.0f-float(g.separation)/0.02f,1e-10f,1.0f);
-        p.centerA=p.centerA+w*v.a, p.centerB=p.centerB+w*v.b, weights+=w;
     }
-    p.centerA=reciprocal(weights)*p.centerA, p.centerB=reciprocal(weights)*p.centerB;
-    for (int i=0; i<c.count; ++i) p.points[i].lever=length(p.points[i].a-p.centerA);
 }
 
 void materials(Constraint& c, const ContactPair& pair, const std::vector<Body>& bodies, const StepArray<BodyData>& data,
@@ -160,7 +139,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         auto& c=out.contacts.emplace_back(); c.cache=int(next.size()-1);
         materials(c,pair,bodies,data,step);
         takePoints(c,entry,last,pair,bodies,states,warmScale);
-        frictionMass(c.patch);
+        if (c.patch.rolling>0) prepareRolling(c.patch);
         c.load.tangent1=warmScale*c.patch.t1.dot(narrow(last.tangent));
         c.load.tangent2=warmScale*c.patch.t2.dot(narrow(last.tangent));
         c.load.twist=warmScale*last.twist, c.load.rolling=warmScale*narrow(last.rolling);

@@ -87,6 +87,7 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
 #ifdef KP_BOX_W8
     if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list, bodies.size());
 #endif
+    if (!frame.wide) for (auto& c : frame.list.contacts) prepareScalar(c);
     wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
     notify(observer,StepStage::Contacts);
     const float maxSpin=0.25f*float(kPi)/float(dt);

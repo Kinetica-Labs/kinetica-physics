@@ -41,6 +41,28 @@ void independentPairs() {
         }
     }
 }
+void distinctLanes() {
+    auto group = falling(9,true);
+    std::vector<World> separate;
+    for (int i=0; i<9; ++i) {
+        separate.emplace_back(falling(1,true));
+        Body& b = group.body(BodyId(i+1));
+        b.position.y = 0.105 + 0.002*i;
+        b.orientation = Quaternion::fromRotationVector({0.02*i,-0.015*i,0.03*i});
+        b.restitution = 0.2;
+        separate.back().body(BodyId(1)) = b;
+    }
+    for (int frame=0; frame<12; ++frame) {
+        group.step(Real(1)/60);
+        for (int i=0; i<9; ++i) {
+            separate[i].step(Real(1)/60);
+            const auto& b = group.body(BodyId(i+1));
+            const auto& a = separate[i].body(BodyId(1));
+            CHECK((b.position-a.position).length()<1e-6,"разные числа точек, координаты полосы %d",i);
+            CHECK((b.angularVelocity()-a.angularVelocity()).length()<1e-4,"разные числа точек, вращение полосы %d",i);
+        }
+    }
+}
 void release() {
     auto w=falling(1,true);
     for (int i=0;i<30;++i) w.step(Real(1)/60);
@@ -110,4 +132,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { flight(); independentPairs(); release(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); packetDependencies(); shapeCandidates(); }
