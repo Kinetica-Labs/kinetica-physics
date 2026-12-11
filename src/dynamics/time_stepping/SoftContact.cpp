@@ -126,7 +126,7 @@ CentreFriction::Carried SoftContact::takePoints(const ContactPair& pair, Vector3
 }
 
 
-void SoftContact::aim(const BodyMotion& a, const BodyMotion& b, Vector3 apart, const ClosestPoints* found) {
+[[gnu::always_inline]] inline void SoftContact::aim(const BodyMotion& a, const BodyMotion& b, Vector3 apart, const ClosestPoints* found) {
     if (roundA_ > 0 && roundB_ > 0) {
         Vector3 between = apart + b.turned.rotate(points_[0].coreB) - a.turned.rotate(points_[0].coreA);
         if (found) between = found->normal;
@@ -164,7 +164,7 @@ void SoftContact::follow(const StepArray<SolverBody>& states) {
     // Плечи точек двух тел и расхождение этих точек d. Общая точка приложения — точка тела, которое
     // лежит на грани другого (она и есть место касания); у пары рёбер и у двух круглых тел — посередине.
     const Real toB = edges_ || (roundA_ > 0 && roundB_ > 0) ? Real(0.5) : faceOnB_ ? Real(0) : Real(1);
-    const auto meet = [&](Vector3 coreA, Vector3 coreB, Vector3& rA, Vector3& rB) {
+    const auto meet = [&](Vector3 coreA, Vector3 coreB, Vector3& rA, Vector3& rB) __attribute__((always_inline)) { // без вызова на каждую точку
         rA = a.turned.rotate(coreA) + roundA_ * normal_, rB = b.turned.rotate(coreB) - roundB_ * normal_;
         const Vector3 d = apart + rB - rA;
         rA += toB * d, rB -= (1 - toB) * d;
