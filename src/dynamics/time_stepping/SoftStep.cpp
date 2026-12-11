@@ -77,8 +77,8 @@ using step_motion::momentumOf;
 
 // job(i) для count независимых заданий: каждое пишет только в своё место, поэтому ответ от числа потоков
 // не зависит. Раздаются пулу кусками — поток читает память подряд; малое число дешевле сделать на месте.
+constexpr size_t kChunk = 32, kParallelChunks = 8;
 template <class Job> void eachOf(size_t count, const Job& job) {
-    constexpr size_t kChunk = 32, kParallelChunks = 8;
     const size_t chunks = (count + kChunk - 1) / kChunk;
     if (chunks < kParallelChunks) {
         for (size_t i = 0; i < count; ++i) job(i);
@@ -191,6 +191,7 @@ struct LiveContacts {
     bool supports;
     bool bounces; // есть ли тело с отскоком: без него проход отскока по контактам не нужен
     const StepArray<IslandNormals::Reach>& arms;
+    bool stale = false; // после последнего сдвига тел контакты за ними ещё не шли (SoftContact::follow)
 
     // true — какое-то тело выходит за досягаемость списка пар, и нашлись новые пары с точками контакта.
     bool discover(Moving& moving, Real h, Real remaining) {
@@ -209,15 +210,32 @@ struct LiveContacts {
         if (!bounces) return;
         for (SoftContact& contact : contacts) contact.bounce(moving.states, bounceSpeed);
     }
+    // Контакты идут за телами, если после сдвига ещё не шли.
+    void catchUp(Moving& moving) {
+        if (stale) eachOf(contacts.size(), [&](size_t c) { SoftContact::prefetch(contacts, moving.states, c + SoftContact::kNear, c + SoftContact::kFar), contacts[c].follow(moving.states); });
+        stale = false;
+    }
     // После сдвига снимаем скорость выталкивания. Нулевой порог включает все тела.
     void relaxNormals(Moving& moving, Real h, Real restSpeed) {
         if (restSpeed == 0) {
-            normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed);
+            catchUp(moving), normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed);
             return;
         }
         const auto stirred = moving.stirred(restSpeed);
         if (std::find(stirred.begin(), stirred.end(), 1) != stirred.end())
-            normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed, restSpeed > 0 ? &stirred : nullptr);
+            catchUp(moving), normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed, restSpeed > 0 ? &stirred : nullptr);
+    }
+    // Трение пар. Контакт, который после сдвига ещё не шёл за телами, идёт за ними здесь же, перед своим трением: follow читает
+    // только сдвиги и повороты тел и пишет в свой контакт, трение их не меняет, поэтому ответ тот же, что у двух проходов, а
+    // память контактов читается один раз. Так идёт проход одним потоком; потоками follow идёт своим проходом, как прежде.
+    void rub(Moving& moving, Real rollingArm) {
+        const bool together = stale && (WorkerPool::shared().threads() == 1 || (contacts.size() + kChunk - 1) / kChunk < kParallelChunks);
+        if (!together) catchUp(moving);
+        stale = false;
+        normals.levels.each(contacts, moving.states, [&](size_t c) {
+            if (together) contacts[c].follow(moving.states);
+            contacts[c].solveFriction(moving.states, rollingArm);
+        });
     }
     // Нормали с поправкой положения и сдвиг тел на h; remaining — время до конца обновления. Сдвиг
     // пробный: если после него нашлись пропущенные контакты, тела возвращаются и нормали решаются
@@ -229,13 +247,14 @@ struct LiveContacts {
             for (int k = 0; k < kRechecks && discover(moving, h, remaining); ++k) impact(moving, h);
             notify(observer, StepStage::Recheck);
             if (supports) normals.solveSupports(contacts, arms, moving.bodies, moving.states, gravity, h);
-            missed.forget(), moving.advance(h);
-            StepArray<Real> depth(contacts.size()); // глубина до пересчёта: её записывает общий проход ниже
-            eachOf(contacts.size(), [&](size_t c) { SoftContact::prefetch(contacts, moving.states, c + SoftContact::kNear, c + SoftContact::kFar), depth[c] = deepestOf(contacts[c]), contacts[c].follow(moving.states); });
-            for (size_t c = 0; c < contacts.size(); ++c) missed.note(c, depth[c]);
+            moving.advance(h);
+            // Пропущенным контактам взяться неоткуда (последний круг или MissedContacts::calm): перепроверки нет, и за телами
+            // контакты пойдут позже — перед вторым решением нормалей (catchUp) или одним проходом с трением (rub).
+            stale = round == kRechecks || missed.calm(moving.states, h);
+            if (!stale) followAndNote(moving);
             notify(observer, StepStage::Motion);
             const size_t known = contacts.size();
-            const bool found = round != kRechecks && missed.find(contacts, moving.bodies, moving.states, h, untracked);
+            const bool found = !stale && missed.find(contacts, moving.bodies, untracked);
             notify(observer, StepStage::Recheck);
             if (!found) break;
             moving.undo();
@@ -243,6 +262,13 @@ struct LiveContacts {
             for (size_t c = known; c < contacts.size(); ++c) contacts[c].matchTrial(moving.states, h);
         }
         reach.spend();
+    }
+    // Контакты идут за телами; глубина каждой пары до этого — перепроверке (MissedContacts::note).
+    void followAndNote(Moving& moving) {
+        missed.forget();
+        StepArray<Real> depth(contacts.size()); // глубина до пересчёта: её записывает общий проход ниже
+        eachOf(contacts.size(), [&](size_t c) { SoftContact::prefetch(contacts, moving.states, c + SoftContact::kNear, c + SoftContact::kFar), depth[c] = deepestOf(contacts[c]), contacts[c].follow(moving.states); });
+        for (size_t c = 0; c < contacts.size(); ++c) missed.note(c, depth[c]);
     }
 };
 
@@ -290,8 +316,8 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
         rows.build(joints, bodies, states, jointMemory, directJoints);
         rows.solve(states, false, jointCorrection, h, jointSoft, pushSpeed), notify(observer, StepStage::Joints);
         live.relaxNormals(moving, h, restSpeed), notify(observer, StepStage::Normals);
-        if (coupledFriction) solveFrictionIslands(contacts, states, rows.locked, rows.links, normals.levels, h, rollingResistance);
-        else normals.levels.each(contacts, states, [&](size_t c) { contacts[c].solveFriction(states, rollingResistance); });
+        if (coupledFriction) live.catchUp(moving), solveFrictionIslands(contacts, states, rows.locked, rows.links, normals.levels, h, rollingResistance);
+        else live.rub(moving, rollingResistance);
         notify(observer, StepStage::Friction);
     }
     finish(bodies, states, contacts, contactMemory, h), notify(observer, StepStage::Memory);
