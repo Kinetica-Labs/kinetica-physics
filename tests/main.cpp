@@ -1,5 +1,6 @@
 #include "Check.h"
 
+void boxStepTests();
 void geometryTests();
 void hullTests();
 void collisionTests();
@@ -13,6 +14,7 @@ void vehicleTests();
 void propertyTests();
 
 int main() {
+    boxStepTests();
     geometryTests();
     hullTests();
     collisionTests();

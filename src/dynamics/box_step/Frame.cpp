@@ -1,4 +1,4 @@
-#include "ContactData.h"
+#include "Recycle.h"
 #include <algorithm>
 
 namespace kp::boxstep {
@@ -79,7 +79,9 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     if (!(dt>0)) return;
     const int n=std::max(1,soft.substeps);
     const float h=float(dt)/float(n);
+    RecycledContacts recycling(last_,bodies);
     PairFinder finder(bodies,gravity);
+    finder.recycling=&recycling;
     finder.band=finder.minimumReach=0.02, finder.boundary=soft.edgeSlop;
     manifolds_.tolerance=0.05, finder.memory=&manifolds_, finder.remembered=&candidates_;
     finder.collect(0,joints,pairs);

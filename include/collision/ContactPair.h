@@ -33,6 +33,8 @@ struct ContactPair {
     Real reach = 0;        // насколько тела могут сблизиться за шаг: граница скорости сближения × время
     ContactManifold manifold;     // пусто, если тела дальше запаса
 
+    int recycledIndex = -1; // номер сохранённой площадки источника PairFinder::Recycling
+
     bool inContact() const { return distance <= kContactDistance; }
 };
 

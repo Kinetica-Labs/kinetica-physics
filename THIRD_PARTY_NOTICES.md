@@ -24,7 +24,7 @@ Dirk Gregorius). Формула записана заново в обознач�
 
 ### Решатель контактов в режиме сравнения с Box3D
 
-В `src/dynamics/box_step` адаптированы подготовка масс точек и площадки, прогрев, коррекция, релаксация, трение, качение, кручение и отскок из `contact_solver.c` и `contact_solver_wide.inl`. Раскраска использует порядок цветов из `constraint_graph.c`, сдвиг и фазы кадра — из `solver.c`, транспонирование регистров — из `simd_avx2.h`. Источник всех переносов — Box3D, commit be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, лицензия MIT. [Исходные тексты](https://github.com/erincatto/box3d/tree/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src)
+В `src/dynamics/box_step` адаптированы подготовка масс точек и площадки, прогрев, коррекция, релаксация, трение, качение, кручение и отскок из `contact_solver.c` и `contact_solver_wide.inl`. В `Recycle.cpp` проверка срока площадки по относительной позе и пересчёт зазора по двум якорям адаптированы из `b3CollideTask` в `physics_world.c` той же ревизии. Раскраска использует порядок цветов из `constraint_graph.c`, сдвиг и фазы кадра — из `solver.c`, транспонирование регистров — из `simd_avx2.h`. Источник всех переносов — Box3D, commit be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, лицензия MIT. [Исходные тексты](https://github.com/erincatto/box3d/tree/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src)
 
 ```text
 MIT License

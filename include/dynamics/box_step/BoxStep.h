@@ -4,7 +4,17 @@
 #include <dynamics/time_stepping/SoftStep.h>
 
 namespace kp {
+struct BoxAnchorFrame {
+    std::array<Vector3,4> a{}, b{};
+    std::array<float,4> gap{};
+    Vector3 normal, relativePosition;
+    Quaternion turnA, turnB;
+    const ConvexShape* shapeA = nullptr;
+    const ConvexShape* shapeB = nullptr;
+    Transform placementA, placementB;
+};
 struct BoxContactMemory {
+    BoxAnchorFrame anchors;
     PairFinder::Key key{};
     std::array<std::uint32_t, 4> features{};
     std::array<float, 4> normal{};

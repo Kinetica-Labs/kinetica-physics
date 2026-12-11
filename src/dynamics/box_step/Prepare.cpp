@@ -1,4 +1,4 @@
-#include "ContactData.h"
+#include "Recycle.h"
 #include <algorithm>
 
 namespace kp::boxstep {
@@ -47,11 +47,10 @@ void softness(Patch<float>& p, const Step& step, bool fixed) {
     p.bias=a>0 ? p.massScale*omega/a : 0.0f;
 }
 
-Point<float> preparePoint(const ContactPoint& geom, const Patch<float>& p, const Body& a, const Body& b,
+Point<float> preparePoint(const ContactPoint& geom, const Patch<float>& p, F3 anchorA, F3 anchorB,
                           const FState& sa, const FState& sb) {
     Point<float> v;
-    const Vector3 at=0.5*(geom.onA+geom.onB);
-    v.a=narrow(at-a.position), v.b=narrow(at-b.position);
+    v.a=anchorA, v.b=anchorB;
     v.armA=v.a.cross(p.normal), v.armB=v.b.cross(p.normal);
     v.spinA=p.ia.apply(v.armA), v.spinB=p.ib.apply(v.armB);
     v.mass=reciprocal(p.ma+p.mb+v.armA.dot(v.spinA)+v.armB.dot(v.spinB));
@@ -82,11 +81,19 @@ void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& l
     auto& p=c.patch;
     const auto ids=vertices(pair.manifold);
     c.count=next.count=std::min(4,pair.manifold.count);
+    if (pair.recycledIndex>=0) next.anchors=last.anchors;
+    else RecycledContacts::remember(next.anchors,bodies[c.a],bodies[c.b],pair);
     float weights=0;
     for (int i=0; i<c.count; ++i) {
         const auto& g=pair.manifold.points[ids[i]];
         auto& v=p.points[i];
-        v=preparePoint(g,p,bodies[c.a],bodies[c.b],states[c.a],states[c.b]);
+        if (pair.recycledIndex<0) {
+            const Vector3 at=0.5*(g.onA+g.onB);
+            next.anchors.a[i]=at-bodies[c.a].position;
+            next.anchors.b[i]=at-bodies[c.b].position;
+            next.anchors.gap[i]=float(g.separation);
+        }
+        v=preparePoint(g,p,narrow(next.anchors.a[i]),narrow(next.anchors.b[i]),states[c.a],states[c.b]);
         next.features[i]=g.id;
         for (int j=0; j<last.count; ++j) if (g.id==last.features[j]) { c.load.normal[i]=warm*last.normal[j]; break; }
         const float w=std::clamp(2.0f-float(g.separation)/0.02f,1e-10f,1.0f);

@@ -162,7 +162,16 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
 void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (listed(key[0], key[1], key[2], key[3])) return;
     if (found.far) found.far->reachLeast = std::min(found.far->reachLeast, reach);
-    const ManifoldMemory::Entry* carried = memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
+    if (recycling) {
+        ContactPair pair;
+        if (recycling->recover(key,a,b,pair)) {
+            pair.reach=reach;
+            found.pairs.push_back({std::move(pair),nullptr,-1});
+            if (found.far) found.far->live=true;
+            return;
+        }
+    }
+    const ManifoldMemory::Entry* carried = !recycling && memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (carried) {
         found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
         if (band > 0 && !coversDepth(found.pairs.back().pair, a, b)) found.pairs.pop_back(), carried = nullptr;
@@ -184,7 +193,7 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     if (found.far) found.far->live = true;
     Found::Pair& last = found.pairs.back();
     last.pair.a = key[0], last.pair.b = key[1], last.pair.partA = key[2], last.pair.partB = key[3];
-    if (carried || !memory) return;
+    if (carried || !memory || recycling) return;
     if (const std::optional<ManifoldMemory::Entry> fresh = ManifoldMemory::entryOf(last.pair, a, b)) last.fresh = std::ptrdiff_t(found.fresh.size()), found.fresh.push_back(*fresh);
 }
 
@@ -272,7 +281,7 @@ std::vector<ContactPair> PairFinder::pairs(Real h) const {
 // Для прежних площадок простых тел сразу заполняем выход. При промахе общий поиск
 // заново собирает весь список, поэтому порядок, отбор частей и срок жизни записей те же.
 bool PairFinder::carryAll(Real h, const StepArray<Real>& fastest, const StepArray<std::pair<int, int>>& candidates, std::vector<ContactPair>& pairs) const {
-    if (!memory || known) return false;
+    if (!memory || known || recycling) return false;
     StepArray<const ManifoldMemory::Entry*> kept;
     kept.reserve(candidates.size());
     pairs.clear();

@@ -39,6 +39,11 @@ public:
     // памятью площадок не применяется: пропущенная пара выпала бы из неё.
     using Key = std::array<int, 4>;
     const StepArray<Key>* known = nullptr;
+    struct Recycling {
+        virtual ~Recycling() = default;
+        virtual bool recover(const Key& key, const Body& a, const Body& b, ContactPair& pair) const = 0;
+    };
+    const Recycling* recycling = nullptr; // внешний запас поз и якорей, только для чтения в поиске пар
     // Память кандидатов (CandidateMemory): пока тела не вышли из своих брусков, дерево заново не строится.
     CandidateMemory* remembered = nullptr;
     // Тела, хотя бы одно из которых обязано быть в паре (не ноль — отмечено); nullptr — все пары. Будить спящих
