@@ -58,7 +58,7 @@ void oneIncidentFace() {
         const auto patch = examineIncidentPair(a, b, 0.02, kOnBoundary, nullptr, 0.02);
         CHECK(patch && patch->manifold.count == 4, "обращённая грань тонкой пластины");
         if (patch) for (const auto& p : patch->manifold.points)
-            CHECK(abs(p.separation - 0.002) < 1e-10, "зазор нижней грани, м %.12g", p.separation);
+            CHECK(kp::abs(p.separation - 0.002) < 1e-10, "зазор нижней грани, м %.12g", p.separation);
     }
 }
 }
