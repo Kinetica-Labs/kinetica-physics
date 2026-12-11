@@ -59,8 +59,8 @@ void distinctLanes() {
             separate[i].step(Real(1)/60);
             const auto& b = group.body(BodyId(i+1));
             const auto& a = separate[i].body(BodyId(1));
-            CHECK((b.position-a.position).length()<1e-6,"разные числа точек, координаты полосы %d",i);
-            CHECK((b.angularVelocity()-a.angularVelocity()).length()<1e-4,"разные числа точек, вращение полосы %d",i);
+            CHECK((b.position-a.position).length()<1e-6,"кадр %d, полоса %d, ошибка положения %.9g м",frame,i,double((b.position-a.position).length()));
+            CHECK((b.angularVelocity()-a.angularVelocity()).length()<1e-4,"кадр %d, полоса %d, ошибка вращения %.9g рад/с",frame,i,double((b.angularVelocity()-a.angularVelocity()).length()));
         }
     }
 }

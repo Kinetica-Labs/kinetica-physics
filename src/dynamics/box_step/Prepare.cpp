@@ -143,7 +143,8 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         c.load.tangent1=warmScale*c.patch.t1.dot(narrow(last.tangent));
         c.load.tangent2=warmScale*c.patch.t2.dot(narrow(last.tangent));
         c.load.twist=warmScale*last.twist, c.load.rolling=warmScale*narrow(last.rolling);
-        for (int i=0; i<c.count; ++i) out.bounce |= c.patch.restitution>0 && c.patch.points[i].approach < -step.bounceSpeed;
+        // Порог скорости относится к отскоку точки. Фаза коррекции включена для любой упругой площадки.
+        out.bounce |= c.patch.restitution>0;
     }
     cache.swap(next);
     color(out,data,cache);
