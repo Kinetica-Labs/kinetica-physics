@@ -16,7 +16,11 @@ if($LASTEXITCODE -ne 0){Get-Content "$out/build-box.log" -Tail 25;exit 1}
 & clang++ @opts '-std=c++17' "-I$src/include" "$eng/ours.cpp" $lib -lpthread -o "$out/ours.exe" > "$out/build-ours.log" 2>&1
 if($LASTEXITCODE -ne 0){Get-Content "$out/build-ours.log" -Tail 25;exit 1}
 $ErrorActionPreference='Stop'
-@{library=(Get-FileHash $lib).Hash;box_library=(Get-FileHash $box).Hash;ours=(Get-FileHash "$out/ours.exe").Hash;box=(Get-FileHash "$out/box.exe").Hash} | ConvertTo-Json | Set-Content -Encoding utf8 "$out/images.json"
+$sources=@{}
+foreach($file in 'box3d.cpp','ours.cpp','BoxContactProbe.h','KineticaContactProbe.h','FrameFpProbe.h','box_probe_state.c'){
+    $sources[$file]=(Get-FileHash "$eng/$file").Hash
+}
+@{sources=$sources;library=(Get-FileHash $lib).Hash;box_library=(Get-FileHash $box).Hash;ours=(Get-FileHash "$out/ours.exe").Hash;box=(Get-FileHash "$out/box.exe").Hash} | ConvertTo-Json | Set-Content -Encoding utf8 "$out/images.json"
 $cores=12,13
 . "$PSScriptRoot/formal-load.ps1"
 $env:KP_THREADS='1';$env:TRACE='1';$env:FRAMES='600';$env:B3_SPLIT='1';$env:KP_PROBE_BODY='4';$env:KP_PROBE_LAST='45'

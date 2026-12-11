@@ -27,12 +27,13 @@ public:
         const auto v = b.linearVelocity(), w = b.angularVelocity();
         std::fprintf(file_.get(), "frame,%d,com_m,%.9g,%.9g,%.9g,v_m_s,%.9g,%.9g,%.9g,w_rad_s,%.9g,%.9g,%.9g\n",
                      frame_, b.position.x, b.position.y, b.position.z, v.x, v.y, v.z, w.x, w.y, w.z);
-        if (frame_ <= lastPointFrame_) for (const auto& pair : contactPairs(world_)) {
+        if (frame_ <= lastPointFrame_) for (const auto& pair : StepObserver::contactPairs(world_)) {
             if (pair.a != body_ && pair.b != body_) continue;
             const auto n = pair.manifold.normal;
             for (const auto& p : pair.manifold.points) {
-                std::fprintf(file_.get(), "candidate,%d,%d,%d,%d,%d,normal,%.9g,%.9g,%.9g,gap_m,%.9g\n",
-                             frame_, pair.a, pair.partA, pair.b, pair.partB, n.x, n.y, n.z, p.separation);
+                const auto at = 0.5 * (p.onA + p.onB);
+                std::fprintf(file_.get(), "candidate,%d,%d,%d,%d,%d,normal,%.9g,%.9g,%.9g,gap_m,%.9g,midpoint_m,%.9g,%.9g,%.9g\n",
+                             frame_, pair.a, pair.partA, pair.b, pair.partB, n.x, n.y, n.z, p.separation, at.x, at.y, at.z);
             }
         }
         ++frame_;

@@ -68,9 +68,9 @@ private:
             const auto& m = c.manifolds[j];
             for (int k = 0; k < m.pointCount; ++k) {
                 const auto& p = m.points[k];
-                std::fprintf(file_.get(), "point,%d,%d,%d,%d,%d,normal,%.9g,%.9g,%.9g,gap_m,%.9g,total_Ns,%.9g\n",
+                std::fprintf(file_.get(), "point,%d,%d,%d,%d,%d,normal,%.9g,%.9g,%.9g,gap_m,%.9g,total_Ns,%.9g,anchorA_m,%.9g,%.9g,%.9g\n",
                              frame_, a.first, a.second, b.first, b.second, m.normal.x, m.normal.y, m.normal.z,
-                             p.separation, p.totalNormalImpulse);
+                             p.separation, p.totalNormalImpulse, p.anchorA.x, p.anchorA.y, p.anchorA.z);
             }
         }
     }
