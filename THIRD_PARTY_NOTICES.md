@@ -30,6 +30,8 @@ Dirk Gregorius). Формула записана заново в обознач�
 
 Для пары без точек `EmptyMemory.cpp` переносит из `b3CollideTask` допуск относительного движения, равный меньшей из ширины спекулятивного контакта и дистанции переноса. Общая поза для нескольких частей одного тела хранится средствами Kinetica. Источник — Box3D, commit be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Исходная формула](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/physics_world.c#L652)
 
+Прибор сравнения на сохранённых позах повторяет выбор глубокой грани для пары оболочка–сфера из `b3CollideHullAndSphere` и читает публичный `b3SATCache` для двух оболочек. Реализация в `validation/engines/pose_contacts.cpp`, Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Обработка оболочки и сферы](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/convex_manifold.c#L315)
+
 ```text
 MIT License
 

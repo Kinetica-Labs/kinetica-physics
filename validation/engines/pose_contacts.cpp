@@ -1,5 +1,6 @@
 // Свежие площадки двух движков на одной записанной позе. Шаг динамики здесь не выполняется.
 #include "ReferenceHulls.h"
+#include "PoseContactWitness.h"
 #include "bodies.h"
 #include <dynamics/box_step/BoxStep.h>
 #include <fstream>
@@ -7,24 +8,34 @@
 #include <sstream>
 
 namespace {
-using Contacts = std::set<kp::PairFinder::Key>;
+using posewitness::Contacts;
+using posewitness::Key;
 
 struct KineticaGeometry {
     std::vector<kp::Body> local, world;
     kp::BoxShapePairs search;
     std::vector<kp::ContactPair> pairs;
+    posewitness::Candidates candidates;
 
-    Contacts fresh(const std::vector<kp::Transform>& poses) {
+    Contacts fresh(const std::vector<kp::Transform>& poses,bool observe) {
         const kp::StepMemory scratch;
         for (size_t i = 0; i < local.size(); ++i) {
             world[i].position = poses[i].point(local[i].position);
             world[i].orientation = poses[i].orientation * local[i].orientation;
         }
         search.collect(world, {}, {}, kp::SoftStep{}.edgeSlop, pairs);
+        if (observe) candidates.update(world);
         Contacts contacts;
         for (const auto& p : pairs)
             if (p.manifold.count) contacts.insert({p.a,p.b,p.partA,p.partB});
         return contacts;
+    }
+    void witness(std::ostream& out,const Key& key) const {
+        const auto order=[](const kp::ContactPair& p) { return Key{p.a,p.b,p.partA,p.partB}; };
+        const auto found=std::lower_bound(pairs.begin(),pairs.end(),key,[&](const auto& p,const Key& k){ return order(p)<k; });
+        const int collected=found!=pairs.end() && order(*found)==key ? found->manifold.count : -1;
+        posewitness::kinetica(out,posewitness::proxy(world[key[0]],key[2]),posewitness::proxy(world[key[1]],key[3]),
+                              candidates.contains(key),collected);
     }
 };
 
@@ -53,20 +64,119 @@ kp::Bounds searchBounds(const ReferenceShape& s, b3WorldTransform pose) {
     return {{a.x-band,a.y-band,a.z-band},{b.x+band,b.y+band,b.z+band}};
 }
 
-bool referenceContact(const ReferenceShape& a, const ReferenceShape& b, const std::vector<b3WorldTransform>& poses) {
-    if (!a.hull && b.hull) return referenceContact(b,a,poses);
-    const b3Transform relative = b3InvMulWorldTransforms(poses[a.body],poses[b.body]);
+struct NativeContact {
+    b3SATCache sat{};
+    b3Vec3 normal{};
+    std::vector<b3LocalManifoldPoint> points;
+    bool swapped=false;
+};
+
+bool referenceContact(const ReferenceShape& a,const ReferenceShape& b,const std::vector<b3WorldTransform>& poses,
+                      NativeContact* capture=nullptr) {
+    if (!a.hull && b.hull) {
+        const bool result=referenceContact(b,a,poses,capture);
+        if (capture) capture->swapped=true;
+        return result;
+    }
+    const b3Transform relative=b3InvMulWorldTransforms(poses[a.body],poses[b.body]);
     b3LocalManifoldPoint points[B3_MAX_MANIFOLD_POINTS]{};
     b3LocalManifold manifold{};
-    manifold.points = points;
+    manifold.points=points;
+    b3SATCache sat{};
     if (a.hull && b.hull) {
-        b3SATCache cache{};
-        b3CollideHulls(&manifold,B3_MAX_MANIFOLD_POINTS,a.hull,b.hull,relative,&cache);
+        b3CollideHulls(&manifold,B3_MAX_MANIFOLD_POINTS,a.hull,b.hull,relative,&sat);
     } else if (a.hull) {
-        b3SimplexCache cache{};
-        b3CollideHullAndSphere(&manifold,B3_MAX_MANIFOLD_POINTS,a.hull,&b.sphere,relative,&cache);
+        b3SimplexCache simplex{};
+        b3CollideHullAndSphere(&manifold,B3_MAX_MANIFOLD_POINTS,a.hull,&b.sphere,relative,&simplex);
     } else b3CollideSpheres(&manifold,B3_MAX_MANIFOLD_POINTS,&a.sphere,&b.sphere,relative);
-    return manifold.pointCount > 0;
+    if (capture) {
+        capture->sat=sat;
+        capture->normal=manifold.normal;
+        capture->points.assign(points,points+manifold.pointCount);
+    }
+    return manifold.pointCount>0;
+}
+
+int sphereHullFace(const ReferenceShape& hull,const ReferenceShape& sphere,b3Transform relative) {
+    const auto centre=b3TransformPoint(relative,sphere.sphere.center);
+    b3DistanceInput distance{};
+    distance.proxyA={b3GetHullPoints(hull.hull),hull.hull->vertexCount,0};
+    distance.proxyB={&centre,1,0};
+    distance.transform=b3Transform_identity;
+    b3SimplexCache simplex{};
+    const auto gap=b3ShapeDistance(&distance,&simplex,nullptr,0);
+    if (gap.distance>100*std::numeric_limits<float>::epsilon()) return -1;
+    const auto* planes=b3GetHullPlanes(hull.hull);
+    float largest=-std::numeric_limits<float>::max();
+    int best=-1;
+    for (int i=0; i<hull.hull->faceCount; ++i) {
+        const float level=b3PlaneSeparation(planes[i],centre);
+        if (level>largest) largest=level,best=i;
+    }
+    return best;
+}
+
+// Независимый перебор только плоскостей: при пустом SAT-кэше даёт зазоры, но не объявляет ось ответом Box3D.
+std::pair<int,float> nativeFaceGap(const b3HullData& owner,const b3HullData& other,b3Transform relative) {
+    const auto* points=b3GetHullPoints(&other);
+    const auto* faces=b3GetHullPlanes(&owner);
+    std::vector<b3Vec3> vertices;
+    vertices.reserve(size_t(other.vertexCount));
+    for (int i=0;i<other.vertexCount;++i) vertices.push_back(b3TransformPoint(relative,points[i]));
+    std::pair<int,float> best{-1,-std::numeric_limits<float>::max()};
+    for (int f=0;f<owner.faceCount;++f) {
+        float gap=std::numeric_limits<float>::max();
+        for (auto p:vertices) gap=std::min(gap,b3PlaneSeparation(faces[f],p));
+        if (gap>best.second) best={f,gap};
+    }
+    return best;
+}
+
+void nativeAxes(std::ostream& out,const ReferenceShape& a,const ReferenceShape& b,b3Transform relative) {
+    const auto fa=nativeFaceGap(*a.hull,*b.hull,relative);
+    const auto fb=nativeFaceGap(*b.hull,*a.hull,b3InvertTransform(relative));
+    out << "\"face_axes\":{\"face_a\":" << fa.first << ",\"gap_a_m\":" << fa.second
+        << ",\"face_b\":" << fb.first << ",\"gap_b_m\":" << fb.second << "},";
+}
+
+void nativeFeature(std::ostream& out,const ReferenceShape& a,const ReferenceShape& b,b3Transform relative,const NativeContact& n) {
+    if (a.hull && b.hull) {
+        nativeAxes(out,a,b,relative);
+        const auto& c=n.sat;
+        out << "\"sat_raw\":{\"type\":" << int(c.type) << ",\"index_a\":" << int(c.indexA) << ",\"index_b\":" << int(c.indexB)
+            << ",\"gap_m\":" << c.separation << ",\"hit\":" << int(c.hit) << '}';
+        if (c.type==b3_faceAxisA) out << ",\"kind\":\"face\",\"owner\":\"A\",\"faces\":[" << int(c.indexA) << ']';
+        else if (c.type==b3_faceAxisB) out << ",\"kind\":\"face\",\"owner\":\"B\",\"faces\":[" << int(c.indexB) << ']';
+        else if (c.type==b3_edgePairAxis) out << ",\"kind\":\"edge_pair\",\"edge_a\":" << int(c.indexA) << ",\"edge_b\":" << int(c.indexB);
+        else if (c.type==b3_closestPointsAxis) out << ",\"kind\":\"closest_points\"";
+        else out << ",\"kind\":\"no_recorded_axis\"";
+    } else if (a.hull && !n.points.empty()) {
+        const int face=sphereHullFace(a,b,relative);
+        if (face<0) out << "\"kind\":\"closest_points\"";
+        else out << "\"kind\":\"face\",\"owner\":\"" << (n.swapped?'B':'A') << "\",\"faces\":[" << face << ']';
+    } else out << "\"kind\":\"" << (n.points.empty()?"no_recorded_axis":"sphere_sphere") << '"';
+}
+
+void nativePoints(std::ostream& out,const NativeContact& n,const b3WorldTransform& queryPose) {
+    const kp::Vector3 origin{queryPose.p.x,queryPose.p.y,queryPose.p.z};
+    const auto worldDirection=[&](b3Vec3 v) {
+        const auto p=b3RotateVector(queryPose.q,v);
+        return kp::Vector3{p.x,p.y,p.z};
+    };
+    if (!n.points.empty()) {
+        out << ",\"world_normal\":";
+        posewitness::vector(out,(n.swapped?-1:1)*worldDirection(n.normal));
+    }
+    out << ",\"points\":[";
+    const char* separator="";
+    for (const auto& p:n.points) {
+        out << separator << "{\"raw_feature\":[" << int(p.pair.owner1) << ',' << int(p.pair.index1) << ','
+            << int(p.pair.owner2) << ',' << int(p.pair.index2) << "],\"gap_m\":" << p.separation << ",\"world_mid_m\":";
+        posewitness::vector(out,origin+worldDirection(p.point));
+        out << '}';
+        separator=",";
+    }
+    out << "]}";
 }
 
 struct ReferenceGeometry {
@@ -85,8 +195,30 @@ struct ReferenceGeometry {
         for (const auto& [p,r] : spec.balls)
             shapes.push_back({body,part++,fixed,nullptr,{{float(p.x),float(p.y),float(p.z)},float(r)}});
     }
-    Contacts fresh(const std::vector<kp::Transform>& poses) const {
-        std::vector<b3WorldTransform> transforms;
+    std::vector<b3WorldTransform> transforms;
+
+    const ReferenceShape& shape(int body,int part) const {
+        const auto order=[](const auto& s){return std::make_pair(s.body,s.part);};
+        const auto key=std::make_pair(body,part);
+        const auto at=std::lower_bound(shapes.begin(),shapes.end(),key,[&](const auto& s,const auto& k){ return order(s)<k; });
+        if (at==shapes.end() || order(*at)!=key) throw std::runtime_error("missing native shape");
+        return *at;
+    }
+    void witness(std::ostream& out,const Key& key,bool collected) const {
+        const auto& a=shape(key[0],key[2]); const auto& b=shape(key[1],key[3]);
+        const bool candidate=kp::overlapping(searchBounds(a,transforms[a.body]),searchBounds(b,transforms[b.body]));
+        NativeContact contact;
+        referenceContact(a,b,transforms,&contact);
+        const auto& first=contact.swapped?b:a; const auto& second=contact.swapped?a:b;
+        out << "{\"candidate\":" << candidate << ",\"collected\":" << collected
+            << ",\"fresh_points\":" << contact.points.size() << ",\"band_m\":" << float(posewitness::bandMetres)
+            << ",\"margin_m\":" << float(posewitness::bandMetres) << ",\"shape_a\":\"" << (a.hull?"hull":"sphere")
+            << "\",\"shape_b\":\"" << (b.hull?"hull":"sphere") << "\",\"query_a\":\"" << (contact.swapped?'B':'A') << "\",";
+        nativeFeature(out,first,second,b3InvMulWorldTransforms(transforms[first.body],transforms[second.body]),contact);
+        nativePoints(out,contact,transforms[first.body]);
+    }
+    Contacts fresh(const std::vector<kp::Transform>& poses) {
+        transforms.clear();
         for (const auto& p : poses) transforms.push_back(referencePose(p));
         kp::DynamicTree tree;
         tree.reserve(int(shapes.size()));
@@ -121,11 +253,36 @@ struct Replay {
         original.world=original.local;
         matched.world=matched.local;
     }
-    void count(std::ostream& out,int frame) {
-        const auto k = original.fresh(poses), m = matched.fresh(poses), b = reference.fresh(poses);
+    std::array<bool,8> seen{};
+    void witnesses(std::ostream& out,int frame,const Contacts& k,const Contacts& m,const Contacts& b) {
+        const bool slice=frame==0 || frame==299 || frame==599;
+        const posewitness::Masks masks(k,m,b);
+        out << "{\"frame\":" << frame << ",\"mask_counts\":[0";
+        for (int mask=1;mask<8;++mask) out << ',' << masks.count[mask];
+        out << "],\"samples\":[";
+        const char* separator="";
+        for (int mask=1;mask<8;++mask) {
+            if (!masks.count[mask] || (seen[mask] && !slice)) continue;
+            const auto key=masks.first[mask];
+            out << separator << "{\"mask\":" << mask << ",\"first_seen\":" << !seen[mask] << ",\"key\":["
+                << key[0] << ',' << key[1] << ',' << key[2] << ',' << key[3] << "],\"original\":";
+            original.witness(out,key);
+            out << ",\"matched\":";
+            matched.witness(out,key);
+            out << ",\"native\":";
+            reference.witness(out,key,mask&4);
+            out << '}';
+            seen[mask]=true;
+            separator=",";
+        }
+        out << "]}\n";
+    }
+    void count(std::ostream& out,int frame,std::ostream* details) {
+        const auto k=original.fresh(poses,details!=nullptr), m=matched.fresh(poses,details!=nullptr), b=reference.fresh(poses);
         size_t km = 0, mb = 0;
         for (const auto& key : m) km += k.count(key), mb += b.count(key);
         out << frame << ',' << k.size() << ',' << m.size() << ',' << b.size() << ',' << km << ',' << mb << '\n';
+        if (details) witnesses(*details,frame,k,m,b);
     }
     bool read(const std::string& line) {
         std::istringstream r(line);
@@ -142,20 +299,27 @@ struct Replay {
 } // namespace
 
 int main(int argc,char** argv) {
-    if (argc!=5) return 2;
+    if (argc!=5 && argc!=6) return 2;
     const auto scene=editorScene(argv[1]);
     std::ifstream input(argv[2]);
     std::ofstream output(argv[3]);
     if (!input || !output || scene.boxes.empty() || !scene.joints.empty()) return 2;
+    std::ofstream details;
+    if (argc==6) {
+        details.open(argv[5]);
+        if (!details) return 2;
+        details << std::boolalpha << std::setprecision(std::numeric_limits<double>::max_digits10);
+    }
     Replay replay(scene);
     const int frames=std::stoi(argv[4]);
     output << "frame,original,matched,reference,original_matched,matched_reference\n";
     for (int frame=0; frame<frames; ++frame) {
-        replay.count(output,frame);
+        replay.count(output,frame,argc==6 ? &details : nullptr);
         std::string next;
         if (!std::getline(input,next) || !replay.read(next)) return 3;
     }
     std::string extra;
     output.close();
+    if (argc==6) { details.close(); if (!details) return 3; }
     return !output || std::getline(input,extra) ? 3 : 0;
 }
