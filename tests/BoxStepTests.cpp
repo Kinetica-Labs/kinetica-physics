@@ -3,6 +3,7 @@
 #include "../src/dynamics/box_step/FloatEnvironment.h"
 #include "../src/dynamics/box_step/PacketOrder.h"
 #include <body/CompoundBodyBuilder.h>
+#include <collision/narrowphase/HullClip.h>
 #include <world/World.h>
 #include <cmath>
 
@@ -141,6 +142,27 @@ void wholeFace() {
     CHECK(low<0.02 && high>0.04,"часть грани внутри полосы, зазоры %.9g и %.9g м",double(low),double(high));
 }
 
+void finiteFeatures() {
+    const Body a = Body::box({0.1,0.1,0.1},1000,{});
+    Body b = Body::box({0.1,0.1,0.1},1000,{0.205,0.206,0});
+    const auto count = [&] {
+        const auto p = examineIncidentPair(a,b,0.02,kOnBoundary,nullptr,0.02);
+        return p ? p->manifold.count : 0;
+    };
+    CHECK(count()==0,"пустые многоугольники в полосе дали контакт");
+    b.position.x=0.18;
+    CHECK(count()==4,"перекрывающиеся грани с зазором 6 мм");
+    Vector3 onA,onB;
+    const auto edges = [&](Real x, Real y) {
+        return clip::closestWithinEdges({},{1,0,0},{x,y,0.006},{0,1,0},onA,onB);
+    };
+    CHECK(edges(0.4,-0.7) && (onA-Vector3{0.4,0,0}).length()<1e-12 &&
+          (onB-Vector3{0.4,0,0.006}).length()<1e-12,"общая нормаль конечных рёбер");
+    CHECK(edges(1,-1),"контакт концов рёбер");
+    CHECK(!edges(1.001,-0.7) && !edges(0.4,0.001),"проекция за одним из концов");
+    CHECK(!clip::closestWithinEdges({},{1,0,0},{0,0,0.006},{-1,0,0},onA,onB),"параллельные рёбра");
+}
+
 void rotatingSweep() {
     std::vector<Body> bodies{Body::box({2,0.02,2},0,{0,0,0}),
         CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
@@ -265,4 +287,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }

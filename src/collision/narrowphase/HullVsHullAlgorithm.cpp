@@ -22,6 +22,15 @@ private:
     T* data_;
 };
 
+class ClipBuffers {
+    Uninitialized<ContactCandidate> first_, second_;
+    Uninitialized<int> idsA_, idsB_;
+public:
+    explicit ClipBuffers(int count) : first_(count), second_(count), idsA_(count), idsB_(count),
+        scratch{{first_.data(), second_.data()}, {idsA_.data(), idsB_.data()}, count} {}
+    const ClipScratch scratch;
+};
+
 // Тела вошли друг в друга глубже запаса boundary (на столько ось грани предпочитается паре рёбер и обрезка терпит совпадающие рёбра),
 // а обрезка по контуру опорной грани не оставила точек: контакт у края грани, где ось выбрана гранью. Без точки такая пара не
 // расталкивалась вовсе и стояла в перекрытии (куча из 64 составных тел: до 16 мм). Точка — самая глубокая вершина вошедшего тела вдоль
@@ -47,6 +56,50 @@ void addDeepestVertex(const TransformedView& A, const TransformedView& B, const 
     }
 }
 
+SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b) {
+    const Real tie = sat::axisRoundoff(a, b);
+    const auto fa = sat::faceAxis(a, b, tie), fb = sat::faceAxis(b, a, tie);
+    if (fa.gap > fb.gap) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
+    return {SeparatingAxis::Kind::FaceB, fb.gap, -b.normals[fb.face], 0, fb.face};
+}
+
+void finiteEdgeContact(const TransformedView& a, const TransformedView& b, const Transform& pose,
+                       const SeparatingAxis& edge, ContactManifold& manifold) {
+    const auto ea = a.shape.edges[edge.featureA], eb = b.shape.edges[edge.featureB];
+    const Vector3 p = a.vertices[ea.tail], q = b.vertices[eb.tail];
+    Vector3 onA, onB;
+    if (!clip::closestWithinEdges(p, a.vertices[ea.head] - p, q, b.vertices[eb.head] - q, onA, onB)) return;
+    manifold.points.clear();
+    manifold.normal = pose.direction(edge.normal);
+    manifold.faceOnB = false;
+    const auto id = 0xc0000000u | (std::uint32_t(edge.featureA) << 12) | std::uint32_t(edge.featureB);
+    manifold.add({pose.point(onA), pose.point(onB), edge.normal.dot(onB - onA), id});
+}
+
+ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, const Transform& pose, Real margin, Real distance) {
+    const SeparatingAxis face = referenceFace(a.view, b.view);
+    ContactManifold manifold;
+    if (face.separation > margin) return manifold;
+    manifold.normal = pose.direction(face.normal);
+    manifold.faceOnB = face.kind == SeparatingAxis::Kind::FaceB;
+    const ClipBuffers buffers(clipCapacity(a.view.shape, b.view.shape));
+    Real least = std::numeric_limits<Real>::infinity();
+    clip::contactPoints<false>(a.view, b.view, face, margin, 0, 0, buffers.scratch, [&](Vector3 p, Vector3 q, Real gap, std::uint32_t id) {
+        manifold.add({pose.point(p), pose.point(q), gap, id});
+        least = std::min(least, gap);
+    });
+    constexpr Real edgeTolerance = Real(0.005); // м, B3_LINEAR_SLOP
+    const Real floor = manifold.count ? least + edgeTolerance : std::min(face.separation, edgeTolerance);
+    // Расстояние GJK — верхняя граница зазора любой оси. У вошедших тел эта граница равна нулю.
+    if (distance + sat::axisRoundoff(a.view, b.view) <= floor) return manifold;
+    const auto edge = findEdgeAbove(a, b, face, floor, margin);
+    if (edge.kind == SeparatingAxis::Kind::EdgePair) {
+        if (edge.separation > margin) return {};
+        finiteEdgeContact(a.view, b.view, pose, edge, manifold);
+    }
+    return manifold;
+}
+
 } // namespace
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary) {
@@ -64,11 +117,8 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
     const TransformedHull A(a), B(b, poseA.relative(poseB));
     SeparatingAxis axis, faces;
     if (!findContactAxis(A, B, margin, boundary, axis, &faces, distance)) return manifold;
-    const int capacity = clipCapacity(A.view.shape, B.view.shape);
-    const size_t points = size_t(capacity);
-    const Uninitialized<ContactCandidate> first(points), second(points);
-    const Uninitialized<int> firstOf(points), secondOf(points);
-    const ClipScratch scratch{{first.data(), second.data()}, {firstOf.data(), secondOf.data()}, capacity};
+    const ClipBuffers buffers(clipCapacity(A.view.shape, B.view.shape));
+    const ClipScratch& scratch = buffers.scratch;
     if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch, &faces)) return manifold;
     manifold.normal = poseA.direction(axis.normal);
     manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
@@ -87,7 +137,13 @@ ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transfo
 
 ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB,
                                                   const ClosestPoints& closest, Real margin, Real touching, Real boundary) {
-    return collideHulls<false>(a, poseA, b, poseB, closest, margin, touching, boundary);
+    const auto& hullA = *a.hull();
+    const auto& hullB = *b.hull();
+    if (hullA.outerFace >= 0 || hullB.outerFace >= 0)
+        return collideHulls<false>(a, poseA, b, poseB, closest, margin, touching, boundary);
+    const StepMemory::Scope scope;
+    const TransformedHull A(hullA), B(hullB, poseA.relative(poseB));
+    return finitePatch(A, B, poseA, margin, closest.coresOverlap ? Real(0) : closest.distance);
 }
 
 template <bool adjacent>

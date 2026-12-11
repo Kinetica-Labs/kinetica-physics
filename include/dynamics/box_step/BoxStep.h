@@ -31,6 +31,12 @@ public:
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
     bool started() const { return started_; }
     int wideContacts() const { return wideContacts_; }
+    int solvedContacts() const { return int(last_.size()); }
+    int solvedPoints() const {
+        int rows = 0;
+        for (const auto& patch : last_) rows += patch.count;
+        return rows;
+    }
     void clear();
 private:
     BoxShapePairs geometry_;

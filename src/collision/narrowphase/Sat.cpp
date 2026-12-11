@@ -52,6 +52,15 @@ SeparatingAxis findFaceAxis(const TransformedHull& A, const TransformedHull& B, 
     return sat::bestFaceInA(A.view, B.view, preference, sat::axisRoundoff(A.view, B.view), maximum);
 }
 
+SeparatingAxis findEdgeAbove(const TransformedHull& A, const TransformedHull& B, SeparatingAxis face, Real floor, Real margin) {
+    ArcTables tables(A.view, B.view);
+    const auto sidesA = tables.sides(A.view, B.view, -1, tables.ofA, tables.keptA);
+    const auto sidesB = tables.sides(B.view, A.view, 1, tables.ofB, tables.keptB);
+    Real maximum = face.separation;
+    face.separation = floor;
+    return sat::bestEdgePair(A.view, B.view, face, 0, sat::axisRoundoff(A.view, B.view), maximum, sidesA, sidesB, margin);
+}
+
 // Работа идёт в осях тела A (см. Transform::relative); в мир переводится только нормаль.
 SeparatingAxis findSeparatingAxis(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real preference) {
     SeparatingAxis axis = findSeparatingAxis(TransformedHull(a, Transform{}), TransformedHull(b, poseA.relative(poseB)), preference);

@@ -33,6 +33,10 @@ bool findContactAxis(const TransformedHull& A, const TransformedHull& B, Real ma
 // там — пара рёбер, но касаются тела всей площадкой (HullClip.h, clip::settleAxis).
 SeparatingAxis findFaceAxis(const TransformedHull& A, const TransformedHull& B, Real preference = kFacePreference);
 
+// Есть ли ось рёбер с зазором больше floor (м). При успехе возвращается EdgePair.
+// При зазоре дальше margin любой такой оси достаточно для исключения пары.
+SeparatingAxis findEdgeAbove(const TransformedHull& A, const TransformedHull& B, SeparatingAxis face, Real floor, Real margin);
+
 // Ось наружной грани (ConvexHull::outerFace), если она есть у одного из тел: зазор — от плоскости
 // этой грани до самой глубокой вершины другого тела. Тела даны в общих осях; false — наружной
 // грани нет ни у одного.

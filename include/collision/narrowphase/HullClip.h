@@ -196,6 +196,19 @@ inline void closestOnEdges(Vector3 p1, Vector3 d1, Vector3 p2, Vector3 d2, Vecto
     on2 = p2 + t * d2;
 }
 
+// У общей нормали двух непараллельных прямых обе точки должны лежать на конечных
+// рёбрах. Числитель и знаменатель доли длины имеют размерность м⁴.
+inline bool closestWithinEdges(Vector3 a, Vector3 da, Vector3 b, Vector3 db, Vector3& onA, Vector3& onB) {
+    const Vector3 axis = da.cross(db), offset = b - a;
+    const Real denominator = axis.lengthSquare();
+    if (denominator == 0) return false;
+    const Real alongA = offset.cross(db).dot(axis), alongB = offset.cross(da).dot(axis);
+    if (alongA < 0 || alongA > denominator || alongB < 0 || alongB > denominator) return false;
+    onA = a + (alongA / denominator) * da;
+    onB = b + (alongB / denominator) * db;
+    return true;
+}
+
 // Окончательная ось контакта; false — тела дальше запаса. faces — лучшая ось граней, если поиск оси её уже знает (sat::scanAxes,
 // faceAxis): тот же bestFaceInA с теми же preference = boundary и запасом axisRoundoff, перебор граней не повторяется.
 inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const TransformedView& B, Real margin, Real touching, Real boundary, const ClipScratch& scratch,

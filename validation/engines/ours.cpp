@@ -107,13 +107,9 @@ struct StageLog : StepObserver {
     void start() { ++frame, spent.fill(0), discover = missed = 0, trials = accepted = 0, last = std::chrono::steady_clock::now(); }
     void writePacking(const World& world) const {
         const auto& step=boxStep(world);
-        int patches=0,rows=0,recycled=0;
-        for (const auto& p:contactPairs(world)) {
-            if (!p.manifold.count) continue;
-            ++patches;
-            rows+=std::min(4,p.manifold.count);
-            recycled+=p.recycledIndex>=0;
-        }
+        const int patches=step.solvedContacts(), rows=step.solvedPoints();
+        int recycled=0;
+        for (const auto& p:contactPairs(world)) recycled+=p.recycledIndex>=0 && p.manifold.count>0;
         const int wide = step.wideContacts();
         std::fprintf(packing,"%d,%d,%d,%d,%d,%d\n",frame,patches,rows,wide,patches-wide,recycled);
     }

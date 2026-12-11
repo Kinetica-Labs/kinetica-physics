@@ -54,6 +54,8 @@ def load_run(root, phase, name, program, circle, position, images, inputs, *, re
         if not re.fullmatch(r"[A-F0-9]{64}", digest) or registry.setdefault(key, digest) != digest:
             raise ValueError(f"image or scene changed: {stem}")
     check_samples(meta["loads"])
+    if not stamp(meta["loads"]["second_utc"]) <= stamp(meta["start_utc"]) < stamp(meta["end_utc"]):
+        raise ValueError(f"load sample outside launch interval: {stem}")
     path = stem.with_suffix(".log")
     if hashlib.sha256(path.read_bytes()).hexdigest().upper() != read_text(stem.with_suffix(".ok")).strip():
         raise ValueError(f"checksum: {stem}")
