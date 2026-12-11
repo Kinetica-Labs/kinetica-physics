@@ -61,11 +61,11 @@ public:
     // сближения пары. at — место, где кончился прошлый поиск этого тела (seekEntry); без него — бинарный поиск.
     const Entry* valid(const std::array<int, 4>& key, const Body& a, const Body& b, Real reach, size_t* at = nullptr) const;
     // Есть ли хоть одна запись пары тел i и j: без неё valid любой пары их частей пуст, и искать запись у каждой пары частей незачем.
-    bool has(int a, int b) const;
-    // Площадка записи в нынешних позах тел.
-    static ContactPair carried(const Entry& entry, const Body& a, const Body& b, Real reach);
-    // Обновить геометрию в выходной паре. Идентификаторы задаёт нашедший пару.
-    static void carryInto(const Entry& entry, const Body& a, const Body& b, Real reach, ContactPair& pair);
+    // at — как у valid: на выходе место первой записи пары тел, с него идут поиски её пар частей.
+    bool has(int a, int b, size_t* at = nullptr) const;
+    // Площадка записи в нынешних позах форм пары (Body::pose частей) — в выходную пару, целиком: всё, кроме номеров тел и
+    // частей, — их задаёт нашедший пару.
+    static void carryInto(const Entry& entry, const Transform& poseA, const Transform& poseB, Real reach, ContactPair& pair);
     // Записи следующего обновления, по возрастанию (a, b).
     void replace(const StepArray<const Entry*>& entries);
 

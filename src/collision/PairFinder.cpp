@@ -87,11 +87,12 @@ StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Re
 namespace {
 
 // Части составного тела по очереди как тела (Body::part), без счёта ссылок: копия Body::part трогает три shared_ptr — восемь
-// атомарных операций, а на пару тел приходятся десятки пар частей и сотни тысяч за кадр. Тело копируется один раз, форма части —
-// указатель без владения (она живёт в parts тела, пока живо тело). at(i) годится до следующего at; у простого тела — оно само.
+// атомарных операций, а на пару тел приходятся десятки пар частей и сотни тысяч за кадр. Заготовка части берётся один раз и без
+// указателей тела (Body::bare), форма части — указатель без владения (она живёт в parts тела, пока живо тело). at(i) годится до
+// следующего at; у простого тела — оно само, без заготовки.
 class PartCursor {
 public:
-    explicit PartCursor(const Body& whole) : whole_(whole), part_(whole) { part_.parts = nullptr; }
+    explicit PartCursor(const Body& whole) : whole_(whole), part_(whole.parts ? whole.bare() : Body()) {}
     const Body& at(int index) {
         if (!whole_.parts) return whole_;
         const Body::Part& part = (*whole_.parts)[size_t(index)];
@@ -152,17 +153,20 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
     return true;
 }
 
-// Пара частей: площадка из памяти, если запись пары ещё годится, иначе поиск; найденная далёкой пишется в память разделённых.
-// a и b — части (Body::part).
+// Пара частей: запись памяти, если она ещё годится (площадку по ней построит сборка списка), иначе поиск; найденная далёкой пишется в
+// память разделённых. a и b — части (Body::part).
 void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (listed(key[0], key[1], key[2], key[3])) return;
     if (found.far) found.far->reachLeast = std::min(found.far->reachLeast, reach);
     const ManifoldMemory::Entry* carried = memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (!carried && keptApart(a, b, key, reach, found)) return;
     FarBound separated;
-    if (carried) found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
-    else if (const std::optional<ContactPair> pair = examinePairWithin(a, b, reach, boundary, &separated)) found.pairs.push_back({*pair, nullptr, -1});
-    else {
+    std::ptrdiff_t fresh = -1;
+    if (const std::optional<ContactPair> pair = carried ? std::nullopt : examinePairWithin(a, b, reach, boundary, &separated)) {
+        ContactPair& last = found.examined.emplace_back(*pair);
+        last.a = key[0], last.b = key[1], last.partA = key[2], last.partB = key[3];
+        if (const std::optional<ManifoldMemory::Entry> entry = memory ? ManifoldMemory::entryOf(last, a, b) : std::nullopt) fresh = std::ptrdiff_t(found.fresh.size()), found.fresh.push_back(*entry);
+    } else if (!carried) {
         found.farness(separated.distance > 0 ? separated.distance - (reach + kContactDistance) : Real(-1)); // без границы расстояния пара тихой не считается
         if (separated.distance > 0 && found.far) {
             found.far->fresh.push_back(memory->separation.entryOf(key, a, b, separated));
@@ -171,23 +175,22 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
         return;
     }
     if (found.far) found.far->live = true;
-    Found::Pair& last = found.pairs.back();
-    last.pair.a = key[0], last.pair.b = key[1], last.pair.partA = key[2], last.pair.partB = key[3];
-    if (carried || !memory) return;
-    if (const std::optional<ManifoldMemory::Entry> fresh = ManifoldMemory::entryOf(last.pair, a, b)) last.fresh = std::ptrdiff_t(found.fresh.size()), found.fresh.push_back(*fresh);
+    found.pairs.push_back({key[2], key[3], reach, carried, carried ? -1 : std::ptrdiff_t(found.examined.size()) - 1, fresh});
 }
 
 // Пары частей тел i и j — в порядке partPairs. reach — путь сближения простых тел (approachReach); у пары
 // частей он свой, по границам скорости точек этих частей.
-PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far) const {
+PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far, size_t& at) const {
     const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
     Found found;
-    found.far = far;
+    found.far = far, found.manifoldAt = at;
     if (!a.parts && !b.parts) {
         if (far) far->fresh.reserve(1);
-        return part(a, b, {i, j, 0, 0}, reach, found), found;
+        part(a, b, {i, j, 0, 0}, reach, found), at = found.manifoldAt;
+        return found;
     }
-    found.manifolds = !memory || memory->has(i, j);
+    found.manifolds = !memory || memory->has(i, j, &found.manifoldAt);
+    at = found.manifoldAt;
     // Пары частей идут по возрастанию p, поэтому скорость части A берётся раз на свои пары.
     PartCursor cursorA(a), cursorB(b);
     Real speedA = 0;
@@ -203,6 +206,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far
         part(partA, partB, {i, j, p, q}, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h), found);
     }
     quietRemember(i, j, a, b, together, found);
+    at = found.manifoldAt;
     return found;
 }
 
@@ -258,28 +262,6 @@ std::vector<ContactPair> PairFinder::pairs(Real h) const {
     return pairs;
 }
 
-// Для прежних площадок простых тел сразу заполняем выход. При промахе общий поиск
-// заново собирает весь список, поэтому порядок, отбор частей и срок жизни записей те же.
-bool PairFinder::carryAll(Real h, const StepArray<Real>& fastest, const StepArray<std::pair<int, int>>& candidates, std::vector<ContactPair>& pairs) const {
-    if (!memory || known) return false;
-    StepArray<const ManifoldMemory::Entry*> kept;
-    kept.reserve(candidates.size());
-    pairs.clear();
-    for (const auto& [i, j] : candidates) {
-        const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
-        if (a.parts || b.parts) return false;
-        const Real reach = approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h);
-        const auto* entry = memory->valid({i, j, 0, 0}, a, b, reach);
-        if (!entry) return false;
-        auto& pair = pairs.emplace_back();
-        ManifoldMemory::carryInto(*entry, a, b, reach, pair);
-        pair.a = i, pair.b = j;
-        kept.push_back(entry);
-    }
-    memory->replace(kept);
-    return true;
-}
-
 void PairFinder::rememberApart(const StepArray<Far>& far) const {
     StepArray<const SeparationMemory::Entry*> next;
     size_t total = 0;
@@ -289,36 +271,69 @@ void PairFinder::rememberApart(const StepArray<Far>& far) const {
     memory->separation.replace(next);
 }
 
+namespace {
+
+// range(first, last) по кускам [0, count) длиной chunk подряд. pooled — кусок идёт заданием пула (WorkerPool); каждый пишет только
+// в свои места, поэтому ответ от числа потоков не зависит.
+template <class Range> void inChunks(size_t count, size_t chunk, bool pooled, const Range& range) {
+    const size_t chunks = (count + chunk - 1) / chunk;
+    const auto one = [&](size_t c) { range(c * chunk, std::min(count, (c + 1) * chunk)); };
+    if (pooled) WorkerPool::shared().run(chunks, one);
+    else for (size_t c = 0; c < chunks; ++c) one(c);
+}
+
+} // namespace
+
 void PairFinder::collect(Real h, std::vector<ContactPair>& pairs) const {
     constexpr int kParallelParts = 64;
+    constexpr size_t kTasksPerThread = 8; // заданий пула на поток: пара составных тел бывает в сотни раз дороже соседней
     const StepArray<Real> fastest = speedsOf(bodies_, h);
     int parts = 0;
     bool compound = false;
     for (const Body& body : bodies_) parts += body.shape ? body.partCount() : 0, compound = compound || (body.shape && body.parts);
     if (memory && !known) memory->trackFar(compound);
     const StepArray<std::pair<int, int>> candidates = this->candidates(h, fastest);
-    if (parts < kParallelParts && carryAll(h, fastest, candidates, pairs)) return;
     StepArray<Found> found(candidates.size());
     StepArray<Far> far(memory && !known && compound ? candidates.size() : 0); // память далёких пар ведётся, только пока в мире есть составные тела
-    const auto examine = [&](size_t k) {
-        const auto [i, j] = candidates[k];
-        found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h), far.empty() ? nullptr : &far[k]);
-    };
-    if (parts < kParallelParts) for (size_t k = 0; k < candidates.size(); ++k) examine(k);
-    else WorkerPool::shared().run(candidates.size(), examine);
+    const size_t chunk = std::max<size_t>(1, candidates.size() / (kTasksPerThread * size_t(WorkerPool::shared().threads())));
+    inChunks(candidates.size(), chunk, parts >= kParallelParts, [&](size_t first, size_t last) {
+        size_t at = kNoPlace; // место в памяти площадок переходит от кандидата к следующему: они идут по возрастанию, как записи
+        for (size_t k = first; k < last; ++k) {
+            const auto [i, j] = candidates[k];
+            found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h), far.empty() ? nullptr : &far[k], at);
+        }
+    });
+    assemble(candidates, found, pairs);
+    if (memory && !known && compound) rememberApart(far), rememberQuiet(far);
+}
+
+// Кандидат пишет свои пары на свои места списка; прежние пары списка перезаписываются целиком. Площадка перенесённой пары строится
+// здесь же, на месте, по позам частей: в покое так идут все пары постройки, и список собирается без копий пар.
+void PairFinder::assemble(const StepArray<std::pair<int, int>>& candidates, const StepArray<Found>& found, std::vector<ContactPair>& pairs) const {
+    constexpr size_t kChunk = 32, kParallel = 256; // кандидатов на задание пула и с какого их числа будить пул
     size_t total = 0;
+    StepArray<size_t> first(found.size());        // место первой пары кандидата в списке
     StepArray<const ManifoldMemory::Entry*> kept; // кандидаты идут по возрастанию тел, пары частей внутри — тоже
     kept.reserve(memory ? found.size() : 0);
-    for (const Found& some : found) {
-        total += some.pairs.size();
-        for (const Found::Pair& one : some.pairs)
-            if (one.carried || one.fresh >= 0) kept.push_back(one.carried ? one.carried : &some.fresh[size_t(one.fresh)]);
+    for (size_t k = 0; k < found.size(); ++k) {
+        first[k] = total, total += found[k].pairs.size();
+        for (const Found::Pair& one : found[k].pairs)
+            if (one.carried || one.fresh >= 0) kept.push_back(one.carried ? one.carried : &found[k].fresh[size_t(one.fresh)]);
     }
+    pairs.resize(total);
+    inChunks(found.size(), kChunk, found.size() >= kParallel, [&](size_t from, size_t to) {
+        for (size_t k = from; k < to; ++k) {
+            const auto [i, j] = candidates[k];
+            for (size_t n = 0; n < found[k].pairs.size(); ++n) {
+                const Found::Pair& one = found[k].pairs[n];
+                ContactPair& out = pairs[first[k] + n];
+                if (!one.carried) out = found[k].examined[size_t(one.examined)];
+                else ManifoldMemory::carryInto(*one.carried, bodies_[size_t(i)].partPose(one.partA), bodies_[size_t(j)].partPose(one.partB), one.reach, out);
+                out.a = i, out.b = j, out.partA = one.partA, out.partB = one.partB;
+            }
+        }
+    });
     if (memory) memory->replace(kept);
-    if (memory && !known && compound) rememberApart(far), rememberQuiet(far);
-    pairs.clear(), pairs.reserve(total);
-    for (const Found& some : found)
-        for (const Found::Pair& one : some.pairs) pairs.push_back(one.pair);
 }
 
 std::vector<ContactPair> PairFinder::pairs(Real h, const JointSet& joints) const {

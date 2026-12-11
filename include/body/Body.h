@@ -121,6 +121,21 @@ struct Body : MotionState {
         if (!placed) return {position, orientation};
         return {position + orientation.rotate(placement.position), orientation * placement.orientation};
     }
+    // Поза формы части в мире — та же формула, что у pose() части (part), без копии тела.
+    Transform partPose(int index) const {
+        if (!parts) return pose();
+        const Transform& piece = (*parts)[size_t(index)].placement;
+        return {position + orientation.rotate(piece.position), orientation * piece.orientation};
+    }
+    // Тело без формы, частей и дерева: динамика и свойства те же. Заготовка части, которой форму ставят без владения (PartCursor):
+    // копия Body трогает три счётчика ссылок — шесть атомарных операций, а частей за поиск пар проходят сотни тысяч.
+    Body bare() const {
+        Body copy;
+        static_cast<MotionState&>(copy) = *this;
+        copy.friction = friction, copy.restitution = restitution, copy.filter = filter;
+        copy.linearDamping = linearDamping, copy.angularDamping = angularDamping, copy.force = force, copy.torque = torque;
+        return copy;
+    }
     // Радиус шара с центром в центре масс, охватывающего форму; у тела без формы — ноль.
     Real boundingRadius() const { return shape ? (placed ? placement.position.length() : Real(0)) + shape->boundingRadius() : Real(0); }
 
