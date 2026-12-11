@@ -15,11 +15,16 @@ $cores=12,13
 $manifest=Get-Content "$control/bin-clang/images.json" -Raw -Encoding utf8 | ConvertFrom-Json
 $candidate="$control/bin-clang/compare-ours.exe"
 if((Get-FileHash $candidate).Hash -ne $manifest.'validation/engines/compare-ours.exe'){throw 'trajectory image changed'}
+$process=Get-Process -Id $PID
+$buildMask=0xC00
 $ErrorActionPreference='Continue'
-& clang++ -O3 -DNDEBUG -ffp-contract=off -std=c++17 "-I$src/include" "-I$ref/include" "$src/validation/engines/pose_contacts.cpp" $library $box -lpthread -o $exe > "$dir/build.log" 2>&1
-if($LASTEXITCODE){Get-Content "$dir/build.log" -Tail 35;exit 1}
+try{
+    $process.ProcessorAffinity=$buildMask
+    & clang++ -O3 -DNDEBUG -ffp-contract=off -std=c++17 "-I$src/include" "-I$ref/include" "$src/validation/engines/pose_contacts.cpp" $library $box -lpthread -o $exe > "$dir/build.log" 2>&1
+    if($LASTEXITCODE){Get-Content "$dir/build.log" -Tail 35;exit 1}
+}finally{$process.ProcessorAffinity=0x2000}
 $ErrorActionPreference='Stop'
-@{library=(Get-FileHash $library).Hash;box_library=(Get-FileHash $box).Hash;probe=(Get-FileHash $exe).Hash;
+@{build_affinity=$buildMask;timing_affinity=0x2000;library=(Get-FileHash $library).Hash;box_library=(Get-FileHash $box).Hash;probe=(Get-FileHash $exe).Hash;
     trajectory=(Get-FileHash $candidate).Hash;physics=$manifest.physics_revision;compiler=(& clang++ --version|Select-Object -First 1)
 } | ConvertTo-Json | Set-Content -Encoding utf8 "$dir/images.json"
 & "$studies/box3d-rounds.ps1" -Candidate $candidate -Out "$dir/poses" -Phase poses
