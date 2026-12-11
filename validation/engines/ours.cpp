@@ -24,6 +24,10 @@
 
 using namespace kp;
 
+#ifdef KP_BOX_CONTACT_PROBE
+#include "KineticaContactProbe.h"
+#endif
+
 namespace {
 
 // KP_FRAME_STAGES=файл: строка на кадр — время стадий шага (StepStage, мс; время с прошлой стадии идёт на счёт наступившей),
@@ -196,6 +200,9 @@ int main(int argc, char** argv) {
         }
         const bool overlaps = std::getenv("KP_OVERLAP") != nullptr;
         StageLog stages;
+#ifdef KP_BOX_CONTACT_PROBE
+        KineticaContactProbe probe(world);
+#endif
         stages.attach(world);
         double deepest = 0, deepSum = 0;
         int frames = 0;
@@ -206,6 +213,9 @@ int main(int argc, char** argv) {
             }
             if (stages.file) stages.start();
             world.step(Real(dt));
+#ifdef KP_BOX_CONTACT_PROBE
+            probe.record();
+#endif
             if (stages.file) stages.finish(world);
             if (overlaps) { // наибольшая глубина, на которую тела вошли друг в друга, в этом кадре (время замера тогда не в счёт)
                 double frame = 0;

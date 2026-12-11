@@ -24,6 +24,10 @@
 #include <stdexcept>
 #include <utility>
 
+#ifdef KP_BOX_CONTACT_PROBE
+#include "BoxContactProbe.h"
+#endif
+
 // Счётчики Box3D в среднем за кадр (B3_PROFILE): контактов (пар брусков), из них в проходе точек, переиспользованных без поиска
 // площадки (b3_contactRecycleFlag) и вызовов разделяющей оси с попаданиями в её кэш.
 static void printCounters(const std::vector<b3Counters>& frames) {
@@ -200,6 +204,9 @@ int main(int argc, char** argv) {
             ids.push_back(id);
         }
         for (const JointSpec& j : s.joints) addJoint(world, ids, s, j, jointHertz);
+#ifdef KP_BOX_CONTACT_PROBE
+        BoxContactProbe probe(world, ids);
+#endif
         play([&](double dt) {
             for (const PushSpec& p : s.pushes) b3Body_ApplyForceToCenter(ids[size_t(p.body)], toBox3d(p.force), true), b3Body_ApplyTorque(ids[size_t(p.body)], toBox3d(p.torque), true);
             b3Profile frame{};
@@ -208,6 +215,9 @@ int main(int argc, char** argv) {
                 const b3Profile step = b3World_GetProfile(world); // поля — только float: сумма по шагам кадра поле за полем
                 for (size_t f = 0; f < sizeof(b3Profile) / sizeof(float); ++f) reinterpret_cast<float*>(&frame)[f] += reinterpret_cast<const float*>(&step)[f];
             }
+#ifdef KP_BOX_CONTACT_PROBE
+            probe.record();
+#endif
             if (std::getenv("B3_PROFILE")) stages.push_back(frame), counters.push_back(b3World_GetCounters(world));
             if (std::getenv("B3_TOUCH")) touch.push_back(touching(ids));
         }, [&] {
