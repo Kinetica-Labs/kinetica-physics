@@ -1,6 +1,7 @@
 // Наш движок на общих сценах (common.h).
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
+//   realtime 32 --box3d — решатель сравнения в float, 240 Гц контакты и 480 Гц сочленения.
 //   --direct-rows=N, --recheck=м, --spec=м — SoftStep::directContactRows, recheckDepth и speculativeDistance (полоса точек контакта; 0 — по скоростям); режим редактора: --updates=1 --recycle=0.05 --spec=0.02; KP_FRAME_STAGES=файл — время стадий шага по кадрам
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
 //   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
@@ -18,6 +19,7 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <optional>
 #include <stdexcept>
 
 using namespace kp;
@@ -30,6 +32,7 @@ struct StageLog : StepObserver {
     std::FILE* file = nullptr;
     std::FILE* detail = nullptr;
     std::FILE* watch = nullptr;
+    std::FILE* packing = nullptr;
     std::array<int, 4> watched{};
     int frame = -1;
     std::array<double, size_t(StepStage::Memory) + 1> spent{};
@@ -46,7 +49,9 @@ struct StageLog : StepObserver {
     void attach(World& world) {
         file = output("KP_FRAME_STAGES"), detail = output("KP_STEP_DETAIL"), watch = output("KP_PAIR_LOG");
         const char* key = std::getenv("KP_WATCH_PAIR");
-        if (!file && (detail || watch || key)) throw std::runtime_error("KP_FRAME_STAGES is required for the step observer");
+        packing=output("KP_BOX_COUNTS");
+        if ((!file && (detail || watch || key || packing)) || (packing && !world.box3d)) throw std::runtime_error("step observer options require the matching mode and KP_FRAME_STAGES");
+        if (packing) std::fputs("frame,patches,rows,wide_patches,scalar_patches,recycled\n",packing);
         if (watch || key) {
             char extra;
             if (!watch || !key || std::sscanf(key, "%d,%d,%d,%d%c", &watched[0], &watched[1], &watched[2], &watched[3], &extra) != 4)
@@ -62,6 +67,7 @@ struct StageLog : StepObserver {
         if (file) std::fclose(file);
         if (detail) std::fclose(detail);
         if (watch) std::fclose(watch);
+        if (packing) std::fclose(packing);
     }
     void tracePair(const World& world, StepStage stage) {
         const auto& bodies = world.bodies();
@@ -92,7 +98,21 @@ struct StageLog : StepObserver {
         if (watch && (stage == StepStage::Pairs || stage == StepStage::Friction)) tracePair(world, stage);
     }
     void start() { ++frame, spent.fill(0), discover = missed = 0, trials = accepted = 0, last = std::chrono::steady_clock::now(); }
+    void writePacking(const World& world) const {
+        const auto& step=boxStep(world);
+        const auto sizes=step.colorSizes();
+        int patches=0,rows=0,wide=0,recycled=0;
+        for (const auto& p:contactPairs(world)) {
+            if (!p.manifold.count) continue;
+            ++patches;
+            rows+=std::min(4,p.manifold.count);
+            recycled+=p.recycledIndex>=0;
+        }
+        if (step.usesWide()) for (size_t i=0;i+1<sizes.size();++i) wide+=8*(sizes[i]/8);
+        std::fprintf(packing,"%d,%d,%d,%d,%d,%d\n",frame,patches,rows,wide,patches-wide,recycled);
+    }
     void finish(const World& world) {
+        if (packing) writePacking(world);
         int pairs = 0, points = 0;
         double depth = 0;
         std::array<int, 4> key{-1, -1, -1, -1};
@@ -115,7 +135,8 @@ int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "realtime";
     const int substeps = argc > 2 ? std::atoi(argv[2]) : 8;
     bool box3d = false, sleep = false, support = World::kDefaultShockPropagation;
-    Real hertz = SoftStep{}.contactHertz, recycle = SoftStep{}.recycleDistance;
+    std::optional<Real> hertz;
+    Real recycle = SoftStep{}.recycleDistance;
     int updates = SoftStep{}.contactUpdates, directRows = SoftStep{}.directContactRows;
     Real recheck = SoftStep{}.recheckDepth, speculative = SoftStep{}.speculativeDistance;
     Real sleepSpeed = Real(0.05); // порог окна, как у Box3D
@@ -144,7 +165,8 @@ int main(int argc, char** argv) {
         world.box3d = box3d;
         world.gravity = {0, Real(-gravity()), 0};
         world.shockPropagation = support;
-        world.soft.substeps = substeps, world.soft.contactHertz = box3d ? 240 : hertz, world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
+        world.soft.substeps = substeps, world.soft.contactHertz = hertz.value_or(box3d ? Real(240) : world.soft.contactHertz);
+        world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
         world.soft.directContactRows = directRows, world.soft.recheckDepth = recheck, world.soft.speculativeDistance = speculative;
         if (stressRun) {
             world.soft.contactUpdates = 1;

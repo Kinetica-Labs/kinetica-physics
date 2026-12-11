@@ -23,7 +23,7 @@ function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
     $arguments=if($id -eq 'box'){@('32','240','480')}else{@('realtime','32','--box3d')}
     Remove-Item Env:B3_SLEEP -ErrorAction SilentlyContinue
     if($Phase -eq 'stages'){
-        if($id -eq 'ours'){$env:KP_FRAME_STAGES="$stem.stages"}else{$env:B3_PROFILE='1';$env:B3_TOUCH='1';$env:B3_FRAMES_OUT="$stem.stages"}
+        if($id -eq 'ours'){$env:KP_FRAME_STAGES="$stem.stages";$env:KP_BOX_COUNTS="$stem.packing"}else{$env:B3_PROFILE='1';$env:B3_TOUCH='1';$env:B3_FRAMES_OUT="$stem.stages"}
     }
     if($Phase -eq 'overlap'){$env:POSES_OUT="$stem.poses"; if($id -eq 'ours'){$env:KP_OVERLAP='1'}else{Remove-Item Env:KP_OVERLAP -ErrorAction SilentlyContinue}}
     if(Test-Path "$stem.ok"){
@@ -58,7 +58,7 @@ function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
         Remove-Item Env:POSES_OUT -ErrorAction SilentlyContinue
     }
     if($Phase -eq 'stages'){
-        foreach($key in 'B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES'){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
+        foreach($key in 'B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES','KP_BOX_COUNTS'){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
     }
     (Get-FileHash "$stem.log").Hash|Set-Content -Encoding ascii "$stem.ok"
 }

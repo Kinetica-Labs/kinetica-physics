@@ -23,21 +23,30 @@ Row transpose(const Row& d) {
 }
 static_assert(sizeof(FState)==16*sizeof(float) && offsetof(FState,dp)==32 && offsetof(FState,dq)==48);
 
+template<bool placementNeeded>
 State<Eight> gather(const StepArray<FState>& states,const Indices& ids) {
     Row velocity, placement;
     for (int k=0;k<8;++k) {
         const auto& body=states[ids[k]];
         std::memcpy(&velocity[k],&body.v,32);
-        std::memcpy(&placement[k],&body.dp,32);
+        if constexpr (placementNeeded) std::memcpy(&placement[k],&body.dp,32);
     }
-    velocity=transpose(velocity), placement=transpose(placement);
+    velocity=transpose(velocity);
     State<Eight> s{};
     s.v={velocity[0],velocity[1],velocity[2]}, s.w={velocity[4],velocity[5],velocity[6]};
-    s.dp={placement[0],placement[1],placement[2]}, s.dq={{placement[4],placement[5],placement[6]},placement[7]};
+    if constexpr (placementNeeded) {
+        placement=transpose(placement);
+        s.dp={placement[0],placement[1],placement[2]}, s.dq={{placement[4],placement[5],placement[6]},placement[7]};
+    }
     return s;
 }
 void scatter(StepArray<FState>& states,const Indices& ids,const State<Eight>& s,unsigned dynamic) {
+    if (dynamic==0) return;
     const Row v=transpose({s.v.x,s.v.y,s.v.z,Eight{},s.w.x,s.w.y,s.w.z,Eight{}});
+    if (dynamic==255) {
+        for (int k=0;k<8;++k) std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
+        return;
+    }
     for (int k=0;k<8;++k) if (dynamic&(1u<<k))
         std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
 }
@@ -69,7 +78,7 @@ struct Packet {
         insertLane(p,c.patch,lane), insertLane(l,c.load,lane);
     }
     template<Pass phase> void solve(StepArray<FState>& states,const Step& s) {
-        auto sa=gather(states,a), sb=gather(states,b);
+        auto sa=gather<phase!=Pass::warm>(states,a), sb=gather<phase!=Pass::warm>(states,b);
         kernel<phase>(p,l,sa,sb,s,count);
         scatter(states,a,sa,writeA), scatter(states,b,sb,writeB);
     }
@@ -106,15 +115,15 @@ private:
     std::vector<Packet> packets_; // operator new(align_val_t) выравнивает регистры AVX2 на 32 байта
     std::array<Group,23> groups_{};
     template<Pass phase> void pass(PairList& l, StepArray<FState>& b,const Step& s) {
-        for (int id:l.colors.back()) scalarPass(l.contacts[id],b,s,phase);
+        for (int id:l.colors.back()) scalarKernel<phase>(l.contacts[id],b,s);
         for (size_t i=0; i<groups_.size(); ++i) {
             const auto& g=groups_[i]; const auto& ids=l.colors[i];
             for (size_t j=g.start;j<g.end;++j) packets_[j].solve<phase>(b,s);
-            for (size_t j=g.tail;j<ids.size();++j) scalarPass(l.contacts[ids[j]],b,s,phase);
+            for (size_t j=g.tail;j<ids.size();++j) scalarKernel<phase>(l.contacts[ids[j]],b,s);
         }
     }
 };
 } // namespace
 
-std::unique_ptr<WideSolver> makeWide(PairList& l,const StepArray<BodyData>&) { return std::make_unique<PackedSolver>(l); }
+std::unique_ptr<WideSolver> makeWide(const PairList& list) { return std::make_unique<PackedSolver>(list); }
 } // namespace kp::boxstep

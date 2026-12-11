@@ -148,10 +148,10 @@ def write_tables(root):
     out = root / "tables"
     out.mkdir(exist_ok=True)
     for name, table in (("ratios", speed), ("times-ms", absolute), ("quality", quality)):
-        (out / (name+".md")).write_text("\n".join(table)+"\n", encoding="utf-8")
+        (out / (name+".md")).write_bytes(("\n".join(table)+"\n").encode("utf-8"))
     result = dict(geomean=math.exp(mean(map(math.log, medians))), S1_failures=failed,
                   Q1_failures=failures, executables=images, scenes=inputs)
-    (out / "gates.json").write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
+    (out / "gates.json").write_bytes((json.dumps(result, indent=2)+"\n").encode("utf-8"))
 
 
 if __name__ == "__main__":

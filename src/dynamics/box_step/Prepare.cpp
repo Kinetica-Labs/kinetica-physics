@@ -51,9 +51,8 @@ Point<float> preparePoint(const ContactPoint& geom, const Patch<float>& p, F3 an
                           const FState& sa, const FState& sb) {
     Point<float> v;
     v.a=anchorA, v.b=anchorB;
-    v.armA=v.a.cross(p.normal), v.armB=v.b.cross(p.normal);
-    v.spinA=p.ia.apply(v.armA), v.spinB=p.ib.apply(v.armB);
-    v.mass=reciprocal(p.ma+p.mb+v.armA.dot(v.spinA)+v.armB.dot(v.spinB));
+    const auto armA=v.a.cross(p.normal), armB=v.b.cross(p.normal);
+    v.mass=reciprocal(p.ma+p.mb+armA.dot(p.ia.apply(armA))+armB.dot(p.ib.apply(armB)));
     v.separation=float(geom.separation)-(v.b-v.a).dot(p.normal);
     v.approach=((sb.v+sb.w.cross(v.b))-(sa.v+sa.w.cross(v.a))).dot(p.normal);
     return v;
@@ -144,9 +143,9 @@ void color(PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxCon
 } // namespace
 
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
-             const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache,
+             const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
              const Step& step, float warmScale) {
-    std::vector<BoxContactMemory> next;
+    next.clear();
     next.reserve(pairs.size()), out.contacts.reserve(pairs.size());
     size_t cursor=0;
     for (const auto& pair:pairs) {

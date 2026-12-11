@@ -15,13 +15,23 @@ bool World::quiet(Real dt) const {
     return true;
 }
 
+void World::selectStepMemory() {
+    if ((realtime && box3d)==boxStep_.started()) return;
+    pairs_.clear();
+    if (boxStep_.started()) boxStep_.clear();
+    else {
+        contactForces_.clear(), jointImpulses_.clear();
+        manifolds_={}, candidates_={}, stopped_={};
+    }
+}
+
 void World::step(Real dt) {
     const StepMemory memory; // рабочие массивы шага — из запаса потока (math/StepMemory.h)
     report_ = {};
     sleep_.track(bodies_.size());
     sleep_.wakeTouched(bodies_, joints_, gravity, dt, sleeping);
     const StageObserver watch = observer ? StageObserver([this](StepStage stage) { observer->after(stage, *this); }) : StageObserver();
-    if (!realtime || !box3d) boxStep_.clear();
+    selectStepMemory();
     if (realtime && box3d) {
         boxStep_.run(bodies_, joints_, gravity, dt, soft, pairs_, watch);
         report_.segments = dt > 0 ? std::max(1,soft.substeps) : 0;

@@ -41,6 +41,7 @@ public:
     static const ContactForces& cachedContactForces(const World& world);
     // Список с начала последнего обновления быстрого шага, в момент StepStage::Pairs.
     static const std::vector<ContactPair>& contactPairs(const World& world);
+    static const BoxStep& boxStep(const World& world);
 };
 
 class World {
@@ -106,7 +107,9 @@ public:
 private:
     friend const ContactForces& StepObserver::cachedContactForces(const World&);
     friend const std::vector<ContactPair>& StepObserver::contactPairs(const World&);
+    friend const BoxStep& StepObserver::boxStep(const World&);
     bool quiet(Real dt) const;
+    void selectStepMemory();
     std::vector<Body> bodies_;
     JointSet joints_;
     BoxStep boxStep_;
@@ -123,6 +126,7 @@ private:
 
 inline const ContactForces& StepObserver::cachedContactForces(const World& world) { return world.contactForces_; }
 inline const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) { return world.pairs_; }
+inline const BoxStep& StepObserver::boxStep(const World& world) { return world.boxStep_; }
 
 // Сочленения по общей точке и оси в мире, при нынешних позах тел; упругая привязь точки pointA тела a
 // к точке pointB тела b (точки — в мире). Удобства поверх World::addJoint.

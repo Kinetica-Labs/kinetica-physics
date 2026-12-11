@@ -27,12 +27,16 @@ class BoxStep {
 public:
     void run(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
+    bool started() const { return started_; }
+    std::array<int,24> colorSizes() const;
+    bool usesWide() const { return wide_; }
     void clear();
 private:
     ManifoldMemory manifolds_;
     CandidateMemory candidates_;
-    std::vector<BoxContactMemory> last_;
+    std::vector<BoxContactMemory> last_, next_;
     std::vector<std::vector<Real>> jointImpulses_;
-    float previousH_ = 0;
+    bool started_ = false;
+    bool wide_ = false;
 };
 } // namespace kp

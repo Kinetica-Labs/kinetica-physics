@@ -55,7 +55,8 @@ template<bool biased,class T> inline Reaction<T> normals(const Patch<T>& p, Load
     Reaction<T> r;
     for (int i=0;i<count;++i) {
         const auto& pt=p.points[i];
-        const T s=g.gap(pt), vn=forward+(pt.armB.dot(b.w)-pt.armA.dot(a.w));
+        const auto armA=pt.a.cross(p.normal), armB=pt.b.cross(p.normal);
+        const T s=g.gap(pt), vn=forward+(armB.dot(b.w)-armA.dot(a.w));
         T force=pt.mass*(vn+larger(zero,s*invH));
         if constexpr (biased) {
             const auto air=s>zero;
@@ -65,7 +66,7 @@ template<bool biased,class T> inline Reaction<T> normals(const Patch<T>& p, Load
         const T delta=larger(-force,-l.normal[i]);
         l.normal[i]+=delta, r.change+=delta;
         forward+=(p.ma+p.mb)*delta;
-        a.w=a.w-delta*pt.spinA, b.w=b.w+delta*pt.spinB;
+        a.w=a.w-delta*p.ia.apply(armA), b.w=b.w+delta*p.ib.apply(armB);
         if constexpr (!biased) {
             l.total[i]+=l.normal[i], r.load+=l.normal[i], r.lever+=pt.lever*l.normal[i];
         }
@@ -130,7 +131,7 @@ template<class T> inline void bounce(const Patch<T>& p, Load<T>& l, State<T>& a,
         impulse=choose(armed,smaller(impulse,approach+larger(allowance,zero)),impulse);
         l.normal[i]+=impulse, l.bounced[i]+=impulse-approach, l.total[i]+=impulse;
         const auto delta=impulse*p.normal;
-        a.w=a.w-impulse*pt.spinA, b.w=b.w+impulse*pt.spinB;
+        a.w=a.w-impulse*p.ia.apply(pt.a.cross(p.normal)), b.w=b.w+impulse*p.ib.apply(pt.b.cross(p.normal));
         a.v=a.v-p.ma*delta, b.v=b.v+p.mb*delta;
     }
 }
@@ -140,5 +141,11 @@ template<Pass pass,class T> inline void kernel(const Patch<T>& p, Load<T>& l, St
     if constexpr (pass==Pass::push) solve<true>(p,l,a,b,s,n);
     if constexpr (pass==Pass::relax) solve<false>(p,l,a,b,s,n);
     if constexpr (pass==Pass::bounce) bounce(p,l,a,b,s,n);
+}
+template<Pass phase> inline void scalarKernel(Constraint& c, StepArray<FState>& states, const Step& step) {
+    auto a=states[c.a], b=states[c.b];
+    kernel<phase>(c.patch,c.load,a,b,step,c.count);
+    if (c.patch.ma>0) states[c.a].v=a.v, states[c.a].w=a.w;
+    if (c.patch.mb>0) states[c.b].v=b.v, states[c.b].w=b.w;
 }
 } // namespace kp::boxstep

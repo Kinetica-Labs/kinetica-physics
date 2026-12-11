@@ -48,7 +48,7 @@ struct BodyData {
     bool dynamic{}, moving{}, gyro{};
 };
 template<class T> struct Point {
-    Vec<T> a,b, armA,armB, spinA,spinB;
+    Vec<T> a,b;
     T separation{}, mass{}, lever{}, approach{};
 };
 template<class T> struct Patch {
@@ -79,7 +79,7 @@ struct PairList {
     bool bounce = false;
 };
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
-             const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache,
+             const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
              const Step& step, float warmScale);
 void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
 BodyData properties(const Body& b, Vector3 gravity, float h);
@@ -93,6 +93,6 @@ struct WideSolver {
     virtual void finish(PairList&) = 0;
 };
 #ifdef KP_BOX_W8
-std::unique_ptr<WideSolver> makeWide(PairList& list, const StepArray<BodyData>& bodies);
+std::unique_ptr<WideSolver> makeWide(const PairList& list);
 #endif
 } // namespace kp::boxstep

@@ -96,6 +96,9 @@ target_include_directories(kinetica-physics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.
 target_compile_features(kinetica-physics PUBLIC cxx_std_17)
 find_package(Threads REQUIRED)
 target_link_libraries(kinetica-physics PUBLIC Threads::Threads) # пул потоков (math/WorkerPool.h)
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_USE_PTHREADS_INIT)
+  set_property(SOURCE math/StepMemory.cpp APPEND PROPERTY COMPILE_DEFINITIONS KP_PTHREAD_STEP_MEMORY)
+endif()
 # Слияние умножения со сложением (FMA) меняет биты от компилятора к компилятору — запрещено
 # и движку, и всем, кто включает его заголовки.
 target_compile_options(kinetica-physics PUBLIC -ffp-contract=off PRIVATE -Wall -Wextra -Wpedantic)
