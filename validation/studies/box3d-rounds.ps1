@@ -1,6 +1,6 @@
 # Приборы находятся в каталоге стенда kinetica-x, сцены и Box3D читаются из соседних каталогов.
 param([Parameter(Mandatory)][string]$Candidate, [Parameter(Mandatory)][string]$Out,
-      [ValidateSet('time','long','overlap','stages')][string]$Phase='time')
+      [ValidateSet('time','long','overlap','stages','poses')][string]$Phase='time')
 $ErrorActionPreference='Stop'
 $scenes=@('editor-scene','editor-bounded','heap-8','heap-27','heap-64','heapb-27','heapb-64',
           'stack-pyr140','stack-pyr285','stack-pyr385','stack-towers200','column100','column400',
@@ -26,6 +26,7 @@ function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
         if($id -eq 'ours'){$env:KP_FRAME_STAGES="$stem.stages";$env:KP_BOX_COUNTS="$stem.packing"}else{$env:B3_PROFILE='1';$env:B3_TOUCH='1';$env:B3_FRAMES_OUT="$stem.stages"}
     }
     if($Phase -eq 'overlap'){$env:POSES_OUT="$stem.poses"; if($id -eq 'ours'){$env:KP_OVERLAP='1'}else{Remove-Item Env:KP_OVERLAP -ErrorAction SilentlyContinue}}
+    if($Phase -eq 'poses'){$env:POSES_OUT="$stem.poses"}
     if(Test-Path "$stem.ok"){
         $old=Get-Content "$stem.json" -Raw -Encoding utf8|ConvertFrom-Json
         if($old.exe_sha -ne $sha[$id] -or $old.scene_sha -ne $sceneHash -or $old.mask -ne $mask -or
@@ -60,6 +61,10 @@ function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
     if($Phase -eq 'stages'){
         foreach($key in 'B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES','KP_BOX_COUNTS'){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
     }
+    if($Phase -eq 'poses'){
+        (Get-FileHash "$stem.poses").Hash | Set-Content -Encoding ascii "$stem.poses.sha256"
+        Remove-Item Env:POSES_OUT -ErrorAction SilentlyContinue
+    }
     (Get-FileHash "$stem.log").Hash|Set-Content -Encoding ascii "$stem.ok"
 }
 try {
@@ -70,6 +75,7 @@ try {
     $rounds=5
     if($Phase -eq 'long'){$scenes=$scenes[7..15];$env:FRAMES='1200';$rounds=1}
     if($Phase -eq 'overlap'){$scenes=$scenes[0..6];$rounds=1}
+    if($Phase -eq 'poses'){$scenes=$scenes[7..15];$rounds=1}
     if($Phase -eq 'stages'){$rounds=1}
     for($r=1;$r -le $rounds;$r++){
         for($i=0;$i -lt $scenes.Count;$i++){
