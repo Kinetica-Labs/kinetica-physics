@@ -101,7 +101,7 @@ CentreFriction::Carried SoftContact::takePoints(const ContactPair& pair, Vector3
     points_.reserve(kept.size());
     for (int k : kept) {
         const ContactPoint& contact = pair.manifold.points[size_t(k)];
-        Point p{};
+        Point& p = points_.emplace_back(); // место под точки взято выше: копия точки (176 байт) не нужна
         p.key = {pair.a, pair.b, contact.id, pair.partA, pair.partB};
         const Vector3 at = Real(0.5) * (contact.onA + contact.onB);
         p.rA = at - xA, p.rB = at - xB;
@@ -117,7 +117,6 @@ CentreFriction::Carried SoftContact::takePoints(const ContactPair& pair, Vector3
         if (last > 0) p.impulse = h * known[last - 1].second.normal, rubbed.rubbed += h * known[last - 1].second.tangent, rubbed.twist += h * known[last - 1].second.twist;
         const Real weight = std::max(kLeastWeight, std::min(Real(1), 2 - contact.separation / kSpeculative));
         centreA_ += weight * p.rA, centreB_ += weight * p.rB, weights += weight;
-        points_.push_back(p);
     }
     centreA_ = (1 / weights) * centreA_, centreB_ = (1 / weights) * centreB_;
     centreCoreA_ = centreA_ - roundA_ * n, centreCoreB_ = centreB_ + roundB_ * n;

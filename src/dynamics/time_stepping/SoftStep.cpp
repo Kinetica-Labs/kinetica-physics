@@ -42,14 +42,12 @@ struct ContactMaker {
     Real h;
     bool fourPoints;
 
+    const Softness& softOf(const ContactPair& pair) const { return bodies[size_t(pair.a)].isStatic() || bodies[size_t(pair.b)].isStatic() ? staticSoft : soft; }
+    // Контакт, найденный посреди шага: сил с прошлого шага у него нет — тёплый старт его импульсов к телам не прикладывал.
     // tracked — у круглых тел контакт заново ищет ближайшие точки внутри шага (SoftContact::follow).
-    // known — силы пары с прошлого шага; у контакта, найденного посреди шага, их нет: тёплый старт
-    // его импульсов к телам не прикладывал.
-    SoftContact make(const ContactPair& pair, bool tracked, Span<ContactForces::Entry> known = {}) const {
-        const bool fixed = bodies[size_t(pair.a)].isStatic() || bodies[size_t(pair.b)].isStatic();
-        return SoftContact(pair, bodies, states, fixed ? staticSoft : soft, known, h, fourPoints, tracked);
-    }
-    // Контакты пар, у которых есть точки; owner — номер пары каждого контакта, arms — его плечи для проверки опор (IslandNormals::Reach).
+    SoftContact make(const ContactPair& pair, bool tracked) const { return SoftContact(pair, bodies, states, softOf(pair), {}, h, fourPoints, tracked); }
+    // Контакты пар, у которых есть точки, с силами пары с прошлого шага; owner — номер пары каждого контакта, arms — его плечи
+    // для проверки опор (IslandNormals::Reach). Контакт строится сразу на своём месте: копия стоила 712 байт на пару.
     StepArray<SoftContact> all(const std::vector<ContactPair>& pairs, const ContactForces& memory, StepArray<size_t>& owner, StepArray<IslandNormals::Reach>& arms) const {
         StepArray<SoftContact> contacts;
         contacts.reserve(pairs.size()), owner.reserve(pairs.size()), arms.reserve(pairs.size());
@@ -59,7 +57,7 @@ struct ContactMaker {
             if (pair.manifold.count == 0 || (bodies[size_t(pair.a)].isStatic() && bodies[size_t(pair.b)].isStatic())) continue;
             const Span<ContactForces::Entry> known = memory.of({pair.a, pair.b, 0, pair.partA, pair.partB}, next);
             next = known.end();
-            contacts.push_back(make(pair, true, known)), owner.push_back(p);
+            contacts.emplace_back(pair, bodies, states, softOf(pair), known, h, fourPoints, true), owner.push_back(p);
             arms.push_back(IslandNormals::Reach::of(pair, bodies[size_t(pair.a)].position, bodies[size_t(pair.b)].position));
         }
         return contacts;
