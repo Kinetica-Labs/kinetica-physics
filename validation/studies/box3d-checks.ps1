@@ -22,7 +22,7 @@ function Check-Program($name,$exe,$arguments) {
 $reference=[IO.File]::ReadAllLines("$src/docs/reports/data/state-hash.txt")
 $summary=[ordered]@{}
 $image="$bin/validation/studies/study-state-hash.exe"
-$new=$null
+$new=[IO.File]::ReadAllLines("$src/docs/reports/data/state-hash-box3d.txt")
 $env:PYTHONIOENCODING='utf-8'
 foreach($count in 1,4,12){
     $env:KP_THREADS="$count"
@@ -34,7 +34,6 @@ foreach($count in 1,4,12){
             if($physics -eq 'box3d'){$params+=@('box3d')}
             $exitCode=Check-Program $label $image $params
             $actual=[IO.File]::ReadAllLines("$dest/$label.log")
-            if($physics -eq 'box3d' -and $null -eq $new){$new=$actual}
             $expected=if($physics -eq 'legacy'){$reference}else{$new}
             $ok=$exitCode -eq 0 -and ($expected -join "`n") -ceq ($actual -join "`n")
             if($physics -eq 'box3d'){$ok=$ok -and $actual.Count -eq 1 -and $actual[0] -cmatch '^pyramid\s+box3d\s+[a-f0-9]{16}$'}
@@ -46,11 +45,16 @@ $env:KP_THREADS='1'
 Remove-Item Env:KP_STEP_MEMORY -ErrorAction SilentlyContinue
 $summary.unit=Check-Program 'unit' "$bin/tests/unit-tests.exe" @()
 if($Gcc){
+    $env:Path=(Resolve-Path '../kinetica-physics/tools/gcc/mingw64/bin').Path+';'+$env:Path
     $summary.ctest=Check-Program 'ctest' (Get-Command ctest.exe).Source @('--test-dir',$bin,'--output-on-failure')
+    $log=Get-Content "$dest/ctest.log" -Raw
+    $failed=@([regex]::Matches($log,'(?m)^\s*\d+ - ([\w-]+) \(') | ForEach-Object {$_.Groups[1].Value} | Sort-Object)
+    $summary.ctest_pass=($summary.ctest -eq 0 -and $log -match '0 tests failed out of 31') -or
+        ($summary.ctest -eq 8 -and $log -match '2 tests failed out of 31' -and ($failed -join ',') -eq 'no-libm,no-libm-scenes')
 }else{
     $study=New-Item -ItemType Directory -Force "$src/build/validation/studies"
     Copy-Item "$bin/validation/studies/study-case-table.exe" "$study/study-case-table.exe" -Force
     $summary.cases=Check-Program 'cases' (Get-Command python.exe).Source @("$src/validation/case_table.py",'--check')
 }
 $summary|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 "$dest/summary.json"
-if($summary.unit -ne 0 -or (!$Gcc -and $summary.cases -ne 0) -or @($summary.Keys|Where-Object {$_ -like 'hash-*' -and !$summary[$_].pass}).Count){exit 1}
+if(($Gcc -and !$summary.ctest_pass) -or $summary.unit -ne 0 -or (!$Gcc -and $summary.cases -ne 0) -or @($summary.Keys|Where-Object {$_ -like 'hash-*' -and !$summary[$_].pass}).Count){exit 1}
