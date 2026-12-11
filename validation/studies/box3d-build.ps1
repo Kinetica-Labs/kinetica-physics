@@ -1,7 +1,7 @@
-param([Parameter(Mandatory)][string]$Revision,[string]$Physics=$Revision,[switch]$Gcc,[string]$BuildDirectory)
+param([Parameter(Mandatory)][string]$Revision,[string]$Physics=$Revision,[switch]$Gcc,[string]$BuildDirectory,[string]$SourceDirectory)
 $ErrorActionPreference='Stop'
 $base=(Resolve-Path raw/box9).Path
-$src=Join-Path $base 'src'
+$src=if($SourceDirectory){(Resolve-Path $SourceDirectory).Path}else{Join-Path $base 'src'}
 $compiler='clang'
 if($Gcc){$compiler='gcc';$env:Path=(Resolve-Path '../kinetica-physics/tools/gcc/mingw64/bin').Path+';'+$env:Path}
 $bin=if($BuildDirectory){$BuildDirectory}else{Join-Path $base $compiler}
