@@ -49,5 +49,17 @@ void release() {
     w.step(Real(1)/60);
     CHECK(b.linearMomentum.dot(b.linearMomentum)==0,"разомкнувшаяся пара получила импульс");
 }
+void oneIncidentFace() {
+    const auto floor = Body::box({2, 0.1, 2}, 0, {0, -0.1, 0});
+    const auto plate = Body::box({0.05, 0.006, 0.03}, 800, {0, 0.008, 0});
+    for (bool reversed : {false, true}) {
+        const auto& a = reversed ? plate : floor;
+        const auto& b = reversed ? floor : plate;
+        const auto patch = examineIncidentPair(a, b, 0.02, kOnBoundary, nullptr, 0.02);
+        CHECK(patch && patch->manifold.count == 4, "обращённая грань тонкой пластины");
+        if (patch) for (const auto& p : patch->manifold.points)
+            CHECK(abs(p.separation - 0.002) < 1e-10, "зазор нижней грани, м %.12g", p.separation);
+    }
 }
-void boxStepTests() { flight(); independentPairs(); release(); }
+}
+void boxStepTests() { flight(); independentPairs(); release(); oneIncidentFace(); }
