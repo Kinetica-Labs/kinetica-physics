@@ -27,6 +27,9 @@ using namespace kp;
 #ifdef KP_BOX_CONTACT_PROBE
 #include "KineticaContactProbe.h"
 #endif
+#ifdef KP_MATCH_REFERENCE_HULLS
+#include "ReferenceHulls.h"
+#endif
 
 namespace {
 
@@ -179,9 +182,18 @@ int main(int argc, char** argv) {
         world.maxSegments = 64;
         world.sleeping = sleep, world.sleepSpeed = sleepSpeed;
         BodyMaker make;
+#ifdef KP_MATCH_REFERENCE_HULLS
+        ReferenceHulls referenceHulls;
+#endif
         std::vector<Transform> sceneOrigins;
         for (const BoxSpec& b : s.boxes) {
+#ifdef KP_MATCH_REFERENCE_HULLS
+            const BoxSpec realized=referenceHulls.realized(b);
+            Body body=make(realized);
+            std::fprintf(stderr,"geometry body=%zu mass_kg=%.12g\n",sceneOrigins.size(),body.isStatic()?0.0:1.0/body.mass.inverseMass);
+#else
             Body body = make(b);
+#endif
             if (b.density != 0) body.linearMomentum = (1 / body.mass.inverseMass) * Vector3{b.velocity.x, b.velocity.y, b.velocity.z};
             else body.drivenVelocity = {b.velocity.x, b.velocity.y, b.velocity.z};
             if (box3d) {

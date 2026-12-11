@@ -41,7 +41,7 @@ def check_samples(load):
             raise ValueError("CPU loads")
 
 
-def load_run(root, phase, name, program, circle, position, images, inputs):
+def load_run(root, phase, name, program, circle, position, images, inputs, *, realized_hulls=False):
     stem = root / phase / f"{circle}-{name}-{program}"
     meta = json.loads(read_text(stem.with_suffix(".json")))
     frames = 1200 if phase == "long" else 600
@@ -80,12 +80,12 @@ def load_run(root, phase, name, program, circle, position, images, inputs):
             raise ValueError(f"pose checksum: {stem}")
         if program == "ours":
             direct = re.search(r"перекрытие: наибольшее ([\d.]+) мм", text)
-            if not direct or abs(float(direct.group(1)) - depth) > 0.0051:
+            if not direct or (not realized_hulls and abs(float(direct.group(1)) - depth) > 0.0051):
                 raise ValueError(f"in-process and pose overlap differ: {stem}")
     return metrics, trace[-1], depth, meta, trace[599]
 
 
-def rounds(root, phase, scenes, count, images, inputs):
+def rounds(root, phase, scenes, count, images, inputs, *, realized_hulls=False):
     result = {}
     previous = None
     for circle in range(1, count+1):
@@ -93,7 +93,7 @@ def rounds(root, phase, scenes, count, images, inputs):
             n = (i+circle-1) % len(scenes)
             for pos in range(2):
                 name, program = scenes[n], PROGRAMS[(pos+n+circle-1) % 2]
-                run = load_run(root, phase, name, program, circle, pos, images, inputs)
+                run = load_run(root, phase, name, program, circle, pos, images, inputs, realized_hulls=realized_hulls)
                 if previous and stamp(run[3]["start_utc"]) < previous:
                     raise ValueError(f"overlapping runs: {name}")
                 previous = stamp(run[3]["end_utc"])

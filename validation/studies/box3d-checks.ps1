@@ -8,6 +8,15 @@ $dest=(New-Item -ItemType Directory -Force $Out).FullName
 $cores=12,13
 (Get-Process -Id $PID).ProcessorAffinity=0x2000
 . "$PSScriptRoot/formal-load.ps1"
+$compiler=if($Gcc){'gcc'}else{'clang'}
+$frozen=Join-Path (Split-Path $dest) "bin-$compiler"
+$manifest=Get-Content "$frozen/images.json" -Raw -Encoding utf8|ConvertFrom-Json
+function Frozen-Program($relative){
+    $file=Join-Path $frozen (Split-Path $relative -Leaf)
+    $expected=$manifest.PSObject.Properties[$relative].Value
+    if(!$expected -or (Get-FileHash $file).Hash -ne $expected){throw "immutable program mismatch: $relative"}
+    return $file
+}
 function Check-Program($name,$exe,$arguments) {
     $stem=Join-Path $dest $name
     $params=@{FilePath=$exe;Wait=$true;PassThru=$true;NoNewWindow=$true;RedirectStandardOutput="$stem.log";RedirectStandardError="$stem.err"}
@@ -21,7 +30,7 @@ function Check-Program($name,$exe,$arguments) {
 }
 $reference=[IO.File]::ReadAllLines("$src/docs/reports/data/state-hash.txt")
 $summary=[ordered]@{}
-$image="$bin/validation/studies/study-state-hash.exe"
+$image=Frozen-Program 'validation/studies/study-state-hash.exe'
 $new=[IO.File]::ReadAllLines("$src/docs/reports/data/state-hash-box3d.txt")
 $env:PYTHONIOENCODING='utf-8'
 if($Gcc){$env:Path=(Resolve-Path '../kinetica-physics/tools/gcc/mingw64/bin').Path+';'+$env:Path}
@@ -44,7 +53,7 @@ foreach($count in 1,4,12){
 }
 $env:KP_THREADS='1'
 Remove-Item Env:KP_STEP_MEMORY -ErrorAction SilentlyContinue
-$summary.unit=Check-Program 'unit' "$bin/tests/unit-tests.exe" @()
+$summary.unit=Check-Program 'unit' (Frozen-Program 'tests/unit-tests.exe') @()
 if($Gcc){
     $summary.ctest=Check-Program 'ctest' (Get-Command ctest.exe).Source @('--test-dir',$bin,'--output-on-failure')
     $log=(Get-Content "$dest/ctest.log" -Raw)+[Environment]::NewLine+(Get-Content "$dest/ctest.err" -Raw)
@@ -53,7 +62,7 @@ if($Gcc){
         ($summary.ctest -eq 8 -and $log -match '2 tests failed out of 31' -and ($failed -join ',') -eq 'no-libm,no-libm-scenes')
 }else{
     $study=New-Item -ItemType Directory -Force "$src/build/validation/studies"
-    Copy-Item "$bin/validation/studies/study-case-table.exe" "$study/study-case-table.exe" -Force
+    Copy-Item (Frozen-Program 'validation/studies/study-case-table.exe') "$study/study-case-table.exe" -Force
     $summary.cases=Check-Program 'cases' (Get-Command python.exe).Source @("$src/validation/case_table.py",'--check')
 }
 $summary|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 "$dest/summary.json"

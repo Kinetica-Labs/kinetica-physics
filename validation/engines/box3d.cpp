@@ -14,7 +14,7 @@
 //   B3_SPLIT=N — кадр N шагами Box3D по dt/N и ПОДШАГОВ/N подшагов: те же подшаги, но N поисков контакта за кадр, как у
 //   быстрого шага Kinetica (SoftStep::contactUpdates = 4) — сколько стоил бы Box3D наш порядок кадра
 #include "stress/Stress1000.h"
-#include <box3d/box3d.h>
+#include "ReferenceHulls.h"
 
 #include <array>
 #include <cstdio>
@@ -141,26 +141,6 @@ static void addJoint(b3WorldId world, const std::vector<b3BodyId>& ids, const Sc
     }
 }
 
-// Оболочка сложного тела (BoxSpec::hulls) — одна на набор точек; живёт до конца сцены (уничтожает её вызывающий).
-// Оболочка Box3D — не больше B3_MAX_HULL_VERTICES вершин, граней и рёбер: точки как есть, если оболочка из них строится, иначе их
-// крайние точки вдоль всё меньшего числа направлений (extremePoints) — как у окна редактора (kinetica-dev,
-// plugins/physics/box3d/Box3dWorld.cpp, boundedHull): Box3D окна считает эти, более грубые оболочки.
-static const b3HullData* hullOf(const std::vector<V3>& points, std::map<std::vector<double>, b3HullData*>& hulls) {
-    std::vector<double> key;
-    for (const V3& p : points) key.insert(key.end(), {p.x, p.y, p.z});
-    b3HullData*& hull = hulls[key];
-    const auto make = [](const std::vector<V3>& some) {
-        std::vector<b3Vec3> vertices;
-        for (const V3& p : some) vertices.push_back(toBox3d(p));
-        return b3CreateHull(vertices.data(), int(vertices.size()), B3_MAX_HULL_VERTICES);
-    };
-    if (!hull && points.size() <= 256) hull = make(points);
-    for (int directions : {120, 80, 48, 26})
-        if (!hull && int(points.size()) > directions) hull = make(extremePoints(points, directions));
-    if (!hull) throw std::runtime_error("b3CreateHull: оболочка больше пределов Box3D");
-    return hull;
-}
-
 int main(int argc, char** argv) {
     const int substeps = argc > 1 ? std::atoi(argv[1]) : 4;
     const float contactHertz = argc > 3 ? float(std::atof(argv[2])) : b3DefaultWorldDef().contactHertz;
@@ -182,7 +162,7 @@ int main(int argc, char** argv) {
         std::vector<b3Profile> stages;
         std::vector<b3Counters> counters;
         std::vector<std::array<int, 3>> touch; // за кадр: контактов с точками, точек, наибольшее число точек у контакта (B3_TOUCH)
-        std::map<std::vector<double>, b3HullData*> hulls;
+        ReferenceHulls hulls;
         for (const BoxSpec& b : s.boxes) {
             b3BodyDef bd = b3DefaultBodyDef();
             bd.type = b.density != 0 ? b3_dynamicBody : led(b) ? b3_kinematicBody : b3_staticBody;
@@ -196,7 +176,7 @@ int main(int argc, char** argv) {
             if (b.restitution != 0) sd.baseMaterial.restitution = float(b.restitution);
             b3BoxHull box = b3MakeBoxHull(float(b.half.x), float(b.half.y), float(b.half.z));
             if (!compound(b)) b3CreateHullShape(id, &sd, &box.base);
-            for (const std::vector<V3>& hull : b.hulls) b3CreateHullShape(id, &sd, hullOf(hull, hulls)); // сложное тело — оболочки в осях тела
+            for (const std::vector<V3>& hull : b.hulls) b3CreateHullShape(id, &sd, hulls.get(hull)); // сложное тело — оболочки в осях тела
             for (const auto& [centre, radius] : b.balls) {
                 const b3Sphere ball{toBox3d(centre), float(radius)};
                 b3CreateSphereShape(id, &sd, &ball);
@@ -236,6 +216,5 @@ int main(int argc, char** argv) {
         if (!stages.empty()) printStages(stages), printCounters(counters);
         if (!touch.empty()) printTouch(touch);
         b3DestroyWorld(world);
-        for (auto& [points, hull] : hulls) b3DestroyHull(hull);
     });
 }
