@@ -53,19 +53,22 @@ struct BodyData {
 };
 template<class T> struct Point {
     Vec<T> a,b;
-    T separation{}, mass{}, lever{}, approach{};
+    T separation{}, approach{}, mass{}, lever{};
 };
 template<class T> struct Patch {
-    Vec<T> normal, t1,t2, centerA,centerB;
+    Vec<T> normal, t1,t2;
     Symmetric<T> ia,ib, rollingMass;
-    T ma{},mb{}, tanXX{},tanXY{},tanYY{}, twistMass{}, friction{}, rolling{}, restitution{};
+    T ma{},mb{}, friction{}, rolling{}, restitution{};
     T bias{}, massScale{}, impulseScale{};
+    Vec<T> centerA,centerB;
+    T tanXX{},tanXY{},tanYY{}, twistMass{};
     std::array<Point<T>,4> points{};
 };
 template<class T> struct Load {
-    std::array<T,4> normal{}, total{}, bounced{};
+    std::array<T,4> normal{};
     T tangent1{}, tangent2{}, twist{};
     Vec<T> rolling;
+    std::array<T,4> total{}, bounced{};
 };
 struct Constraint {
     Patch<float> patch;

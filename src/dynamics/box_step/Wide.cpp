@@ -53,31 +53,30 @@ KP_CONTACT_INLINE void scatter(StepArray<FState>& states,const Indices& ids,cons
         std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
 }
 
-template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src) {
+template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src, size_t first, size_t end) {
     static_assert(std::is_trivially_copyable_v<S> && std::is_trivially_copyable_v<W> && sizeof(W)==8*sizeof(S));
     static_assert(sizeof(S)%sizeof(float)==0 && sizeof(Row)==8*sizeof(Eight));
     auto* to = reinterpret_cast<unsigned char*>(&dst);
-    size_t offset = 0;
-    for (; offset+sizeof(Eight)<=sizeof(S); offset+=sizeof(Eight)) {
+    size_t offset = first;
+    for (; offset+sizeof(Eight)<=end; offset+=sizeof(Eight)) {
         Row tile;
         for (int k=0;k<8;++k)
             std::memcpy(&tile[k],reinterpret_cast<const unsigned char*>(src[k])+offset,sizeof(Eight));
         const Row columns=transpose(tile);
         std::memcpy(to+8*offset,columns.data(),sizeof(columns));
     }
-    for (;offset<sizeof(S);offset+=sizeof(float)) {
+    for (;offset<end;offset+=sizeof(float)) {
         std::array<float,8> column;
         for (int k=0;k<8;++k)
             std::memcpy(&column[k],reinterpret_cast<const unsigned char*>(src[k])+offset,sizeof(float));
         std::memcpy(to+8*offset,column.data(),sizeof(column));
     }
 }
-template<class S,class W> void readLane(S& dst,const W& src,int k) {
-    static_assert(std::is_trivially_copyable_v<S> && sizeof(W)==8*sizeof(S));
-    const auto* from=reinterpret_cast<const unsigned char*>(&src)+k*sizeof(float);
-    auto* to=reinterpret_cast<unsigned char*>(&dst);
-    for (size_t j=0;j<sizeof(S);j+=sizeof(float)) std::memcpy(to+j,from+8*j,sizeof(float));
-}
+constexpr size_t patchInputs = offsetof(Patch<float>,centerA);
+constexpr size_t pointInputs = offsetof(Point<float>,mass);
+constexpr size_t warmInputs = offsetof(Load<float>,total);
+static_assert(offsetof(Patch<Eight>,centerA)==8*patchInputs && offsetof(Point<Eight>,mass)==8*pointInputs);
+static_assert(offsetof(Patch<Eight>,points)==8*offsetof(Patch<float>,points) && offsetof(Load<Eight>,total)==8*warmInputs);
 
 struct Packet {
     Patch<Eight> p;
@@ -98,8 +97,26 @@ struct Packet {
             count=std::max(count,c.count), counts[k]=float(c.count);
             patches[k]=&c.patch, loads[k]=&c.load;
         }
-        pack(p,patches), pack(l,loads);
+        pack(p,patches,0,patchInputs);
+        for (int i=0; i<count; ++i) {
+            const size_t start=offsetof(Patch<float>,points)+i*sizeof(Point<float>);
+            pack(p,patches,start,start+pointInputs);
+        }
+        pack(l,loads,0,warmInputs);
         prepareMasses(p,counts,count);
+    }
+    void store(PairList& list) const {
+        static_assert(warmInputs==10*sizeof(float));
+        const auto* from=reinterpret_cast<const unsigned char*>(&l);
+        Row columns;
+        std::memcpy(columns.data(),from,sizeof(columns));
+        const Row rows=transpose(columns);
+        for (int k=0; k<8; ++k) {
+            auto* to=reinterpret_cast<unsigned char*>(&list.contacts[contact[k]].load);
+            std::memcpy(to,&rows[k],sizeof(Eight));
+            for (size_t j=sizeof(Eight); j<warmInputs; j+=sizeof(float))
+                std::memcpy(to+j,from+8*j+k*sizeof(float),sizeof(float));
+        }
     }
     template<Pass phase> void solve(StepArray<FState>& states,const Step& s) {
         auto sa=gather<phase!=Pass::warm>(states,a), sb=gather<phase!=Pass::warm>(states,b);
@@ -139,8 +156,7 @@ public:
         }
     }
     void finish(PairList& list) override {
-        for (const auto& p:packets_)
-            for (int k=0;k<8;++k) readLane(list.contacts[p.contact[k]].load,p.l,k);
+        for (const auto& p:packets_) p.store(list);
     }
 private:
     StepArray<Packet> packets_;
