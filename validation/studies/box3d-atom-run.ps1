@@ -14,6 +14,7 @@ $nativeLib=(Resolve-Path '../kinetica-gpu/build-box3d-mt/src/libbox3d.a').Path
 $nativeExe=(Resolve-Path '../kinetica-gpu/build-box3d-mt/compare-box3d-split.exe').Path
 $cores=12,13
 . "$tools/formal-load.ps1"
+. "$tools/box3d-test-core.ps1"
 function Free-Space {while((Get-PSDrive C).Free -lt 650MB){Start-Sleep -Seconds 10}}
 function Write-Json($path,$value) {
     $value|ConvertTo-Json -Depth 7|Set-Content -Encoding utf8 "$path.partial"
@@ -114,10 +115,11 @@ if($images.source_sha -ne $SourceSha -or $images.box_library -ne (Hex $nativeLib
    $images.native -ne '470C64FB368408F46D74145A231F431D382AA8F8026A8242B3EB7148712545C9'){throw 'wrong frozen reference'}
 foreach($name in 'ours','box'){if((Hex "$dir/$name.exe") -ne $images.$name){throw "changed executable $name"}}
 if($Phase -eq 'Build'){return}
-$lock=$null
+$lock=$null;$testCore=$null
 try{
     while(!$lock){try{$lock=[IO.File]::Open("$base/solver-core13.lock",'OpenOrCreate','ReadWrite','None')}
         catch [IO.IOException]{if(($_.Exception.HResult -band 65535) -notin 32,33){throw};Start-Sleep -Seconds 5}}
+    $testCore=Acquire-TestCore
     (Get-Process -Id $PID).ProcessorAffinity=0x2000
     if((Hex "$dir/wire-check.exe") -ne $images.wire_check){throw 'changed common-state checks'}
     $admitted=Ready-Samples
@@ -139,4 +141,4 @@ try{
     if($LASTEXITCODE){throw 'cannot archive atom study'}
     Move-Item -Force "$base/atom-step-a378.partial" "$base/atom-step-a378.tar.gz"
     Write-Json "$dir/done.txt" @{status='DONE';archive_sha=Hex "$base/atom-step-a378.tar.gz"}
-}finally{if($lock){$lock.Dispose()}}
+}finally{if($testCore){$testCore.Dispose()};if($lock){$lock.Dispose()}}

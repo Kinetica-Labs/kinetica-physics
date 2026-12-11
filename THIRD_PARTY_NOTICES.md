@@ -34,6 +34,8 @@ Dirk Gregorius). Формула записана заново в обознач�
 
 В диагностическом приборе `validation/engines/PoseContactAtoms.h` функция `AnchorProbe::updateB` адаптирует обновление разделения по сохранённым якорям из `b3CollideTask`, Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Перенос якорей в Box3D](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/physics_world.c#L697-L725)
 
+Диагностический адаптер `validation/engines/AtomSolverBox.cpp` читает внутренние структуры цветовых групп и число точек контакта по схеме подготовки широких и скалярных ограничений Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Схема подготовки Box3D](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/solver.c)
+
 ```text
 MIT License
 
