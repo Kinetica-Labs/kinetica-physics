@@ -1,0 +1,19 @@
+STATE P1 changed=1 BUILD_EXIT=0 15:58:56
+BIN P1 67B4EFD01163
+CHECK P1 HASH threads=1 lines=52 diff=0
+CHECK P1 HASH threads=12 lines=52 diff=0
+STATE P2 changed=2 BUILD_EXIT=0 16:02:04
+BIN P2 CE2675F9C360
+CHECK P2 HASH threads=1 lines=52 diff=0
+CHECK P2 HASH threads=12 lines=52 diff=0
+RESTORE U5 changed=1
+CONTROL_BUILD_DONE 16:04:02
+PLACE _ZN2kp11layoutProbeEdd | U5  mod64=- | P1 сдвиг нет mod64=0 | P2 сдвиг нет mod64=-
+PLACE _ZN2kp11SoftContact12solveNormalsERNSt3__16vec | U5 14008eb10 mod64=16 | P1 сдвиг 0 mod64=16 | P2 сдвиг 0 mod64=16
+PLACE _ZN2kp11SoftContact6followERKNSt3__16vectorINS | U5 14008bb60 mod64=32 | P1 сдвиг 0 mod64=32 | P2 сдвиг 0 mod64=32
+PLACE _ZN2kp13ContactSystem14responseMatrixENS_4Span | U5 1400b3b30 mod64=48 | P1 сдвиг 48 mod64=32 | P2 сдвиг 0 mod64=48
+PLACE _ZN2kp15solveDenseBlockEPKdyPKyyPdS4_ | U5 140090ec0 mod64=0 | P1 сдвиг 0 mod64=0 | P2 сдвиг 0 mod64=0
+PLACE _ZN2kp15UpdatedCholesky6appendEiRKNSt3__16vect | U5 1400bc310 mod64=16 | P1 сдвиг 48 mod64=0 | P2 сдвиг 0 mod64=16
+PLACE _ZN2kp20solveComplementarityEPKdS1_PdyRKNS_11B | U5 140090980 mod64=0 | P1 сдвиг 0 mod64=0 | P2 сдвиг 0 mod64=0
+PLACE _ZN2kp3sat8faceAxisERKNS_15TransformedViewES3_ | U5 140049950 mod64=16 | P1 сдвиг 0 mod64=16 | P2 сдвиг 0 mod64=16
+SIZES U5=1148416 P1=1148416 P2=1148416

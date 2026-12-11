@@ -1,0 +1,11 @@
+--- a/src/dynamics/time_stepping/SoftStep.cpp	2026-12-11 12:53:24.527734000 +0200
++++ b/src/dynamics/time_stepping/SoftStep.cpp	2026-12-11 15:52:27.656114100 +0200
+@@ -50,7 +50,7 @@
+     // для проверки опор (IslandNormals::Reach). Контакт строится сразу на своём месте: копия стоила 712 байт на пару.
+     StepArray<SoftContact> all(const std::vector<ContactPair>& pairs, const ContactForces& memory, StepArray<size_t>& owner, StepArray<IslandNormals::Reach>& arms) const {
+         StepArray<SoftContact> contacts;
+-        contacts.reserve(pairs.size()), owner.reserve(pairs.size()), arms.reserve(pairs.size());
++        contacts.reserve(pairs.size()), owner.reserve(pairs.size()), arms.reserve(pairs.size() + 2); // контрольная сборка P2: сдвиг адресов рабочих массивов шага
+         const ContactForces::Entry* next = memory.begin();
+         for (size_t p = 0; p < pairs.size(); ++p) {
+             const ContactPair& pair = pairs[p];
