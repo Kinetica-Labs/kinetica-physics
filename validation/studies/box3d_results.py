@@ -25,11 +25,16 @@ def read_text(path):
 
 
 def stamp(value):
-    return datetime.fromisoformat(value.rstrip('Z'))
+    clock, fraction = value.removesuffix('Z').split('.')
+    if not value.endswith('Z') or not re.fullmatch(r'\d{1,7}', fraction):
+        raise ValueError(f'UTC timestamp: {value}')
+    instant = datetime.fromisoformat(clock)
+    seconds = (instant.toordinal()*24 + instant.hour)*3600 + instant.minute*60 + instant.second
+    return seconds*10_000_000 + int(fraction.ljust(7, '0'))
 
 
 def check_samples(load):
-    if (stamp(load["second_utc"]) - stamp(load["first_utc"])).total_seconds() < 0.7:
+    if stamp(load["second_utc"]) - stamp(load["first_utc"]) < 7_000_000:
         raise ValueError("sampling interval")
     for sample in ("first", "second"):
         if set(load[sample]) != {"12", "13"} or any(not 0 <= x <= 25 for x in load[sample].values()):
@@ -77,7 +82,7 @@ def load_run(root, phase, name, program, circle, position, images, inputs):
             direct = re.search(r"перекрытие: наибольшее ([\d.]+) мм", text)
             if not direct or abs(float(direct.group(1)) - depth) > 0.0051:
                 raise ValueError(f"in-process and pose overlap differ: {stem}")
-    return metrics, trace[-1], depth, meta
+    return metrics, trace[-1], depth, meta, trace[599]
 
 
 def rounds(root, phase, scenes, count, images, inputs):
@@ -116,7 +121,15 @@ def write_tables(root):
     absolute = [head, "|---|---:|---:|---:|"]
     failed = [0, 0, 0]
     medians = []
+    repeated = []
     for scene in SCENES:
+        for p in PROGRAMS:
+            at_599 = speeds[scene, p, 1][1]
+            others = [speeds[scene, p, r][1] for r in range(2, 6)]
+            if scene in SCENES[7:]:
+                others.append(long[scene, p, 1][4])
+            if any(row != at_599 for row in others):
+                repeated.append((scene, p))
         paired, raw = [], []
         for k, limit in enumerate(LIMITS):
             a, b = [[speeds[scene, p, r][0][k] for r in range(1, 6)] for p in PROGRAMS]
@@ -128,12 +141,12 @@ def write_tables(root):
             raw.append(f"{mean(a):.3f} / {mean(b):.3f}")
         speed.append("| " + " | ".join([scene, *paired]) + " |")
         absolute.append("| " + " | ".join([scene, *raw]) + " |")
-    quality = ["| Сцена | Кадр | Перекрытие, мм | Уход, мм | Наклон, ° | Проходит |", "|---|---:|---:|---:|---:|---|"]
+    quality = ["| Сцена | Кадр | Перекрытие, мм | Уход, мм | Наклон, ° | Осадка, мм | Проходит |", "|---|---:|---:|---:|---:|---:|---|"]
     failures = []
     for scene in SCENES[:7]:
         a, b = [overlaps[scene, p, 1][2] for p in PROGRAMS]
         ok = a <= 1.1*b
-        quality.append(f"| {scene} | 0–599 | {a:.4f} / {b:.4f} | — | — | {'да' if ok else 'нет'} |")
+        quality.append(f"| {scene} | 0–599 | {a:.4f} / {b:.4f} | — | — | — | {'да' if ok else 'нет'} |")
         if not ok:
             failures.append((scene, "overlap"))
     for scene in SCENES[7:]:
@@ -142,7 +155,7 @@ def write_tables(root):
             diffs = [a[k]-b[k] for k in ("away_mm", "tilt_deg")]
             ok = diffs[0] <= .5 and diffs[1] <= .02
             quality.append(f"| {scene} | {frame} | — | {a['away_mm']:.4f} / {b['away_mm']:.4f} | "
-                           f"{a['tilt_deg']:.4f} / {b['tilt_deg']:.4f} | {'да' if ok else 'нет'} |")
+                           f"{a['tilt_deg']:.4f} / {b['tilt_deg']:.4f} | {a['drop_mm']:.4f} / {b['drop_mm']:.4f} | {'да' if ok else 'нет'} |")
             if not ok:
                 failures.append((scene, frame))
     out = root / "tables"
@@ -150,7 +163,7 @@ def write_tables(root):
     for name, table in (("ratios", speed), ("times-ms", absolute), ("quality", quality)):
         (out / (name+".md")).write_bytes(("\n".join(table)+"\n").encode("utf-8"))
     result = dict(geomean=math.exp(mean(map(math.log, medians))), S1_failures=failed,
-                  Q1_failures=failures, executables=images, scenes=inputs)
+                  Q1_failures=failures, differing_trace_at_599=repeated, executables=images, scenes=inputs)
     (out / "gates.json").write_bytes((json.dumps(result, indent=2)+"\n").encode("utf-8"))
 
 
