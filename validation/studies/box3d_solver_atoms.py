@@ -10,6 +10,7 @@ import re
 from statistics import mean, stdev
 import struct
 import subprocess
+import tarfile
 
 
 SAMPLER = "9d0a3c69384473b92c9d8b62575192c7e4bcfd46ee35190ce324cac173e787b4"
@@ -29,6 +30,33 @@ def sha(path):
         for chunk in iter(lambda: file.read(65536), b""):
             value.update(chunk)
     return value.hexdigest()
+
+
+def parent_files(args):
+    done = json.loads((args.directory / "done.txt").read_text(encoding="utf-8-sig"))
+    equal(done["status"], "DONE", "parent completion")
+    digest = sha(args.archive)
+    equal(digest, done["archive_sha"].lower(), "parent archive SHA-256")
+    wanted = {"images.json"}
+    for scene in ("heap-64", "heapb-64"):
+        for author in ARGUMENTS:
+            wanted.update((f"capture-{scene}-{author}.json", f"{scene}-{author}.kpstate"))
+            for engine in ARGUMENTS:
+                for circle in range(1, 6):
+                    wanted.add(f"{circle}-{scene}-{author}-{engine}.json")
+    seen = set()
+    with tarfile.open(args.archive, "r|gz") as copied:
+        for member in copied:
+            name = member.name.removeprefix("./")
+            if name not in wanted:
+                continue
+            if not member.isfile() or name in seen:
+                raise ValueError(f"duplicate or non-file parent record: {name}")
+            seen.add(name)
+            hashed = hashlib.sha256(copied.extractfile(member).read()).hexdigest()
+            equal(hashed, sha(args.directory / name), f"frozen parent file {name}")
+    equal(wanted - seen, set(), "missing parent files")
+    return dict(parent_sha256=digest, checked_files=len(wanted))
 
 
 def equal(actual, expected, what):
@@ -51,6 +79,12 @@ def sampler_source(args):
     src = single(src, marker, "if (depth || frame.AddrPC.Offset != context.Rip) " + marker)
     marker = "if (!out) return 4;"
     src = single(src, marker, marker + '\n    std::fputs("' + MARK + '\\n", out);')
+    marker = "startup.cb = sizeof startup;"
+    src = single(src, marker, marker + """
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);""")
     marker = "    return 0;\n}"
     src = single(src, marker, "    return static_cast<int>(code);\n}")
     with args.destination.open("x", encoding="utf-8", newline="\n") as out:
@@ -78,6 +112,10 @@ def receipt(log, state_sha, engine):
         equal(meta[key], expected, f"run receipt {key}")
     if meta["round"] < 1 or meta["source"] not in ARGUMENTS:
         raise ValueError("positive replay round and known state author required")
+    for which in ("first", "second"):
+        sample = meta["loads"][which]
+        if {k for k in sample} != {"12", "13"} or any(not 0 <= v <= 25 for v in sample.values()):
+            raise ValueError(f"core load out of bounds in {log}")
     return meta
 
 
@@ -332,6 +370,9 @@ def main():
     make = subs.add_parser("sampler-source")
     make.add_argument("source", type=Path)
     make.add_argument("destination", type=Path)
+    parent = subs.add_parser("parent")
+    parent.add_argument("directory", type=Path)
+    parent.add_argument("archive", type=Path)
     summary = subs.add_parser("summary")
     summary.add_argument("mode", choices=("Packing", "Sampled"))
     summary.add_argument("directory", type=Path)
@@ -353,7 +394,7 @@ def main():
     if args.op == "sampler-source":
         sampler_source(args)
     else:
-        result = {"packing": packing, "sampled": sampled, "summary": run_summary}[args.op](args)
+        result = {"packing": packing, "sampled": sampled, "summary": run_summary, "parent": parent_files}[args.op](args)
         print(json.dumps(result, indent=2, sort_keys=True))
 
 

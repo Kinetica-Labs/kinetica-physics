@@ -145,8 +145,12 @@ function CmdArgs([string[]]$items){
 }
 function Analyze([string[]]$argv,$output){
     $python=(Get-Command python.exe).Source
-    $proc=Start-Process -FilePath $python -ArgumentList (CmdArgs (@($tool)+$argv)) -NoNewWindow -PassThru -Wait `
-        -RedirectStandardOutput "$output.partial" -RedirectStandardError "$output.err"
+    $procSelf=Get-Process -Id $PID;$affinity=$procSelf.ProcessorAffinity
+    try{
+        $procSelf.ProcessorAffinity=0xc00
+        $proc=Start-Process -FilePath $python -ArgumentList (CmdArgs (@($tool)+$argv)) -NoNewWindow -PassThru -Wait `
+            -RedirectStandardOutput "$output.partial" -RedirectStandardError "$output.err"
+    }finally{$procSelf.ProcessorAffinity=$affinity}
     Need ($proc.ExitCode -eq 0) "analysis failed, see $output.err"
     Move-Item -Force "$output.partial" $output
 }
@@ -225,6 +229,7 @@ try{
     if($Phase -eq 'Build'){return}
     $completed=Json "$common/done.txt"
     Need ($completed.status -eq 'DONE' -and $completed.archive_sha -eq (Hex $parentArchive)) 'KPSTATE1 parent run not complete'
+    Analyze @('parent',$common,$parentArchive) "$dir/parent.json"
     $lock=Acquire-Solver;$tests=Acquire-TestCore;$self.ProcessorAffinity=0x2000
     for($r=1;$r -le 5;$r++){for($i=0;$i -lt 2;$i++){for($j=0;$j -lt 2;$j++){
         $s=($i+$r-1)%2;$w=($j+$r-1)%2

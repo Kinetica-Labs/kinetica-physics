@@ -19,7 +19,7 @@ $inventories=foreach($revision in $series){
       receipts=$runs;full_archive=(Test-Path "$base/$revision-raw.tar.gz")}
 }
 $known='cfa19eb/replay','0ff5a03-features','peer-u5-1200','atom-step-a378','atom-geometry-a378-bf24',
-       'atom-solver-a378/Packing','atom-solver-a378/Sampled'
+       'solver-ledger/Packing','solver-ledger/Sampled'
 $markers=@{}
 foreach($d in $known){$markers[$d]=Test-Path "$base/$d/done.txt"}
 $programs=Get-CimInstance Win32_Process|Where-Object {
