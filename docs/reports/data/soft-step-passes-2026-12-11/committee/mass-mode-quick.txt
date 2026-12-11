@@ -1,0 +1,10 @@
+CUBES C:\Users\sshuser\CODE\kinetica-fable\build\gpu\gpu-cubes.exe C:\Users\sshuser\CODE\kinetica-fable\build-gcc\gpu\gpu-cubes.exe
+SAME E\kinetica-fable\build\gpu\gpu-cubes.exe | сложные тела 2 000 | 410f5713064f4c8e | эталон 410f5713064f4c8e
+SAME E\kinetica-fable\build\gpu\gpu-cubes.exe | машинки и подъёмники, 300 тел | e9a4cdbac1f5b372 | эталон e9a4cdbac1f5b372
+SAME E\kinetica-fable\build\gpu\gpu-cubes.exe | силы и ведомые тела, 550 тел | e5e316dcedf5813d | эталон e5e316dcedf5813d
+SAME E\kinetica-fable\build\gpu\gpu-cubes.exe | сложные тела со сном, 2 000 | f48949d97d3ccbe4 | эталон f48949d97d3ccbe4
+SAME netica-fable\build-gcc\gpu\gpu-cubes.exe | сложные тела 2 000 | 410f5713064f4c8e | эталон 410f5713064f4c8e
+SAME netica-fable\build-gcc\gpu\gpu-cubes.exe | машинки и подъёмники, 300 тел | e9a4cdbac1f5b372 | эталон e9a4cdbac1f5b372
+SAME netica-fable\build-gcc\gpu\gpu-cubes.exe | силы и ведомые тела, 550 тел | e5e316dcedf5813d | эталон e5e316dcedf5813d
+SAME netica-fable\build-gcc\gpu\gpu-cubes.exe | сложные тела со сном, 2 000 | f48949d97d3ccbe4 | эталон f48949d97d3ccbe4
+MASS_DONE 16:09:33
