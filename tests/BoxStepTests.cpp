@@ -75,6 +75,41 @@ void release() {
     CHECK(b.linearMomentum.dot(b.linearMomentum)==0,"разомкнувшаяся пара получила импульс");
 }
 
+void thinWall() {
+    const auto throwBall = [](Real speed, bool filtered) {
+        World w;
+        w.gravity = {};
+        w.realtime = w.box3d = true;
+        auto wall = Body::box({2,0.01,2},0,{0,0,0});
+        auto ball = Body::sphere(0.05,1000,{0,1,0});
+        ball.linearMomentum.y = speed/ball.mass.inverseMass;
+        if (filtered) wall.filter.group = ball.filter.group = 1;
+        w.addBody(wall);
+        w.addBody(ball);
+        w.step(Real(1)/60);
+        return w.body(BodyId(1)).position.y;
+    };
+    const Real hit = throwBall(-120,false);
+    CHECK(hit > 0.05 && hit < 0.065,"удар шара о плиту, y=%.6f м",double(hit));
+    CHECK(throwBall(120,false) > 2.99,"шар, уходящий от плиты");
+    CHECK(throwBall(-120,true) < -0.99,"фильтр непрерывного удара");
+}
+
+void rotatingSweep() {
+    std::vector<Body> bodies{Body::box({2,0.02,2},0,{0,0,0}),
+        CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
+                                       Body::sphere(0.08,1000,{0.6,0.36,0})})};
+    BoxShapePairs geometry;
+    std::vector<ContactPair> contacts;
+    geometry.collect(bodies,{}, {},kOnBoundary,contacts);
+    const Quaternion q = Quaternion::fromRotationVector({0,0,1.4});
+    const Real t = geometry.sweepFraction(1,bodies,{},q);
+    CHECK(t>0.2 && t<0.5,"время удара вращающейся смещённой части %.6f",double(t));
+    bodies[0].drivenVelocity.x = 1;
+    geometry.collect(bodies,{}, {},kOnBoundary,contacts);
+    CHECK(geometry.sweepFraction(1,bodies,{},q)==1,"кинематическая опора в непрерывной фазе");
+}
+
 void packetDependencies() {
     constexpr int n = 24;
     boxstep::PacketOrder order(n);
@@ -160,4 +195,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); floatControls(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); rotatingSweep(); packetDependencies(); shapeCandidates(); }

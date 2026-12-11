@@ -85,6 +85,7 @@ void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
 BodyData properties(const Body& b, Vector3 gravity, float h);
 void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h);
 void integratePosition(FState& state, float h, float maxSpin);
+void restrictMotion(FState& state, float fraction, F3 gravityDt);
 void publish(Body& body, const FState& state);
 void prepareScalar(Constraint& c);
 void scalarPass(Constraint& c, StepArray<FState>& states, const Step& step, Pass pass);

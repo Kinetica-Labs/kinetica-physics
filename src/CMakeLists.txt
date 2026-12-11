@@ -13,6 +13,7 @@ add_library(kinetica-physics STATIC
   dynamics/box_step/Prepare.cpp
   dynamics/box_step/Recycle.cpp
   dynamics/box_step/ShapePairs.cpp
+  dynamics/box_step/Continuous.cpp
   dynamics/box_step/Scalar.cpp
   world/World.cpp
   world/VehicleConstraint.cpp

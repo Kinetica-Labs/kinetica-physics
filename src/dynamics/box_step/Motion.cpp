@@ -62,6 +62,13 @@ void integratePosition(FState& s,float h,float maxSpin) {
     s.dq=normalized({s.dq.v+change.v,s.dq.w+change.w});
 }
 
+void restrictMotion(FState& state, float fraction, F3 gravityDt) {
+    state.dp = fraction*state.dp;
+    auto q = state.dq;
+    if (q.w < 0) q = {-1.0f*q.v,-q.w};
+    state.dq = normalized({fraction*q.v,1.0f+fraction*(q.w-1.0f)});
+    state.v = state.v-(1.0f-fraction)*gravityDt;
+}
 void publish(Body& b,const FState& state) {
     const auto q=normalized(product(state.dq,rotation(b.orientation)));
     b.orientation={q.w,q.v.x,q.v.y,q.v.z};
