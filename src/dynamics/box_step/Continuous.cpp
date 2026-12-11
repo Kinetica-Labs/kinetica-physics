@@ -43,20 +43,6 @@ Real firstHit(const Body& fixed, const Body& part, const Sweep& sweep, Real limi
 }
 } // namespace
 
-void BoxShapePairs::recordExtent(size_t proxy, const ConvexShape* previous, Real previousRadius) {
-    const auto* shape = shapes_[proxy].shape.get();
-    if (!shape) { inner_[proxy] = 0; return; }
-    if (const auto* hull = shape->hull()) {
-        if (shape == previous && shape->radius == previousRadius) return;
-        Real inside = hull->boundingRadius();
-        for (const auto& face : hull->faces()) inside = std::min(inside,face.offset);
-        inner_[proxy] = std::max(Real(0),inside)+shape->radius;
-    } else {
-        const auto d = shape->data();
-        inner_[proxy] = d.radius + std::min(d.halfLength,d.coreRadius);
-    }
-}
-
 Real BoxShapePairs::sweepFraction(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn) const {
     constexpr Real safety = 0.5; // доля минимальной толщины формы от центра
     if (turn.w < 0) turn = {-turn.w,-turn.x,-turn.y,-turn.z};
@@ -68,7 +54,7 @@ Real BoxShapePairs::sweepFraction(int id, const std::vector<Body>& bodies, Vecto
         const Body& part = shapes_[k];
         if (!part.shape) continue;
         const Real travel = (sweep.pose(part,1).position-part.position).length()+chord*part.boundingRadius();
-        if (travel <= safety*inner_[k]) continue;
+        if (travel <= safety*extent_[k].inner) continue;
         tree_.query(sweep.bounds(part),[&](int other) {
             const int b = owners_[other].first;
             if (!bodies[b].isStatic() || isDriven(bodies[b]) || !touches(bodies[b].filter,bodies[id].filter)) return;

@@ -14,8 +14,16 @@ public:
                  const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs);
     Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn) const;
 private:
-    void recordExtent(size_t proxy, const ConvexShape* shape, Real previousRadius);
-    std::vector<Real> inner_, firstExtent_, outer_;
+    struct Extent {
+        const ConvexShape* shape = nullptr;
+        Transform local;
+        Real radius = 0, halfLength = 0, coreRadius = 0, inner = 0, outer = 0;
+        Vector3 bounds;
+        bool update(const ConvexShape* next, const Transform& placement);
+    };
+    std::vector<Extent> extent_;
+    std::vector<Vector3> recycleExtent_;
+    std::vector<Real> firstExtent_, outer_;
     std::vector<int> first_;
     std::vector<std::pair<int,int>> blocked_;
     struct Candidate {
@@ -23,11 +31,12 @@ private:
         int a, b;
     };
     void updateShapes(const std::vector<Body>& bodies);
-    StepArray<Candidate> candidates(const std::vector<Body>& bodies, const JointSet& joints);
+    void updateCandidates();
+    std::vector<Candidate> candidates_;
+    bool layoutChanged_ = true;
     CandidateMemory tree_;
     SeparationMemory apart_;
     std::vector<Body> shapes_;
-    std::vector<Real> radii_;
     std::vector<std::pair<int,int>> owners_;
 };
 } // namespace kp

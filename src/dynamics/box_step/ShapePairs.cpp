@@ -68,64 +68,69 @@ void BoxShapePairs::updateShapes(const std::vector<Body>& bodies) {
     size_t n = 0;
     for (const auto& b : bodies) if (b.shape) n += size_t(b.partCount());
     shapes_.resize(n);
-    inner_.resize(n);
+    extent_.resize(n);
     first_.resize(bodies.size()+1);
+    recycleExtent_.assign(bodies.size(),{});
     firstExtent_.assign(bodies.size(),std::numeric_limits<Real>::max());
     outer_.assign(bodies.size(),0);
-    radii_.resize(n);
-    owners_.clear();
-    owners_.reserve(n);
+    layoutChanged_ = owners_.size() != n;
+    owners_.resize(n);
     bool resizedShape = false;
-    for (size_t i = 0; i < bodies.size(); ++i) {
+    size_t k = 0;
+    for (size_t i=0; i<bodies.size(); ++i) {
         const Body& b = bodies[i];
-        first_[i] = int(owners_.size());
+        first_[i] = int(k);
         if (!b.shape) continue;
-        for (int part = 0; part < b.partCount(); ++part) {
-            const size_t k = owners_.size();
-            const ConvexShape* was = shapes_[k].shape.get();
-            setShape(shapes_[k], b, part);
-            recordExtent(k,was,radii_[k]);
-            firstExtent_[i] = std::min(firstExtent_[i],inner_[k]);
-            outer_[i] = std::max(outer_[i],(shapes_[k].position-b.position).length()+shapes_[k].boundingRadius());
-            const Real radius = shapes_[k].shape ? shapes_[k].shape->radius : 0;
-            resizedShape |= radii_[k] != radius;
-            radii_[k] = radius;
-            owners_.emplace_back(int(i), part);
+        for (int part=0; part<b.partCount(); ++part,++k) {
+            const auto owner = std::make_pair(int(i),part);
+            layoutChanged_ |= owners_[k] != owner;
+            owners_[k] = owner;
+            setShape(shapes_[k],b,part);
+            const Transform local = b.parts ? (*b.parts)[part].placement : (b.placed ? b.placement : Transform{});
+            resizedShape |= extent_[k].update(shapes_[k].shape.get(),local);
+            firstExtent_[i] = std::min(firstExtent_[i],extent_[k].inner);
+            outer_[i] = std::max(outer_[i],extent_[k].outer);
+            if (!b.isStatic() || isDriven(b)) {
+                auto& e = recycleExtent_[i]; const auto p = extent_[k].bounds;
+                e = {std::max(e.x,p.x),std::max(e.y,p.y),std::max(e.z,p.z)};
+            }
         }
     }
     first_.back() = int(owners_.size());
     if (resizedShape) { tree_ = {}; apart_ = {}; }
 }
 
-StepArray<BoxShapePairs::Candidate> BoxShapePairs::candidates(const std::vector<Body>& bodies, const JointSet& joints) {
+void BoxShapePairs::updateCandidates() {
     const StepArray<Real> reach(shapes_.size(), kSpeculation + kContactDistance);
     const auto bounds = [&](int i, Real slack) { return expanded(shapes_[i],slack); };
-    const auto& neighbors = tree_.update(shapes_, reach, bounds);
-    blocked_ = excluded(joints);
-    StepArray<Candidate> result;
-    result.reserve(neighbors.size());
+    bool changed = false;
+    const auto& neighbors = tree_.update(shapes_,reach,bounds,&changed);
+    if (!changed && !layoutChanged_) return;
+    candidates_.clear();
+    candidates_.reserve(neighbors.size());
     for (const auto& [a,b] : neighbors) {
         const auto [i,p] = owners_[a];
         const auto [j,q] = owners_[b];
-        if (i == j || (bodies[i].isStatic() && bodies[j].isStatic()) || !touches(bodies[i].filter,bodies[j].filter)) continue;
-        if (std::binary_search(blocked_.begin(),blocked_.end(),std::make_pair(i,j))) continue;
-        result.push_back({{i,j,p,q},a,b});
+        if (i != j) candidates_.push_back({{i,j,p,q},a,b});
     }
-    std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){ return a.key < b.key; });
-    return result;
+    std::sort(candidates_.begin(),candidates_.end(),[](const auto& a,const auto& b){ return a.key < b.key; });
 }
 
 void BoxShapePairs::collect(const std::vector<Body>& bodies, const JointSet& joints,
                            const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs) {
     updateShapes(bodies);
-    const auto work = candidates(bodies,joints);
-    const boxstep::RecycledContacts recycled(memory,bodies);
-    Distant far(work.size());
+    updateCandidates();
+    blocked_ = excluded(joints);
+    const boxstep::RecycledContacts recycled(memory,bodies,recycleExtent_);
+    Distant far(candidates_.size());
     size_t cursor = 0;
     pairs.clear();
     pairs.reserve(memory.size());
-    for (const auto& candidate : work) {
+    for (const auto& candidate : candidates_) {
         const auto& key = candidate.key;
+        const Body& a = bodies[key[0]]; const Body& b = bodies[key[1]];
+        if ((a.isStatic() && b.isStatic()) || !touches(a.filter,b.filter)) continue;
+        if (std::binary_search(blocked_.begin(),blocked_.end(),std::make_pair(key[0],key[1]))) continue;
         while (cursor < memory.size() && memory[cursor].key < key) ++cursor;
         if (cursor < memory.size() && memory[cursor].key == key) {
             auto& pair = pairs.emplace_back();

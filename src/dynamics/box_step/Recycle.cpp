@@ -13,20 +13,6 @@ bool same(Transform a,Transform b) {
            && a.orientation.y==b.orientation.y && a.orientation.z==b.orientation.z;
 }
 
-Vector3 extent(const Body& body) {
-    if (!body.shape || (body.isStatic() && !isDriven(body))) return {};
-    Vector3 result{};
-    for (int i=0;i<body.partCount();++i) {
-        const Body part=body.part(i);
-        if (!part.shape) continue;
-        const Transform t=part.placed ? part.placement : Transform{};
-        const auto support=[&](Vector3 d) { return t.point(part.shape->support(t.localDirection(d))).dot(d)+part.shape->radius; };
-        result=maxOf(result,{std::max(support({1,0,0}),support({-1,0,0})),std::max(support({0,1,0}),support({0,-1,0})),
-                             std::max(support({0,0,1}),support({0,0,-1}))});
-    }
-    return result;
-}
-
 bool fits(const BoxAnchorFrame& e,const Body& a,const Body& b,Vector3 radius) {
     const Real ca=dot(a.orientation,e.turnA),cb=dot(b.orientation,e.turnB);
     if (std::min(ca*ca,cb*cb)<=kCosHalfAngleSquared) return false;
@@ -48,12 +34,6 @@ const ConvexShape* shapeOf(const Body& b, int part) {
     return b.parts ? (*b.parts)[size_t(part)].shape.get() : b.shape.get();
 }
 } // namespace
-
-RecycledContacts::RecycledContacts(const std::vector<BoxContactMemory>& cache,const std::vector<Body>& bodies)
-    : cache_(cache), bodies_(bodies) {
-    extents_.reserve(bodies.size());
-    for (const auto& b:bodies) extents_.push_back(extent(b));
-}
 
 bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out) const {
     if (index == cache_.size() || cache_[index].key != key) return false;
