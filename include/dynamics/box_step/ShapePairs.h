@@ -13,6 +13,8 @@ public:
     void collect(const std::vector<Body>& bodies, const JointSet& joints,
                  const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs);
     Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn) const;
+    Real finishMotion(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn,
+                      Vector3 velocity, Vector3 omega, Real dt);
 private:
     struct Extent {
         const ConvexShape* shape = nullptr;
@@ -24,6 +26,7 @@ private:
     std::vector<Extent> extent_;
     std::vector<Vector3> recycleExtent_;
     std::vector<Real> firstExtent_, outer_;
+    std::vector<unsigned char> fast_;
     std::vector<int> first_;
     std::vector<std::pair<int,int>> blocked_;
     struct Candidate {

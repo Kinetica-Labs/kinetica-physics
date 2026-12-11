@@ -101,7 +101,7 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     for (size_t i=0;i<bodies.size();++i) if (frame.data[i].moving) {
         auto& s = frame.states[i];
         const auto q = s.dq;
-        const Real fraction = frame.data[i].dynamic ? geometry_.sweepFraction(int(i),bodies,real(s.dp),{q.w,q.v.x,q.v.y,q.v.z}) : 1;
+        const Real fraction = frame.data[i].dynamic ? geometry_.finishMotion(int(i),bodies,real(s.dp),{q.w,q.v.x,q.v.y,q.v.z},real(s.v),real(s.w),dt) : 1;
         if (fraction < 1) restrictMotion(s,float(fraction),float(dt)*narrow(gravity));
         publish(bodies[i],s);
     }

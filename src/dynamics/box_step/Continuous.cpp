@@ -8,6 +8,11 @@ namespace {
 Quaternion atFraction(Quaternion turn, Real t) {
     return Quaternion{1+t*(turn.w-1),t*turn.x,t*turn.y,t*turn.z}.unit();
 }
+Vector3 angularExtent(Vector3 axis, Vector3 extent) {
+    const Vector3 u{abs(axis.x),abs(axis.y),abs(axis.z)};
+    return {u.y*extent.z+u.z*extent.y,u.z*extent.x+u.x*extent.z,u.x*extent.y+u.y*extent.x};
+}
+constexpr Real safety = 0.5; // доля минимального радиуса формы
 struct Sweep {
     Vector3 origin, delta;
     Quaternion turn;
@@ -44,7 +49,6 @@ Real firstHit(const Body& fixed, const Body& part, const Sweep& sweep, Real limi
 } // namespace
 
 Real BoxShapePairs::sweepFraction(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn) const {
-    constexpr Real safety = 0.5; // доля минимальной толщины формы от центра
     if (turn.w < 0) turn = {-turn.w,-turn.x,-turn.y,-turn.z};
     const Real chord = 2*Vector3{turn.x,turn.y,turn.z}.length();
     if (delta.length()+chord*outer_[id] <= safety*firstExtent_[id]) return 1;
@@ -64,5 +68,17 @@ Real BoxShapePairs::sweepFraction(int id, const std::vector<Body>& bodies, Vecto
         });
     }
     return limit;
+}
+
+// На следующем дискретном поиске быстрое тело получает новую площадку. Импульс
+// контакта может погасить перемещение, поэтому эталон проверяет и скорость за dt.
+Real BoxShapePairs::finishMotion(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn,
+                                 Vector3 velocity, Vector3 omega, Real dt) {
+    const Quaternion q=bodies[id].orientation;
+    const Vector3 e=recycleExtent_[id];
+    const Real motion=delta.length()+2*angularExtent(q.rotateInverse({turn.x,turn.y,turn.z}),e).length();
+    const Real rate=velocity.length()+angularExtent(q.rotateInverse(omega),e).length();
+    fast_[id]=std::max(motion,dt*rate)>safety*firstExtent_[id];
+    return fast_[id] ? sweepFraction(id,bodies,delta,turn) : 1;
 }
 } // namespace kp

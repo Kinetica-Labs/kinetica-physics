@@ -73,12 +73,14 @@ void BoxShapePairs::updateShapes(const std::vector<Body>& bodies) {
     recycleExtent_.assign(bodies.size(),{});
     firstExtent_.assign(bodies.size(),std::numeric_limits<Real>::max());
     outer_.assign(bodies.size(),0);
+    fast_.resize(bodies.size(),0);
     layoutChanged_ = owners_.size() != n;
     owners_.resize(n);
     bool resizedShape = false;
     size_t k = 0;
     for (size_t i=0; i<bodies.size(); ++i) {
         const Body& b = bodies[i];
+        if (b.isStatic()) fast_[i]=0;
         first_[i] = int(k);
         if (!b.shape) continue;
         for (int part=0; part<b.partCount(); ++part,++k) {
@@ -132,7 +134,7 @@ void BoxShapePairs::collect(const std::vector<Body>& bodies, const JointSet& joi
         if ((a.isStatic() && b.isStatic()) || !touches(a.filter,b.filter)) continue;
         if (std::binary_search(blocked_.begin(),blocked_.end(),std::make_pair(key[0],key[1]))) continue;
         while (cursor < memory.size() && memory[cursor].key < key) ++cursor;
-        if (cursor < memory.size() && memory[cursor].key == key) {
+        if (!fast_[key[0]] && !fast_[key[1]] && cursor < memory.size() && memory[cursor].key == key) {
             auto& pair = pairs.emplace_back();
             if (recycled.recover(cursor, key, pair)) { pair.reach = kSpeculation; continue; }
             pairs.pop_back();

@@ -139,6 +139,30 @@ void rotatingSweep() {
     CHECK(geometry.sweepFraction(1,bodies,{},q)==1,"кинематическая опора в непрерывной фазе");
 }
 
+void fastContactLifetime() {
+    struct Watch : StepObserver {
+        void after(StepStage stage, const World& world) override {
+            if (stage==StepStage::Pairs && !contactPairs(world).empty()) index=contactPairs(world).front().recycledIndex;
+        }
+        int index=-2;
+    } watch;
+    World w;
+    w.box3d=w.realtime=true;
+    w.gravity={};
+    w.observer=&watch;
+    w.addBody(Body::box({2,0.1,2},0,{0,-0.1,0}));
+    auto plate=Body::box({0.15,0.005,0.1},1000,{0,0.007,0});
+    plate.linearMomentum={1/plate.mass.inverseMass,0,0}; // 1 м/с, за кадр 16,7 мм
+    const auto id=w.addBody(plate);
+    w.step(Real(1)/60);
+    w.step(Real(1)/60);
+    CHECK(watch.index==-1,"быстрая тонкая форма перенесла старую грань");
+    w.body(id).linearMomentum={};
+    w.step(Real(1)/60);
+    w.step(Real(1)/60);
+    CHECK(watch.index>=0,"прекратившая ход форма не вернулась к переносу");
+}
+
 void packetDependencies() {
     constexpr int n = 24;
     boxstep::PacketOrder order(n);
@@ -224,4 +248,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
