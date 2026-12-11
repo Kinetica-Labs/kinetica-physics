@@ -89,10 +89,11 @@ void publish(Body& body, const FState& state);
 void scalarPass(Constraint& c, StepArray<FState>& states, const Step& step, Pass pass);
 struct WideSolver {
     virtual ~WideSolver() = default;
+    virtual int wideContacts() const = 0;
     virtual void run(PairList&, StepArray<FState>&, const Step&, Pass) = 0;
     virtual void finish(PairList&) = 0;
 };
 #ifdef KP_BOX_W8
-std::unique_ptr<WideSolver> makeWide(const PairList& list);
+std::unique_ptr<WideSolver> makeWide(const PairList& list, size_t bodyCount);
 #endif
 } // namespace kp::boxstep

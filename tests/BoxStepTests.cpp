@@ -1,5 +1,6 @@
 // Оракулы режима сравнения: свободный полёт и независимость одинаковых пар при упаковке в AVX2.
 #include "Check.h"
+#include "../src/dynamics/box_step/PacketOrder.h"
 #include <world/World.h>
 #include <cmath>
 
@@ -49,17 +50,35 @@ void release() {
     w.step(Real(1)/60);
     CHECK(b.linearMomentum.dot(b.linearMomentum)==0,"разомкнувшаяся пара получила импульс");
 }
-void oneIncidentFace() {
-    const auto floor = Body::box({2, 0.1, 2}, 0, {0, -0.1, 0});
-    const auto plate = Body::box({0.05, 0.006, 0.03}, 800, {0, 0.008, 0});
-    for (bool reversed : {false, true}) {
-        const auto& a = reversed ? plate : floor;
-        const auto& b = reversed ? floor : plate;
-        const auto patch = examineIncidentPair(a, b, 0.02, kOnBoundary, nullptr, 0.02);
-        CHECK(patch && patch->manifold.count == 4, "обращённая грань тонкой пластины");
-        if (patch) for (const auto& p : patch->manifold.points)
-            CHECK(kp::abs(p.separation - 0.002) < 1e-10, "зазор нижней грани, м %.12g", p.separation);
+
+void packetDependencies() {
+    constexpr int n = 24;
+    boxstep::PacketOrder order(n);
+    std::array<std::vector<int>, n> expected, actual;
+    std::vector<std::pair<int,int>> ends;
+    for (int i = 0; i < 320; ++i) {
+        const int a = (i * 7 + i / n) % n;
+        const int b = (i % 3 == 0) ? -1 : (a + 1 + i % (n - 1)) % n;
+        ends.push_back({a,b});
+        order.insert(i,a,b);
+        expected[a].push_back(i);
+        if (b >= 0) expected[b].push_back(i);
     }
+    int full = 0;
+    for (const auto& batch : order.batches) {
+        std::array<bool,n> touched{};
+        full += batch.count == 8;
+        for (int k = 0; k < batch.count; ++k) {
+            const int id = batch.contact[k];
+            for (int b : {ends[id].first, ends[id].second}) if (b >= 0) {
+                CHECK(!touched[b], "две записи скорости одного тела в пачке");
+                touched[b] = true;
+                actual[b].push_back(id);
+            }
+        }
+    }
+    CHECK(full > 0 && actual == expected, "порядок всех импульсов каждого тела");
 }
+
 }
-void boxStepTests() { flight(); independentPairs(); release(); oneIncidentFace(); }
+void boxStepTests() { flight(); independentPairs(); release(); packetDependencies(); }

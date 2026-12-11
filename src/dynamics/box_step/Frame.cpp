@@ -90,9 +90,9 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     JointRows jointRows(joints,bodies,jointImpulses_);
     prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,next_,frame.step,1);
 #ifdef KP_BOX_W8
-    if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list);
+    if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list, bodies.size());
 #endif
-    wide_=bool(frame.wide);
+    wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
     notify(observer,StepStage::Contacts);
     const float maxSpin=0.25f*float(kPi)/float(dt);
     for (int i=0;i<n;++i) frame.substep(bodies,jointRows,maxSpin);
@@ -105,10 +105,5 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
 }
 void BoxStep::clear() {
     *this=BoxStep{};
-}
-std::array<int,24> BoxStep::colorSizes() const {
-    std::array<int,24> sizes{};
-    for (const auto& patch:last_) ++sizes[patch.color];
-    return sizes;
 }
 } // namespace kp

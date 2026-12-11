@@ -28,8 +28,7 @@ public:
     void run(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
     bool started() const { return started_; }
-    std::array<int,24> colorSizes() const;
-    bool usesWide() const { return wide_; }
+    int wideContacts() const { return wideContacts_; }
     void clear();
 private:
     ManifoldMemory manifolds_;
@@ -37,6 +36,6 @@ private:
     std::vector<BoxContactMemory> last_, next_;
     std::vector<std::vector<Real>> jointImpulses_;
     bool started_ = false;
-    bool wide_ = false;
+    int wideContacts_ = 0;
 };
 } // namespace kp

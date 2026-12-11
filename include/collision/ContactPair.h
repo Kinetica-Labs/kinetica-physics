@@ -98,8 +98,6 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
 // При положительном witnessTime (с) раздельные формы получают строку ближайших
 // точек, если они могут достичь опорной плоскости к следующему обновлению.
 std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime);
-// Контакт одной обращённой грани для точечного решателя. Та же геометрия тел, запас в метрах.
-std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band);
 // Зазор между охватывающими шарами форм — нижняя граница расстояния между формами. Формы обязаны быть.
 Real sphereGap(const Body& a, const Body& b);
 // Первый отсев examinePairWithin: охватывающие шары форм дальше запаса reach + kContactDistance. Формы обязаны быть.

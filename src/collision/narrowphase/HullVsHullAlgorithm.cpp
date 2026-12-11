@@ -50,10 +50,9 @@ void addDeepestVertex(const TransformedView& A, const TransformedView& B, const 
 } // namespace
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary) {
-    return clip<true>(a, poseA, b, poseB, margin, touching, boundary, false, std::numeric_limits<Real>::infinity());
+    return clip(a, poseA, b, poseB, margin, touching, boundary, false, std::numeric_limits<Real>::infinity());
 }
 
-template <bool adjacent>
 ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary,
                                           bool pushOut, Real distance) {
     // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после пары: следующая пара берёт ту же, ещё горячую
@@ -72,7 +71,7 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
     if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch, &faces)) return manifold;
     manifold.normal = poseA.direction(axis.normal);
     manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
-    clip::contactPoints<adjacent>(A.view, B.view, axis, margin, touching, boundary, scratch, [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
+    clip::contactPoints(A.view, B.view, axis, margin, touching, boundary, scratch, [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
         manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
     });
     if (pushOut && manifold.count == 0 && axis.separation < -boundary && axis.kind != SeparatingAxis::Kind::EdgePair && a.outerFace < 0 && b.outerFace < 0)
@@ -82,19 +81,8 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
 
 ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB, const ClosestPoints& closest, Real margin,
                                              Real touching, Real boundary) const {
-    return collideHulls<true>(a, poseA, b, poseB, closest, margin, touching, boundary);
-}
-
-ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB,
-                                                  const ClosestPoints& closest, Real margin, Real touching, Real boundary) {
-    return collideHulls<false>(a, poseA, b, poseB, closest, margin, touching, boundary);
-}
-
-template <bool adjacent>
-ContactManifold HullVsHullAlgorithm::collideHulls(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB,
-                                                const ClosestPoints& closest, Real margin, Real touching, Real boundary) {
     const ConvexHull &hullA = *a.hull(), &hullB = *b.hull();
-    ContactManifold manifold = clip<adjacent>(hullA, poseA, hullB, poseB, margin, touching, boundary, true, closest.coresOverlap ? Real(0) : closest.distance);
+    ContactManifold manifold = clip(hullA, poseA, hullB, poseB, margin, touching, boundary, true, closest.coresOverlap ? Real(0) : closest.distance);
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,
     // хотя касание есть; тогда контакт — ближайшие точки, как у скруглённых форм.

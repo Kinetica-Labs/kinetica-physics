@@ -1,4 +1,5 @@
 #include "ContactKernel.h"
+#include "PacketOrder.h"
 #include <cstring>
 
 namespace kp::boxstep {
@@ -83,22 +84,27 @@ struct Packet {
         scatter(states,a,sa,writeA), scatter(states,b,sb,writeB);
     }
 };
-struct Group { size_t start{},end{},tail{}; };
-
 class PackedSolver final : public WideSolver {
 public:
-    explicit PackedSolver(const PairList& list) {
-        packets_.reserve(list.contacts.size()/8);
-        for (size_t i=0; i<23; ++i) {
-            const auto& ids=list.colors[i]; auto& g=groups_[i];
-            g.start=packets_.size(), g.tail=(ids.size()/8)*8;
-            for (size_t j=0; j<g.tail; j+=8) {
-                auto& packet=packets_.emplace_back();
-                for (int k=0;k<8;++k) packet.insert(k,ids[j+k],list.contacts[ids[j+k]]);
-            }
-            g.end=packets_.size();
+    PackedSolver(const PairList& list, size_t bodyCount) {
+        PacketOrder order(bodyCount);
+        const auto insert = [&](int id) {
+            const auto& c = list.contacts[id];
+            order.insert(id, c.patch.ma > 0 ? c.a : -1, c.patch.mb > 0 ? c.b : -1);
+        };
+        for (int id : list.colors.back()) insert(id);
+        for (size_t i = 0; i + 1 < list.colors.size(); ++i)
+            for (int id : list.colors[i]) insert(id);
+        batches_ = std::move(order.batches);
+        packets_.reserve(list.contacts.size() / 8);
+        for (Batch& batch : batches_) {
+            if (batch.count != 8) continue;
+            batch.packet = int(packets_.size());
+            auto& packet = packets_.emplace_back();
+            for (int k = 0; k < 8; ++k) packet.insert(k, batch.contact[k], list.contacts[batch.contact[k]]);
         }
     }
+    int wideContacts() const override { return int(packets_.size()) * 8; }
     void run(PairList& l, StepArray<FState>& b,const Step& s,Pass p) override {
         switch (p) {
         case Pass::warm: pass<Pass::warm>(l,b,s); break;
@@ -113,17 +119,16 @@ public:
     }
 private:
     std::vector<Packet> packets_; // operator new(align_val_t) выравнивает регистры AVX2 на 32 байта
-    std::array<Group,23> groups_{};
-    template<Pass phase> void pass(PairList& l, StepArray<FState>& b,const Step& s) {
-        for (int id:l.colors.back()) scalarKernel<phase>(l.contacts[id],b,s);
-        for (size_t i=0; i<groups_.size(); ++i) {
-            const auto& g=groups_[i]; const auto& ids=l.colors[i];
-            for (size_t j=g.start;j<g.end;++j) packets_[j].solve<phase>(b,s);
-            for (size_t j=g.tail;j<ids.size();++j) scalarKernel<phase>(l.contacts[ids[j]],b,s);
+    StepArray<Batch> batches_;
+    template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step) {
+        for (const auto& batch : batches_) {
+            if (batch.packet >= 0) packets_[batch.packet].solve<phase>(states, step);
+            else for (int k = 0; k < batch.count; ++k)
+                scalarKernel<phase>(list.contacts[batch.contact[k]], states, step);
         }
     }
 };
 } // namespace
 
-std::unique_ptr<WideSolver> makeWide(const PairList& list) { return std::make_unique<PackedSolver>(list); }
+std::unique_ptr<WideSolver> makeWide(const PairList& list, size_t bodyCount) { return std::make_unique<PackedSolver>(list, bodyCount); }
 } // namespace kp::boxstep
