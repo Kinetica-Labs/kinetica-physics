@@ -56,7 +56,7 @@ template<bool biased,class T> KP_CONTACT_INLINE Reaction<T> normals(const Patch<
         const T delta=larger(-force,-l.normal[i]);
         l.normal[i]+=delta, r.change+=delta;
         forward+=(p.ma+p.mb)*delta;
-        a.w=a.w-delta*p.ia.apply(armA), b.w=b.w+delta*p.ib.apply(armB);
+        a.w=a.w-delta*pt.responseA, b.w=b.w+delta*pt.responseB;
         if constexpr (!biased) {
             l.total[i]+=l.normal[i], r.load+=l.normal[i], r.lever+=pt.lever*l.normal[i];
         }
@@ -121,7 +121,7 @@ template<class T> KP_CONTACT_INLINE void bounce(const Patch<T>& p, Load<T>& l, S
         impulse=choose(armed,smaller(impulse,approach+larger(allowance,zero)),impulse);
         l.normal[i]+=impulse, l.bounced[i]+=impulse-approach, l.total[i]+=impulse;
         const auto delta=impulse*p.normal;
-        a.w=a.w-impulse*p.ia.apply(pt.a.cross(p.normal)), b.w=b.w+impulse*p.ib.apply(pt.b.cross(p.normal));
+        a.w=a.w-impulse*pt.responseA, b.w=b.w+impulse*pt.responseB;
         a.v=a.v-p.ma*delta, b.v=b.v+p.mb*delta;
     }
 }

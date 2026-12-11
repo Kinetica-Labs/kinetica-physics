@@ -54,6 +54,7 @@ struct BodyData {
 template<class T> struct Point {
     Vec<T> a,b;
     T separation{}, approach{}, mass{}, lever{};
+    Vec<T> responseA, responseB; // I⁻¹(r × n), рад/с на один Н·с, в осях начала кадра.
 };
 template<class T> struct Patch {
     Vec<T> normal, t1,t2;

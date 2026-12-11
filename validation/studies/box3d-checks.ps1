@@ -67,3 +67,4 @@ if($Gcc){
 }
 $summary|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 "$dest/summary.json"
 if(($Gcc -and !$summary.ctest_pass) -or $summary.unit -ne 0 -or (!$Gcc -and $summary.cases -ne 0) -or @($summary.Keys|Where-Object {$_ -like 'hash-*' -and !$summary[$_].pass}).Count){exit 1}
+exit 0

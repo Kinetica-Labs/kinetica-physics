@@ -1,11 +1,11 @@
-param([Parameter(Mandatory)][string]$Revision,[string]$Physics=$Revision,[switch]$Gcc)
+param([Parameter(Mandatory)][string]$Revision,[string]$Physics=$Revision,[switch]$Gcc,[string]$BuildDirectory)
 $ErrorActionPreference='Stop'
 (Get-Process -Id $PID).ProcessorAffinity=0x2000
 $base=(Resolve-Path raw/box9).Path
 $src=Join-Path $base 'src'
 $compiler='clang'
 if($Gcc){$compiler='gcc';$env:Path=(Resolve-Path '../kinetica-physics/tools/gcc/mingw64/bin').Path+';'+$env:Path}
-$bin=Join-Path $base $compiler
+$bin=if($BuildDirectory){$BuildDirectory}else{Join-Path $base $compiler}
 $out=(New-Item -Force -ItemType Directory "$base/$Physics/bin-$compiler").FullName
 $cxx=if($Gcc){(Get-Command g++.exe).Source}else{(Get-Command clang++.exe).Source}
 $argsCmake=@('-S',$src,'-B',$bin,'-G','MinGW Makefiles','-DCMAKE_BUILD_TYPE=Release',"-DCMAKE_CXX_COMPILER=$cxx",'-DKP_GPU=OFF')

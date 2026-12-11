@@ -28,7 +28,8 @@ template<class T> void prepareMasses(Patch<T>& p, T counts, int maxCount) {
         auto& pt = p.points[i];
         const auto live = counts > splat<T>(float(i));
         const auto ra = pt.a.cross(p.normal), rb = pt.b.cross(p.normal);
-        const T inverseMass = p.ma + p.mb + ra.dot(p.ia.apply(ra)) + rb.dot(p.ib.apply(rb));
+        pt.responseA = p.ia.apply(ra), pt.responseB = p.ib.apply(rb);
+        const T inverseMass = p.ma + p.mb + ra.dot(pt.responseA) + rb.dot(pt.responseB);
         const T weight = smaller(splat<T>(1), larger(splat<T>(1e-10f), splat<T>(2) - pt.separation / splat<T>(0.02f)));
         const T w = choose(live, weight, T{});
         weights += w;
