@@ -152,8 +152,10 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         if (!pair.manifold.count) continue;
         const PairFinder::Key key{pair.a,pair.b,pair.partA,pair.partB};
         while (cursor<cache.size() && cache[cursor].key<key) ++cursor;
-        const BoxContactMemory empty{};
-        const auto& last=cursor<cache.size() && cache[cursor].key==key ? cache[cursor] : empty;
+        static const BoxContactMemory empty{};
+        const bool cached=cursor<cache.size() && cache[cursor].key==key &&
+            (pair.recycledIndex>=0 || RecycledContacts::sameShapes(cache[cursor].anchors,bodies[pair.a],bodies[pair.b],key));
+        const auto& last=cached ? cache[cursor] : empty;
         auto& entry=next.emplace_back(); entry.key=key, entry.color=last.color;
         auto& c=out.contacts.emplace_back(); c.cache=int(next.size()-1);
         materials(c,pair,bodies,data,step);

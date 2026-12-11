@@ -1,6 +1,7 @@
 // Оракулы режима сравнения: свободный полёт и независимость одинаковых пар при упаковке в AVX2.
 #include "Check.h"
 #include "../src/dynamics/box_step/PacketOrder.h"
+#include <body/CompoundBodyBuilder.h>
 #include <world/World.h>
 #include <cmath>
 
@@ -80,5 +81,33 @@ void packetDependencies() {
     CHECK(full > 0 && actual == expected, "порядок всех импульсов каждого тела");
 }
 
+void shapeCandidates() {
+    const Body part = Body::box({0.09,0.12,0.15},750,{0.32,0.07,0});
+    std::vector<Body> bodies{CompoundBodyBuilder::compound({part, Body::sphere(0.11,750,{-0.22,0,0})}),
+                             Body::box({0.18,0.12,0.15},0,{0.58,0,0}), Body::sphere(0.08,500,{-0.41,0,0})};
+    auto round = std::make_shared<Sphere>(0.08);
+    bodies[2].shape = round;
+    BoxShapePairs search;
+    std::vector<ContactPair> seen;
+    for (int frame=0; frame<20; ++frame) {
+        bodies[0].orientation = Quaternion::fromRotationVector({0,0.035*frame,0.015*frame});
+        bodies[0].position.z = -0.008*frame;
+        bodies[0].filter.group = frame >= 5 && frame < 10 ? 1 : 0;
+        bodies[2].filter.group = 1;
+        if (frame==13) round->radius = 0.28;
+        if (frame==16) bodies[1] = Body::sphere(0.19,600,{0.36,0.03,-0.15});
+        search.collect(bodies,{}, {},kOnBoundary,seen);
+        std::vector<PairFinder::Key> expected, actual;
+        for (int a=0; a<int(bodies.size()); ++a) for (int b=a+1; b<int(bodies.size()); ++b) {
+            if (!touches(bodies[a].filter,bodies[b].filter)) continue;
+            for (int i=0; i<bodies[a].partCount(); ++i) for (int j=0; j<bodies[b].partCount(); ++j)
+                if (examinePairWithin(bodies[a].part(i),bodies[b].part(j),0.02,kOnBoundary,nullptr,0.02))
+                    expected.push_back({a,b,i,j});
+        }
+        for (const auto& p : seen) actual.push_back({p.a,p.b,p.partA,p.partB});
+        CHECK(actual==expected,"дерево частей и полный перебор, кадр %d",frame);
+    }
 }
-void boxStepTests() { flight(); independentPairs(); release(); packetDependencies(); }
+
+}
+void boxStepTests() { flight(); independentPairs(); release(); packetDependencies(); shapeCandidates(); }

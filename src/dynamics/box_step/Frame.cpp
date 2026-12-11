@@ -79,12 +79,7 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     if (!(dt>0)) return;
     const int n=std::max(1,soft.substeps);
     const float h=float(dt)/float(n);
-    RecycledContacts recycling(last_,bodies);
-    PairFinder finder(bodies,gravity);
-    finder.recycling=&recycling;
-    finder.band=finder.minimumReach=0.02, finder.boundary=soft.edgeSlop;
-    manifolds_.tolerance=0.05, finder.memory=&manifolds_, finder.remembered=&candidates_;
-    finder.collect(0,joints,pairs);
+    geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs);
     notify(observer,StepStage::Pairs);
     Frame frame(bodies,gravity,soft,h,observer);
     JointRows jointRows(joints,bodies,jointImpulses_);

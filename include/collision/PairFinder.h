@@ -25,7 +25,6 @@ public:
     Real boundary = kOnBoundary;
     // Полоса точек контакта, м (SoftStep::speculativeDistance): examinePairWithin, band. Ноль — по пути сближения.
     Real band = 0;
-    Real minimumReach = 0; // м: минимальный зазор, охватываемый деревом и узкой фазой
     // Доля интервала поиска до следующего сдвига. Расширение списка на весь
     // интервал и подготовка площадки к одному сдвигу имеют разные горизонты.
     Real substepFraction = 1;
@@ -39,11 +38,6 @@ public:
     // памятью площадок не применяется: пропущенная пара выпала бы из неё.
     using Key = std::array<int, 4>;
     const StepArray<Key>* known = nullptr;
-    struct Recycling {
-        virtual ~Recycling() = default;
-        virtual bool recover(const Key& key, const Body& a, const Body& b, ContactPair& pair) const = 0;
-    };
-    const Recycling* recycling = nullptr; // внешний запас поз и якорей, только для чтения в поиске пар
     // Память кандидатов (CandidateMemory): пока тела не вышли из своих брусков, дерево заново не строится.
     CandidateMemory* remembered = nullptr;
     // Тела, хотя бы одно из которых обязано быть в паре (не ноль — отмечено); nullptr — все пары. Будить спящих

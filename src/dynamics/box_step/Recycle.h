@@ -2,13 +2,15 @@
 #include "ContactData.h"
 
 namespace kp::boxstep {
-class RecycledContacts final : public PairFinder::Recycling {
+class RecycledContacts {
 public:
     RecycledContacts(const std::vector<BoxContactMemory>& cache, const std::vector<Body>& bodies);
-    bool recover(const PairFinder::Key& key,const Body& a,const Body& b,ContactPair& out) const override;
+    bool recover(size_t index, const PairFinder::Key& key, ContactPair& out) const;
+    static bool sameShapes(const BoxAnchorFrame& entry, const Body& a, const Body& b, const PairFinder::Key& key);
     static void remember(BoxAnchorFrame& entry,const Body& a,const Body& b,const ContactPair& pair);
 private:
     const std::vector<BoxContactMemory>& cache_;
+    const std::vector<Body>& bodies_;
     StepArray<Vector3> extents_;
 };
 } // namespace kp::boxstep

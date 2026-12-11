@@ -71,12 +71,12 @@ StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Re
     if (remembered) {
         StepArray<Real> path(bodies_.size());
         const Real gravitySpeed = gravity_.length() * h;
-        for (size_t i = 0; i < path.size(); ++i) path[i] = (fastest[i] + gravitySpeed) * h + kContactDistance + minimumReach;
-        const auto fat = [&](int i, Real slack) { return reachBounds(bodies_[size_t(i)], fastest[size_t(i)], gravity_, h, slack + minimumReach); };
+        for (size_t i = 0; i < path.size(); ++i) path[i] = (fastest[i] + gravitySpeed) * h + kContactDistance;
+        const auto fat = [&](int i, Real slack) { return reachBounds(bodies_[size_t(i)], fastest[size_t(i)], gravity_, h, slack); };
         for (const auto& [a, b] : remembered->update(bodies_, path, fat)) keep(a, b);
         return candidates;
     }
-    reachTree(bodies_, fastest, gravity_, h, minimumReach).queryPairs(keep);
+    reachTree(bodies_, fastest, gravity_, h, 0).queryPairs(keep);
     std::sort(candidates.begin(), candidates.end());
     return candidates;
 }
@@ -105,7 +105,7 @@ private:
 // Пары частей двух тел, из которых хотя бы одно составное: каждая часть одного с каждой частью
 // другого. Если у одного из тел есть дерево частей, кандидатов отбирает оно; проверяет их тот же
 // examinePair, и пары идут в том же порядке, поэтому ответ тот же, что у перебора.
-StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 gravity, Real h, Real minimumReach) {
+StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 gravity, Real h) {
     StepArray<std::pair<int, int>> together;
     const Body& treed = a.partTree ? a : b;
     if (treed.partTree) {
@@ -117,7 +117,7 @@ StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 g
         for (int q = 0; q < other.partCount(); ++q) {
             const Body& part = parts.at(q);
             const Vector3 centre = frameOf(treed).localPoint(part.pose().position);
-            const Real reach = (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h + kContactDistance + minimumReach;
+            const Real reach = (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h + kContactDistance;
             // Часть — брусок в осях treed (halfExtents), не шире охватывающего шара: шар части-пола брал все части звена.
             const Vector3 box = halfExtents(*part.shape, treed.orientation.conjugate() * part.pose().orientation);
             const Real radius = part.shape->boundingRadius();
@@ -162,16 +162,7 @@ bool PairFinder::keptApart(const Body& a, const Body& b, const Key& key, Real re
 void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, Found& found) const {
     if (listed(key[0], key[1], key[2], key[3])) return;
     if (found.far) found.far->reachLeast = std::min(found.far->reachLeast, reach);
-    if (recycling) {
-        ContactPair pair;
-        if (recycling->recover(key,a,b,pair)) {
-            pair.reach=reach;
-            found.pairs.push_back({std::move(pair),nullptr,-1});
-            if (found.far) found.far->live=true;
-            return;
-        }
-    }
-    const ManifoldMemory::Entry* carried = !recycling && memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
+    const ManifoldMemory::Entry* carried = memory && found.manifolds ? memory->valid(key, a, b, reach, &found.manifoldAt) : nullptr;
     if (carried) {
         found.pairs.push_back({ManifoldMemory::carried(*carried, a, b, reach), carried, -1});
         if (band > 0 && !coversDepth(found.pairs.back().pair, a, b)) found.pairs.pop_back(), carried = nullptr;
@@ -193,7 +184,7 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
     if (found.far) found.far->live = true;
     Found::Pair& last = found.pairs.back();
     last.pair.a = key[0], last.pair.b = key[1], last.pair.partA = key[2], last.pair.partB = key[3];
-    if (carried || !memory || recycling) return;
+    if (carried || !memory) return;
     if (const std::optional<ManifoldMemory::Entry> fresh = ManifoldMemory::entryOf(last.pair, a, b)) last.fresh = std::ptrdiff_t(found.fresh.size()), found.fresh.push_back(*fresh);
 }
 
@@ -212,7 +203,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far
     PartCursor cursorA(a), cursorB(b);
     Real speedA = 0;
     int taken = -1;
-    StepArray<QuietPairs::Part> together = partPairs(a, b, gravity_, h, minimumReach);
+    StepArray<QuietPairs::Part> together = partPairs(a, b, gravity_, h);
     if (quietHolds(i, j, a, b, together, h, found)) return found;
     if (far) far->fresh.reserve(together.size()); // у пары частей не больше одной новой записи: указатели на них не сдвигаются
     for (const auto& [p, q] : together) {
@@ -220,7 +211,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far
         if (p != taken) speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), taken = p;
         const Body& partB = cursorB.at(q);
         if (!partA.shape || !partB.shape || (partA.isStatic() && partB.isStatic())) continue;
-        part(partA, partB, {i, j, p, q}, std::max(minimumReach, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h)), found);
+        part(partA, partB, {i, j, p, q}, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h), found);
     }
     quietRemember(i, j, a, b, together, found);
     return found;
@@ -244,7 +235,7 @@ bool PairFinder::quietHolds(int i, int j, const Body& a, const Body& b, const St
     if (!quiet) return false;
     const QuietPairs::Part* parts = memory->quiet.partsOf(*quiet);
     if (!std::includes(parts, parts + quiet->count, together.begin(), together.end())) return false;
-    if (!QuietPairs::holds(*quiet, a, b, std::max(minimumReach, approachReach(partSpeedBound(a, h), partSpeedBound(b, h), gravity_, h)))) return false;
+    if (!QuietPairs::holds(*quiet, a, b, approachReach(partSpeedBound(a, h), partSpeedBound(b, h), gravity_, h))) return false;
     Far& far = *found.far;
     far.quietHeld = quiet, far.quietParts = parts, far.quietCount = quiet->count;
     const auto [first, last] = memory->separation.range(i, j);
@@ -281,14 +272,14 @@ std::vector<ContactPair> PairFinder::pairs(Real h) const {
 // Для прежних площадок простых тел сразу заполняем выход. При промахе общий поиск
 // заново собирает весь список, поэтому порядок, отбор частей и срок жизни записей те же.
 bool PairFinder::carryAll(Real h, const StepArray<Real>& fastest, const StepArray<std::pair<int, int>>& candidates, std::vector<ContactPair>& pairs) const {
-    if (!memory || known || recycling) return false;
+    if (!memory || known) return false;
     StepArray<const ManifoldMemory::Entry*> kept;
     kept.reserve(candidates.size());
     pairs.clear();
     for (const auto& [i, j] : candidates) {
         const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
         if (a.parts || b.parts) return false;
-        const Real reach = std::max(minimumReach, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h));
+        const Real reach = approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h);
         const auto* entry = memory->valid({i, j, 0, 0}, a, b, reach);
         if (!entry) return false;
         auto& pair = pairs.emplace_back();
@@ -323,7 +314,7 @@ void PairFinder::collect(Real h, std::vector<ContactPair>& pairs) const {
     StepArray<Far> far(memory && !known && compound ? candidates.size() : 0); // память далёких пар ведётся, только пока в мире есть составные тела
     const auto examine = [&](size_t k) {
         const auto [i, j] = candidates[k];
-        found[k] = between(i, j, h, std::max(minimumReach, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h)), far.empty() ? nullptr : &far[k]);
+        found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h), far.empty() ? nullptr : &far[k]);
     };
     if (parts < kParallelParts) for (size_t k = 0; k < candidates.size(); ++k) examine(k);
     else WorkerPool::shared().run(candidates.size(), examine);

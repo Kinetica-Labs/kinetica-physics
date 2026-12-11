@@ -2,6 +2,7 @@
 // Импульсы режима сравнения между кадрами. Ключ площадки состоит из номеров тел и частей.
 #include <collision/PairFinder.h>
 #include <dynamics/time_stepping/SoftStep.h>
+#include <dynamics/box_step/ShapePairs.h>
 
 namespace kp {
 struct BoxAnchorFrame {
@@ -11,6 +12,7 @@ struct BoxAnchorFrame {
     Quaternion turnA, turnB;
     const ConvexShape* shapeA = nullptr;
     const ConvexShape* shapeB = nullptr;
+    Real radiusA = 0, radiusB = 0;
     Transform placementA, placementB;
 };
 struct BoxContactMemory {
@@ -31,8 +33,7 @@ public:
     int wideContacts() const { return wideContacts_; }
     void clear();
 private:
-    ManifoldMemory manifolds_;
-    CandidateMemory candidates_;
+    BoxShapePairs geometry_;
     std::vector<BoxContactMemory> last_, next_;
     std::vector<std::vector<Real>> jointImpulses_;
     bool started_ = false;
