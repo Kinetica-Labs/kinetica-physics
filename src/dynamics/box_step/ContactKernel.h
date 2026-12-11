@@ -1,8 +1,17 @@
 #pragma once
 #include "ContactMath.h"
 
+// Состояние восьми тел должно оставаться в регистрах между вычислением и записью импульса.
+#if defined(__GNUC__) || defined(__clang__)
+#define KP_CONTACT_INLINE __attribute__((always_inline)) inline
+#elif defined(_MSC_VER)
+#define KP_CONTACT_INLINE __forceinline
+#else
+#define KP_CONTACT_INLINE inline
+#endif
+
 namespace kp::boxstep {
-template<class T> inline void warm(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, int count) {
+template<class T> KP_CONTACT_INLINE void warm(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, int count) {
     T sum{};
     Vec<T> armA{}, armB{};
     for (int i=0;i<count;++i) {
@@ -21,14 +30,14 @@ template<class T> struct Geometry {
     Vec<T> na,nb;
     T gap(const Point<T>& pt) const { return (distance+(nb.dot(pt.b)-na.dot(pt.a)))+pt.separation; }
 };
-template<class T> inline Geometry<T> placed(const State<T>& a, const State<T>& b, Vec<T> n) {
+template<class T> KP_CONTACT_INLINE Geometry<T> placed(const State<T>& a, const State<T>& b, Vec<T> n) {
     return {n.dot(b.dp-a.dp),a.dq.inverse(n),b.dq.inverse(n)};
 }
 
 template<class T> struct Reaction { T change{}, load{}, lever{}; };
 
 // Δλ = max(−mₙ (kᵥ vₙ + bias) − kλ λ, −λ). Размерность λ — Н·с.
-template<bool biased,class T> inline Reaction<T> normals(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b,
+template<bool biased,class T> KP_CONTACT_INLINE Reaction<T> normals(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b,
                                                          const Step& step, int count) {
     const auto g=placed(a,b,p.normal);
     const T invH=splat<T>(step.invH), zero{}, one=splat<T>(1.0f), limit=splat<T>(-step.pushSpeed);
@@ -55,7 +64,7 @@ template<bool biased,class T> inline Reaction<T> normals(const Patch<T>& p, Load
     return r;
 }
 
-template<class T> inline void rolling(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T load) {
+template<class T> KP_CONTACT_INLINE void rolling(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T load) {
     const auto next=l.rolling+p.rollingMass.apply(a.w-b.w);
     const T limit=p.rolling*load, len2=next.dot(next), eps=splat<T>(std::numeric_limits<float>::epsilon());
     const T scale=choose(len2>limit*limit+eps,limit/(squareRoot(len2)+eps),splat<T>(1.0f));
@@ -64,14 +73,14 @@ template<class T> inline void rolling(const Patch<T>& p, Load<T>& l, State<T>& a
     a.w=a.w-p.ia.apply(change), b.w=b.w+p.ib.apply(change);
 }
 
-template<class T> inline void twist(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T lever) {
+template<class T> KP_CONTACT_INLINE void twist(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T lever) {
     const T limit=p.friction*lever, impulse=-p.twistMass*p.normal.dot(b.w-a.w);
     const T delta=larger(-limit-l.twist,smaller(impulse,limit-l.twist));
     l.twist+=delta;
     a.w=a.w-delta*p.ia.apply(p.normal), b.w=b.w+delta*p.ib.apply(p.normal);
 }
 
-template<class T> inline Vec<T> friction(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T load) {
+template<class T> KP_CONTACT_INLINE Vec<T> friction(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T load) {
     const auto linear=b.v-a.v, angular=b.w.cross(p.centerB)-a.w.cross(p.centerA);
     const T v1=p.t1.dot(linear)+p.t1.dot(angular), v2=p.t2.dot(linear)+p.t2.dot(angular);
     const T next1=l.tangent1-(p.tanXX*v1+p.tanXY*v2), next2=l.tangent2-(p.tanXY*v1+p.tanYY*v2);
@@ -83,7 +92,7 @@ template<class T> inline Vec<T> friction(const Patch<T>& p, Load<T>& l, State<T>
     return impulse;
 }
 
-template<bool biased,class T> inline void solve(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b,
+template<bool biased,class T> KP_CONTACT_INLINE void solve(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b,
                                                const Step& step, int count) {
     const auto r=normals<biased>(p,l,a,b,step,count);
     auto impulse=r.change*p.normal;
@@ -96,7 +105,7 @@ template<bool biased,class T> inline void solve(const Patch<T>& p, Load<T>& l, S
 }
 
 // Отскок ограничен импульсом сжатия. Покоящийся или расходящийся контакт не создаёт отскока.
-template<class T> inline void bounce(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, const Step& step, int count) {
+template<class T> KP_CONTACT_INLINE void bounce(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, const Step& step, int count) {
     const T zero{}, invH=splat<T>(step.invH), threshold=splat<T>(-step.bounceSpeed);
     const auto g=placed(a,b,p.normal);
     for (int i=0;i<count;++i) {
@@ -117,13 +126,13 @@ template<class T> inline void bounce(const Patch<T>& p, Load<T>& l, State<T>& a,
     }
 }
 
-template<Pass pass,class T> inline void kernel(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, const Step& s,int n) {
+template<Pass pass,class T> KP_CONTACT_INLINE void kernel(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, const Step& s,int n) {
     if constexpr (pass==Pass::warm) warm(p,l,a,b,n);
     if constexpr (pass==Pass::push) solve<true>(p,l,a,b,s,n);
     if constexpr (pass==Pass::relax) solve<false>(p,l,a,b,s,n);
     if constexpr (pass==Pass::bounce) bounce(p,l,a,b,s,n);
 }
-template<Pass phase> inline void scalarKernel(Constraint& c, StepArray<FState>& states, const Step& step) {
+template<Pass phase> KP_CONTACT_INLINE void scalarKernel(Constraint& c, StepArray<FState>& states, const Step& step) {
     auto a=states[c.a], b=states[c.b];
     kernel<phase>(c.patch,c.load,a,b,step,c.count);
     if (c.patch.ma>0) states[c.a].v=a.v, states[c.a].w=a.w;

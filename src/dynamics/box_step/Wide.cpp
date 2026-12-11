@@ -8,7 +8,7 @@ namespace {
 using Row=std::array<Eight,8>;
 using Indices=std::array<int,8>;
 
-Row transpose(const Row& d) {
+KP_CONTACT_INLINE Row transpose(const Row& d) {
     Row p, q, result;
     for (int i=0;i<8;i+=2) {
         p[i]=_mm256_unpacklo_ps(d[i],d[i+1]); p[i+1]=_mm256_unpackhi_ps(d[i],d[i+1]);
@@ -26,7 +26,7 @@ Row transpose(const Row& d) {
 static_assert(sizeof(FState)==16*sizeof(float) && offsetof(FState,dp)==32 && offsetof(FState,dq)==48);
 
 template<bool placementNeeded>
-State<Eight> gather(const StepArray<FState>& states,const Indices& ids) {
+KP_CONTACT_INLINE State<Eight> gather(const StepArray<FState>& states,const Indices& ids) {
     Row velocity, placement;
     for (int k=0;k<8;++k) {
         const auto& body=states[ids[k]];
@@ -42,7 +42,7 @@ State<Eight> gather(const StepArray<FState>& states,const Indices& ids) {
     }
     return s;
 }
-void scatter(StepArray<FState>& states,const Indices& ids,const State<Eight>& s,unsigned dynamic) {
+KP_CONTACT_INLINE void scatter(StepArray<FState>& states,const Indices& ids,const State<Eight>& s,unsigned dynamic) {
     if (dynamic==0) return;
     const Row v=transpose({s.v.x,s.v.y,s.v.z,Eight{},s.w.x,s.w.y,s.w.z,Eight{}});
     if (dynamic==255) {
