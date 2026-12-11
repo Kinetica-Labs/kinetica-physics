@@ -298,7 +298,10 @@ struct Replay {
 };
 } // namespace
 
+#include "PoseContactAtoms.h"
+
 int main(int argc,char** argv) {
+    if (argc>1 && std::string(argv[1])=="--atoms") return poseatoms::run(argc,argv);
     if (argc!=5 && argc!=6) return 2;
     const auto scene=editorScene(argv[1]);
     std::ifstream input(argv[2]);

@@ -32,6 +32,8 @@ Dirk Gregorius). Формула записана заново в обознач�
 
 Прибор сравнения на сохранённых позах повторяет выбор глубокой грани для пары оболочка–сфера из `b3CollideHullAndSphere` и читает публичный `b3SATCache` для двух оболочек. Реализация в `validation/engines/pose_contacts.cpp`, Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Обработка оболочки и сферы](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/convex_manifold.c#L315)
 
+В диагностическом приборе `validation/engines/PoseContactAtoms.h` функция `AnchorProbe::updateB` адаптирует обновление разделения по сохранённым якорям из `b3CollideTask`, Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Перенос якорей в Box3D](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/physics_world.c#L697-L725)
+
 ```text
 MIT License
 
