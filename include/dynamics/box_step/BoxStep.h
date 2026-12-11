@@ -33,7 +33,6 @@ class BoxStep {
 public:
     void run(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
-    void observe(std::vector<ContactPair>& pairs) const { gaps_.observe(last_,pairs); }
     bool started() const { return started_; }
     int wideContacts() const { return wideContacts_; }
     bool reusedSchedule() const { return schedule_.reused; }
@@ -46,6 +45,11 @@ public:
     }
     void clear();
 private:
+    friend class World;
+    friend class StepObserver;
+    void observe(std::vector<ContactPair>& pairs) const { gaps_.observe(last_,pairs); }
+    void runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
+                  const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
     BoxShapePairs geometry_;
     BoxEmptyMemory empty_;
     boxstep::ContactSchedule schedule_;

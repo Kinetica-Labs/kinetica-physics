@@ -181,6 +181,23 @@ void observedGaps() {
           "зазор для прибора в метрах сохраняет младшие биты double");
 }
 
+void directPairOutput() {
+    BoxStep step;
+    SoftStep settings;
+    const Real h=Real(1)/60;
+    std::vector<ContactPair> pairs;
+    std::vector<Body> bodies{Body::box({1,0.1,1},0,{0,-0.1,0}),Body::box({0.1,0.1,0.1},1000,{0,0.1,0})};
+    step.run(bodies,{}, {},h,settings,pairs,{});
+    step.run(bodies,{}, {},h,settings,pairs,{});
+    CHECK(pairs.size()==1 && pairs[0].recycledIndex==0 && pairs[0].manifold.count==4,
+          "прямой вызов вернул заполненную перенесённую площадку");
+    int atPairs=-1;
+    step.run(bodies,{}, {},h,settings,pairs,[&](StepStage phase) {
+        if (phase==StepStage::Pairs && !pairs.empty()) atPairs=pairs[0].manifold.count;
+    });
+    CHECK(atPairs==4,"прямой наблюдатель получил %d точек при поиске",atPairs);
+}
+
 void thinWall() {
     const auto throwBall = [](Real speed, bool filtered) {
         World w;
@@ -390,4 +407,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); scheduleChanges(); observedGaps(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }

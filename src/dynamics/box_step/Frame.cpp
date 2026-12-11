@@ -75,6 +75,18 @@ struct Frame {
 namespace kp {
 void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravity,Real dt,const SoftStep& soft,
                   std::vector<ContactPair>& pairs,const StageObserver& observer) {
+    if (!(dt>0)) return;
+    StageObserver watch;
+    if (observer) watch=[&](StepStage stage) {
+        if (stage==StepStage::Pairs) observe(pairs);
+        observer(stage);
+    };
+    runFrame(bodies,joints,gravity,dt,soft,pairs,watch);
+    observe(pairs);
+}
+
+void BoxStep::runFrame(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravity,Real dt,const SoftStep& soft,
+                       std::vector<ContactPair>& pairs,const StageObserver& observer) {
     using namespace boxstep;
     if (!(dt>0)) return;
     const int n=std::max(1,soft.substeps);
