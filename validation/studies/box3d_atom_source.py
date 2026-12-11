@@ -27,7 +27,7 @@ def adapt(source, native):
         end = '        writeFrameProfiles(stages, counters, touch);'
         return one(source, end, '        atoms.ledger.finish();\n'+end)
     call = '            world.step(Real(dt));'
-    source = one(source, call, '            atoms.ledger.start();\n'+call+'\n            atoms.ledger.stop();')
+    source = one(source, call, '            stages.last=atoms.ledger.start();\n'+call+'\n            atoms.ledger.stop();')
     end = '            if (stages.file) stages.finish(world);'
     source = one(source, end, '''            if (stages.file) {
                 const auto totals=atoms.count();
