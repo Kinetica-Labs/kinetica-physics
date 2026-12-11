@@ -53,7 +53,7 @@ void examine(const SeparationMemory::Key& key, const Body& a, const Body& b, Rea
         return;
     }
     FarBound bound;
-    const auto found = examinePairWithin(a, b, kSpeculation, boundary, &bound, kSpeculation);
+    const auto found = examineIncidentPair(a, b, kSpeculation, boundary, &bound, kSpeculation);
     if (found) {
         auto& pair = pairs.emplace_back(*found);
         pair.a = key[0], pair.b = key[1], pair.partA = key[2], pair.partB = key[3];

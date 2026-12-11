@@ -95,6 +95,21 @@ void thinWall() {
     CHECK(throwBall(-120,true) < -0.99,"фильтр непрерывного удара");
 }
 
+void wholeFace() {
+    const Body floor = Body::box({2,0.1,2},0,{0,-0.1,0});
+    Body block = Body::box({0.2,0.1,0.15},1000,{0,0.132,0});
+    block.orientation = Quaternion::fromRotationVector({0,0,0.15});
+    const auto pair = examineIncidentPair(floor,block,0.02,kOnBoundary,nullptr,0.02);
+    CHECK(pair && pair->manifold.count==4,"четыре вершины наклонной грани");
+    if (!pair) return;
+    Real low=1,high=-1;
+    for (const auto& p : pair->manifold.points) {
+        low=std::min(low,p.separation);
+        high=std::max(high,p.separation);
+    }
+    CHECK(low<0.02 && high>0.04,"часть грани внутри полосы, зазоры %.9g и %.9g м",double(low),double(high));
+}
+
 void rotatingSweep() {
     std::vector<Body> bodies{Body::box({2,0.02,2},0,{0,0,0}),
         CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
@@ -186,7 +201,7 @@ void shapeCandidates() {
         for (int a=0; a<int(bodies.size()); ++a) for (int b=a+1; b<int(bodies.size()); ++b) {
             if (!touches(bodies[a].filter,bodies[b].filter)) continue;
             for (int i=0; i<bodies[a].partCount(); ++i) for (int j=0; j<bodies[b].partCount(); ++j)
-                if (examinePairWithin(bodies[a].part(i),bodies[b].part(j),0.02,kOnBoundary,nullptr,0.02))
+                if (examineIncidentPair(bodies[a].part(i),bodies[b].part(j),0.02,kOnBoundary,nullptr,0.02))
                     expected.push_back({a,b,i,j});
         }
         for (const auto& p : seen) actual.push_back({p.a,p.b,p.partA,p.partB});
@@ -195,4 +210,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); rotatingSweep(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); floatControls(); thinWall(); wholeFace(); rotatingSweep(); packetDependencies(); shapeCandidates(); }

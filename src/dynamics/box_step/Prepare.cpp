@@ -1,41 +1,12 @@
 #include "Recycle.h"
+#include "ReducePatch.h"
 #include <algorithm>
 
 namespace kp::boxstep {
 namespace {
-using Four = std::array<int,4>;
-
 Symmetric<float> sym(const Matrix3x3& m) {
     return {float(m.rows[0].x),float(m.rows[0].y),float(m.rows[0].z),
             float(m.rows[1].y),float(m.rows[1].z),float(m.rows[2].z)};
-}
-
-// Сжатие выпуклой площадки: глубочайшая, дальняя, наибольший треугольник и крайняя от его сторон.
-Four vertices(const ContactManifold& m) {
-    Four ids{0,1,2,3};
-    if (m.count <= 4) return ids;
-    for (int i=1; i<m.count; ++i) if (m.points[i].separation < m.points[ids[0]].separation) ids[0]=i;
-    const Vector3 origin=m.points[ids[0]].onA;
-    for (int k=1; k<4; ++k) {
-        Real best=-1;
-        for (int i=0; i<m.count; ++i) {
-            if (std::find(ids.begin(),ids.begin()+k,i)!=ids.begin()+k) continue;
-            const Vector3 d=m.points[i].onA-origin;
-            Real score=d.dot(d);
-            if (k==2) score=abs(d.cross(m.points[ids[1]].onA-origin).dot(m.normal));
-            if (k==3) {
-                score=0;
-                for (int j=0; j<3; ++j) {
-                    const Vector3 edge=m.points[ids[(j+1)%3]].onA-m.points[ids[j]].onA;
-                    const Real area=edge.cross(m.points[i].onA-m.points[ids[j]].onA).dot(m.normal);
-                    const Real inside=edge.cross(m.points[ids[(j+2)%3]].onA-m.points[ids[j]].onA).dot(m.normal);
-                    score+=std::max(Real(0), inside<0 ? area : -area);
-                }
-            }
-            if (score>best) best=score, ids[k]=i;
-        }
-    }
-    return ids;
 }
 
 void softness(Patch<float>& p, const Step& step, bool fixed) {
@@ -57,12 +28,12 @@ void prepareRolling(Patch<float>& p) {
 void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& last, const ContactPair& pair,
                 const std::vector<Body>& bodies, const StepArray<FState>& states, float warm) {
     auto& p=c.patch;
-    const auto ids=vertices(pair.manifold);
-    c.count=next.count=std::min(4,pair.manifold.count);
+    const auto selected=vertices(pair,bodies);
+    c.count=next.count=selected.count;
     if (pair.recycledIndex>=0) next.anchors=last.anchors;
     else RecycledContacts::remember(next.anchors,bodies[c.a],bodies[c.b],pair);
     for (int i=0; i<c.count; ++i) {
-        const auto& g=pair.manifold.points[ids[i]];
+        const auto& g=pair.manifold.points[selected.ids[i]];
         auto& v=p.points[i];
         if (pair.recycledIndex<0) {
             const Vector3 at=0.5*(g.onA+g.onB);
@@ -139,6 +110,11 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         auto& c=out.contacts.emplace_back(); c.cache=int(next.size()-1);
         materials(c,pair,bodies,data,step);
         takePoints(c,entry,last,pair,bodies,states,warmScale);
+        if (c.count==0) {
+            out.contacts.pop_back();
+            next.pop_back();
+            continue;
+        }
         if (c.patch.rolling>0) prepareRolling(c.patch);
         c.load.tangent1=warmScale*c.patch.t1.dot(narrow(last.tangent));
         c.load.tangent2=warmScale*c.patch.t2.dot(narrow(last.tangent));

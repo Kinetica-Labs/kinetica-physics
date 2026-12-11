@@ -88,6 +88,28 @@ inline int facingFace(const TransformedView& body, Vector3 n) {
     return best;
 }
 
+// Box3D b3FindIncidentFace: у опорной вершины выбирается ребро, наиболее параллельное
+// опорной плоскости. Из его двух граней берётся сильнее обращённая к плоскости.
+template <class Normal>
+int incidentPolygon(const HullView& hull, const Vector3* vertices, Vector3 n, Normal normal) {
+    int deepest = 0;
+    for (int i = 1; i < hull.vertexCount; ++i)
+        if (vertices[i].dot(n) < vertices[deepest].dot(n)) deepest = i;
+    const HullEdge* best = nullptr;
+    Real least = std::numeric_limits<Real>::infinity();
+    for (int i = 0; i < hull.edgeCount; ++i) {
+        const HullEdge& edge = hull.edges[i];
+        if (edge.tail != deepest && edge.head != deepest) continue;
+        const Vector3 d = vertices[edge.head] - vertices[edge.tail];
+        const Real length = d.length();
+        if (length <= 0) continue;
+        const Real projection = abs(d.dot(n)) / length;
+        if (projection < least) { least = projection; best = &edge; }
+    }
+    if (!best) return -1;
+    return normal(best->left).dot(n) < normal(best->right).dot(n) ? best->left : best->right;
+}
+
 inline Real shortestEdge(const TransformedView& body, int face) {
     Real shortest = std::numeric_limits<Real>::infinity();
     for (int k = 0; k < body.shape.faces[face].count; ++k)
@@ -118,11 +140,25 @@ inline int addNearVertices(const TransformedView& reference, int face, const Tra
     return count;
 }
 
+// В сравнительном шаге зазор в метрах включает всю грань, пока хотя бы одна вершина близка.
+inline Candidates wholePolygon(ContactCandidate* points, int count, Vector3 n, Vector3 origin, Real margin) {
+    Real least = std::numeric_limits<Real>::infinity();
+    for (int i = 0; i < count; ++i) {
+        points[i].separation = n.dot(points[i].point - origin);
+        least = std::min(least, points[i].separation);
+    }
+    return {points, count >= 3 && least < margin ? count : 0};
+}
+
 // Контакт по грани тела reference: обращённая к ней грань тела incident обрезается по её контуру.
+template <bool adjacent = true>
 inline Candidates clipAgainstFace(const TransformedView& reference, int face, const TransformedView& incident, Real margin, Real touching, Real boundary,
                                   const ClipScratch& s) {
     const Vector3 n = reference.normals[face];
-    const int incidentFace = facingFace(incident, n);
+    int incidentFace;
+    if constexpr (adjacent) incidentFace = facingFace(incident, n);
+    else incidentFace = incidentPolygon(incident.shape, incident.vertices, n, [&](int i) { return incident.normals[i]; });
+    if (incidentFace < 0) return {s.points[0], 0};
     int count = 0, at = 0;
     for (int k = 0; k < incident.shape.faces[incidentFace].count && count < s.capacity; ++k, ++count) {
         const int vertex = corner(incident.shape, incidentFace, k);
@@ -136,6 +172,7 @@ inline Candidates clipAgainstFace(const TransformedView& reference, int face, co
         // Обход грани идёт против часовой стрелки, поэтому наружу от ребра смотрит edge × n.
         count = halfPlane(s.points[at], s.vertexOf[at], count, (head - tail).cross(n), tail, boundary, k, s.points[1 - at], s.vertexOf[1 - at], s.capacity);
     }
+    if constexpr (!adjacent) return wholePolygon(s.points[at], count, n, reference.pointOnFace(face), margin);
     ContactCandidate* near = s.points[1 - at];
     int nearCount = 0;
     for (int i = 0; i < count; ++i) {
@@ -191,7 +228,7 @@ inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const Tra
 }
 
 // Точки контакта по окончательной оси axis (settleAxis), в осях, где заданы A и B: add(onA, onB, separation, id).
-template <class Add>
+template <bool adjacent = true, class Add>
 void contactPoints(const TransformedView& A, const TransformedView& B, const SeparatingAxis& axis, Real margin, Real touching, Real boundary, const ClipScratch& scratch,
                    Add&& add) {
     if (axis.kind == SeparatingAxis::Kind::EdgePair) {
@@ -204,7 +241,8 @@ void contactPoints(const TransformedView& A, const TransformedView& B, const Sep
     // Опорная грань у A: точки лежат на грани B, на A — их проекции на плоскость опорной грани. У B — наоборот, и нормаль
     // от A к B противоположна нормали грани.
     const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
-    const Candidates points = onB ? clipAgainstFace(B, axis.featureB, A, margin, touching, boundary, scratch) : clipAgainstFace(A, axis.featureA, B, margin, touching, boundary, scratch);
+    const Candidates points = onB ? clipAgainstFace<adjacent>(B, axis.featureB, A, margin, touching, boundary, scratch)
+                                  : clipAgainstFace<adjacent>(A, axis.featureA, B, margin, touching, boundary, scratch);
     for (int i = 0; i < points.count; ++i) {
         const ContactCandidate& p = points.points[i];
         if (onB) add(p.point, p.point + p.separation * axis.normal, p.separation, 0x40000000u | p.id);

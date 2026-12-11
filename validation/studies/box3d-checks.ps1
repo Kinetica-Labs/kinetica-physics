@@ -24,6 +24,7 @@ $summary=[ordered]@{}
 $image="$bin/validation/studies/study-state-hash.exe"
 $new=[IO.File]::ReadAllLines("$src/docs/reports/data/state-hash-box3d.txt")
 $env:PYTHONIOENCODING='utf-8'
+if($Gcc){$env:Path=(Resolve-Path '../kinetica-physics/tools/gcc/mingw64/bin').Path+';'+$env:Path}
 foreach($count in 1,4,12){
     $env:KP_THREADS="$count"
     foreach($memory in 'usual','check'){
@@ -45,9 +46,8 @@ $env:KP_THREADS='1'
 Remove-Item Env:KP_STEP_MEMORY -ErrorAction SilentlyContinue
 $summary.unit=Check-Program 'unit' "$bin/tests/unit-tests.exe" @()
 if($Gcc){
-    $env:Path=(Resolve-Path '../kinetica-physics/tools/gcc/mingw64/bin').Path+';'+$env:Path
     $summary.ctest=Check-Program 'ctest' (Get-Command ctest.exe).Source @('--test-dir',$bin,'--output-on-failure')
-    $log=Get-Content "$dest/ctest.log" -Raw
+    $log=(Get-Content "$dest/ctest.log" -Raw)+[Environment]::NewLine+(Get-Content "$dest/ctest.err" -Raw)
     $failed=@([regex]::Matches($log,'(?m)^\s*\d+ - ([\w-]+) \(') | ForEach-Object {$_.Groups[1].Value} | Sort-Object)
     $summary.ctest_pass=($summary.ctest -eq 0 -and $log -match '0 tests failed out of 31') -or
         ($summary.ctest -eq 8 -and $log -match '2 tests failed out of 31' -and ($failed -join ',') -eq 'no-libm,no-libm-scenes')

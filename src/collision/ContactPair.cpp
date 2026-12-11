@@ -1,6 +1,8 @@
 #include <collision/ContactPair.h>
 
 #include <collision/narrowphase/Gjk.h>
+#include <collision/narrowphase/HullClip.h>
+#include <collision/narrowphase/HullVsHullAlgorithm.h>
 #include <collision/narrowphase/NarrowPhaseAlgorithm.h>
 #include <collision/narrowphase/Sat.h>
 
@@ -71,18 +73,27 @@ const ConvexHull::Face* exposedPlane(const ConvexHull& fixed, Vector3 centre, Re
 
 // В пределах такой грани ограничения всех вершин эквивалентны непроникновению
 // выпуклой оболочки в плоскость. Идентификатор вершины совпадает с HullClip.
+template <bool adjacent>
 void verticesOnPlane(ContactManifold& patch, const ConvexHull& shape, const Transform& pose, Vector3 local, Real height, Real margin) {
-    for (size_t i = 0; i < shape.vertices().size(); ++i) {
+    const auto add = [&](size_t i) {
         const Vector3 vertex = shape.vertices()[i];
         const Real gap = height + local.dot(vertex);
-        if (gap > margin) continue;
+        if constexpr (adjacent) { if (gap > margin) return; }
         const Vector3 at = pose.point(vertex);
         const auto id = static_cast<std::uint32_t>(i);
         if (patch.faceOnB) patch.add({at, at + gap * patch.normal, gap, 0x40000000u | id});
         else patch.add({at - gap * patch.normal, at, gap, id});
+    };
+    if constexpr (adjacent) {
+        for (size_t i = 0; i < shape.vertices().size(); ++i) add(i);
+    } else {
+        const HullView hull = viewOf(shape);
+        const int f = clip::incidentPolygon(hull, hull.vertices, local, [&](int i) { return hull.faces[i].normal; });
+        if (f >= 0) for (int i : shape.faces()[f].loop) add(size_t(i));
     }
 }
 
+template <bool adjacent>
 bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witnessTime, FarBound* far, std::optional<ContactPair>& answer) {
     if (a.isStatic() == b.isStatic()) return false;
     const Body &fixed = a.isStatic() ? a : b, &moving = a.isStatic() ? b : a;
@@ -109,7 +120,7 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witn
     pair.reach = reach, pair.distance = std::max(Real(0), gap);
     pair.manifold.faceOnB = b.isStatic();
     pair.manifold.normal = b.isStatic() ? -normal : normal;
-    if (gap <= margin) verticesOnPlane(pair.manifold, *incident, pose, local, height, margin);
+    if (gap <= margin) verticesOnPlane<adjacent>(pair.manifold, *incident, pose, local, height, margin);
     return true;
 }
 
@@ -161,11 +172,12 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     return examinePairWithin(a, b, reach, boundary, separated, band, 0);
 }
 
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime) {
+template <bool adjacent>
+static std::optional<ContactPair> examineWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     if (spheresApart(a, b, reach)) return std::nullopt;
     std::optional<ContactPair> plane;
-    if (band > 0 && againstPlane(a, b, reach, band, witnessTime, separated, plane)) return plane;
+    if (band > 0 && againstPlane<adjacent>(a, b, reach, band, witnessTime, separated, plane)) return plane;
     const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
     if (gap.beyond || distance > reach + kContactDistance) {
@@ -187,9 +199,20 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
         pair.manifold.normal = gap.normal; // ось пустой пары для проверки сближения до сдвига
         return pair;
     }
-    pair.manifold = manifoldOf(a, b, gap, margin, boundary);
+    if constexpr (adjacent) pair.manifold = manifoldOf(a, b, gap, margin, boundary);
+    else if (a.shape->hull() && b.shape->hull() && a.shape->radius == 0 && b.shape->radius == 0)
+        pair.manifold = HullVsHullAlgorithm::incidentPatch(*a.shape, a.pose(), *b.shape, b.pose(), gap, margin, kContactDistance, boundary);
+    else pair.manifold = manifoldOf(a, b, gap, margin, boundary);
     if (band > 0 && pair.manifold.count == 0 && !gap.coresOverlap) pair.manifold.normal = gap.normal;
     return pair;
+}
+
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime) {
+    return examineWithin<true>(a, b, reach, boundary, separated, band, witnessTime);
+}
+
+std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band) {
+    return examineWithin<false>(a, b, reach, boundary, separated, band, 0);
 }
 
 std::optional<ContactPair> examinePair(const std::vector<Body>& bodies, int i, int j, Vector3 gravity, Real h, Real boundary) {
