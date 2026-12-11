@@ -71,27 +71,14 @@ void materials(Constraint& c, const ContactPair& pair, const std::vector<Body>& 
     p.bias=response.bias, p.massScale=response.massScale, p.impulseScale=response.impulseScale;
 }
 
-// Старые цвета занимают места до добавления новых пар. У статической опоры запись скорости отсутствует.
-void color(PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache) {
-    StepArray<unsigned> used(bodies.size(),0);
-    for (int pass=0; pass<2; ++pass) {
-        for (size_t i=0; i<list.contacts.size(); ++i) {
-            const auto& c=list.contacts[i];
-            int& col=cache[c.cache].color;
-            if ((pass==0)!=(col>=0)) continue;
-            const bool a=bodies[c.a].dynamic, b=bodies[c.b].dynamic;
-            const unsigned taken=(a ? used[c.a] : 0u)|(b ? used[c.b] : 0u);
-            if (pass==0 && col<23 && (taken & (1u<<col))) { col=-1; continue; }
-            if (pass==1) {
-                col=23;
-                if (a && b) { for (int j=0; j<20; ++j) if (!(taken&(1u<<j))) {col=j; break;} }
-                else { for (int j=22; j>=1; --j) if (!(taken&(1u<<j))) {col=j; break;} }
-            }
-            if (a) used[c.a]|=1u<<col;
-            if (b) used[c.b]|=1u<<col;
-        }
-    }
-    for (size_t i=0;i<list.contacts.size();++i) list.colors[cache[list.contacts[i].cache].color].push_back(int(i));
+void recoverFriction(Constraint& c, const BoxContactMemory& last, float warmScale) {
+    c.load.tangent1=warmScale*c.patch.t1.dot(narrow(last.tangent));
+    c.load.tangent2=warmScale*c.patch.t2.dot(narrow(last.tangent));
+    c.load.twist=warmScale*last.twist, c.load.rolling=warmScale*narrow(last.rolling);
+}
+
+unsigned char roles(const BodyData& a, const BodyData& b) {
+    return a.dynamic | (b.dynamic << 1) | ((a.invMass > 0) << 2) | ((b.invMass > 0) << 3);
 }
 
 // Признак относится только к местам хранения. Тела могут двигаться, все массы и импульсы считаются заново.
@@ -134,15 +121,16 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
             out.contacts.pop_back();
             continue;
         }
+        const unsigned char mask=roles(data[c.a],data[c.b]);
+        out.sameTopology &= cached && cursor==slot && mask==last.bodyRoles;
+        entry.bodyRoles=mask;
         if (c.patch.rolling>0) prepareRolling(c.patch);
-        c.load.tangent1=warmScale*c.patch.t1.dot(narrow(last.tangent));
-        c.load.tangent2=warmScale*c.patch.t2.dot(narrow(last.tangent));
-        c.load.twist=warmScale*last.twist, c.load.rolling=warmScale*narrow(last.rolling);
+        recoverFriction(c,last,warmScale);
         // Порог скорости относится к отскоку точки. Фаза коррекции включена для любой упругой площадки.
         out.bounce |= c.patch.restitution>0;
     }
+    out.sameTopology &= out.contacts.size()==cache.size();
     if (!retained) { next.resize(out.contacts.size()); cache.swap(next); }
-    color(out,data,cache);
 }
 
 void store(const PairList& list, std::vector<BoxContactMemory>& cache) {

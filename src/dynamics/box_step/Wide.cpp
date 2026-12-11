@@ -1,6 +1,5 @@
 #include "ContactKernel.h"
 #include "ContactMasses.h"
-#include "PacketOrder.h"
 #include <cstring>
 
 namespace kp::boxstep {
@@ -126,20 +125,10 @@ struct Packet {
 };
 class PackedSolver final : public WideSolver {
 public:
-    PackedSolver(PairList& list, size_t bodyCount) {
-        PacketOrder order(bodyCount);
-        const auto insert = [&](int id) {
-            const auto& c = list.contacts[id];
-            order.insert(id, c.patch.ma > 0 ? c.a : -1, c.patch.mb > 0 ? c.b : -1);
-        };
-        for (int id : list.colors.back()) insert(id);
-        for (size_t i = 0; i + 1 < list.colors.size(); ++i)
-            for (int id : list.colors[i]) insert(id);
-        batches_ = std::move(order.batches);
+    PackedSolver(PairList& list, const ContactSchedule& graph) : batches_(graph.batches) {
         packets_.reserve(list.contacts.size() / 8);
-        for (Batch& batch : batches_) {
+        for (const Batch& batch : batches_) {
             if (batch.count == 8) {
-                batch.packet = int(packets_.size());
                 packets_.emplace_back().prepare(batch.contact,list);
             } else {
                 for (int k=0; k<batch.count; ++k) prepareScalar(list.contacts[batch.contact[k]]);
@@ -160,7 +149,7 @@ public:
     }
 private:
     StepArray<Packet> packets_;
-    StepArray<Batch> batches_;
+    const std::vector<Batch>& batches_;
     template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step) {
         for (const auto& batch : batches_) {
             if (batch.packet >= 0) packets_[batch.packet].solve<phase>(states, step);
@@ -171,5 +160,5 @@ private:
 };
 } // namespace
 
-std::unique_ptr<WideSolver> makeWide(PairList& list, size_t bodyCount) { return std::make_unique<PackedSolver>(list, bodyCount); }
+std::unique_ptr<WideSolver> makeWide(PairList& list, const ContactSchedule& graph) { return std::make_unique<PackedSolver>(list, graph); }
 } // namespace kp::boxstep

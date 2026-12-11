@@ -4,6 +4,7 @@
 #include <dynamics/time_stepping/SoftStep.h>
 #include <dynamics/box_step/ShapePairs.h>
 #include <dynamics/box_step/EmptyMemory.h>
+#include <dynamics/box_step/ContactSchedule.h>
 
 namespace kp {
 struct BoxAnchorFrame {
@@ -24,6 +25,7 @@ struct BoxContactMemory {
     Vector3 tangent, rolling;
     float twist = 0;
     int count = 0, color = -1;
+    unsigned char bodyRoles = 0;
 };
 
 class BoxStep {
@@ -32,6 +34,7 @@ public:
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
     bool started() const { return started_; }
     int wideContacts() const { return wideContacts_; }
+    bool reusedSchedule() const { return schedule_.reused; }
     int recycledEmpty() const { return empty_.recovered(); }
     int solvedContacts() const { return int(last_.size()); }
     int solvedPoints() const {
@@ -43,6 +46,7 @@ public:
 private:
     BoxShapePairs geometry_;
     BoxEmptyMemory empty_;
+    boxstep::ContactSchedule schedule_;
     std::vector<BoxContactMemory> last_, next_;
     std::vector<std::vector<Real>> jointImpulses_;
     bool started_ = false;

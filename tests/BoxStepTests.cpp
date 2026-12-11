@@ -107,6 +107,34 @@ void changingSlots() {
     }
 }
 
+void scheduleChanges() {
+    auto world=falling(2,true);
+    world.gravity={};
+    for (int i=1; i<=2; ++i) {
+        auto& b=world.body(BodyId(i));
+        b.position={Real(i==1 ? 0 : 5),0.1,0};
+        b.linearMomentum={}, b.angularMomentum={};
+    }
+    const auto check=[&](int count, bool reused) {
+        world.step(Real(1)/60);
+        const auto& step=StepObserver::boxStep(world);
+        CHECK(step.solvedContacts()==count && step.reusedSchedule()==reused,
+              "площадок %d, повтор порядка %d",step.solvedContacts(),int(step.reusedSchedule()));
+    };
+    check(1,false);
+    check(1,true);
+    world.body(BodyId(0)).mass=Body::box({2,0.1,2},1000,{}).mass;
+    check(1,false);
+    check(1,true);
+    world.body(BodyId(1)).position.x=8;
+    world.body(BodyId(2)).position.x=0;
+    check(1,false);
+    check(1,true);
+    world.body(BodyId(2)).position.x=5;
+    check(0,false);
+    check(0,true);
+}
+
 void thinWall() {
     const auto throwBall = [](Real speed, bool filtered) {
         World w;
@@ -232,7 +260,8 @@ void fastContactLifetime() {
 
 void packetDependencies() {
     constexpr int n = 24;
-    boxstep::PacketOrder order(n);
+    std::vector<boxstep::Batch> batches;
+    boxstep::PacketOrder order(n,batches);
     std::array<std::vector<int>, n> expected, actual;
     std::vector<std::pair<int,int>> ends;
     for (int i = 0; i < 320; ++i) {
@@ -244,7 +273,7 @@ void packetDependencies() {
         if (b >= 0) expected[b].push_back(i);
     }
     int full = 0;
-    for (const auto& batch : order.batches) {
+    for (const auto& batch : batches) {
         std::array<bool,n> touched{};
         full += batch.count == 8;
         for (int k = 0; k < batch.count; ++k) {
@@ -315,4 +344,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); scheduleChanges(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }

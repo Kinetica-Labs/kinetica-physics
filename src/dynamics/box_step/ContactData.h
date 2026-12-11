@@ -83,12 +83,12 @@ enum class Pass { warm, push, relax, bounce };
 
 struct PairList {
     StepArray<Constraint> contacts;
-    std::array<StepArray<int>, 24> colors;
-    bool bounce = false;
+    bool bounce = false, sameTopology = true;
 };
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
              const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
              const Step& step, float warmScale);
+void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache);
 void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
 BodyData properties(const Body& b, Vector3 gravity, float h);
 void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h);
@@ -104,6 +104,6 @@ struct WideSolver {
     virtual void finish(PairList&) = 0;
 };
 #ifdef KP_BOX_W8
-std::unique_ptr<WideSolver> makeWide(PairList& list, size_t bodyCount);
+std::unique_ptr<WideSolver> makeWide(PairList& list, const ContactSchedule& graph);
 #endif
 } // namespace kp::boxstep

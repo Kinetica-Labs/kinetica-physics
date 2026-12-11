@@ -43,9 +43,10 @@ struct Frame {
     PairList list;
     std::unique_ptr<WideSolver> wide;
     const StageObserver& observer;
-    Frame(const std::vector<Body>& bodies,Vector3 gravity,const SoftStep& soft,float h,const StageObserver& watch)
+    const ContactSchedule& schedule;
+    Frame(const std::vector<Body>& bodies,Vector3 gravity,const SoftStep& soft,float h,const StageObserver& watch,const ContactSchedule& graph)
         : step{h,1.0f/h,float(soft.pushSpeed),float(soft.bounceSpeed),float(soft.rollingResistance),float(soft.contactHertz),
-               float(soft.contactDamping),float(soft.jointHertz),float(soft.jointDamping)}, states(bodies.size()),data(bodies.size()),observer(watch) {
+               float(soft.contactDamping),float(soft.jointHertz),float(soft.jointDamping)}, states(bodies.size()),data(bodies.size()),observer(watch),schedule(graph) {
         for (size_t i=0;i<bodies.size();++i) {
             states[i].v=narrow(bodies[i].linearVelocity()), states[i].w=narrow(bodies[i].angularVelocity()), states[i].dq.w=1;
             data[i]=properties(bodies[i],gravity,h);
@@ -53,9 +54,7 @@ struct Frame {
     }
     void solve(Pass phase) {
         if (wide) { wide->run(list,states,step,phase); return; }
-        for (int id:list.colors.back()) scalarPass(list.contacts[id],states,step,phase);
-        for (size_t i=0;i+1<list.colors.size();++i)
-            for (int id:list.colors[i]) scalarPass(list.contacts[id],states,step,phase);
+        for (int id : schedule.scalarOrder) scalarPass(list.contacts[id],states,step,phase);
     }
     void substep(const std::vector<Body>& bodies,JointRows& joints,float maxSpin) {
         for (size_t i=0;i<data.size();++i) if (data[i].dynamic) integrateVelocity(states[i],data[i],bodies[i],step.h);
@@ -84,11 +83,12 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     notify(observer,StepStage::Pairs);
     const ScopedFloatControl floatMode(FloatControl::read().flush());
     const StageObserver watch = floatMode.external(observer);
-    Frame frame(bodies,gravity,soft,h,watch);
+    Frame frame(bodies,gravity,soft,h,watch,schedule_);
     JointRows jointRows(joints,bodies,jointImpulses_);
     prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,next_,frame.step,1);
+    updateSchedule(schedule_,frame.list,frame.data,last_);
 #ifdef KP_BOX_W8
-    if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list, bodies.size());
+    if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list,schedule_);
 #endif
     if (!frame.wide) for (auto& c : frame.list.contacts) prepareScalar(c);
     wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
