@@ -132,7 +132,7 @@ template<Pass pass,class T> KP_CONTACT_INLINE void kernel(const Patch<T>& p, Loa
     if constexpr (pass==Pass::relax) solve<false>(p,l,a,b,s,n);
     if constexpr (pass==Pass::bounce) bounce(p,l,a,b,s,n);
 }
-template<Pass phase> KP_CONTACT_INLINE void scalarKernel(Constraint& c, StepArray<FState>& states, const Step& step) {
+template<Pass phase> KP_CONTACT_INLINE void scalarKernel(ScalarConstraint& c, StepArray<FState>& states, const Step& step) {
     auto a=states[c.a], b=states[c.b];
     kernel<phase>(c.patch,c.load,a,b,step,c.count);
     if (c.patch.ma>0) states[c.a].v=a.v, states[c.a].w=a.w;

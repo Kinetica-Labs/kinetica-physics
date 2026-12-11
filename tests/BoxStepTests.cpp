@@ -59,11 +59,13 @@ void independentPairs() {
         }
     }
 }
-void distinctLanes() {
+void distinctLanes(Real rollingArm) {
     auto group = falling(9,true);
+    group.soft.rollingResistance = rollingArm;
     std::vector<World> separate;
     for (int i=0; i<9; ++i) {
         separate.emplace_back(falling(1,true));
+        separate.back().soft.rollingResistance = rollingArm;
         Body& b = group.body(BodyId(i+1));
         b.position.y = 0.105 + 0.002*i;
         b.orientation = Quaternion::fromRotationVector({0.02*i,-0.015*i,0.03*i});
@@ -407,4 +409,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(0); distinctLanes(0.003); release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }

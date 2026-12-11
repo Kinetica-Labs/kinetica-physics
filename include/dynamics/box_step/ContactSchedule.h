@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstddef>
 #include <vector>
 
 namespace kp::boxstep {
@@ -12,6 +13,7 @@ struct Batch {
 struct ContactSchedule {
     std::vector<int> scalarOrder;
     std::vector<Batch> batches;
+    std::size_t packets = 0;
     bool initialized = false, reused = false;
 };
 } // namespace kp::boxstep

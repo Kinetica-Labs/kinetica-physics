@@ -20,21 +20,19 @@ ContactSoftness softness(const Step& step, bool fixed) {
     return {a>0 ? massScale*omega/a : 0.0f,massScale,impulseScale};
 }
 
-void prepareRolling(Patch<float>& p) {
-    const F3 x=p.ia.apply({1,0,0})+p.ib.apply({1,0,0}), y=p.ia.apply({0,1,0})+p.ib.apply({0,1,0});
-    const F3 z=p.ia.apply({0,0,1})+p.ib.apply({0,0,1});
+void prepareRolling(PatchMaterial<float>& p, const Symmetric<float>& ia, const Symmetric<float>& ib) {
+    const F3 x=ia.apply({1,0,0})+ib.apply({1,0,0}), y=ia.apply({0,1,0})+ib.apply({0,1,0});
+    const F3 z=ia.apply({0,0,1})+ib.apply({0,0,1});
     const auto inertia=Matrix3x3::fromColumns(real(x),real(y),real(z));
     if (inertia.determinant()>0) p.rollingMass=sym(inertia.inverse());
 }
 
 void preparePoint(Constraint& c, int i, const BoxContactMemory& next, const BoxContactMemory& last,
-                  const StepArray<FState>& states, float separation, float warm) {
-    auto& v=c.patch.points[i];
-    v.a=narrow(next.anchors.a[i]), v.b=narrow(next.anchors.b[i]);
-    v.separation=separation;
+                  const StepArray<FState>& states, float warm) {
     if (c.patch.restitution>0) {
         const auto& a=states[c.a]; const auto& b=states[c.b];
-        v.approach=((b.v+b.w.cross(v.b))-(a.v+a.w.cross(v.a))).dot(c.patch.normal);
+        const auto ra=narrow(next.anchors.a[i]), rb=narrow(next.anchors.b[i]);
+        c.approach[i]=((b.v+b.w.cross(rb))-(a.v+a.w.cross(ra))).dot(c.patch.normal);
     }
     for (int j=0; j<last.count; ++j) if (next.features[i]==last.features[j]) {
         c.load.normal[i]=warm*last.normal[j];
@@ -44,11 +42,12 @@ void preparePoint(Constraint& c, int i, const BoxContactMemory& next, const BoxC
 
 void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& last, const ContactPair& pair,
                 const std::vector<Body>& bodies, const StepArray<FState>& states, const BoxContactGaps& gaps, float warm) {
+    c.anchors=&next.anchors;
     if (pair.recycledIndex>=0) {
         c.count=next.count=last.count;
         if (&next!=&last) { next.anchors=last.anchors; next.features=last.features; }
-        const auto& separation=gaps.at(size_t(pair.recycledIndex));
-        for (int i=0; i<c.count; ++i) preparePoint(c,i,next,last,states,float(separation[i]),warm);
+        c.gaps=&gaps.at(size_t(pair.recycledIndex));
+        for (int i=0; i<c.count; ++i) preparePoint(c,i,next,last,states,warm);
         return;
     }
     const auto selected=vertices(pair,bodies);
@@ -60,16 +59,15 @@ void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& l
         next.anchors.a[i]=at-bodies[c.a].position, next.anchors.b[i]=at-bodies[c.b].position;
         next.anchors.gap[i]=float(g.separation);
         next.features[i]=g.id;
-        preparePoint(c,i,next,last,states,float(g.separation),warm);
+        preparePoint(c,i,next,last,states,warm);
     }
 }
 
 void materials(Constraint& c, const ContactPair& pair, const std::vector<Body>& bodies, const StepArray<BodyData>& data,
                const Step& step, const std::array<ContactSoftness,2>& coefficients) {
-    Patch<float>& p=c.patch;
+    auto& p=c.patch;
     c.a=pair.a, c.b=pair.b;
     const auto& a=data[c.a]; const auto& b=data[c.b];
-    p.ia=a.inertia, p.ib=b.inertia, p.ma=a.invMass, p.mb=b.invMass;
     p.normal=narrow(pair.manifold.normal);
     const F3 n=p.normal;
     p.t1=unit((n.x< -0.5f || n.x>0.5f) ? F3{n.y,-n.x,0} : F3{0,n.z,-n.y});
@@ -110,6 +108,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
     auto& destination=retained ? cache : next;
     if (!retained) destination.resize(pairs.size());
     out.contacts.reserve(pairs.size());
+    out.bodies=data.data();
     const std::array<ContactSoftness,2> coefficients{softness(step,false),softness(step,true)};
     size_t cursor=0;
     for (const auto& pair:pairs) {
@@ -134,7 +133,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         const unsigned char mask=roles(data[c.a],data[c.b]);
         out.sameTopology &= cached && cursor==slot && mask==last.bodyRoles;
         entry.bodyRoles=mask;
-        if (c.patch.rolling>0) prepareRolling(c.patch);
+        if (c.patch.rolling>0) prepareRolling(c.patch,data[c.a].inertia,data[c.b].inertia);
         recoverFriction(c,last,warmScale);
         // Порог скорости относится к отскоку точки. Фаза коррекции включена для любой упругой площадки.
         out.bounce |= c.patch.restitution>0;
@@ -146,9 +145,10 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
 void store(const PairList& list, std::vector<BoxContactMemory>& cache) {
     for (const auto& c:list.contacts) {
         auto& entry=cache[c.cache];
-        entry.normal=c.load.normal;
-        entry.tangent=real(c.load.tangent1*c.patch.t1+c.load.tangent2*c.patch.t2);
-        entry.rolling=real(c.load.rolling), entry.twist=c.load.twist;
+        const WarmLoad<float>& load=c.scalar<0 ? c.load : static_cast<const WarmLoad<float>&>(list.scalar[c.scalar].load);
+        entry.normal=load.normal;
+        entry.tangent=real(load.tangent1*c.patch.t1+load.tangent2*c.patch.t2);
+        entry.rolling=real(load.rolling), entry.twist=load.twist;
     }
 }
 } // namespace kp::boxstep

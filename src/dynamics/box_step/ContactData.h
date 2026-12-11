@@ -47,34 +47,60 @@ inline F3 unit(F3 v) { return reciprocal(length(v))*v; }
 
 struct BodyData {
     Symmetric<float> inertia;
+    float invMass{}, dampV{};
     F3 dv, dw, principal;
-    float invMass{}, dampV{}, dampW{};
+    float dampW{};
     bool dynamic{}, moving{}, gyro{};
 };
-template<class T> struct Point {
+template<class T> struct PointInput {
     Vec<T> a,b;
-    T separation{}, approach{}, mass{}, lever{};
+    T separation{}, approach{};
+};
+template<class T> struct Point : PointInput<T> {
+    T mass{}, lever{};
     Vec<T> responseA, responseB; // I⁻¹(r × n), рад/с на один Н·с, в осях начала кадра.
 };
-template<class T> struct Patch {
+template<class T> struct PatchMaterial {
     Vec<T> normal, t1,t2;
-    Symmetric<T> ia,ib, rollingMass;
-    T ma{},mb{}, friction{}, rolling{}, restitution{};
+    Symmetric<T> rollingMass;
+    T friction{}, rolling{}, restitution{};
     T bias{}, massScale{}, impulseScale{};
+};
+template<class T> struct Patch : PatchMaterial<T> {
+    Symmetric<T> ia,ib;
+    T ma{},mb{};
     Vec<T> centerA,centerB;
     T tanXX{},tanXY{},tanYY{}, twistMass{};
     std::array<Point<T>,4> points{};
 };
-template<class T> struct Load {
+template<class T> struct WarmLoad {
     std::array<T,4> normal{};
     T tangent1{}, tangent2{}, twist{};
     Vec<T> rolling;
+};
+template<class T> struct Load : WarmLoad<T> {
     std::array<T,4> total{}, bounced{};
 };
-struct Constraint {
+struct ScalarConstraint {
     Patch<float> patch;
     Load<float> load;
-    int a{}, b{}, count{}, cache{};
+    int a{}, b{}, count{};
+};
+
+// Плечи в метрах принадлежат слоту площадки. При переносе меняется только зазор текущего кадра.
+struct Constraint {
+    PatchMaterial<float> patch;
+    WarmLoad<float> load;
+    const BoxAnchorFrame* anchors{};
+    const std::array<Real,4>* gaps{};
+    std::array<float,4> approach{};
+    int a{}, b{}, count{}, cache{}, scalar{-1};
+
+    PointInput<float> point(int i) const {
+        if (i >= count) return {};
+        return {narrow(anchors->a[i]), narrow(anchors->b[i]),
+                gaps ? float((*gaps)[i]) : anchors->gap[i], approach[i]};
+    }
 };
 struct Step {
     float h, invH, pushSpeed, bounceSpeed, rolling, contactHz, damping, jointHz, jointDamping;
@@ -83,6 +109,8 @@ enum class Pass { warm, push, relax, bounce };
 
 struct PairList {
     StepArray<Constraint> contacts;
+    StepArray<ScalarConstraint> scalar;
+    const BodyData* bodies{}; // Свойства тел начала кадра, общие для всех площадок.
     bool bounce = false, sameTopology = true;
 };
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
@@ -95,8 +123,9 @@ void integrateVelocity(FState& state, const BodyData& data, const Body& body, fl
 void integratePosition(FState& state, float h, float maxSpin);
 void restrictMotion(FState& state, float fraction, F3 gravityDt);
 void publish(Body& body, const FState& state);
-void prepareScalar(Constraint& c);
-void scalarPass(Constraint& c, StepArray<FState>& states, const Step& step, Pass pass);
+void prepareScalar(PairList& list, int index);
+void prepareAllScalar(PairList& list);
+void scalarPass(ScalarConstraint& c, StepArray<FState>& states, const Step& step, Pass pass);
 struct WideSolver {
     virtual ~WideSolver() = default;
     virtual int wideContacts() const = 0;

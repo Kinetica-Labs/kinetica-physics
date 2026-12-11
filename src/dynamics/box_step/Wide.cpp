@@ -1,5 +1,6 @@
 #include "ContactKernel.h"
 #include "ContactMasses.h"
+#include <algorithm>
 #include <cstring>
 
 namespace kp::boxstep {
@@ -52,30 +53,48 @@ KP_CONTACT_INLINE void scatter(StepArray<FState>& states,const Indices& ids,cons
         std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
 }
 
-template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src, size_t first, size_t end) {
+template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src) {
     static_assert(std::is_trivially_copyable_v<S> && std::is_trivially_copyable_v<W> && sizeof(W)==8*sizeof(S));
     static_assert(sizeof(S)%sizeof(float)==0 && sizeof(Row)==8*sizeof(Eight));
     auto* to = reinterpret_cast<unsigned char*>(&dst);
-    size_t offset = first;
-    for (; offset+sizeof(Eight)<=end; offset+=sizeof(Eight)) {
+    size_t offset = 0;
+    for (; offset+sizeof(Eight)<=sizeof(S); offset+=sizeof(Eight)) {
         Row tile;
         for (int k=0;k<8;++k)
             std::memcpy(&tile[k],reinterpret_cast<const unsigned char*>(src[k])+offset,sizeof(Eight));
         const Row columns=transpose(tile);
         std::memcpy(to+8*offset,columns.data(),sizeof(columns));
     }
-    for (;offset<end;offset+=sizeof(float)) {
+    for (;offset<sizeof(S);offset+=sizeof(float)) {
         std::array<float,8> column;
         for (int k=0;k<8;++k)
             std::memcpy(&column[k],reinterpret_cast<const unsigned char*>(src[k])+offset,sizeof(float));
         std::memcpy(to+8*offset,column.data(),sizeof(column));
     }
 }
-constexpr size_t patchInputs = offsetof(Patch<float>,centerA);
-constexpr size_t pointInputs = offsetof(Point<float>,mass);
-constexpr size_t warmInputs = offsetof(Load<float>,total);
-static_assert(offsetof(Patch<Eight>,centerA)==8*patchInputs && offsetof(Point<Eight>,mass)==8*pointInputs);
-static_assert(offsetof(Patch<Eight>,points)==8*offsetof(Patch<float>,points) && offsetof(Load<Eight>,total)==8*warmInputs);
+static_assert(sizeof(PatchMaterial<float>)==21*sizeof(float) && sizeof(WarmLoad<float>)==10*sizeof(float));
+
+unsigned packBodies(Symmetric<Eight>& inertia, Eight& invMass, const Indices& ids, const BodyData* data) {
+    static_assert(offsetof(BodyData,inertia)==0 && offsetof(BodyData,invMass)==6*sizeof(float));
+    Row rows;
+    for (int k=0; k<8; ++k) std::memcpy(&rows[k],&data[ids[k]],sizeof(Eight));
+    const Row columns=transpose(rows);
+    inertia={columns[0],columns[1],columns[2],columns[3],columns[4],columns[5]};
+    invMass=columns[6];
+    return unsigned(_mm256_movemask_ps(_mm256_cmp_ps(invMass,_mm256_setzero_ps(),_CMP_GT_OQ)));
+}
+
+void packPoint(Point<Eight>& out, const std::array<const Constraint*,8>& contacts, int i) {
+    Row rows;
+    for (int k=0; k<8; ++k) {
+        const auto point=contacts[k]->point(i);
+        static_assert(std::is_trivially_copyable_v<decltype(point)> && sizeof(point)==sizeof(Eight));
+        std::memcpy(&rows[k],&point,sizeof(point));
+    }
+    const Row columns=transpose(rows);
+    out.a={columns[0],columns[1],columns[2]}, out.b={columns[3],columns[4],columns[5]};
+    out.separation=columns[6], out.approach=columns[7];
+}
 
 struct Packet {
     Patch<Eight> p;
@@ -85,35 +104,31 @@ struct Packet {
     int count{};
     void prepare(const Indices& ids, const PairList& list) {
         contact=ids;
-        std::array<const Patch<float>*,8> patches;
-        std::array<const Load<float>*,8> loads;
+        std::array<const Constraint*,8> inputs;
+        std::array<const PatchMaterial<float>*,8> materials;
+        std::array<const WarmLoad<float>*,8> loads;
         Eight counts;
         for (int k=0; k<8; ++k) {
             const auto& c=list.contacts[ids[k]];
             a[k]=c.a, b[k]=c.b;
-            if (c.patch.ma>0) writeA|=1u<<k;
-            if (c.patch.mb>0) writeB|=1u<<k;
             count=std::max(count,c.count), counts[k]=float(c.count);
-            patches[k]=&c.patch, loads[k]=&c.load;
+            inputs[k]=&c, materials[k]=&c.patch, loads[k]=&c.load;
         }
-        pack(p,patches,0,patchInputs);
-        for (int i=0; i<count; ++i) {
-            const size_t start=offsetof(Patch<float>,points)+i*sizeof(Point<float>);
-            pack(p,patches,start,start+pointInputs);
-        }
-        pack(l,loads,0,warmInputs);
+        writeA=packBodies(p.ia,p.ma,a,list.bodies), writeB=packBodies(p.ib,p.mb,b,list.bodies);
+        pack(static_cast<PatchMaterial<Eight>&>(p),materials);
+        for (int i=0; i<count; ++i) packPoint(p.points[i],inputs,i);
+        pack(static_cast<WarmLoad<Eight>&>(l),loads);
         prepareMasses(p,counts,count);
     }
     void store(PairList& list) const {
-        static_assert(warmInputs==10*sizeof(float));
-        const auto* from=reinterpret_cast<const unsigned char*>(&l);
+        const auto* from=reinterpret_cast<const unsigned char*>(static_cast<const WarmLoad<Eight>*>(&l));
         Row columns;
         std::memcpy(columns.data(),from,sizeof(columns));
         const Row rows=transpose(columns);
         for (int k=0; k<8; ++k) {
             auto* to=reinterpret_cast<unsigned char*>(&list.contacts[contact[k]].load);
             std::memcpy(to,&rows[k],sizeof(Eight));
-            for (size_t j=sizeof(Eight); j<warmInputs; j+=sizeof(float))
+            for (size_t j=sizeof(Eight); j<sizeof(WarmLoad<float>); j+=sizeof(float))
                 std::memcpy(to+j,from+8*j+k*sizeof(float),sizeof(float));
         }
     }
@@ -126,12 +141,13 @@ struct Packet {
 class PackedSolver final : public WideSolver {
 public:
     PackedSolver(PairList& list, const ContactSchedule& graph) : batches_(graph.batches) {
-        packets_.reserve(list.contacts.size() / 8);
+        packets_.reserve(graph.packets);
+        list.scalar.reserve(list.contacts.size()-8*graph.packets);
         for (const Batch& batch : batches_) {
             if (batch.count == 8) {
                 packets_.emplace_back().prepare(batch.contact,list);
             } else {
-                for (int k=0; k<batch.count; ++k) prepareScalar(list.contacts[batch.contact[k]]);
+                for (int k=0; k<batch.count; ++k) prepareScalar(list,batch.contact[k]);
             }
         }
     }
@@ -151,10 +167,11 @@ private:
     StepArray<Packet> packets_;
     const std::vector<Batch>& batches_;
     template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step) {
+        size_t scalar=0;
         for (const auto& batch : batches_) {
             if (batch.packet >= 0) packets_[batch.packet].solve<phase>(states, step);
             else for (int k = 0; k < batch.count; ++k)
-                scalarKernel<phase>(list.contacts[batch.contact[k]], states, step);
+                scalarKernel<phase>(list.scalar[scalar++], states, step);
         }
     }
 };

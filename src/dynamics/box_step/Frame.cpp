@@ -54,7 +54,7 @@ struct Frame {
     }
     void solve(Pass phase) {
         if (wide) { wide->run(list,states,step,phase); return; }
-        for (int id : schedule.scalarOrder) scalarPass(list.contacts[id],states,step,phase);
+        for (int id : schedule.scalarOrder) scalarPass(list.scalar[id],states,step,phase);
     }
     void substep(const std::vector<Body>& bodies,JointRows& joints,float maxSpin) {
         for (size_t i=0;i<data.size();++i) if (data[i].dynamic) integrateVelocity(states[i],data[i],bodies[i],step.h);
@@ -103,7 +103,7 @@ void BoxStep::runFrame(std::vector<Body>& bodies,const JointSet& joints,Vector3 
 #ifdef KP_BOX_W8
     if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list,schedule_);
 #endif
-    if (!frame.wide) for (auto& c : frame.list.contacts) prepareScalar(c);
+    if (!frame.wide) prepareAllScalar(frame.list);
     wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
     notify(watch,StepStage::Contacts);
     const float maxSpin=0.25f*float(kPi)/float(dt);

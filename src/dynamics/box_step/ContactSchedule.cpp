@@ -50,10 +50,10 @@ void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArra
     PacketOrder order(bodies.size(),graph.batches);
     for (int id : graph.scalarOrder) {
         const auto& c = list.contacts[id];
-        order.insert(id, c.patch.ma > 0 ? c.a : -1, c.patch.mb > 0 ? c.b : -1);
+        order.insert(id, bodies[c.a].invMass > 0 ? c.a : -1, bodies[c.b].invMass > 0 ? c.b : -1);
     }
-    int packet = 0;
-    for (auto& batch : graph.batches) if (batch.count == 8) batch.packet = packet++;
+    graph.packets = 0;
+    for (auto& batch : graph.batches) if (batch.count == 8) batch.packet = int(graph.packets++);
     graph.initialized = true;
 }
 } // namespace kp::boxstep
