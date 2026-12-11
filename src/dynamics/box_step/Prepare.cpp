@@ -9,13 +9,15 @@ Symmetric<float> sym(const Matrix3x3& m) {
             float(m.rows[1].y),float(m.rows[1].z),float(m.rows[2].z)};
 }
 
-void softness(Patch<float>& p, const Step& step, bool fixed) {
+struct ContactSoftness { float bias, massScale, impulseScale; };
+
+ContactSoftness softness(const Step& step, bool fixed) {
     const float hz=std::min(step.contactHz,0.125f*step.invH)*(fixed ? 2.0f : 1.0f);
     const float omega=2.0f*float(kPi)*hz, z=step.damping*(fixed ? 0.5f : 1.0f);
     const float a=2.0f*z+step.h*omega, b=step.h*omega*a;
-    p.impulseScale=hz>0 ? 1.0f/(1.0f+b) : 0.0f;
-    p.massScale=b*p.impulseScale;
-    p.bias=a>0 ? p.massScale*omega/a : 0.0f;
+    const float impulseScale=hz>0 ? 1.0f/(1.0f+b) : 0.0f;
+    const float massScale=b*impulseScale;
+    return {a>0 ? massScale*omega/a : 0.0f,massScale,impulseScale};
 }
 
 void prepareRolling(Patch<float>& p) {
@@ -53,7 +55,7 @@ void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& l
 }
 
 void materials(Constraint& c, const ContactPair& pair, const std::vector<Body>& bodies, const StepArray<BodyData>& data,
-               const Step& step) {
+               const Step& step, const std::array<ContactSoftness,2>& coefficients) {
     Patch<float>& p=c.patch;
     c.a=pair.a, c.b=pair.b;
     const auto& a=data[c.a]; const auto& b=data[c.b];
@@ -65,7 +67,8 @@ void materials(Constraint& c, const ContactPair& pair, const std::vector<Body>& 
     p.friction=rootOf(float(bodies[c.a].friction)*float(bodies[c.b].friction));
     p.restitution=float(std::max(bodies[c.a].restitution,bodies[c.b].restitution));
     p.rolling=step.rolling;
-    softness(p,step,!a.moving || !b.moving);
+    const auto& response=coefficients[!a.moving || !b.moving];
+    p.bias=response.bias, p.massScale=response.massScale, p.impulseScale=response.impulseScale;
 }
 
 // Старые цвета занимают места до добавления новых пар. У статической опоры запись скорости отсутствует.
@@ -97,6 +100,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
              const Step& step, float warmScale) {
     next.clear();
     next.reserve(pairs.size()), out.contacts.reserve(pairs.size());
+    const std::array<ContactSoftness,2> coefficients{softness(step,false),softness(step,true)};
     size_t cursor=0;
     for (const auto& pair:pairs) {
         if (!pair.manifold.count) continue;
@@ -108,7 +112,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         const auto& last=cached ? cache[cursor] : empty;
         auto& entry=next.emplace_back(); entry.key=key, entry.color=last.color;
         auto& c=out.contacts.emplace_back(); c.cache=int(next.size()-1);
-        materials(c,pair,bodies,data,step);
+        materials(c,pair,bodies,data,step,coefficients);
         takePoints(c,entry,last,pair,bodies,states,warmScale);
         if (c.count==0) {
             out.contacts.pop_back();

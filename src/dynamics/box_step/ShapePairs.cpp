@@ -141,6 +141,8 @@ void BoxShapePairs::collect(const std::vector<Body>& bodies, const JointSet& joi
         }
         examine(key, shapes_[candidate.a], shapes_[candidate.b], boundary, apart_, far, pairs);
     }
-    apart_.replace(far.kept);
+    // Каждого ключа кандидата в списке ровно один. Если сохранились все старые
+    // границы и не вычислено новых, содержимое памяти уже соответствует кадру.
+    if (!far.fresh.empty() || far.kept.size()!=apart_.size()) apart_.replace(far.kept);
 }
 } // namespace kp
