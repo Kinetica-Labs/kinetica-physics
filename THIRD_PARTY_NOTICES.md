@@ -28,6 +28,8 @@ Dirk Gregorius). Формула записана заново в обознач�
 
 `HullVsHullAlgorithm.cpp` переносит выбор между обрезанной гранью и конечными рёбрами из `b3CollideHullsAtWidth` и `b3BuildEdgeContact`. Проверка обеих долей длины в `HullClip.h` следует контракту `b3LineDistance` и `b3IsWithinSegments` из этой же версии Box3D (MIT, copyright 2026 Erin Catto). [Выбор площадки](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/convex_manifold.c)
 
+Для пары без точек `EmptyMemory.cpp` переносит из `b3CollideTask` допуск относительного движения, равный меньшей из ширины спекулятивного контакта и дистанции переноса. Общая поза для нескольких частей одного тела хранится средствами Kinetica. Источник — Box3D, commit be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Исходная формула](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/physics_world.c#L652)
+
 ```text
 MIT License
 

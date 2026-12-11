@@ -80,7 +80,7 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     if (!(dt>0)) return;
     const int n=std::max(1,soft.substeps);
     const float h=float(dt)/float(n);
-    geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs);
+    geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs, &empty_);
     notify(observer,StepStage::Pairs);
     const ScopedFloatControl floatMode(FloatControl::read().flush());
     const StageObserver watch = floatMode.external(observer);

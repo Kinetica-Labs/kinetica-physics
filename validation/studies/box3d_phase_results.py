@@ -68,7 +68,13 @@ def values(folder, scene, probe):
                 raise ValueError(f'несогласованные переходы пустых пар: {scene}')
             previous = current
         empty = [mean(column) for column in zip(*values_by_frame)]
-    return kin, box, counts, box_counts, nonempty, native_search.groups(), empty
+    recycled_empty = None
+    if 'recycled_empty' in packed[0]:
+        samples = [int(row['recycled_empty']) for row in packed]
+        if samples[0] or min(samples)<0:
+            raise ValueError(f'перенос пустой пары без прошлого кадра: {scene}')
+        recycled_empty = mean(samples)
+    return kin, box, counts, box_counts, nonempty, native_search.groups(), empty, recycled_empty
 
 
 def summarize(folder, probe=None):
@@ -79,18 +85,19 @@ def summarize(folder, probe=None):
               '|---|---:|---:|---:|---:|']
     search = ['Среднее за кадры 0–599. В первых двух столбцах Kinetica учтены решённые площадки с точками. '
               'В счётчиках переноса Box3D учтены также пары без точек. Счётчики Box3D округлены самим прибором.', '',
-              '| Сцена | Площадки K | Перенесены K | Пустые K | Снова пустые K | Получили точки K | Пары B | В обработке B | Перенос B | SAT B | Попадания кэша SAT B |',
-              '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+              '| Сцена | Площадки K | Перенесены K | Вернулись пустые K | Снова пустые K | Получили точки K | Перенесены пустые K | Пары B | В обработке B | Перенос B | SAT B | Попадания кэша SAT B |',
+              '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     images, scenes = {}, {}
     for n, scene in enumerate(SCENES):
         for j in range(2):
             load_run(folder, 'stages', scene, ('ours','box')[(j+n)%2], 1, j, images, scenes)
-        kin, box, (p, r, w, s, carried), (bp, br), (total, reused), native, empty = values(folder, scene, probe)
+        kin, box, (p, r, w, s, carried), (bp, br), (total, reused), native, empty, saved = values(folder, scene, probe)
         if abs(w+s-p)>1e-6:
             raise ValueError(scene)
         table.append('| '+scene+' | '+' | '.join(f'{a:.3f} / {b:.3f}' for a,b in zip(kin,box))+' |')
         counts.append(f'| {scene} | {p:.1f} / {bp} | {r:.1f} / {br} | {100*w/max(p,1):.1f} | {100*carried/max(p,1):.1f} |')
         prior = ['—']*3 if empty is None else [f'{v:.1f}' for v in empty]
+        prior.append('—' if saved is None else f'{saved:.1f}')
         search.append(f'| {scene} | {total:.1f} | {reused:.1f} | '+' | '.join((*prior,*native))+' |')
     out = folder / 'tables'
     out.mkdir(exist_ok=True)

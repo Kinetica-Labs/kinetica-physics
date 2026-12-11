@@ -163,6 +163,34 @@ void finiteFeatures() {
     CHECK(!clip::closestWithinEdges({},{1,0,0},{0,0,0.006},{-1,0,0},onA,onB),"параллельные рёбра");
 }
 
+void emptyContactLifetime() {
+    std::vector<Body> bodies{Body::box({0.1,0.1,0.1},0,{}),Body::box({0.1,0.1,0.1},1000,{0.23,0,0})};
+    BoxShapePairs search;
+    BoxEmptyMemory memory;
+    std::vector<ContactPair> pairs;
+    const auto rows = [&] {
+        search.collect(bodies,{}, {},kOnBoundary,pairs,&memory);
+        return pairs.empty() ? 0 : pairs.front().manifold.count;
+    };
+    CHECK(rows()==0 && memory.recovered()==0,"исходный зазор 30 мм");
+    bodies[1].position.x=0.215;
+    CHECK(rows()==0 && memory.recovered()==1,"перенос пустой пары после хода 15 мм");
+    bodies[1].position.x=0.209;
+    CHECK(rows()==4 && memory.recovered()==0,"свежая грань после суммарного хода 21 мм");
+    bodies[1].position.x=0.23;
+    CHECK(rows()==0,"повторный зазор 30 мм");
+    bodies[1].placed=true;
+    bodies[1].placement.position.x=-0.02;
+    CHECK(rows()==4,"изменилось размещение формы при неподвижном теле");
+    bodies[1].placed=false;
+    CHECK(rows()==0,"форма вернулась в исходное положение");
+    bodies[0].filter.group=bodies[1].filter.group=1;
+    CHECK(rows()==0 && memory.recovered()==0,"пара выключена фильтром");
+    bodies[1].filter.group=0;
+    bodies[1].position.x=0.215;
+    CHECK(rows()==4,"у вновь разрешённой пары нет прежнего пустого контакта");
+}
+
 void rotatingSweep() {
     std::vector<Body> bodies{Body::box({2,0.02,2},0,{0,0,0}),
         CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
@@ -287,4 +315,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }

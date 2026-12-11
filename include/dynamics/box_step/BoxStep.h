@@ -3,13 +3,14 @@
 #include <collision/PairFinder.h>
 #include <dynamics/time_stepping/SoftStep.h>
 #include <dynamics/box_step/ShapePairs.h>
+#include <dynamics/box_step/EmptyMemory.h>
 
 namespace kp {
 struct BoxAnchorFrame {
     std::array<Vector3,4> a{}, b{};
     std::array<float,4> gap{};
-    Vector3 normal, relativePosition;
-    Quaternion turnA, turnB;
+    Vector3 normal;
+    BoxRelativePose reference;
     const ConvexShape* shapeA = nullptr;
     const ConvexShape* shapeB = nullptr;
     Real radiusA = 0, radiusB = 0;
@@ -31,6 +32,7 @@ public:
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
     bool started() const { return started_; }
     int wideContacts() const { return wideContacts_; }
+    int recycledEmpty() const { return empty_.recovered(); }
     int solvedContacts() const { return int(last_.size()); }
     int solvedPoints() const {
         int rows = 0;
@@ -40,6 +42,7 @@ public:
     void clear();
 private:
     BoxShapePairs geometry_;
+    BoxEmptyMemory empty_;
     std::vector<BoxContactMemory> last_, next_;
     std::vector<std::vector<Real>> jointImpulses_;
     bool started_ = false;

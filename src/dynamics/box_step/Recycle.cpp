@@ -4,28 +4,11 @@
 namespace kp::boxstep {
 namespace {
 constexpr Real kRecycleDistance=Real(0.05); // м, 10 линейных допусков Box3D
-constexpr Real kCosHalfAngleSquared=Real(0.99240388);
-Real dot(Quaternion a,Quaternion b) { return a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z; }
-Vector3 magnitudes(Vector3 p) { return {abs(p.x),abs(p.y),abs(p.z)}; }
-Vector3 maxOf(Vector3 a, Vector3 b) { return {std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)}; }
 bool same(Transform a,Transform b) {
     return (a.position-b.position).lengthSquare()==0 && a.orientation.w==b.orientation.w && a.orientation.x==b.orientation.x
            && a.orientation.y==b.orientation.y && a.orientation.z==b.orientation.z;
 }
 
-bool fits(const BoxAnchorFrame& e,const Body& a,const Body& b,Vector3 radius) {
-    const Real ca=dot(a.orientation,e.turnA),cb=dot(b.orientation,e.turnB);
-    if (std::min(ca*ca,cb*cb)<=kCosHalfAngleSquared) return false;
-    const Vector3 dc=b.position-a.position;
-    const Real d2=(a.orientation.rotateInverse(dc)-e.relativePosition).lengthSquare();
-    if (d2>=kRecycleDistance*kRecycleDistance) return false;
-    const Quaternion ref=e.turnA.conjugate()*e.turnB, now=a.orientation.conjugate()*b.orientation;
-    const Quaternion q=ref.conjugate()*now;
-    const Vector3 u=magnitudes({q.x,q.y,q.z});
-    const Vector3 arc{u.y*radius.z+u.z*radius.y,u.z*radius.x+u.x*radius.z,u.x*radius.y+u.y*radius.x};
-    const Real slack=kRecycleDistance-sqrt(d2);
-    return 4*arc.lengthSquare()<slack*slack;
-}
 Transform placement(const Body& b, int part) {
     if (b.parts) return (*b.parts)[size_t(part)].placement;
     return b.placed ? b.placement : Transform{};
@@ -42,8 +25,8 @@ bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, Contact
     const Body& a = bodies_[key[0]];
     const Body& b = bodies_[key[1]];
     if (!sameShapes(e,a,b,key)) return false;
-    if (!fits(e,a,b,maxOf(extents_[key[0]],extents_[key[1]]))) return false;
-    const auto qa=a.orientation*e.turnA.conjugate(), qb=b.orientation*e.turnB.conjugate();
+    if (!e.reference.fits(a,b,extents_[key[0]],extents_[key[1]],kRecycleDistance)) return false;
+    const auto qa=a.orientation*e.reference.turnA.conjugate(), qb=b.orientation*e.reference.turnB.conjugate();
     const Vector3 dc=b.position-a.position;
     out.a=key[0],out.b=key[1],out.partA=key[2],out.partB=key[3],out.recycledIndex=int(index);
     out.manifold.normal=e.normal;
@@ -67,8 +50,8 @@ bool RecycledContacts::sameShapes(const BoxAnchorFrame& e, const Body& a, const 
 }
 
 void RecycledContacts::remember(BoxAnchorFrame& e,const Body& a,const Body& b,const ContactPair& pair) {
-    e.normal=pair.manifold.normal, e.relativePosition=a.orientation.rotateInverse(b.position-a.position);
-    e.turnA=a.orientation, e.turnB=b.orientation;
+    e.normal=pair.manifold.normal;
+    e.reference=BoxRelativePose::of(a,b);
     e.shapeA=shapeOf(a,pair.partA),e.shapeB=shapeOf(b,pair.partB);
     e.radiusA=e.shapeA->radius,e.radiusB=e.shapeB->radius;
     e.placementA=placement(a,pair.partA),e.placementB=placement(b,pair.partB);

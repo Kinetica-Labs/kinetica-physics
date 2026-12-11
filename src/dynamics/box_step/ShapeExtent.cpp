@@ -26,12 +26,12 @@ bool BoxShapePairs::Extent::update(const ConvexShape* next, const Transform& pla
     radius = data.radius;
     halfLength = data.halfLength;
     coreRadius = data.coreRadius;
-    if (!shape) { bounds = {}; inner = outer = 0; return resized; }
+    if (!shape) { bounds = {}; inner = outer = 0; return true; }
     inner = innerRadius(*shape,data);
     outer = local.position.length()+data.boundingRadius+radius;
     const auto support = [&](Vector3 d) { return local.point(shape->support(local.localDirection(d))).dot(d)+radius; };
     bounds = {std::max(support({1,0,0}),support({-1,0,0})),std::max(support({0,1,0}),support({0,-1,0})),
               std::max(support({0,0,1}),support({0,0,-1}))};
-    return resized;
+    return true;
 }
 } // namespace kp
