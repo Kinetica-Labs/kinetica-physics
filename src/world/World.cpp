@@ -45,7 +45,7 @@ void World::step(Real dt) {
         exact.run(dt);
     }
     for (Body& body : bodies_) body.force = body.torque = {}; // приложенная сила действует один шаг (Body::force)
-    if (sleeping) sleep_.settle(bodies_, joints_, gravity, dt, sleepSpeed, sleepTime);
+    if (sleeping) sleep_.settle(bodies_, joints_, gravity, dt, sleepSpeed, sleepTime, realtime ? &pairs_ : nullptr);
     report_.asleep = sleep_.count();
 }
 

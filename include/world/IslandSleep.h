@@ -3,6 +3,7 @@
 // неподвижно: масса убрана и хранится здесь, импульсы обнулены.
 
 #include <body/Body.h>
+#include <collision/ContactPair.h>
 #include <joints/JointSet.h>
 
 #include <vector>
@@ -18,7 +19,9 @@ public:
     int count() const;
     void wake(std::vector<Body>& bodies, size_t body);
     void wakeTouched(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, bool enabled);
-    void settle(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, Real speedLimit, Real time);
+    // touching — пары последнего поиска шага (касания острова, как граф контактов Box3D); nullptr — искать заново.
+    void settle(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, Real speedLimit, Real time,
+                const std::vector<ContactPair>* touching = nullptr);
 
 private:
     void wakeIsland(std::vector<Body>& bodies, int island);

@@ -108,7 +108,8 @@ void IslandSleep::putToSleep(std::vector<Body>& bodies, const std::vector<int>& 
     }
 }
 
-void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, Real speedLimit, Real time) {
+void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, Real speedLimit, Real time,
+                         const std::vector<ContactPair>* touching) {
     if (!restingLongEnough(bodies, dt, speedLimit, time)) return;
     std::vector<int> island(bodies.size());
     for (size_t i = 0; i < island.size(); ++i) island[i] = int(i);
@@ -121,7 +122,9 @@ void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vect
         const int a = root(x), b = root(y);
         island[size_t(std::max(a, b))] = std::min(a, b);
     };
-    for (const ContactPair& pair : PairFinder(bodies, gravity).pairs(0))
+    // Поиск пар заново стоил трети кадра кучи из 64 составных тел: он идёт каждый кадр, пока хоть одно тело покоится дольше time.
+    const std::vector<ContactPair> found = touching ? std::vector<ContactPair>() : PairFinder(bodies, gravity).pairs(0);
+    for (const ContactPair& pair : touching ? *touching : found)
         if (pair.inContact()) join(pair.a, pair.b);
     std::vector<char> restless(bodies.size(), 0); // остров, которому спать нельзя, помечен в корне
     for (const Joint& joint : joints) {
