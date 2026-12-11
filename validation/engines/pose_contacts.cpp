@@ -110,7 +110,7 @@ int sphereHullFace(const ReferenceShape& hull,const ReferenceShape& sphere,b3Tra
     float largest=-std::numeric_limits<float>::max();
     int best=-1;
     for (int i=0; i<hull.hull->faceCount; ++i) {
-        const float level=b3PlaneSeparation(planes[i],centre);
+        const float level=b3Dot(planes[i].normal,centre)-planes[i].offset;
         if (level>largest) largest=level,best=i;
     }
     return best;
@@ -126,7 +126,7 @@ std::pair<int,float> nativeFaceGap(const b3HullData& owner,const b3HullData& oth
     std::pair<int,float> best{-1,-std::numeric_limits<float>::max()};
     for (int f=0;f<owner.faceCount;++f) {
         float gap=std::numeric_limits<float>::max();
-        for (auto p:vertices) gap=std::min(gap,b3PlaneSeparation(faces[f],p));
+        for (auto p:vertices) gap=std::min(gap,b3Dot(faces[f].normal,p)-faces[f].offset);
         if (gap>best.second) best={f,gap};
     }
     return best;
