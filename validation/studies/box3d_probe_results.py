@@ -71,7 +71,7 @@ def tabulate(folder, official):
         if scene == "heap-8":
             for engine, (rows, _, _, _) in zip(("box", "ours"), runs):
                 for row in rows:
-                    if row[0] in ("mass_kg", "hull") or row[0] in ("frame", "point", "candidate") and 17 <= int(row[1]) <= 20:
+                    if row[0] in ("mass_kg", "hull") or row[0] in ("frame", "point", "candidate", "support_m") and 17 <= int(row[1]) <= 20:
                         impacts.append([engine, *row])
     out = folder / "tables"
     out.mkdir(exist_ok=True)

@@ -33,6 +33,7 @@ public:
         std::fprintf(file_.get(), "frame,%d,toi_count,%d,toi_body,%d,com_m,%.9g,%.9g,%.9g,v_m_s,%.9g,%.9g,%.9g,w_rad_s,%.9g,%.9g,%.9g\n",
                      frame_, hits, kpHadTimeOfImpact(world_, id), center.x, center.y, center.z, v.x, v.y, v.z, w.x, w.y, w.z);
         if (frame_ <= lastPointFrame_) {
+            recordSupports(id);
             std::vector<b3ContactData> contacts(size_t(b3Body_GetContactCapacity(id)));
             const int n = b3Body_GetContactData(id, contacts.data(), int(contacts.size()));
             for (int i = 0; i < n; ++i) recordContact(contacts[i]);
@@ -44,6 +45,7 @@ private:
     b3WorldId world_;
     const std::vector<b3BodyId>& ids_;
     std::map<int, std::pair<int,int>> shapes_;
+    std::vector<std::pair<int,const b3HullData*>> hulls_;
     FrameFpProbe fp_;
     int frame_ = 0, body_ = 0;
     int lastPointFrame_ = std::getenv("KP_PROBE_LAST") ? std::stoi(std::getenv("KP_PROBE_LAST")) : 599;
@@ -59,7 +61,19 @@ private:
             shapes_[shapes[k].index1] = {i,k};
             if (i != body_ || b3Shape_GetType(shapes[k]) != b3_hullShape) continue;
             const auto* h = b3Shape_GetHull(shapes[k]);
+            hulls_.emplace_back(k,h);
             std::fprintf(file_.get(), "hull,%d,vertices,%d,volume_m3,%.9g\n", k, h->vertexCount, h->volume);
+        }
+    }
+    void recordSupports(b3BodyId id) {
+        const auto down = b3Body_GetLocalVector(id, {0,-1,0});
+        for (const auto& [part,hull] : hulls_) {
+            const auto* vertices = b3GetHullPoints(hull);
+            int best = 0;
+            for (int j=1; j<hull->vertexCount; ++j)
+                if (b3Dot(vertices[j],down) > b3Dot(vertices[best],down)) best=j;
+            const auto point = b3Body_GetWorldPoint(id,vertices[best]);
+            std::fprintf(file_.get(), "support_m,%d,%d,%.9g,%.9g,%.9g\n",frame_,part,point.x,point.y,point.z);
         }
     }
     void recordContact(const b3ContactData& c) {

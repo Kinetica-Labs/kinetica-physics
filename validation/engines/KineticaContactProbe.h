@@ -27,6 +27,7 @@ public:
         const auto v = b.linearVelocity(), w = b.angularVelocity();
         std::fprintf(file_.get(), "frame,%d,com_m,%.9g,%.9g,%.9g,v_m_s,%.9g,%.9g,%.9g,w_rad_s,%.9g,%.9g,%.9g\n",
                      frame_, b.position.x, b.position.y, b.position.z, v.x, v.y, v.z, w.x, w.y, w.z);
+        if (frame_ <= lastPointFrame_) recordSupports(b);
         if (frame_ <= lastPointFrame_) for (const auto& pair : StepObserver::contactPairs(world_)) {
             if (pair.a != body_ && pair.b != body_) continue;
             const auto n = pair.manifold.normal;
@@ -44,4 +45,14 @@ private:
     FrameFpProbe fp_{std::getenv("KP_PROBE_FLUSH") != nullptr};
     int frame_ = 0, body_ = 0;
     int lastPointFrame_ = std::getenv("KP_PROBE_LAST") ? std::stoi(std::getenv("KP_PROBE_LAST")) : 599;
+    void recordSupports(const Body& body) {
+        for (int i=0; i<body.partCount(); ++i) {
+            const Body part = body.part(i);
+            if (!part.shape->hull()) continue;
+            const auto pose=part.pose();
+            auto point=pose.point(part.shape->support(pose.localDirection({0,-1,0})));
+            point.y-=part.shape->radius;
+            std::fprintf(file_.get(), "support_m,%d,%d,%.9g,%.9g,%.9g\n",frame_,i,point.x,point.y,point.z);
+        }
+    }
 };
