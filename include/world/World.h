@@ -115,7 +115,7 @@ private:
     BoxStep boxStep_;
     ContactForces contactForces_; // силы в точках контакта с прошлого отрезка — для тёплого старта
     ManifoldMemory manifolds_;    // площадки пар с прошлого обновления быстрого шага
-    std::vector<ContactPair> pairs_; // пары обновления быстрого шага: память под них держится между обновлениями
+    mutable std::vector<ContactPair> pairs_; // пары обновления быстрого шага: память под них держится между обновлениями
     CandidateMemory candidates_;     // кандидаты в пары с прошлого поиска: в покое дерево брусков заново не строится
     std::vector<std::vector<Real>> jointImpulses_; // импульсы связей сочленений с прошлого кадра (SoftStep)
     Report report_;
@@ -125,7 +125,10 @@ private:
 };
 
 inline const ContactForces& StepObserver::cachedContactForces(const World& world) { return world.contactForces_; }
-inline const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) { return world.pairs_; }
+inline const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) {
+    world.boxStep_.observe(world.pairs_);
+    return world.pairs_;
+}
 inline const BoxStep& StepObserver::boxStep(const World& world) { return world.boxStep_; }
 
 // Сочленения по общей точке и оси в мире, при нынешних позах тел; упругая привязь точки pointA тела a

@@ -27,30 +27,40 @@ void prepareRolling(Patch<float>& p) {
     if (inertia.determinant()>0) p.rollingMass=sym(inertia.inverse());
 }
 
+void preparePoint(Constraint& c, int i, const BoxContactMemory& next, const BoxContactMemory& last,
+                  const StepArray<FState>& states, float separation, float warm) {
+    auto& v=c.patch.points[i];
+    v.a=narrow(next.anchors.a[i]), v.b=narrow(next.anchors.b[i]);
+    v.separation=separation;
+    if (c.patch.restitution>0) {
+        const auto& a=states[c.a]; const auto& b=states[c.b];
+        v.approach=((b.v+b.w.cross(v.b))-(a.v+a.w.cross(v.a))).dot(c.patch.normal);
+    }
+    for (int j=0; j<last.count; ++j) if (next.features[i]==last.features[j]) {
+        c.load.normal[i]=warm*last.normal[j];
+        break;
+    }
+}
+
 void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& last, const ContactPair& pair,
-                const std::vector<Body>& bodies, const StepArray<FState>& states, float warm) {
-    auto& p=c.patch;
+                const std::vector<Body>& bodies, const StepArray<FState>& states, const BoxContactGaps& gaps, float warm) {
+    if (pair.recycledIndex>=0) {
+        c.count=next.count=last.count;
+        if (&next!=&last) { next.anchors=last.anchors; next.features=last.features; }
+        const auto& separation=gaps.at(size_t(pair.recycledIndex));
+        for (int i=0; i<c.count; ++i) preparePoint(c,i,next,last,states,float(separation[i]),warm);
+        return;
+    }
     const auto selected=vertices(pair,bodies);
     c.count=next.count=selected.count;
-    if (pair.recycledIndex<0) RecycledContacts::remember(next.anchors,bodies[c.a],bodies[c.b],pair);
-    else if (&next!=&last) next.anchors=last.anchors;
+    RecycledContacts::remember(next.anchors,bodies[c.a],bodies[c.b],pair);
     for (int i=0; i<c.count; ++i) {
         const auto& g=pair.manifold.points[selected.ids[i]];
-        auto& v=p.points[i];
-        if (pair.recycledIndex<0) {
-            const Vector3 at=0.5*(g.onA+g.onB);
-            next.anchors.a[i]=at-bodies[c.a].position;
-            next.anchors.b[i]=at-bodies[c.b].position;
-            next.anchors.gap[i]=float(g.separation);
-        }
-        v.a=narrow(next.anchors.a[i]), v.b=narrow(next.anchors.b[i]);
-        v.separation=float(g.separation);
-        if (p.restitution>0) {
-            const auto& a=states[c.a]; const auto& b=states[c.b];
-            v.approach=((b.v+b.w.cross(v.b))-(a.v+a.w.cross(v.a))).dot(p.normal);
-        }
+        const Vector3 at=0.5*(g.onA+g.onB);
+        next.anchors.a[i]=at-bodies[c.a].position, next.anchors.b[i]=at-bodies[c.b].position;
+        next.anchors.gap[i]=float(g.separation);
         next.features[i]=g.id;
-        for (int j=0; j<last.count; ++j) if (g.id==last.features[j]) { c.load.normal[i]=warm*last.normal[j]; break; }
+        preparePoint(c,i,next,last,states,float(g.separation),warm);
     }
 }
 
@@ -85,7 +95,7 @@ unsigned char roles(const BodyData& a, const BodyData& b) {
 bool retainsSlots(const std::vector<ContactPair>& pairs, size_t count) {
     size_t slot=0;
     for (const auto& pair : pairs) {
-        if (!pair.manifold.count) continue;
+        if (!pair.manifold.count && pair.recycledIndex<0) continue;
         if (pair.recycledIndex<0 || size_t(pair.recycledIndex)!=slot) return false;
         ++slot;
     }
@@ -95,7 +105,7 @@ bool retainsSlots(const std::vector<ContactPair>& pairs, size_t count) {
 
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
              const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
-             const Step& step, float warmScale) {
+             const Step& step, const BoxContactGaps& gaps, float warmScale) {
     const bool retained=retainsSlots(pairs,cache.size());
     auto& destination=retained ? cache : next;
     if (!retained) destination.resize(pairs.size());
@@ -103,7 +113,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
     const std::array<ContactSoftness,2> coefficients{softness(step,false),softness(step,true)};
     size_t cursor=0;
     for (const auto& pair:pairs) {
-        if (!pair.manifold.count) continue;
+        if (!pair.manifold.count && pair.recycledIndex<0) continue;
         const PairFinder::Key key{pair.a,pair.b,pair.partA,pair.partB};
         if (retained) cursor=out.contacts.size();
         else while (cursor<cache.size() && cache[cursor].key<key) ++cursor;
@@ -116,7 +126,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         if (!retained) { entry.key=key; entry.color=last.color; }
         auto& c=out.contacts.emplace_back(); c.cache=int(slot);
         materials(c,pair,bodies,data,step,coefficients);
-        takePoints(c,entry,last,pair,bodies,states,warmScale);
+        takePoints(c,entry,last,pair,bodies,states,gaps,warmScale);
         if (c.count==0) {
             out.contacts.pop_back();
             continue;

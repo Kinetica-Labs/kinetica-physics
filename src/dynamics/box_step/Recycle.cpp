@@ -18,7 +18,7 @@ const ConvexShape* shapeOf(const Body& b, int part) {
 }
 } // namespace
 
-bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out) const {
+bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out, std::array<Real,4>* gaps) const {
     if (index == cache_.size() || cache_[index].key != key) return false;
     const auto& entry = cache_[index];
     const auto& e = entry.anchors;
@@ -34,8 +34,11 @@ bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, Contact
     for (int i=0;i<entry.count;++i) {
         const auto ra=qa.rotate(e.a[i]), rb=qb.rotate(e.b[i]);
         const Real gap=e.gap[i]+(dc+(rb-ra)).dot(e.normal);
-        const Vector3 half=(0.5*e.gap[i])*e.normal;
-        out.manifold.add({a.position+ra-half,b.position+rb+half,gap,entry.features[i]});
+        if (gaps) (*gaps)[i]=gap;
+        else {
+            const Vector3 half=(0.5*e.gap[i])*e.normal;
+            out.manifold.add({a.position+ra-half,b.position+rb+half,gap,entry.features[i]});
+        }
         least=std::min(least,gap);
     }
     out.distance=std::max(Real(0),least);

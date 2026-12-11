@@ -5,6 +5,7 @@
 #include <dynamics/box_step/ShapePairs.h>
 #include <dynamics/box_step/EmptyMemory.h>
 #include <dynamics/box_step/ContactSchedule.h>
+#include <dynamics/box_step/ContactGaps.h>
 
 namespace kp {
 struct BoxAnchorFrame {
@@ -32,6 +33,7 @@ class BoxStep {
 public:
     void run(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
+    void observe(std::vector<ContactPair>& pairs) const { gaps_.observe(last_,pairs); }
     bool started() const { return started_; }
     int wideContacts() const { return wideContacts_; }
     bool reusedSchedule() const { return schedule_.reused; }
@@ -47,6 +49,7 @@ private:
     BoxShapePairs geometry_;
     BoxEmptyMemory empty_;
     boxstep::ContactSchedule schedule_;
+    BoxContactGaps gaps_;
     std::vector<BoxContactMemory> last_, next_;
     std::vector<std::vector<Real>> jointImpulses_;
     bool started_ = false;

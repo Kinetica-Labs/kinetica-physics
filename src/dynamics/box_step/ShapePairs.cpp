@@ -123,7 +123,7 @@ void BoxShapePairs::updateCandidates() {
 
 void BoxShapePairs::collect(const std::vector<Body>& bodies, const JointSet& joints,
                            const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
-                           BoxEmptyMemory* empty) {
+                           BoxEmptyMemory* empty, BoxContactGaps* gaps) {
     const bool newGeometry = updateShapes(bodies);
     if (empty) {
         if (newGeometry) *empty = {};
@@ -145,7 +145,7 @@ void BoxShapePairs::collect(const std::vector<Body>& bodies, const JointSet& joi
         const bool reusable = !newGeometry && !fast_[key[0]] && !fast_[key[1]];
         if (reusable && cursor < memory.size() && memory[cursor].key == key) {
             auto& pair = pairs.emplace_back();
-            if (recycled.recover(cursor, key, pair)) { pair.reach = kSpeculation; continue; }
+            if (recycled.recover(cursor, key, pair,gaps ? &gaps->at(cursor) : nullptr)) { pair.reach = kSpeculation; continue; }
             pairs.pop_back();
         }
         if (reusable && empty && empty->recover(key,bodies,recycleExtent_)) continue;

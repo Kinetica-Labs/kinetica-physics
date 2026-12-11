@@ -2,6 +2,8 @@
 #include "Check.h"
 #include "../src/dynamics/box_step/FloatEnvironment.h"
 #include "../src/dynamics/box_step/PacketOrder.h"
+#include "../src/dynamics/box_step/Recycle.h"
+#include <cstring>
 #include <body/CompoundBodyBuilder.h>
 #include <collision/narrowphase/HullClip.h>
 #include <world/World.h>
@@ -133,6 +135,50 @@ void scheduleChanges() {
     world.body(BodyId(2)).position.x=5;
     check(0,false);
     check(0,true);
+}
+
+bool samePoints(const ContactPair& a, const ContactPair& b) {
+    if (a.distance!=b.distance || a.recycledIndex!=b.recycledIndex || a.manifold.count!=b.manifold.count) return false;
+    static_assert(sizeof(Vector3)==3*sizeof(Real));
+    for (int i=0; i<a.manifold.count; ++i) {
+        const auto& p=a.manifold.points[i]; const auto& q=b.manifold.points[i];
+        if (p.id!=q.id || std::memcmp(&p.separation,&q.separation,sizeof(Real)) ||
+            std::memcmp(&p.onA,&q.onA,sizeof(Vector3)) || std::memcmp(&p.onB,&q.onB,sizeof(Vector3))) return false;
+    }
+    return true;
+}
+
+void observedGaps() {
+    std::vector<Body> bodies{Body::box({1,1,1},1000,{}),Body::box({1,1,1},1000,{})};
+    BoxContactMemory c;
+    c.key={0,1,0,0}; c.count=2; c.features={19,13};
+    ContactPair fresh; fresh.manifold.normal={0,1,0};
+    boxstep::RecycledContacts::remember(c.anchors,bodies[0],bodies[1],fresh);
+    c.anchors.a[1]=c.anchors.b[1]={0.25,0.125,0.1875};
+    c.anchors.gap={0x1p-10f,0x1p-11f};
+    bodies[1].position.y=0x1p-44;
+    bodies[0].orientation=Quaternion::fromRotationVector({0.001,0.003,0});
+    bodies[1].orientation=Quaternion::fromRotationVector({0.002,-0.002,0});
+    const std::vector<BoxContactMemory> old{c};
+    const std::vector<Vector3> extents(2,Vector3{1,1,1});
+    boxstep::RecycledContacts reader(old,bodies,extents);
+    BoxContactGaps gaps;
+    gaps.begin(bodies,1);
+    std::vector<ContactPair> delayed(1);
+    ContactPair eager;
+    CHECK(reader.recover(0,c.key,eager,nullptr) && reader.recover(0,c.key,delayed[0],&gaps.at(0)),
+          "перенос при малом относительном повороте");
+    bodies[1].position.y+=10;
+    auto copy=gaps;
+    auto copiedPairs=delayed;
+    BoxContactMemory added; added.key={0,0,0,0};
+    const std::vector<BoxContactMemory> reordered{added,c};
+    gaps.observe(reordered,delayed);
+    copy.observe(old,copiedPairs);
+    CHECK(samePoints(eager,delayed[0]) && samePoints(eager,copiedPairs[0]),"мировые точки после сдвига и перестановки слотов");
+    CHECK(eager.manifold.points[0].separation==0x1p-10+0x1p-44 &&
+          Real(float(eager.manifold.points[0].separation))!=eager.manifold.points[0].separation,
+          "зазор для прибора в метрах сохраняет младшие биты double");
 }
 
 void thinWall() {
@@ -344,4 +390,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); scheduleChanges(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(); release(); changingSlots(); scheduleChanges(); observedGaps(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }

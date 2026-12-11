@@ -6,6 +6,7 @@
 namespace kp {
 struct BoxContactMemory;
 class BoxEmptyMemory;
+class BoxContactGaps;
 
 // Дискретный поиск с одним листом дерева на выпуклую часть. Все номера в ответе
 // по-прежнему относятся к исходным телам и их частям.
@@ -13,7 +14,7 @@ class BoxShapePairs {
 public:
     void collect(const std::vector<Body>& bodies, const JointSet& joints,
                  const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
-                 BoxEmptyMemory* empty = nullptr);
+                 BoxEmptyMemory* empty = nullptr, BoxContactGaps* gaps = nullptr);
     Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn) const;
     Real finishMotion(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn,
                       Vector3 velocity, Vector3 omega, Real dt);

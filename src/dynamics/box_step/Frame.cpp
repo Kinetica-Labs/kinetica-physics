@@ -79,13 +79,14 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     if (!(dt>0)) return;
     const int n=std::max(1,soft.substeps);
     const float h=float(dt)/float(n);
-    geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs, &empty_);
+    gaps_.begin(bodies,last_.size());
+    geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs, &empty_, &gaps_);
     notify(observer,StepStage::Pairs);
     const ScopedFloatControl floatMode(FloatControl::read().flush());
     const StageObserver watch = floatMode.external(observer);
     Frame frame(bodies,gravity,soft,h,watch,schedule_);
     JointRows jointRows(joints,bodies,jointImpulses_);
-    prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,next_,frame.step,1);
+    prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,next_,frame.step,gaps_,1);
     updateSchedule(schedule_,frame.list,frame.data,last_);
 #ifdef KP_BOX_W8
     if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list,schedule_);

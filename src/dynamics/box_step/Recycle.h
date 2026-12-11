@@ -6,7 +6,7 @@ class RecycledContacts {
 public:
     RecycledContacts(const std::vector<BoxContactMemory>& cache, const std::vector<Body>& bodies, const std::vector<Vector3>& extents)
         : cache_(cache), bodies_(bodies), extents_(extents) {}
-    bool recover(size_t index, const PairFinder::Key& key, ContactPair& out) const;
+    bool recover(size_t index, const PairFinder::Key& key, ContactPair& out, std::array<Real,4>* gaps) const;
     static bool sameShapes(const BoxAnchorFrame& entry, const Body& a, const Body& b, const PairFinder::Key& key);
     static void remember(BoxAnchorFrame& entry,const Body& a,const Body& b,const ContactPair& pair);
 private:

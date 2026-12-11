@@ -87,7 +87,7 @@ struct PairList {
 };
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
              const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
-             const Step& step, float warmScale);
+             const Step& step, const BoxContactGaps& gaps, float warmScale);
 void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache);
 void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
 BodyData properties(const Body& b, Vector3 gravity, float h);

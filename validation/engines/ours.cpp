@@ -59,7 +59,7 @@ struct StageLog : StepObserver {
         const char* key = std::getenv("KP_WATCH_PAIR");
         packing=output("KP_BOX_COUNTS");
         if ((!file && (detail || watch || key || packing)) || (packing && !world.box3d)) throw std::runtime_error("step observer options require the matching mode and KP_FRAME_STAGES");
-        if (packing) std::fputs("frame,patches,rows,wide_patches,scalar_patches,recycled,empty,empty_again,empty_then_points,recycled_empty,reused_schedule\n",packing);
+        if (packing) std::fputs("frame,patches,rows,wide_patches,scalar_patches,recycled,empty,empty_again,empty_then_points,recycled_empty,reused_schedule,world_points_ms\n",packing);
         if (watch || key) {
             char extra;
             if (!watch || !key || std::sscanf(key, "%d,%d,%d,%d%c", &watched[0], &watched[1], &watched[2], &watched[3], &extra) != 4)
@@ -112,7 +112,10 @@ struct StageLog : StepObserver {
         int recycled=0, again=0, nowWithPoints=0;
         size_t cursor=0;
         currentEmpty.clear();
-        for (const auto& p:contactPairs(world)) {
+        const auto start=std::chrono::steady_clock::now();
+        const auto& pairs=contactPairs(world);
+        const double worldPointsMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        for (const auto& p:pairs) {
             const PairFinder::Key key{p.a,p.b,p.partA,p.partB};
             while (cursor<previousEmpty.size() && previousEmpty[cursor]<key) ++cursor;
             const bool wasEmpty=cursor<previousEmpty.size() && previousEmpty[cursor]==key;
@@ -121,8 +124,8 @@ struct StageLog : StepObserver {
         }
         previousEmpty.swap(currentEmpty);
         const int wide = step.wideContacts();
-        std::fprintf(packing,"%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d\n",frame,patches,rows,wide,patches-wide,recycled,
-                     previousEmpty.size(),again,nowWithPoints,step.recycledEmpty(),int(step.reusedSchedule()));
+        std::fprintf(packing,"%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d,%.6f\n",frame,patches,rows,wide,patches-wide,recycled,
+                     previousEmpty.size(),again,nowWithPoints,step.recycledEmpty(),int(step.reusedSchedule()),worldPointsMs);
     }
     void finish(const World& world) {
         if (packing) writePacking(world);
