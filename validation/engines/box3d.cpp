@@ -210,6 +210,9 @@ int main(int argc, char** argv) {
         play([&](double dt) {
             for (const PushSpec& p : s.pushes) b3Body_ApplyForceToCenter(ids[size_t(p.body)], toBox3d(p.force), true), b3Body_ApplyTorque(ids[size_t(p.body)], toBox3d(p.torque), true);
             b3Profile frame{};
+#ifdef KP_BOX_CONTACT_PROBE
+            probe.begin();
+#endif
             for (int k = 0; k < split; ++k) {
                 b3World_Step(world, float(dt / split), substeps / split);
                 const b3Profile step = b3World_GetProfile(world); // поля — только float: сумма по шагам кадра поле за полем

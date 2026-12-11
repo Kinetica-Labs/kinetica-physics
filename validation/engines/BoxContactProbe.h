@@ -2,6 +2,7 @@
 // Измерения отдельным Windows-прибором. Официальный exe для пяти кругов остаётся тем же.
 #include <algorithm>
 #include <memory>
+#include "FrameFpProbe.h"
 
 extern "C" int kpHadTimeOfImpact(b3WorldId world, b3BodyId body);
 
@@ -20,17 +21,22 @@ public:
         std::fprintf(file_.get(), "mass_kg,%.9g,local_com_m,%.9g,%.9g,%.9g\n",
                      mass.mass, mass.center.x, mass.center.y, mass.center.z);
     }
+    void begin() { fp_.begin(); }
     void record() {
+        const unsigned flags = fp_.finish();
         int hits = 0;
         for (const auto id : ids_) hits += kpHadTimeOfImpact(world_, id);
         const auto id = ids_[body_];
         const auto center = b3Body_GetWorldCenter(id);
         const auto v = b3Body_GetLinearVelocity(id), w = b3Body_GetAngularVelocity(id);
+        std::fprintf(file_.get(), "fp,%d,mxcsr,%u,step_ms,%.6f\n", frame_, flags, fp_.milliseconds());
         std::fprintf(file_.get(), "frame,%d,toi_count,%d,toi_body,%d,com_m,%.9g,%.9g,%.9g,v_m_s,%.9g,%.9g,%.9g,w_rad_s,%.9g,%.9g,%.9g\n",
                      frame_, hits, kpHadTimeOfImpact(world_, id), center.x, center.y, center.z, v.x, v.y, v.z, w.x, w.y, w.z);
-        std::vector<b3ContactData> contacts(size_t(b3Body_GetContactCapacity(id)));
-        const int n = b3Body_GetContactData(id, contacts.data(), int(contacts.size()));
-        for (int i = 0; i < n; ++i) recordContact(contacts[i]);
+        if (frame_ <= lastPointFrame_) {
+            std::vector<b3ContactData> contacts(size_t(b3Body_GetContactCapacity(id)));
+            const int n = b3Body_GetContactData(id, contacts.data(), int(contacts.size()));
+            for (int i = 0; i < n; ++i) recordContact(contacts[i]);
+        }
         ++frame_;
     }
 private:
@@ -38,7 +44,9 @@ private:
     b3WorldId world_;
     const std::vector<b3BodyId>& ids_;
     std::map<int, std::pair<int,int>> shapes_;
+    FrameFpProbe fp_;
     int frame_ = 0, body_ = 0;
+    int lastPointFrame_ = std::getenv("KP_PROBE_LAST") ? std::stoi(std::getenv("KP_PROBE_LAST")) : 599;
 
     void indexShapes(int i) {
         const auto id = ids_[i];

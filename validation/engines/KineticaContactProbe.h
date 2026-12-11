@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include "FrameFpProbe.h"
 
 class KineticaContactProbe {
 public:
@@ -18,12 +19,15 @@ public:
             if (const auto* hull = part.shape->hull()) std::fprintf(file_.get(), "hull,%d,vertices,%zu\n", i, hull->vertices().size());
         }
     }
+    void begin() { fp_.begin(); }
     void record() {
+        const unsigned flags = fp_.finish();
+        std::fprintf(file_.get(), "fp,%d,mxcsr,%u,step_ms,%.6f\n", frame_, flags, fp_.milliseconds());
         const auto& b = world_.bodies()[body_];
         const auto v = b.linearVelocity(), w = b.angularVelocity();
         std::fprintf(file_.get(), "frame,%d,com_m,%.9g,%.9g,%.9g,v_m_s,%.9g,%.9g,%.9g,w_rad_s,%.9g,%.9g,%.9g\n",
                      frame_, b.position.x, b.position.y, b.position.z, v.x, v.y, v.z, w.x, w.y, w.z);
-        for (const auto& pair : contactPairs(world_)) {
+        if (frame_ <= lastPointFrame_) for (const auto& pair : contactPairs(world_)) {
             if (pair.a != body_ && pair.b != body_) continue;
             const auto n = pair.manifold.normal;
             for (const auto& p : pair.manifold.points) {
@@ -36,5 +40,7 @@ public:
 private:
     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr, &std::fclose};
     const World& world_;
+    FrameFpProbe fp_{std::getenv("KP_PROBE_FLUSH") != nullptr};
     int frame_ = 0, body_ = 0;
+    int lastPointFrame_ = std::getenv("KP_PROBE_LAST") ? std::stoi(std::getenv("KP_PROBE_LAST")) : 599;
 };

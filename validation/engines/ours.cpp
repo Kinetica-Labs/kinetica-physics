@@ -212,6 +212,9 @@ int main(int argc, char** argv) {
                 applyForce(body, {p.force.x, p.force.y, p.force.z}, body.position), applyTorque(body, {p.torque.x, p.torque.y, p.torque.z});
             }
             if (stages.file) stages.start();
+#ifdef KP_BOX_CONTACT_PROBE
+            probe.begin();
+#endif
             world.step(Real(dt));
 #ifdef KP_BOX_CONTACT_PROBE
             probe.record();
