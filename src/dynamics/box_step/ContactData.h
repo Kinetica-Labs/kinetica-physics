@@ -1,0 +1,98 @@
+#pragma once
+#include <dynamics/box_step/BoxStep.h>
+#include <dynamics/time_stepping/SoftJoint.h>
+#include <array>
+#include <limits>
+
+namespace kp::boxstep {
+
+template<class T> struct Vec {
+    T x{}, y{}, z{};
+    T dot(Vec b) const { return x*b.x + y*b.y + z*b.z; }
+    Vec cross(Vec b) const { return {y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x}; }
+};
+template<class T> inline Vec<T> operator+(Vec<T> a, Vec<T> b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+template<class T> inline Vec<T> operator-(Vec<T> a, Vec<T> b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+template<class T> inline Vec<T> operator*(T s, Vec<T> a) { return {s*a.x, s*a.y, s*a.z}; }
+
+template<class T> struct Symmetric {
+    T xx{}, xy{}, xz{}, yy{}, yz{}, zz{};
+    Vec<T> apply(Vec<T> v) const {
+        return {xx*v.x+xy*v.y+xz*v.z, xy*v.x+yy*v.y+yz*v.z, xz*v.x+yz*v.y+zz*v.z};
+    }
+};
+template<class T> struct Rotation {
+    Vec<T> v{};
+    T w{};
+    Vec<T> inverse(Vec<T> u) const {
+        const auto t = v.cross(u);
+        const auto d = v.cross(t) - w*t;
+        return u + (d+d);
+    }
+};
+template<class T> inline Vec<T> operator*(Vec<T> v, float s) { return {v.x*s, v.y*s, v.z*s}; }
+template<class T> struct State { Vec<T> v; T padV{}; Vec<T> w; T padW{}; Vec<T> dp; T padP{}; Rotation<T> dq; };
+
+using F3 = Vec<float>;
+using FState = State<float>;
+inline F3 narrow(Vector3 v) { return {float(v.x), float(v.y), float(v.z)}; }
+inline Vector3 real(F3 v) { return {v.x, v.y, v.z}; }
+inline float reciprocal(float x) { return x > 0 ? 1.0f/x : 0.0f; }
+inline float length(F3 v) { return rootOf(v.dot(v)); }
+inline F3 unit(F3 v) { return reciprocal(length(v))*v; }
+
+struct BodyData {
+    Symmetric<float> inertia;
+    F3 dv, dw, principal;
+    float invMass{}, dampV{}, dampW{};
+    bool dynamic{}, moving{}, gyro{};
+};
+template<class T> struct Point {
+    Vec<T> a,b, armA,armB, spinA,spinB;
+    T separation{}, mass{}, lever{}, approach{};
+};
+template<class T> struct Patch {
+    Vec<T> normal, t1,t2, centerA,centerB;
+    Symmetric<T> ia,ib, rollingMass;
+    T ma{},mb{}, tanXX{},tanXY{},tanYY{}, twistMass{}, friction{}, rolling{}, restitution{};
+    T bias{}, massScale{}, impulseScale{};
+    std::array<Point<T>,4> points{};
+};
+template<class T> struct Load {
+    std::array<T,4> normal{}, total{}, bounced{};
+    T tangent1{}, tangent2{}, twist{};
+    Vec<T> rolling;
+};
+struct Constraint {
+    Patch<float> patch;
+    Load<float> load;
+    int a{}, b{}, count{}, cache{};
+};
+struct Step {
+    float h, invH, pushSpeed, bounceSpeed, rolling, contactHz, damping, jointHz, jointDamping;
+};
+enum class Pass { warm, push, relax, bounce };
+
+struct PairList {
+    StepArray<Constraint> contacts;
+    std::array<StepArray<int>, 24> colors;
+    bool bounce = false;
+};
+void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
+             const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache,
+             const Step& step, float warmScale);
+void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
+BodyData properties(const Body& b, Vector3 gravity, float h);
+void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h);
+void integratePosition(FState& state, float h, float maxSpin);
+void publish(Body& body, const FState& state);
+void scalarPass(Constraint& c, StepArray<FState>& states, const Step& step, Pass pass);
+struct WideSolver {
+    virtual ~WideSolver() = default;
+    virtual void run(PairList&, StepArray<FState>&, const Step&, Pass) = 0;
+    virtual void finish(PairList&) = 0;
+};
+#ifdef KP_BOX_W8
+std::unique_ptr<WideSolver> makeWide(PairList& list, const StepArray<BodyData>& bodies);
+#endif
+} // namespace kp::boxstep

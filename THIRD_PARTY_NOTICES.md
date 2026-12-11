@@ -1,6 +1,6 @@
 # Чужой код
 
-В библиотеке движка (`engine/`) чужого кода нет: C++17 и стандартная библиотека.
+Библиотека написана на C++17. Переносы из сторонних проектов перечислены ниже.
 
 | Что | Где используется | Версия | Лицензия | Как попадает |
 |---|---|---|---|---|
@@ -21,3 +21,31 @@
 Dirk Gregorius). Формула записана заново в обозначениях Kinetica; выбор оси остаётся прежним полным перебором среди рёбер, прошедших
 отсев. Массовый режим на процессоре решает пары пачками на широких числах по образцу `b3SolveContacts`, `b3PrepareContactsTask` и
 `b3GatherBodies` Box3D (там же); код написан заново. [Исходный поиск оси Box3D](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/convex_manifold_wide.inl)
+
+### Решатель контактов в режиме сравнения с Box3D
+
+В `src/dynamics/box_step` адаптированы подготовка масс точек и площадки, прогрев, коррекция, релаксация, трение, качение, кручение и отскок из `contact_solver.c` и `contact_solver_wide.inl`. Раскраска использует порядок цветов из `constraint_graph.c`, сдвиг и фазы кадра — из `solver.c`, транспонирование регистров — из `simd_avx2.h`. Источник всех переносов — Box3D, commit be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, лицензия MIT. [Исходные тексты](https://github.com/erincatto/box3d/tree/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src)
+
+```text
+MIT License
+
+Copyright (c) 2026 Erin Catto
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

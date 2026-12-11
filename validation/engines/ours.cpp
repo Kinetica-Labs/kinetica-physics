@@ -114,14 +114,15 @@ struct StageLog : StepObserver {
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "realtime";
     const int substeps = argc > 2 ? std::atoi(argv[2]) : 8;
-    bool sleep = false, support = World::kDefaultShockPropagation;
+    bool box3d = false, sleep = false, support = World::kDefaultShockPropagation;
     Real hertz = SoftStep{}.contactHertz, recycle = SoftStep{}.recycleDistance;
     int updates = SoftStep{}.contactUpdates, directRows = SoftStep{}.directContactRows;
     Real recheck = SoftStep{}.recheckDepth, speculative = SoftStep{}.speculativeDistance;
     Real sleepSpeed = Real(0.05); // порог окна, как у Box3D
     for (int i = mode == "exact" ? 2 : 3; i < argc; ++i) {
         const std::string option = argv[i];
-        if (option == "sleep") sleep = true;
+        if (option == "--box3d" && mode == "realtime") box3d = true;
+        else if (option == "sleep") sleep = true;
         else if (option == "--shock-on") support = true;
         else if (option == "--shock-off") support = false;
         else if (option.rfind("--hertz=", 0) == 0) hertz = Real(std::atof(option.c_str() + 8));
@@ -134,27 +135,35 @@ int main(int argc, char** argv) {
         else { std::fprintf(stderr, "unknown option: %s\n", argv[i]); return 2; }
     }
     if (const char* threads = std::getenv("KP_THREADS")) WorkerPool::shared().resize(std::atoi(threads));
-    const std::string engine = mode == "exact" ? "kinetica exact" : "kinetica realtime " + std::to_string(substeps) + (sleep ? " sleep" : "");
+    const std::string engine = mode == "exact" ? "kinetica exact" : "kinetica realtime " + std::to_string(substeps) + (box3d ? " --box3d" : "") + (sleep ? " sleep" : "");
     const bool stressRun = stress::requested();
     if (stressRun) stress::require(mode == "realtime" && substeps == 1 && !sleep, "stress requires realtime 1, sleep off");
     stress::compareOrStress(engine, [&](const SceneSpec& s, const Play& play) {
         World world;
         world.realtime = mode == "realtime";
+        world.box3d = box3d;
         world.gravity = {0, Real(-gravity()), 0};
         world.shockPropagation = support;
-        world.soft.substeps = substeps, world.soft.contactHertz = hertz, world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
+        world.soft.substeps = substeps, world.soft.contactHertz = box3d ? 240 : hertz, world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
         world.soft.directContactRows = directRows, world.soft.recheckDepth = recheck, world.soft.speculativeDistance = speculative;
         if (stressRun) {
             world.soft.contactUpdates = 1;
             world.soft.coupledFriction = world.soft.reuseEquilibrium = true;
         }
+        if (box3d) world.soft.jointHertz = 480;
         world.maxSegments = 64;
         world.sleeping = sleep, world.sleepSpeed = sleepSpeed;
         BodyMaker make;
+        std::vector<Transform> sceneOrigins;
         for (const BoxSpec& b : s.boxes) {
             Body body = make(b);
             if (b.density != 0) body.linearMomentum = (1 / body.mass.inverseMass) * Vector3{b.velocity.x, b.velocity.y, b.velocity.z};
             else body.drivenVelocity = {b.velocity.x, b.velocity.y, b.velocity.z};
+            if (box3d) {
+                const Quaternion original{b.turn.w, b.turn.x, b.turn.y, b.turn.z};
+                const Vector3 origin{b.at.x, b.at.y, b.at.z};
+                sceneOrigins.push_back({body.orientation.rotateInverse(origin-body.position), body.orientation.conjugate()*original});
+            }
             world.addBody(body);
         }
         for (const JointSpec& j : s.joints) {
@@ -190,7 +199,9 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < world.bodies().size(); ++i) {
                 const Body& b = world.bodies()[i];
                 const Vector3 v = b.linearVelocity(), w = b.angularVelocity();
-                st.push_back({{b.position.x, b.position.y, b.position.z}, {b.orientation.w, b.orientation.x, b.orientation.y, b.orientation.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, world.asleep(BodyId(int(i)))});
+                const Vector3 at=box3d ? b.position+b.orientation.rotate(sceneOrigins[i].position) : b.position;
+                const Quaternion turn=box3d ? b.orientation*sceneOrigins[i].orientation : b.orientation;
+                st.push_back({{at.x, at.y, at.z}, {turn.w, turn.x, turn.y, turn.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, world.asleep(BodyId(int(i)))});
             }
             return st; });
         if (overlaps) std::printf("перекрытие: наибольшее %.2f мм, наибольшее в кадре в среднем %.3f мм\n", 1e3 * deepest, 1e3 * deepSum / std::max(frames, 1));

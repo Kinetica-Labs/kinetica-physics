@@ -21,7 +21,11 @@ void World::step(Real dt) {
     sleep_.track(bodies_.size());
     sleep_.wakeTouched(bodies_, joints_, gravity, dt, sleeping);
     const StageObserver watch = observer ? StageObserver([this](StepStage stage) { observer->after(stage, *this); }) : StageObserver();
-    if (realtime) {
+    if (!realtime || !box3d) boxStep_.clear();
+    if (realtime && box3d) {
+        boxStep_.run(bodies_, joints_, gravity, dt, soft, pairs_, watch);
+        report_.segments = dt > 0 ? std::max(1,soft.substeps) : 0;
+    } else if (realtime) {
         SoftStep part = soft;
         part.observer = watch;
         manifolds_.tolerance = soft.recycleDistance;

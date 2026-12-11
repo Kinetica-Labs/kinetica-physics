@@ -22,6 +22,7 @@
 #include <dynamics/event_driven/ContactSolver.h>
 #include <dynamics/event_driven/ExactStep.h>
 #include <dynamics/time_stepping/SoftStep.h>
+#include <dynamics/box_step/BoxStep.h>
 
 #include <vector>
 
@@ -57,6 +58,7 @@ public:
     // Шаг с постоянной ценой кадра (dynamics/time_stepping/SoftStep.h): подшаги и проходы по контактам, как в
     // Box3D; настройки — soft. Приближённый; без этого флага шаг точный и служит эталоном.
     bool realtime = false;
+    bool box3d = false; // режим сравнения быстрого шага с Box3D
     SoftStep soft;
 
     // Сон островов. Остров — тела, связанные касанием или сочленением. Если все тела острова
@@ -107,6 +109,7 @@ private:
     bool quiet(Real dt) const;
     std::vector<Body> bodies_;
     JointSet joints_;
+    BoxStep boxStep_;
     ContactForces contactForces_; // силы в точках контакта с прошлого отрезка — для тёплого старта
     ManifoldMemory manifolds_;    // площадки пар с прошлого обновления быстрого шага
     std::vector<ContactPair> pairs_; // пары обновления быстрого шага: память под них держится между обновлениями

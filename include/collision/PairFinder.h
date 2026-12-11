@@ -25,6 +25,7 @@ public:
     Real boundary = kOnBoundary;
     // Полоса точек контакта, м (SoftStep::speculativeDistance): examinePairWithin, band. Ноль — по пути сближения.
     Real band = 0;
+    Real minimumReach = 0; // м: минимальный зазор, охватываемый деревом и узкой фазой
     // Доля интервала поиска до следующего сдвига. Расширение списка на весь
     // интервал и подготовка площадки к одному сдвигу имеют разные горизонты.
     Real substepFraction = 1;

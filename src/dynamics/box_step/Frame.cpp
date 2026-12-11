@@ -1,0 +1,106 @@
+#include "ContactData.h"
+#include <algorithm>
+
+namespace kp::boxstep {
+namespace {
+// Для сочленений используем строки Kinetica. Их импульс входит в те же скорости, что и контакт.
+class JointRows {
+public:
+    JointRows(const JointSet& joints, const std::vector<Body>& bodies, std::vector<std::vector<Real>>& memory) {
+        if (joints.empty()) return;
+        scratch_.resize(bodies.size()), memory.resize(joints.size());
+        for (size_t i=0;i<bodies.size();++i) {
+            scratch_[i].inverseMass=bodies[i].mass.inverseMass;
+            scratch_[i].inverseInertia=inverseInertiaInWorld(bodies[i]);
+        }
+        std::vector<Bond> bonds;
+        for (size_t j=0;j<joints.size();++j) {
+            joints[j].writeBonds(bodies,bodies,bonds);
+            if (memory[j].size()!=bonds.size()) memory[j].assign(bonds.size(),0);
+            for (size_t k=0;k<bonds.size();++k) if (!bonds[k].idle) links_.emplace_back(&bonds[k],1,scratch_,&memory[j][k]);
+        }
+    }
+    void apply(StepArray<FState>& states,Pass pass,const Step& s) {
+        if (links_.empty()) return;
+        for (size_t i=0;i<states.size();++i) scratch_[i].v=real(states[i].v),scratch_[i].w=real(states[i].w);
+        const auto soft=Softness::make(std::min(s.jointHz,0.25f*s.invH),s.jointDamping,s.h);
+        for (auto& link:links_) {
+            if (pass==Pass::warm) link.warmStart(scratch_);
+            else link.solve(scratch_,pass==Pass::push,s.h,soft,s.pushSpeed);
+        }
+        for (size_t i=0;i<states.size();++i) states[i].v=narrow(scratch_[i].v),states[i].w=narrow(scratch_[i].w);
+    }
+private:
+    StepArray<SoftJoint> links_;
+    StepArray<SolverBody> scratch_;
+};
+
+struct Frame {
+    Step step;
+    StepArray<FState> states;
+    StepArray<BodyData> data;
+    PairList list;
+    std::unique_ptr<WideSolver> wide;
+    const StageObserver& observer;
+    Frame(const std::vector<Body>& bodies,Vector3 gravity,const SoftStep& soft,float h,const StageObserver& watch)
+        : step{h,1.0f/h,float(soft.pushSpeed),float(soft.bounceSpeed),float(soft.rollingResistance),float(soft.contactHertz),
+               float(soft.contactDamping),float(soft.jointHertz),float(soft.jointDamping)}, states(bodies.size()),data(bodies.size()),observer(watch) {
+        for (size_t i=0;i<bodies.size();++i) {
+            states[i].v=narrow(bodies[i].linearVelocity()), states[i].w=narrow(bodies[i].angularVelocity()), states[i].dq.w=1;
+            data[i]=properties(bodies[i],gravity,h);
+        }
+    }
+    void solve(Pass phase) {
+        if (wide) { wide->run(list,states,step,phase); return; }
+        for (int id:list.colors.back()) scalarPass(list.contacts[id],states,step,phase);
+        for (size_t i=0;i+1<list.colors.size();++i)
+            for (int id:list.colors[i]) scalarPass(list.contacts[id],states,step,phase);
+    }
+    void substep(const std::vector<Body>& bodies,JointRows& joints,float maxSpin) {
+        for (size_t i=0;i<data.size();++i) if (data[i].dynamic) integrateVelocity(states[i],data[i],bodies[i],step.h);
+        notify(observer,StepStage::Forces);
+        joints.apply(states,Pass::warm,step); solve(Pass::warm);
+        notify(observer,StepStage::WarmStart);
+        joints.apply(states,Pass::push,step); solve(Pass::push);
+        notify(observer,StepStage::Normals);
+        for (size_t i=0;i<data.size();++i) if (data[i].moving) integratePosition(states[i],step.h,maxSpin);
+        notify(observer,StepStage::Motion);
+        joints.apply(states,Pass::relax,step); solve(Pass::relax);
+        notify(observer,StepStage::Friction);
+    }
+};
+} // namespace
+} // namespace kp::boxstep
+
+namespace kp {
+void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravity,Real dt,const SoftStep& soft,
+                  std::vector<ContactPair>& pairs,const StageObserver& observer) {
+    using namespace boxstep;
+    if (!(dt>0)) return;
+    const int n=std::max(1,soft.substeps);
+    const float h=float(dt)/float(n);
+    PairFinder finder(bodies,gravity);
+    finder.band=finder.minimumReach=0.02, finder.boundary=soft.edgeSlop;
+    manifolds_.tolerance=0.05, finder.memory=&manifolds_, finder.remembered=&candidates_;
+    finder.collect(0,joints,pairs);
+    notify(observer,StepStage::Pairs);
+    Frame frame(bodies,gravity,soft,h,observer);
+    JointRows jointRows(joints,bodies,jointImpulses_);
+    prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,frame.step,1);
+#ifdef KP_BOX_W8
+    if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list,frame.data);
+#endif
+    notify(observer,StepStage::Contacts);
+    const float maxSpin=0.25f*float(kPi)/float(dt);
+    for (int i=0;i<n;++i) frame.substep(bodies,jointRows,maxSpin);
+    if (frame.list.bounce) for (int i=0;i<2;++i) frame.solve(Pass::bounce);
+    if (frame.wide) frame.wide->finish(frame.list);
+    store(frame.list,last_);
+    for (size_t i=0;i<bodies.size();++i) if (frame.data[i].moving) publish(bodies[i],frame.states[i]);
+    previousH_=h;
+    notify(observer,StepStage::Memory);
+}
+void BoxStep::clear() {
+    if (previousH_>0) *this=BoxStep{};
+}
+} // namespace kp
