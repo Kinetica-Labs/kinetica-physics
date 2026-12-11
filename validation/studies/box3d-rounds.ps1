@@ -18,6 +18,7 @@ $cores=12,13
 $base=(New-Item -ItemType Directory -Force $Out).FullName
 $lock=[IO.File]::Open("$base/runner.lock",'OpenOrCreate','ReadWrite','None')
 . "$PSScriptRoot/formal-load.ps1"
+. "$PSScriptRoot/box3d-test-core.ps1"
 function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
     $stem="$base/$circle-$scene-$id"
     $arguments=if($id -eq 'box'){@('32','240','480')}else{@('realtime','32','--box3d')}
@@ -67,6 +68,7 @@ function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
     }
     (Get-FileHash "$stem.log").Hash|Set-Content -Encoding ascii "$stem.ok"
 }
+$lease=Acquire-TestCore
 try {
     foreach($v in @(Get-ChildItem Env: | Where-Object {$_.Name -match '^(KP_|B3_|STRESS|SHIFT_|POSES_OUT|FRAME_TIMES_OUT|BENCH$|SCENE$|GRAVITY|LEDGE$)'})){
         if($v.Name -ne 'KP_REMOTE_DIR'){[Environment]::SetEnvironmentVariable($v.Name,$null,'Process')}
@@ -88,4 +90,4 @@ try {
         }
     }
     'DONE'|Set-Content -Encoding ascii "$base/done.txt"
-}finally{$lock.Dispose()}
+}finally{$lease.Dispose();$lock.Dispose()}

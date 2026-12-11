@@ -8,6 +8,7 @@ $dest=(New-Item -ItemType Directory -Force $Out).FullName
 $cores=12,13
 (Get-Process -Id $PID).ProcessorAffinity=0x2000
 . "$PSScriptRoot/formal-load.ps1"
+. "$PSScriptRoot/box3d-test-core.ps1"
 $compiler=if($Gcc){'gcc'}else{'clang'}
 $frozen=Join-Path (Split-Path $dest) "bin-$compiler"
 $manifest=Get-Content "$frozen/images.json" -Raw -Encoding utf8|ConvertFrom-Json
@@ -28,6 +29,8 @@ function Check-Program($name,$exe,$arguments) {
     $meta|ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 "$stem.json"
     return $p.ExitCode
 }
+$lease=Acquire-TestCore
+try{
 $reference=[IO.File]::ReadAllLines("$src/docs/reports/data/state-hash.txt")
 $summary=[ordered]@{}
 $image=Frozen-Program 'validation/studies/study-state-hash.exe'
@@ -68,3 +71,4 @@ if($Gcc){
 $summary|ConvertTo-Json -Depth 4|Set-Content -Encoding utf8 "$dest/summary.json"
 if(($Gcc -and !$summary.ctest_pass) -or $summary.unit -ne 0 -or (!$Gcc -and $summary.cases -ne 0) -or @($summary.Keys|Where-Object {$_ -like 'hash-*' -and !$summary[$_].pass}).Count){exit 1}
 exit 0
+}finally{$lease.Dispose()}
