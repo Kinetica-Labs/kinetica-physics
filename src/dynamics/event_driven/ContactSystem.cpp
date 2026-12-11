@@ -7,69 +7,59 @@ namespace kp {
 
 namespace {
 
-// Отклик через два общих тела складывается: одинаковые столбцы строки сливаются. Строка — два куска,
-// каждый уже по возрастанию столбца (линии первого тела, затем второго); они сливаются устойчиво,
-// как при std::stable_sort, но без обращения к куче. merged — рабочий массив.
-void mergeColumns(StepArray<ContactSystem::Entry>& row, StepArray<ContactSystem::Entry>& merged) {
-    size_t second = 1;
-    bool hasDuplicates = false;
-    for (; second < row.size(); ++second) {
-        const size_t previous = row[second - 1].column, current = row[second].column;
-        if (current < previous) break;
-        if (current == previous) hasDuplicates = true;
+// Изменение скоростей одного тела от единичного импульса столбца.
+struct Response {
+    size_t column;
+    Vector3 velocity, spin;
+};
+using Responses = StepArray<Response>;
+
+void addImpulse(Responses& responses, const Body& body, const ContactSystem::Line& source, size_t column, bool onB) {
+    if (body.isStatic()) return;
+    const Real sign = onB ? Real(1) : Real(-1);
+    responses.push_back({column, (sign * body.mass.inverseMass) * source.linear, sign * inverseInertiaTimes(body, onB ? source.angularB : source.angularA)});
+}
+
+// Вклады двух тел идут в порядке номеров тел. При равном столбце сохраняется тот же порядок сложения.
+void buildRow(const ContactSystem::Line& target, const StepArray<Responses>& bodies, StepArray<ContactSystem::Entry>& row) {
+    const int first = std::min(target.a, target.b), second = std::max(target.a, target.b);
+    const Responses &a = bodies[size_t(first)], &b = bodies[size_t(second)];
+    size_t i = 0, j = 0;
+    while (i < a.size() || j < b.size()) {
+        const bool takeFirst = j == b.size() || (i < a.size() && a[i].column <= b[j].column);
+        const Response& source = takeFirst ? a[i++] : b[j++];
+        const bool onB = target.b == (takeFirst ? first : second);
+        const Vector3& angular = onB ? target.angularB : target.angularA;
+        const Real speed = target.linear.dot(source.velocity) + angular.dot(source.spin);
+        const Real value = onB ? speed : -speed;
+        if (!row.empty() && row.back().column == source.column) row.back().value += value;
+        else row.push_back({source.column, value});
     }
-    // Столбцы уже строго возрастают: порядок готов, складывать нечего. Это верно и для пустой строки.
-    if (second >= row.size() && !hasDuplicates) return;
-    merged.clear();
-    for (size_t x = 0, y = second; x < second || y < row.size();) {
-        const ContactSystem::Entry& entry = y == row.size() || (x < second && !(row[y].column < row[x].column)) ? row[x++] : row[y++];
-        if (!merged.empty() && merged.back().column == entry.column) merged.back().value += entry.value;
-        else merged.push_back(entry);
-    }
-    row.assign(merged.begin(), merged.end());
 }
 
 } // namespace
 
-// Матрица откликов A = J M⁻¹ Jᵀ: A[i][j] — на сколько изменится скорость вдоль линии i от
-// единичного импульса вдоль линии j. Ненулевая, только если у линий есть общее подвижное тело,
-// поэтому матрица разреженная и строится по телам: каждое тело связывает лишь свои линии.
+// A = J M⁻¹ Jᵀ: строка получает отклик только от линий её двух тел. Списки по телам уже
+// упорядочены по столбцу, поэтому их можно сливать сразу при заполнении окончательной строки.
 ContactSystem::SparseMatrix ContactSystem::responseMatrix(Span<Body> bodies, const StepArray<Line>& lines) {
-    // Сколько линий у тела и элементов в строке, известно заранее: память под них берётся один раз (строка
-    // в 16 элементов иначе росла пять раз, и построение матрицы стоило четверть кадра стоящего столбика).
     StepArray<size_t> count(bodies.size(), 0);
     for (const Line& line : lines) ++count[size_t(line.a)], ++count[size_t(line.b)];
-    StepArray<StepArray<size_t>> onBody(bodies.size());
-    for (size_t index = 0; index < bodies.size(); ++index) onBody[index].reserve(count[index]);
-    for (size_t i = 0; i < lines.size(); ++i) onBody[size_t(lines[i].a)].push_back(i), onBody[size_t(lines[i].b)].push_back(i);
-
     SparseMatrix matrix(lines.size());
     for (size_t i = 0; i < lines.size(); ++i) {
         const size_t a = size_t(lines[i].a), b = size_t(lines[i].b);
         matrix[i].reserve((bodies[a].isStatic() ? 0 : count[a]) + (bodies[b].isStatic() ? 0 : count[b]));
     }
-    for (size_t index = 0; index < bodies.size(); ++index) {
-        const Body& body = bodies[index];
-        if (body.isStatic()) continue;
-        for (size_t j : onBody[index]) {
-            // Единичный импульс вдоль линии: тело b получает +linear и +angularB, тело a — −linear
-            // и −angularA. Отклик тела — изменение его скорости и угловой скорости.
-            const Line& source = lines[j];
-            const bool sourceIsB = source.b == int(index);
-            const Real sign = sourceIsB ? Real(1) : Real(-1);
-            const Vector3 velocity = (sign * body.mass.inverseMass) * source.linear;
-            const Vector3 spin = sign * inverseInertiaTimes(body, sourceIsB ? source.angularB : source.angularA);
-            for (size_t i : onBody[index]) {
-                const Line& target = lines[i];
-                const bool targetIsB = target.b == int(index);
-                const Real change = target.linear.dot(velocity) + (targetIsB ? target.angularB : target.angularA).dot(spin);
-                matrix[i].push_back({j, targetIsB ? change : -change});
-            }
-        }
+    // Строкам уже хватает места. После сборки можно вернуть все временные отклики тел.
+    const StepMemory::Scope scratch;
+    StepArray<Responses> responses(bodies.size());
+    for (size_t i = 0; i < bodies.size(); ++i)
+        if (!bodies[i].isStatic()) responses[i].reserve(count[i]);
+    for (size_t j = 0; j < lines.size(); ++j) {
+        const Line& line = lines[j];
+        addImpulse(responses[size_t(line.a)], bodies[size_t(line.a)], line, j, line.a == line.b);
+        addImpulse(responses[size_t(line.b)], bodies[size_t(line.b)], line, j, true);
     }
-    StepArray<Entry> merged;
-    merged.reserve(lines.size());
-    for (StepArray<Entry>& row : matrix) mergeColumns(row, merged);
+    for (size_t i = 0; i < lines.size(); ++i) buildRow(lines[i], responses, matrix[i]);
     return matrix;
 }
 
