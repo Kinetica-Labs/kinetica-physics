@@ -38,8 +38,18 @@ public:
     // moving — по телам: решаются только контакты и островки, где движется хоть одно тело; nullptr — все.
     void solve(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed,
                const StepArray<char>* moving = nullptr);
-    // Заканчивает только попарное решение больших островков. Жёсткая совместная реакция уже найдена.
-    void solveSupports(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, Vector3 gravity, Real h) const;
+    // Плечи контакта для проверки опор без обхода точек (solveSupports): тела пары и наибольшее расстояние её точек контакта от
+    // центров масс тел в позах начала шага, м, — суммой модулей координат (она не меньше длины и не требует корня). arm < 0 —
+    // границы нет: у скруглённой формы плечо зависит от нормали, а точка идёт за формами (SoftContact::follow).
+    struct Reach {
+        int a, b;
+        Real armA, armB;
+        static Reach of(const ContactPair& pair, Vector3 centreA, Vector3 centreB);
+    };
+    // Заканчивает только попарное решение больших островков. Жёсткая совместная реакция уже найдена. reach — плечи контактов,
+    // созданных в начале шага, по порядку; у контактов, дописанных посреди шага, их нет.
+    void solveSupports(StepArray<SoftContact>& contacts, const StepArray<Reach>& reach, const std::vector<Body>& bodies, StepArray<SolverBody>& states, Vector3 gravity,
+                       Real h) const;
     // Уровни зависимости контактов шага: ими же идут проходы тёплого старта и трения (SoftStep).
     ContactLevels levels;
 

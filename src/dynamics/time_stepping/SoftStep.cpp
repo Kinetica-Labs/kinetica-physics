@@ -49,10 +49,10 @@ struct ContactMaker {
         const bool fixed = bodies[size_t(pair.a)].isStatic() || bodies[size_t(pair.b)].isStatic();
         return SoftContact(pair, bodies, states, fixed ? staticSoft : soft, known, h, fourPoints, tracked);
     }
-    // Контакты пар, у которых есть точки; owner — номер пары каждого контакта.
-    StepArray<SoftContact> all(const std::vector<ContactPair>& pairs, const ContactForces& memory, StepArray<size_t>& owner) const {
+    // Контакты пар, у которых есть точки; owner — номер пары каждого контакта, arms — его плечи для проверки опор (IslandNormals::Reach).
+    StepArray<SoftContact> all(const std::vector<ContactPair>& pairs, const ContactForces& memory, StepArray<size_t>& owner, StepArray<IslandNormals::Reach>& arms) const {
         StepArray<SoftContact> contacts;
-        contacts.reserve(pairs.size()), owner.reserve(pairs.size());
+        contacts.reserve(pairs.size()), owner.reserve(pairs.size()), arms.reserve(pairs.size());
         const ContactForces::Entry* next = memory.begin();
         for (size_t p = 0; p < pairs.size(); ++p) {
             const ContactPair& pair = pairs[p];
@@ -60,6 +60,7 @@ struct ContactMaker {
             const Span<ContactForces::Entry> known = memory.of({pair.a, pair.b, 0, pair.partA, pair.partB}, next);
             next = known.end();
             contacts.push_back(make(pair, true, known)), owner.push_back(p);
+            arms.push_back(IslandNormals::Reach::of(pair, bodies[size_t(pair.a)].position, bodies[size_t(pair.b)].position));
         }
         return contacts;
     }
@@ -189,6 +190,7 @@ struct LiveContacts {
     Vector3 gravity;
     bool supports;
     bool bounces; // есть ли тело с отскоком: без него проход отскока по контактам не нужен
+    const StepArray<IslandNormals::Reach>& arms;
 
     // true — какое-то тело выходит за досягаемость списка пар, и нашлись новые пары с точками контакта.
     bool discover(Moving& moving, Real h, Real remaining) {
@@ -226,7 +228,7 @@ struct LiveContacts {
             impact(moving, h), notify(observer, StepStage::Normals);
             for (int k = 0; k < kRechecks && discover(moving, h, remaining); ++k) impact(moving, h);
             notify(observer, StepStage::Recheck);
-            if (supports) normals.solveSupports(contacts, moving.bodies, moving.states, gravity, h);
+            if (supports) normals.solveSupports(contacts, arms, moving.bodies, moving.states, gravity, h);
             missed.forget(), moving.advance(h);
             StepArray<Real> depth(contacts.size()); // глубина до пересчёта: её записывает общий проход ниже
             eachOf(contacts.size(), [&](size_t c) { SoftContact::prefetch(contacts, moving.states, c + SoftContact::kNear, c + SoftContact::kFar), depth[c] = deepestOf(contacts[c]), contacts[c].follow(moving.states); });
@@ -265,7 +267,8 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     if (reuseEquilibrium && advanceIfBalanced(*this, bodies, pairs, joints, gravity, h, contactMemory, jointMemory, states)) return;
     const ContactMaker maker{bodies, states, soft, staticSoft, h, fourContactPoints};
     StepArray<size_t> owner;
-    StepArray<SoftContact> contacts = maker.all(pairs, contactMemory, owner);
+    StepArray<IslandNormals::Reach> arms;
+    StepArray<SoftContact> contacts = maker.all(pairs, contactMemory, owner, arms);
     MissedContacts missed(pairs, bodies, owner, recheckDepth, edgeSlop);
     PairReach reach(bodies, pairs, gravity, dt, recheckDepth / 2);
     Moving moving(bodies, states);
@@ -274,7 +277,7 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     rows.build(joints, bodies, states, jointMemory, directJoints);
     IslandNormals normals(directContactRows, soft.biasRate, directIterations);
     LiveContacts live{contacts, normals, missed, reach, maker, joints, pushSpeed, bounceSpeed, edgeSlop, observer, gravity, shockPropagation,
-                      std::any_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.restitution != 0; })};
+                      std::any_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.restitution != 0; }), arms};
     notify(observer, StepStage::Contacts);
     for (int substep = 0; substep < substeps; ++substep) {
         step_motion::applyForces(states, bodies, gravity, h);
