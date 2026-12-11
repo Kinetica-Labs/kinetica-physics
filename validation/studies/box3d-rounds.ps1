@@ -1,6 +1,6 @@
 # Приборы находятся в каталоге стенда kinetica-x, сцены и Box3D читаются из соседних каталогов.
 param([Parameter(Mandatory)][string]$Candidate, [Parameter(Mandatory)][string]$Out,
-      [ValidateSet('time','long','overlap')][string]$Phase='time')
+      [ValidateSet('time','long','overlap','stages')][string]$Phase='time')
 $ErrorActionPreference='Stop'
 $scenes=@('editor-scene','editor-bounded','heap-8','heap-27','heap-64','heapb-27','heapb-64',
           'stack-pyr140','stack-pyr285','stack-pyr385','stack-towers200','column100','column400',
@@ -22,6 +22,9 @@ function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
     $stem="$base/$circle-$scene-$id"
     $arguments=if($id -eq 'box'){@('32','240','480')}else{@('realtime','32','--box3d')}
     Remove-Item Env:B3_SLEEP -ErrorAction SilentlyContinue
+    if($Phase -eq 'stages'){
+        if($id -eq 'ours'){$env:KP_FRAME_STAGES="$stem.stages"}else{$env:B3_PROFILE='1';$env:B3_TOUCH='1';$env:B3_FRAMES_OUT="$stem.stages"}
+    }
     if($Phase -eq 'overlap'){$env:POSES_OUT="$stem.poses"; if($id -eq 'ours'){$env:KP_OVERLAP='1'}else{Remove-Item Env:KP_OVERLAP -ErrorAction SilentlyContinue}}
     if(Test-Path "$stem.ok"){
         $old=Get-Content "$stem.json" -Raw -Encoding utf8|ConvertFrom-Json
@@ -54,6 +57,9 @@ function Invoke-Measurement($scene,$id,$circle,$position,$sceneHash) {
             ConvertTo-Json -Depth 5|Set-Content -Encoding utf8 "$stem.oracle.json"
         Remove-Item Env:POSES_OUT -ErrorAction SilentlyContinue
     }
+    if($Phase -eq 'stages'){
+        foreach($key in 'B3_PROFILE','B3_TOUCH','B3_FRAMES_OUT','KP_FRAME_STAGES'){[Environment]::SetEnvironmentVariable($key,$null,'Process')}
+    }
     (Get-FileHash "$stem.log").Hash|Set-Content -Encoding ascii "$stem.ok"
 }
 try {
@@ -64,6 +70,7 @@ try {
     $rounds=5
     if($Phase -eq 'long'){$scenes=$scenes[7..15];$env:FRAMES='1200';$rounds=1}
     if($Phase -eq 'overlap'){$scenes=$scenes[0..6];$rounds=1}
+    if($Phase -eq 'stages'){$rounds=1}
     for($r=1;$r -le $rounds;$r++){
         for($i=0;$i -lt $scenes.Count;$i++){
             $n=($i+$r-1)%$scenes.Count;$scene=$scenes[$n]
