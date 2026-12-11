@@ -1,0 +1,450 @@
+{
+  "editor-scene": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      1.9895,
+      6.1099499999999995,
+      2.4751000000000003
+    ]
+  },
+  "editor-bounded": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      2.0928500000000003,
+      6.0012,
+      2.3914
+    ]
+  },
+  "heap-8": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      1.55315,
+      0.8689,
+      0.62135
+    ]
+  },
+  "heap-27": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      1.3213499999999998,
+      2.1515,
+      1.8234
+    ]
+  },
+  "heap-64": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      3.779,
+      6.2152,
+      5.705
+    ]
+  },
+  "heapb-27": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      1.4328500000000002,
+      2.589,
+      2.2687
+    ]
+  },
+  "heapb-64": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      3.67375,
+      7.38245,
+      7.05425
+    ]
+  },
+  "stack-pyr140": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      2.5181,
+      6.8832,
+      3.7571000000000003
+    ]
+  },
+  "stack-pyr285": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      5.7745,
+      13.3538,
+      7.5631
+    ]
+  },
+  "stack-pyr385": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      7.2535,
+      17.4776,
+      10.2666
+    ]
+  },
+  "stack-towers200": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      6,
+      300,
+      0
+    ],
+    "median_ms": [
+      0.7041,
+      1.9581499999999998,
+      0.9922
+    ]
+  },
+  "column100": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      0.4411,
+      0.5211,
+      0.4586
+    ]
+  },
+  "column400": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      1.37425,
+      2.0069,
+      1.9945499999999998
+    ]
+  },
+  "stack-pyr385-j": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      8.48455,
+      11.569,
+      10.7018
+    ]
+  },
+  "stack-towers200-j": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      300,
+      0
+    ],
+    "median_ms": [
+      0.6888,
+      1.13205,
+      1.01515
+    ]
+  },
+  "column400-j": {
+    "first_trace_difference": [
+      null,
+      null,
+      null
+    ],
+    "mxcsr_modes": [
+      [
+        0
+      ],
+      [
+        0
+      ],
+      [
+        32832
+      ]
+    ],
+    "denormal_frames": [
+      0,
+      0,
+      0
+    ],
+    "median_ms": [
+      1.1875,
+      1.9595500000000001,
+      2.0635000000000003
+    ]
+  }
+}

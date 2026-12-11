@@ -1,4 +1,5 @@
 #include "Recycle.h"
+#include "FloatEnvironment.h"
 #include <algorithm>
 
 namespace kp::boxstep {
@@ -81,7 +82,9 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     const float h=float(dt)/float(n);
     geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs);
     notify(observer,StepStage::Pairs);
-    Frame frame(bodies,gravity,soft,h,observer);
+    const ScopedFloatControl floatMode(FloatControl::read().flush());
+    const StageObserver watch = floatMode.external(observer);
+    Frame frame(bodies,gravity,soft,h,watch);
     JointRows jointRows(joints,bodies,jointImpulses_);
     prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,next_,frame.step,1);
 #ifdef KP_BOX_W8
@@ -89,7 +92,7 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
 #endif
     if (!frame.wide) for (auto& c : frame.list.contacts) prepareScalar(c);
     wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
-    notify(observer,StepStage::Contacts);
+    notify(watch,StepStage::Contacts);
     const float maxSpin=0.25f*float(kPi)/float(dt);
     for (int i=0;i<n;++i) frame.substep(bodies,jointRows,maxSpin);
     if (frame.list.bounce) for (int i=0;i<2;++i) frame.solve(Pass::bounce);
@@ -97,7 +100,7 @@ void BoxStep::run(std::vector<Body>& bodies,const JointSet& joints,Vector3 gravi
     store(frame.list,last_);
     for (size_t i=0;i<bodies.size();++i) if (frame.data[i].moving) publish(bodies[i],frame.states[i]);
     started_=true;
-    notify(observer,StepStage::Memory);
+    notify(watch,StepStage::Memory);
 }
 void BoxStep::clear() {
     *this=BoxStep{};

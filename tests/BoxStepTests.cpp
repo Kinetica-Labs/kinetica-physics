@@ -1,5 +1,6 @@
 // Оракулы режима сравнения: свободный полёт и независимость одинаковых пар при упаковке в AVX2.
 #include "Check.h"
+#include "../src/dynamics/box_step/FloatEnvironment.h"
 #include "../src/dynamics/box_step/PacketOrder.h"
 #include <body/CompoundBodyBuilder.h>
 #include <world/World.h>
@@ -103,6 +104,33 @@ void packetDependencies() {
     CHECK(full > 0 && actual == expected, "порядок всех импульсов каждого тела");
 }
 
+void floatControls() {
+    using namespace kp::boxstep;
+    const FloatControl caller = FloatControl::read();
+    for (const FloatControl requested : {caller,caller.flush()}) {
+        const ScopedFloatControl outer(requested);
+        auto world = falling(1,false);
+        const auto saved = FloatControl::read();
+        const auto flushBits = FloatControl{}.flush().control;
+        bool visited = false;
+        StageObserver probe = [&](StepStage) {
+            visited = true;
+            CHECK((FloatControl::read().control & flushBits) ==
+                  (requested.control & flushBits), "наблюдатель увидел чужой режим float");
+            throw 7;
+        };
+        try {
+            const ScopedFloatControl control(requested.flush());
+            control.external(probe)(StepStage::Contacts);
+        } catch (int code) { CHECK(code == 7, "исключение наблюдателя"); }
+        CHECK(visited && FloatControl::read().control == saved.control,"восстановление после исключения");
+        const auto before = FloatControl::read();
+        world.step(Real(1)/60);
+        const auto after = FloatControl::read();
+        CHECK((before.control & ~std::uint64_t(0x3f)) == (after.control & ~std::uint64_t(0x3f)),"режим float после шага");
+    }
+}
+
 void shapeCandidates() {
     const Body part = Body::box({0.09,0.12,0.15},750,{0.32,0.07,0});
     std::vector<Body> bodies{CompoundBodyBuilder::compound({part, Body::sphere(0.11,750,{-0.22,0,0})}),
@@ -132,4 +160,4 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() { flight(); independentPairs(); distinctLanes(); release(); floatControls(); packetDependencies(); shapeCandidates(); }
