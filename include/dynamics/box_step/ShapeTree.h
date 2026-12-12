@@ -21,6 +21,7 @@ public:
     void reset(const std::vector<Body>& shapes,const std::vector<Pair>& owners);
     bool findPairs(SolverTask* task);
     const std::vector<Pair>& pairs() const { return pairs_; }
+    const Bounds& box(int shape) const { return nodes_[size_t(proxies_[size_t(shape)].leaf)].box; } // раздутый брусок листа
     bool stale() const { return !siblings_.empty(); }
     void rebuild();
 

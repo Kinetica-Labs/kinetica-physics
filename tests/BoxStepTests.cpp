@@ -336,16 +336,27 @@ void stageOwnership() {
     CHECK(!errors,"потеря, дублирование или перестановка блоков");
 }
 
-// Оракул — прежнее дерево с удалением и вставкой. После отметки
-// перемещения меняем позу ещё раз, как при внешнем редактировании.
+// Оракул — перебор всех пар по раздутым брускам листьев: пара есть тогда и только тогда, когда бруски
+// пересекаются, как у b3UpdateBroadPhasePairs. И ни одна пара в досягаемости без запаса не потеряна.
+// После отметки перемещения меняем позу ещё раз, как при внешнем редактировании.
 void movedBranches() {
     using namespace kp::boxstep;
     ShapeTree tree;
-    CandidateMemory oracle;
     const Real reach=kSpeculation+kContactDistance;
     std::vector<Body> bodies(513,Body::box({0.1,0.1,0.1},1000,{}));
-    const StepArray<Real> widths(bodies.size(),reach);
-    const auto bounds=[&](int i,Real slack) { return shapeBounds(bodies[i],reach+slack); };
+    const auto oracle=[&] {
+        std::vector<ShapeTree::Pair> all;
+        for (int i=0;i<int(bodies.size());++i) for (int j=i+1;j<int(bodies.size());++j)
+            if (overlapping(tree.box(i),tree.box(j))) all.emplace_back(i,j);
+        return all;
+    };
+    const auto lost=[&] {
+        int count=0;
+        for (int i=0;i<int(bodies.size());++i) for (int j=i+1;j<int(bodies.size());++j)
+            if (overlapping(shapeBounds(bodies[i],reach),shapeBounds(bodies[j],reach)) &&
+                !std::binary_search(tree.pairs().begin(),tree.pairs().end(),ShapeTree::Pair{i,j})) ++count;
+        return count;
+    };
     for (int i=0;i<513;++i) bodies[i].position=0.27*Vector3{Real(i%9),Real(i/9%8),Real(i/72)};
     std::vector<ShapeTree::Pair> owners;
     for (int i=0;i<513;++i) owners.emplace_back(i,0);
@@ -367,7 +378,8 @@ void movedBranches() {
         if (parallel) WorkerPool::shared().run(bodies.size(),move);
         else for (size_t i=0;i<bodies.size();++i) move(i);
         tree.findPairs(nullptr);
-        CHECK(tree.pairs()==oracle.update(bodies,widths,bounds),"изменились ключи дерева, кадр %d",frame);
+        CHECK(tree.pairs()==oracle(),"пары дерева не равны перебору брусков, кадр %d",frame);
+        CHECK(!lost(),"потеряна пара в досягаемости, кадр %d",frame);
         tree.rebuild();
     }
 }
