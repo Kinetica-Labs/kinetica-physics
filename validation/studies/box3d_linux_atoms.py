@@ -61,7 +61,7 @@ def spelling(values):
 
 def write_csv(path, fields, data):
     with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream)
+        writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(fields)
         writer.writerows(data)
 
@@ -282,7 +282,33 @@ def captures(root, controls):
     return [*lines, ""]
 
 
-def analyze(root, state_dir, out, baseline):
+def checked_sequence(root, states, target, scene, source, instruments, scene_sha, checks):
+    sequence = [[program(root, states, target, scene, source, p, r) for p in ENGINES] for r in ROUNDS]
+    schedule = []
+    for circle, pair in enumerate(sequence,1):
+        recs = [receipt(root/f"{circle}-{scene}-{source}-{p}",scene,p,instruments,target) for p in ENGINES]
+        if any(rec["identity"]["scene_sha256"] != scene_sha for rec in recs):
+            raise ValueError(f"replay uses a different scene: {scene}")
+        schedule.append(recs)
+        checks.extend(reconcile_pair(scene,source,circle,pair))
+    check_rotation(schedule)
+    return sequence
+
+
+def incomplete(sequence, name, inputs, stages, granularity):
+    for index, engine in enumerate(ENGINES):
+        runs = [pair[index] for pair in sequence]
+        if len({(r.count_digest,r.meta["readback_sha"],r.meta["trace_sha"]) for r in runs}) != 1:
+            raise ValueError(f"replay counters, readback or TRACE change for {name}/{engine}")
+        if any(r.meta["rejected"] for r in runs):
+            inputs.append(name+"/"+engine)
+        if any(r.over or 1-r.residual/r.wall < .90 for r in runs):
+            stages.append(name+"/"+engine)
+        if any(math.fsum(r.ms[g] for g in DENOMINATED)/r.wall < .90 for r in runs):
+            granularity.append(name+"/"+engine)
+
+
+def analyze(root, state_dir, out, baseline, sample_images=None):
     states = States()
     atoms, checks, state_checks, sections = [], [], [], []
     failed_inputs, failed_stages, failed_atomic = [], [], []
@@ -297,28 +323,10 @@ def analyze(root, state_dir, out, baseline):
         for source in ENGINES:
             path = state_dir / f"{scene}-{source}.kpstate"
             target = states.read(path, digest(path))
-            sequence = [[program(root, states, target, scene, source, p, r) for p in ENGINES] for r in ROUNDS]
+            sequence = checked_sequence(root,states,target,scene,source,instruments,control[scene,source]["scene_sha"],checks)
             plain[scene, source] = sequence
             state_checks.extend(identity(scene, source, states, sequence))
-            schedule = []
-            for circle, pair in enumerate(sequence, 1):
-                recs = [receipt(root/f"{circle}-{scene}-{source}-{p}", scene, p, instruments, target) for p in ENGINES]
-                if any(rec["identity"]["scene_sha256"] != control[scene, source]["scene_sha"] for rec in recs):
-                    raise ValueError(f"replay uses a different scene: {scene}")
-                schedule.append(recs)
-                checks.extend(reconcile_pair(scene, source, circle, pair))
-            check_rotation(schedule)
-            name = f"{scene}/{source}"
-            for index, engine in enumerate(ENGINES):
-                runs = [pair[index] for pair in sequence]
-                if len({(r.count_digest, r.meta['readback_sha'], r.meta['trace_sha']) for r in runs}) != 1:
-                    raise ValueError(f"replay counters, readback or TRACE change for {name}/{engine}")
-                if any(r.meta["rejected"] for r in runs):
-                    failed_inputs.append(name + "/" + engine)
-                if any(r.over or 1-r.residual/r.wall < .90 for r in runs):
-                    failed_stages.append(name + "/" + engine)
-                if any(math.fsum(r.ms[g] for g in DENOMINATED)/r.wall < .90 for r in runs):
-                    failed_atomic.append(name + "/" + engine)
+            incomplete(sequence,f"{scene}/{source}",failed_inputs,failed_stages,failed_atomic)
             sections.extend(section(scene, source, sequence, atoms) + [""])
     out.mkdir(exist_ok=True, parents=True)
     write_csv(out/"stage-atoms.csv", ("scene","source","round","group","unit",*METRICS), atoms)
@@ -330,6 +338,9 @@ def analyze(root, state_dir, out, baseline):
     if (root/"search-clock.done").exists() and (root/"search-count.done").exists():
         from box3d_linux_search_results import search_report
         sections.extend(search_report(root, states, plain, out))
+    if sample_images:
+        from box3d_linux_pc_results import pc_report
+        sections.extend(pc_report(root,states,plain,out,sample_images))
     return write_report(out, sections, state_checks, failed_inputs, failed_stages, failed_atomic)
 
 
@@ -338,7 +349,7 @@ def write_report(out, sections, state_checks, failed_inputs, failed_stages, fail
     cross_max = [max(r[i] for r in cross) for i in range(-4, 0)]
     bit_exact = sum(row[6] == 0 for row in cross)
     close = sum(all(x <= lim for x, lim in zip(row[-4:], ERRORS.values())) for row in cross)
-    lines = ["Раздельная цена нормалей и трения внутри релаксации остаётся открытой.",
+    lines = ["Точная доля общих машинных инструкций в цене нормалей и трения внутри релаксации остаётся открытой.",
              "", "Две кучи, 600 кадров, 32 подшага. Для каждого источника KPSTATE1 и группы операций приведено среднее "
              "пяти парных кругов с 95 % интервалом Стьюдента (t = 2,776). Источник ours или box обозначает естественную "
              "траекторию, записанную до шага. При повторе обе программы читают один файл. Установка состояния вынесена за таймер.",
@@ -368,6 +379,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="каталог таблиц и отчёта")
     parser.add_argument("--states", type=Path, help="каталог <сцена>-<источник>.kpstate, по умолчанию runs")
     parser.add_argument("--baseline", type=Path, help="каталог baseline-<r>-<сцена>-<движок>, по умолчанию runs")
+    parser.add_argument("--sample-images", type=Path, help="каталог двух ELF и pc-images.json для полной серии sample")
     parser.add_argument("--baseline-only", action="store_true", help="сверить и вывести только естественный ход")
     args = parser.parse_args()
     if args.baseline_only:
@@ -375,4 +387,4 @@ if __name__ == "__main__":
         _, lines = natural(args.baseline or args.runs)
         (args.output/"baseline.md").write_text("\n".join(lines), encoding="utf-8")
     else:
-        analyze(args.runs, args.states or args.runs, args.output, args.baseline or args.runs)
+        analyze(args.runs, args.states or args.runs, args.output, args.baseline or args.runs,args.sample_images)

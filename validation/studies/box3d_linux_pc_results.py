@@ -1,0 +1,177 @@
+"""Выборка RIP на собственном потоке решателя. Метка фазы отделяет неоднозначные инструкции релаксации."""
+import csv
+import json
+import os
+import re
+import subprocess
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from box3d_atom_results import ENGINES, FRAMES, ROUNDS, SCENES, SUBSTEPS
+from box3d_linux_atoms import check_rotation, digest, program, receipt, spelling, write_csv
+from box3d_solver_atoms import RANGES
+
+
+def symbols(exe, addresses):
+    offsets = sorted(addresses)
+    values = subprocess.run(["addr2line","-afiC","-e",str(exe)], input="".join(f"0x{x:x}\n" for x in offsets),
+                            env={**os.environ,"LC_ALL":"C"},capture_output=True,text=True,check=True).stdout.splitlines()
+    stack, pc = {}, None
+    it = iter(values)
+    for entry in it:
+        if re.fullmatch(r"0x[\da-fA-F]+",entry):
+            pc = int(entry,16)
+            stack[pc] = []
+            continue
+        location = next(it)
+        match = re.match(r"^(.*?):(\d+)(?:\s|$)",location)
+        if match:
+            stack[pc].append((Path(match[1]).name,int(match[2]),entry))
+    if list(stack) != offsets:
+        raise ValueError(f"addresses from addr2line differ for {exe}")
+    return stack
+
+
+def label(stack, engine):
+    files = {"ContactKernel.h"} if engine == "ours" else {"contact_solver.c","contact_solver_wide.inl"}
+    names = {group for f,l,_ in stack if f in files for a,b,group in RANGES[f] if a <= l <= b}
+    if len(names) == 1:
+        return names.pop()
+    return "shared"
+
+
+def records(path):
+    meta = json.loads(Path(str(path)+".meta.json").read_text())
+    cpu_path = Path(str(path)+".cpu.csv")
+    with cpu_path.open(newline="") as f:
+        cpu = list(csv.DictReader(f))
+    if [int(x["frame"]) for x in cpu] != list(range(FRAMES)) or any(int(x["step_thread_cpu_ns"])<=0 for x in cpu):
+        raise ValueError(f"{cpu_path}: incomplete CPU time")
+    total_ns = sum(int(x["step_thread_cpu_ns"]) for x in cpu)
+    sites, outside = Counter(), 0
+    with path.open(newline="") as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames != ["frame","pc","module","offset","relax"]:
+            raise ValueError(f"{path}: missing phase or unknown sample format")
+        for row in reader:
+            f,phase = int(row["frame"]),int(row["relax"])
+            if not 0 <= f < FRAMES or phase not in (0,1):
+                raise ValueError(f"{path}: invalid PC gate")
+            if phase == 0:
+                outside += 1
+            else:
+                site = int(row["offset"],16) if row["module"]=="[exe]" else None
+                sites[site] += 1
+    if (outside+sites.total()!=meta["samples_in_step"] or meta["buffer_dropped"] or meta["foreign_signals"]
+            or meta["clock"]!="CLOCK_THREAD_CPUTIME_ID" or meta["period_us"]!=1000):
+        raise ValueError(f"{path}: incomplete sample series or wrong timer")
+    return dict(sites=sites, outside=outside, meta=meta, cpu_ns=total_ns)
+
+
+def separate(s, symbol_map, engine, run, plain):
+    count = Counter()
+    for site, n in s["sites"].items():
+        count[label(symbol_map.get(site,()),engine)] += n
+    # Верхние границы каждой отдельной доли включают весь общий участок, поэтому складывать их нельзя.
+    shared = count["shared"] + count["normal_load_and_lever"]
+    friction = sum(count[k] for k in ("tangent","rolling","twist"))
+    normal = count["normal"]
+    if count.total() != normal+friction+shared:
+        raise ValueError("PC categories are not disjoint")
+    total = s["meta"]["samples_in_step"]
+    if min(total,count.total())<=0:
+        raise ValueError("no samples within relaxation")
+    ns_per_sample = s["cpu_ns"]/total
+    values = []
+    for k,n,den in (("normal",normal,run.count["relax"]),("friction",friction,run.count["prepare"]*SUBSTEPS)):
+        lower, upper = ns_per_sample*n, ns_per_sample*(n+shared)
+        values.append((k,den/FRAMES,n,shared,lower/(FRAMES*1e6),upper/(FRAMES*1e6),lower/den,upper/den))
+    summary = (total,count.total(),normal,count["normal_load_and_lever"],count["tangent"],count["twist"],count["rolling"],
+               count["shared"],s["meta"]["timer_overruns"],s["meta"]["signals_outside_step"],s["cpu_ns"]/(FRAMES*1e6),
+               run.wall/FRAMES,plain.wall/FRAMES,run.wall/plain.wall)
+    return summary, values
+
+
+def run_series(root, states, source, scene, sequence, images):
+    all_runs = {p:[] for p in ENGINES}
+    order = []
+    for r, pair in enumerate(sequence,1):
+        launches = []
+        for p,base in zip(ENGINES,pair):
+            stem = root/f"sample-{r}-{scene}-{source}-{p}"
+            target = base.meta["pose_sha"]
+            launches.append(receipt(stem,scene,p,images,target))
+            run = program(root,states,target,scene,source,p,r,prefix="sample-")
+            if (run.meta["trace_sha"],run.meta["readback_sha"],run.count_digest) != (base.meta["trace_sha"],base.meta["readback_sha"],base.count_digest):
+                raise ValueError(f"{stem}: sampling changed trace, restored input or contact counts")
+            result = records(stem.with_suffix(".pc.csv"))
+            if str(result["meta"]["phase_us"])!=launches[-1]["identity"]["env"]["KP_SAMPLE_PHASE_US"]:
+                raise ValueError(f"{stem}: sample phase changed")
+            all_runs[p].append((result,run,base))
+        order.append(launches)
+    check_rotation(order)
+    for p,data in all_runs.items():
+        if len({s["meta"]["phase_us"] for s,_,_ in data}) != len(ROUNDS):
+            raise ValueError(f"{scene}: sample phase did not rotate for {p}")
+    return all_runs
+
+
+def pc_report(root, states, plain, out, exes):
+    images = json.loads((root/"sample.done").read_text())
+    build = json.loads((exes/"pc-images.json").read_text())
+    seen = {}
+    scans = {}
+    for p in ENGINES:
+        if images[p].upper()!=digest(exes/p) or build[p]["sha256"]!=images[p]:
+            raise ValueError(f"solver sample executable differs: {exes/p}")
+        seen[p] = set()
+    for scene in SCENES:
+        for source in ENGINES:
+            data = run_series(root,states,source,scene,plain[scene,source],images)
+            scans[scene,source] = data
+            for p in ENGINES:
+                for s,_,_ in data[p]:
+                    seen[p].update(x for x in s["sites"] if x is not None)
+    maps = {p:symbols(exes/p,seen[p]) for p in ENGINES}
+    return write_results(scans,maps,out,build)
+
+
+def write_results(scans,maps,out,build):
+    lines = ["## Выборка счётчика команд внутри релаксации", "",
+             "Один поток, время CLOCK_THREAD_CPUTIME_ID, период 1000 мкс, пять начальных фаз. При прерывании "
+             "сохранён RIP, а в момент записи выставлена метка текущей фазы. Метка K охватывает интервал между сигналами "
+             "Motion и Friction. Метка Box3D охватывает convex, mesh-wide и overflow вызовы relax на блок. "
+             "Общая запись скоростей, неразрешённые строки DWARF и накопление нормальной нагрузки для трения "
+             "оставлены в отдельной группе.", "",
+             "В каждом круге одна выборка получает вес, равный суммарному времени потока в шаге, делённому на число "
+             "выборок внутри шага. Нижняя оценка включает однозначные RIP, верхняя добавляет все общие адреса релаксации. "
+             "Это границы классификации наблюдавшихся отсчётов. Каждая из них имеет отдельный 95 % интервал по пяти кругам. "
+             "Ноль отсчётов оставляет возможной малую ненулевую стоимость. Время нормалей дано на геометрическую строку "
+             "за подшаг, трения с кручением и качением — на положительную площадку за подшаг.", ""]
+    stats, bounds = [], []
+    for (scene,source), engines in scans.items():
+        lines += [f"### {scene}, источник {source}", "",
+                  "| Движок и операция | CPU мс/кадр, нижняя оценка | Верхняя оценка | нс/ед., нижняя оценка | Верхняя оценка |",
+                  "|---|---:|---:|---:|---:|"]
+        for p,data in engines.items():
+            operation = defaultdict(list)
+            for r,(s,run,base) in enumerate(data,1):
+                summary, values = separate(s,maps[p],p,run,base)
+                stats.append((scene,source,r,p,*summary))
+                for v in values:
+                    bounds.append((scene,source,r,p,*v))
+                    operation[v[0]].append(v[4:])
+            for key, values in operation.items():
+                lines.append("| "+" | ".join((f"{p}, {key}",*(spelling(col) for col in zip(*values))))+" |")
+        lines.append("")
+    write_csv(out/"pc-counts.csv",("scene","source","round","engine","step_samples","relax_samples","normal",
+              "load_lever","tangent","twist","rolling","shared","timer_overruns","outside_step","cpu_ms",
+              "sampled_wall_ms","plain_wall_ms","sampled_plain_ratio"),stats)
+    write_csv(out/"pc-attribution.csv",("scene","source","round","engine","operation","n_frame","assigned_samples",
+              "ambiguous_samples","lower_cpu_ms","upper_cpu_ms","lower_cpu_ns_per_unit","upper_cpu_ns_per_unit"),bounds)
+    address_rows = ((p,hex(addr),label(stack,p),json.dumps(stack,ensure_ascii=False)) for p in ENGINES for addr,stack in maps[p].items())
+    write_csv(out/"pc-symbols.csv",("engine","elf_offset","group","inlined_chain"),address_rows)
+    for p in ENGINES:
+        kept = [x["member"] for x in build[p]["objects"] if x["text_and_relocations_equal"]]
+        lines.append(f"{p}, SHA-256 `{build[p]['sha256']}`. Сверены инструкции и релокации отладочных объектов: "+", ".join(kept)+".")
+    return [*lines,""]

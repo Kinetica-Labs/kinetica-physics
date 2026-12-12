@@ -2,6 +2,7 @@
 import csv
 import json
 import math
+import re
 from collections import Counter, defaultdict
 
 from box3d_atom_results import ENGINES, FRAMES, ROUNDS, SCENES
@@ -67,6 +68,12 @@ def read_version(root, states, scene, source, p, r, version, plain, images):
     if rec["identity"]["env"]["KP_ATOM_SEARCH_CLOCK"] != str(int(timed)):
         raise ValueError(f"{stem}: invalid timing mode")
     n,ns = route_totals(stem.with_suffix(".search.csv"), timed)
+    if timed:
+        cal = re.findall(r"^empty_recorded_ns=([\d.]+) complete_call_ns=([\d.]+) samples=(\d+)$",
+                         stem.with_suffix(".log").read_text(), re.M)
+        if len(cal)!=1 or int(cal[0][2])!=10000:
+            raise ValueError(f"{stem}: missing matched empty-clock calibration")
+        run.meta["empty_ns"],run.meta["complete_ns"] = map(float,cal[0][:2])
     return rec, run, n, ns
 
 
@@ -119,6 +126,9 @@ def scene_series(root, states, scene, source, sequence, images, tables):
                       counts.ms["search"]/FRAMES, timed.ms["search"]/FRAMES, *coverage(timed,n,ns))
             stage[p].append(values)
             tables["closure"].append((scene,source,r,p,*values))
+            scopes = sum(n.values())-n["input_candidates"]
+            tables["clocks"].append((scene,source,r,p,timed.meta["empty_ns"],timed.meta["complete_ns"],
+                                     scopes/FRAMES,timed.meta["complete_ns"]*scopes/(FRAMES*1e6)))
             for op in n:
                 level = "candidate" if op in CANDIDATES else ("loop" if op == "candidate_loop" else "detail")
                 tables["detail"].append((scene,source,r,p,level,op,n[op]/FRAMES,ns[op]/(1e6*FRAMES),ns[op]/n[op] if n[op] else None))
@@ -156,10 +166,11 @@ def search_report(root, states, plain, out):
     lines = ["## Живой поиск в отдельной сборке", "",
              "Сравнены целые счётчики, SHA записанного обратно KPSTATE1 и TRACE с plain. Пять попеременных пар K/B "
              "проведены внутри каждого режима. Между сериями plain, count и clock возможен дрейф нагрузки. Раскладка времени "
-             "кандидатов относится к clock. Верхние вложенные таймеры и внутренние GJK/SAT/отсечение приведены в search-detail.csv "
+             "кандидатов относится к clock. Свежая площадка здесь означает выход narrow-phase до подготовки решателя. "
+             "Класс результата кандидата может содержать несколько примитивов. Верхние вложенные таймеры и внутренние GJK/SAT/отсечение приведены в search-detail.csv "
              "отдельно. Цены поиска из диагностического запуска в чистое время не подставлялись.", "",
              f"SHA-256 приборов поиска — K `{images['clock']['ours']}`, Box3D `{images['clock']['box']}`.", ""]
-    tables = {k: [] for k in ("route","detail","closure")}
+    tables = {k: [] for k in ("route","detail","closure","clocks")}
     for scene in SCENES:
         for source in ENGINES:
             series, stage = scene_series(root,states,scene,source,plain[scene,source],images,tables)
@@ -170,6 +181,19 @@ def search_report(root, states, plain, out):
     write_csv(out/"search-detail.csv", (*fields,"engine","level","operation","n_frame","ms_frame","ns_per_call"),tables["detail"])
     write_csv(out/"search-closure.csv", (*fields,"engine","plain_ms","count_ms","clock_ms","plain_search_ms","count_search_ms",
               "clock_search_ms","candidate_step_pct","candidate_search_pct","counted_pct","without_prepare_relax_pct"),tables["closure"])
+    write_csv(out/"search-clock-cost.csv", (*fields,"engine","empty_recorded_ns","complete_call_ns","timed_spans_frame",
+              "estimated_clock_ms_frame"),tables["clocks"])
+    lines += ["### Калибровка вложенных часов", "",
+              "Каждый timed-исполняемый файл перед шагом замерил 10 000 пустых пар отметок. Последняя колонка умножает цену "
+              "полного пустого вызова на число включённых интервалов, в том числе вложенных. Сумму из времени поиска не вычитали.", "",
+              "| Сцена / источник / движок | Пустой интервал, нс | Полный вызов, нс | Участков/кадр | Прогноз цены часов, мс/кадр |",
+              "|---|---:|---:|---:|---:|"]
+    grouped = defaultdict(list)
+    for scene,source,_,p,*cal in tables["clocks"]:
+        grouped[scene,source,p].append(cal)
+    for key, data in grouped.items():
+        lines.append("| " + " | ".join(("/".join(key),*(spelling(v) for v in zip(*data)))) + " |")
+    lines.append("")
     mixed = sum(row[-2] >= 90 for row in tables["closure"])
     separate = sum(row[-1] >= 90 for row in tables["closure"])
     lines += [f"Покрытие ≥90 % живыми кандидатами и стадиями с единицами мельче кадра достигнуто в {mixed}/40 повторов. "

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
@@ -20,11 +21,11 @@ def sha(path):
 
 
 def output(command, **kwargs):
-    return subprocess.check_output([str(x) for x in command], **kwargs)
+    return subprocess.check_output([str(x) for x in command],env={**os.environ,"LC_ALL":"C"}, **kwargs)
 
 
 def run(command, **kwargs):
-    subprocess.run([str(x) for x in command], check=True, **kwargs)
+    subprocess.run([str(x) for x in command],env={**os.environ,"LC_ALL":"C"}, check=True, **kwargs)
 
 
 def debug_command(obj, cmake, new_obj):
@@ -64,7 +65,10 @@ def debug_command(obj, cmake, new_obj):
 
 def instructions(obj):
     source = output(["objdump","-drw",obj])
-    return source[source.index(b"Disassembly of section "):]
+    _, first, listing = source.partition(b"Disassembly of section ")
+    if not first:
+        raise ValueError(f"no disassembly for executable sections in {obj}")
+    return first+listing
 
 
 def with_symbols(lib, target, names, out):

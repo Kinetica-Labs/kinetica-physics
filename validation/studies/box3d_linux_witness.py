@@ -57,8 +57,24 @@ def cold_rows(keys, reasons, record, detail, summary):
                                (k>0,m>0,b>0,k,m,b,kr,mr)):
             totals[name] += value
         if not b:
-            reason = reasons[key]['native_reason']
+            reject = reasons[key]
+            reason = reject['native_reason']
             refused[f'mask{mask}:{reason}'] += 1
+            if reason in ('face_gap','edge_gap'):
+                gap_mm = 1000*float(reject['sat_gap_m'])
+                band = 'g<=20' if gap_mm<=20 else '20<g<=20.1' if gap_mm<=20.1 else 'g>20.1'
+                summary.sat_gaps[f'mask{mask}:{reason}:{band}'] += 1
+                if k and kr:
+                    summary.solved_sat_gaps[f'mask{mask}:{reason}:{band}'] += 1
+                tag = f'negative_mask{mask}:{reason}:{band}'
+                summary.sample(tag,key,record)
+            if k and not b:
+                summary.opposite['K_only_raw']+=1
+                summary.opposite['K_only_rows_positive']+=bool(kr)
+                summary.opposite['K_and_matched_only_raw']+=bool(m)
+        elif not k:
+            summary.opposite['B_only_raw']+=1
+            summary.opposite['B_and_matched_only_raw']+=bool(m)
         if bool(k) != bool(b) or (k and m and b and kr!=b):
             label = 'cold_K_only' if not b else 'cold_B_only' if not k else 'both_different_rows'
             summary.sample(label,key,record)
@@ -75,6 +91,7 @@ def cold_rows(keys, reasons, record, detail, summary):
 class Summary:
     def __init__(self):
         self.cold, self.masks, self.reasons = Counter(), Counter(), Counter()
+        self.sat_gaps, self.solved_sat_gaps, self.opposite = Counter(), Counter(), Counter()
         self.balance = {'patches': Counter(), 'rows': Counter()}
         self.history, self.first = Counter(), {}
 
@@ -162,6 +179,8 @@ def report(args):
     actual = [p if p.exists() else Path(str(p)+'.gz') for p in inputs]
     result = dict(bodies=bodies,frames=frames,sha256=immutable,inputs={p.name:file_sha(p) for p in actual},
                   cold_totals=summary.cold,raw_masks=summary.masks,negative_native_queries=summary.reasons,
+                  native_sat_gaps_mm=summary.sat_gaps,original_positive_rows_sat_gaps_mm=summary.solved_sat_gaps,
+                  opposite_presence=summary.opposite,
                   first=summary.first,planned_keys=plan.name)
     if live:
         result.update(signed_balance=summary.balance,live_cold_membership=summary.history)

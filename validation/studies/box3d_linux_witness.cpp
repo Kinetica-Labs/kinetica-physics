@@ -5,6 +5,8 @@
 #include "../engines/AtomStateStream.h"
 #include "FloatEnvironment.h"
 #include "ReducePatch.h"
+#include "box3d_linux_witness_axes.h"
+#include "box3d_linux_witness_certificate.h"
 #include <iostream>
 
 namespace {
@@ -141,6 +143,7 @@ void selected(std::ostream& out,Replay& replay,int frame,const std::vector<Key>&
         replay.matched.witness(out,key);
         out<<",\"native\":";
         replay.reference.witness(out,key,b.count(key)>0);
+        projections::write(out,replay,key);
         out<<"}\n";
     }
 }
@@ -156,6 +159,26 @@ void query(const SceneSpec& scene,const char* path,const char* output,int frames
         restore(input,r,frame);
         const auto found=keys.find(frame);
         if (found!=keys.end()) selected(out,r,frame,found->second);
+    }
+    input.finish();
+    out.close();
+}
+
+void certify(const SceneSpec& scene,const char* path,const char* output,int frames,const char* plan) {
+    certificate::Request s;
+    std::ifstream request(plan); std::string extra;
+    if (!(request>>s.frame>>s.key[0]>>s.key[1]>>s.key[2]>>s.key[3]>>s.centre.x>>s.centre.y>>s.centre.z>>s.radius)
+        || (request>>extra) || s.frame<0 || s.frame>=frames || s.key[0]<0 || s.key[1]<=s.key[0] || s.key[2]<0 || s.key[3]<0
+        || !std::isfinite(s.centre.lengthSquare()) || !(s.radius>0) || !std::isfinite(s.radius)) throw std::runtime_error("invalid sphere query");
+    Replay r(scene);
+    atomstudy::Stream input(r.poses.size(),frames,nullptr,path);
+    std::ofstream out(output); out.exceptions(std::ios::badbit|std::ios::failbit);
+    out<<std::boolalpha<<std::setprecision(17);
+    for (int frame=0;frame<frames;++frame) {
+        restore(input,r,frame);
+        if (frame!=s.frame) continue;
+        r.original.fresh(r.poses,true); r.matched.fresh(r.poses,true); r.reference.fresh(r.poses);
+        certificate::write(out,scene,r,s);
     }
     input.finish();
     out.close();
@@ -188,6 +211,7 @@ int main(int argc,char** argv) {
         if (argc==6 && std::string(argv[1])=="witness") geometry(scene,argv[3],argv[4],frames);
         else if (argc==6 && std::string(argv[1])=="atoms") atoms(scene,argv[3],argv[4],frames);
         else if (argc==7 && std::string(argv[1])=="keys") query(scene,argv[3],argv[4],frames,argv[6]);
+        else if (argc==7 && std::string(argv[1])=="certificate") certify(scene,argv[3],argv[4],frames,argv[6]);
         else return 2;
     } catch (const std::exception& e) {
         std::cerr<<e.what()<<'\n';
