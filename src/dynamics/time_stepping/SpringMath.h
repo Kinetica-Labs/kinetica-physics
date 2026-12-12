@@ -43,9 +43,10 @@ inline Fast get(Fast x, int) { return x; }
 
 #ifdef __AVX2__
 template<> struct Lane<8> {
-    // StepArray гарантирует 16 байт. На 32-байтовое выравнивание пачки не полагаемся.
-    typedef Fast Number __attribute__((vector_size(32), aligned(4)));
-    typedef std::int32_t Mask __attribute__((vector_size(32), aligned(4)));
+    // Выравнивание естественное, 32 байта: StepAllocator выдаёт его сам. С пониженным (aligned(4))
+    // clang 14 всё равно копировал пачку командой vmovaps и падал на адресе, выровненном на 4.
+    typedef Fast Number __attribute__((vector_size(32)));
+    typedef std::int32_t Mask __attribute__((vector_size(32)));
 };
 using Eight = Lane<8>::Number;
 using Mask8 = Lane<8>::Mask;

@@ -89,7 +89,9 @@ void SpringContacts::append(const StepArray<SoftContact>& contacts, const std::v
 #ifndef __AVX2__
     packs = 0;
 #endif
-    static_assert(alignof(SpringPacket<8>) <= 16);
+#ifdef __AVX2__
+    static_assert(alignof(SpringPacket<8>) == 32); // память по выравниванию даёт StepAllocator
+#endif
     if (empty()) {
         wide_.reserve(packs), single_.reserve(pairs.size()-8*packs), order_.reserve(pairs.size()-7*packs);
     }
