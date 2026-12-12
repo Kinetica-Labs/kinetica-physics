@@ -10,8 +10,8 @@ constexpr size_t kParallelContacts = 256;
 constexpr size_t kParallelBodies = 512;
 constexpr size_t kParallelPackets = 32;
 constexpr size_t kColorPackets = 16; // четыре задания по четыре пачки
-// Внутри одного цвета подвижные тела различны. Перед созданием
-// следующей однородной пачки PacketOrder заполняет предыдущую.
+// Внутри одного цвета подвижные тела различны: 16 пачек одного цвета —
+// не меньше (16-1)·8+1 площадок.
 constexpr size_t kFirstColorContacts = (kColorPackets-1)*8+1;
 
 inline bool pooled(size_t count, size_t minimum) {

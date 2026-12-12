@@ -1,5 +1,4 @@
 #include "ContactData.h"
-#include "PacketOrder.h"
 #include "Parallel.h"
 
 namespace kp::boxstep {
@@ -41,8 +40,20 @@ void orderByColor(std::vector<int>& order, const std::vector<BoxContactMemory>& 
     for (size_t i=0; i<contacts.size(); ++i) order[cursor[bucket(contacts[i].color)]++] = int(i);
 }
 
-// PacketOrder вправе дополнить неполную пачку другим цветом. Такие пачки,
-// переполнение (23) и короткие серии оставляем в исходном порядке.
+// Пачки — восьмёрки подряд из списка цвета, как широкие ограничения b3PrepareContacts_Convex у Box3D
+// (solver.c, be8c73189, MIT): у последней пачки цвета пустые полосы, пачка цвета не смешивает.
+// Внутри цвета подвижные тела различны, поэтому пачки цвета решаются в любом порядке.
+void packByColor(std::vector<Batch>& batches, const std::vector<int>& order, const std::vector<BoxContactMemory>& cache) {
+    batches.clear();
+    for (size_t i=0; i<order.size();) {
+        const int color=cache[size_t(order[i])].color;
+        auto& batch=batches.emplace_back();
+        batch.color=color;
+        while (i<order.size() && batch.count<8 && cache[size_t(order[i])].color==color) batch.contact[batch.count++]=order[i++];
+    }
+}
+
+// Переполнение (23) и короткие серии идут в исходном порядке.
 template<class Color> void stages(std::vector<ColorStage>& out, size_t count, size_t minimum, size_t grain, Color colorOf) {
     out.clear();
     if (count<minimum) return;
@@ -65,14 +76,11 @@ void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArra
     if (graph.reused) return;
     color(list,bodies,cache);
     orderByColor(graph.scalarOrder,cache);
-    PacketOrder order(bodies.size(),graph.batches);
-    for (int id : graph.scalarOrder) {
-        const auto& c = list.contacts[id];
-        order.insert(id, bodies[c.a].invMass > 0 ? c.a : -1, bodies[c.b].invMass > 0 ? c.b : -1, cache[c.cache].color);
-    }
+    packByColor(graph.batches,graph.scalarOrder,cache);
     graph.packets=graph.scalars=0;
     for (auto& batch : graph.batches) {
-        if (batch.count>=4) batch.packet=int(graph.packets++);
+        // Площадки переполнения могут делить тело: в пачку их не берём, как и Box3D.
+        if (batch.count>=4 && batch.color!=23) batch.packet=int(graph.packets++);
         else {
             batch.scalar=int(graph.scalars);
             graph.scalars+=batch.count;

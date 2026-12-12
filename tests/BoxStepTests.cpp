@@ -135,8 +135,10 @@ void mixedLanes(int count,bool wide,int longLane=-1) {
         if (frame==0) {
             const auto& step=StepObserver::boxStep(group);
             if (longLane>=0) CHECK(step.solvedPoints()==count+3,"одна площадка из четырёх точек, полоса %d",longLane);
-            const int tail=count%8;
-            const int packed=wide ? count-(tail<4 ? tail : 0) : 0;
+            // Пачки режутся по цветам: пары тел — цвет 0, пары с полом (i % 3 == 0) — цвет 22.
+            const auto full=[](int n) { return n-(n%8<4 ? n%8 : 0); };
+            const int floor=(count+2)/3;
+            const int packed=wide ? full(count-floor)+full(floor) : 0;
             CHECK(step.solvedContacts()==count && step.wideContacts()==packed,
                   "пар %d, живых полос %d, ожидалось %d",count,step.wideContacts(),packed);
         }
@@ -424,9 +426,20 @@ void colorStages(int hubEnd) {
     std::vector<BoxContactMemory> cache(list.contacts.size());
     updateSchedule(graph,list,bodies,cache);
     CHECK(!graph.scalarStages.empty(),"не образовались скалярные цвета");
-    // При 298 дополнительных рёбрах PacketOrder заполняет пропуски
-    // цепочки переполнения. Самостоятельной серии из 16 пачек уже нет.
-    CHECK(graph.packetStages.empty()==(hubEnd==300),"граница параллельной серии, конец %d",hubEnd);
+    // Пачки режутся по цветам, как у Box3D: 323 пары с полом и 323 пары тел дают серии из 16 пачек
+    // при любом числе рёбер ступицы, а переполнение ступицы идёт отдельным последовательным участком.
+    CHECK(!graph.packetStages.empty(),"нет параллельной серии, конец %d",hubEnd);
+    // Изоляция полос: подвижное тело входит в пачку не больше одного раза, иначе сбор и запись
+    // скоростей восьми полос теряют импульс одной из них.
+    for (const auto& batch:graph.batches) {
+        if (batch.packet<0) continue;
+        std::vector<int> lanes(bodies.size());
+        for (int k=0;k<batch.count;++k) {
+            const auto& c=list.contacts[batch.contact[k]];
+            for (int b:{c.a,c.b}) if (bodies[b].invMass>0) ++lanes[b];
+        }
+        CHECK(*std::max_element(lanes.begin(),lanes.end())<=1,"тело дважды в пачке цвета %d",batch.color);
+    }
     for (bool wide:{false,true}) {
         const auto& stages=wide ? graph.packetStages : graph.scalarStages;
         if (stages.empty()) continue;
