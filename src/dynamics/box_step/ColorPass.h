@@ -5,7 +5,7 @@
 
 namespace kp::boxstep {
 // Метка — одна стадия на кадр: разметка блоков берётся по первому вызову. Поиск — до properties.
-enum class Work { shapes, pairs, candidates, search, merge, empty, properties, prepare, pack, motion, unpack, store, finalize, count };
+enum class Work { shapes, pairs, candidates, search, merge, empty, properties, prepare, pack, motion, unpack, store, finalize, islands, count };
 
 class SolverTask {
 public:

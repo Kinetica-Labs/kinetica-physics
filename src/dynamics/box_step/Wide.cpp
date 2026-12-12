@@ -196,12 +196,20 @@ public:
         case Pass::bounce: pass<Pass::bounce>(l,b,s,round); break;
         }
     }
+    void solveRange(PairList& l, StepArray<FState>& b, const Step& s, Pass p, size_t begin, size_t end) override {
+        switch (p) {
+        case Pass::warm: solveBatches<Pass::warm>(l,b,s,begin,end); break;
+        case Pass::push: solveBatches<Pass::push>(l,b,s,begin,end); break;
+        case Pass::relax: solveBatches<Pass::relax>(l,b,s,begin,end); break;
+        case Pass::bounce: solveBatches<Pass::bounce>(l,b,s,begin,end); break;
+        }
+    }
     void move(StepArray<FState>& states,const StepArray<BodyData>& data,float h,float maxSpin,ColorPass& round) override {
         round.move(data.size(),[&](size_t i,size_t last) {
             while (i<last) {
-                if (!data[i].moving) { ++i; continue; }
+                if (!data[i].moving || data[i].island) { ++i; continue; }
                 size_t end=i+1;
-                while (end<last && data[end].moving) ++end;
+                while (end<last && data[end].moving && !data[end].island) ++end;
                 for (;i+8<=end;i+=8) moveEight(states,int(i),h,maxSpin);
                 for (;i<end;++i) integratePosition(states[i],h,maxSpin);
             }
@@ -217,13 +225,16 @@ private:
     int wideContacts_{};
     RawArray<Packet> packets_;
     const ContactSchedule& graph_;
+    template<Pass phase> void solveBatches(PairList& list, StepArray<FState>& states, const Step& step, size_t begin, size_t end) {
+        for (size_t i=begin;i<end;++i) {
+            const auto& batch=graph_.batches[i];
+            if (batch.packet>=0) packets_[size_t(batch.packet)].solve<phase>(states,step);
+            else for (int k=0;k<batch.count;++k) scalarKernel<phase>(list.scalar[size_t(batch.scalar+k)],states,step);
+        }
+    }
     template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step,ColorPass& round) {
-        round.contacts(phase,graph_.packetStages,graph_.batches.size(),[&](size_t begin,size_t end) {
-            for (size_t i=begin;i<end;++i) {
-                const auto& batch=graph_.batches[i];
-                if (batch.packet>=0) packets_[batch.packet].solve<phase>(states,step);
-                else for (int k=0;k<batch.count;++k) scalarKernel<phase>(list.scalar[batch.scalar+k],states,step);
-            }
+        round.contacts(phase,graph_.packetStages,graph_.sharedBatches,[&](size_t begin,size_t end) {
+            solveBatches<phase>(list,states,step,begin,end);
         });
     }
 };

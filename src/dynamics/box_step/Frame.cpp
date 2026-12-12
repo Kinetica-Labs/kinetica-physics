@@ -36,6 +36,14 @@ private:
     StepArray<SolverBody> scratch_;
 };
 
+bool avx2() {
+#ifdef KP_BOX_W8
+    return __builtin_cpu_supports("avx2");
+#else
+    return false;
+#endif
+}
+
 struct Frame {
     Step step;
     StepArray<FState> states;
@@ -61,9 +69,42 @@ struct Frame {
             for (size_t i=begin;i<end;++i) scalarPass(list.scalar[schedule.scalarOrder[i]],states,step,phase);
         });
     }
+    // Решатель кадра — пачки по 8 или поштучный. Возвращает, нужен ли общий подшаг.
+    bool build(bool avx2) {
+#ifdef KP_BOX_W8
+        if (avx2) wide=makeWide(list,schedule);
+#endif
+        if (!wide) prepareAllScalar(list);
+        return markIslands();
+    }
+    // Тела островов решают их задания; общий подшаг нужен, если остались общие пачки или движущиеся тела.
+    bool markIslands() {
+        for (int b:schedule.islandBodies) data[size_t(b)].island=true;
+        bool shared=schedule.sharedBatches>0;
+        for (const auto& d:data) shared|=d.moving && !d.island;
+        return shared;
+    }
+    // Остров целиком одним потоком: все n подшагов подряд, тот же порядок, что у общего подшага, но без
+    // стадий между подшагами — у острова до kIslandContacts площадок их синхронизация дороже счёта.
+    void island(size_t k,const std::vector<Body>& bodies,float maxSpin,int n) {
+        const auto& job=schedule.islands[k];
+        const size_t first=k ? schedule.islands[k-1].bodyEnd : 0;
+        const size_t begin=k ? schedule.islands[k-1].batchEnd : schedule.sharedBatches;
+        const auto each=[&](const auto& act) {
+            for (size_t i=first;i<job.bodyEnd;++i) act(size_t(schedule.islandBodies[i]));
+        };
+        for (int s=0;s<n;++s) {
+            each([&](size_t b) { if (data[b].dynamic) integrateVelocity(states[b],data[b],bodies[b],step.h); });
+            wide->solveRange(list,states,step,Pass::warm,begin,job.batchEnd);
+            wide->solveRange(list,states,step,Pass::push,begin,job.batchEnd);
+            each([&](size_t b) { integratePosition(states[b],step.h,maxSpin); });
+            wide->solveRange(list,states,step,Pass::relax,begin,job.batchEnd);
+        }
+        if (list.bounce) for (int i=0;i<2;++i) wide->solveRange(list,states,step,Pass::bounce,begin,job.batchEnd);
+    }
     void substep(const std::vector<Body>& bodies,JointRows& joints,float maxSpin,ColorPass& round) {
         round.move(data.size(),[&](size_t begin,size_t end) {
-            for (size_t i=begin;i<end;++i) if (data[i].dynamic) integrateVelocity(states[i],data[i],bodies[i],step.h);
+            for (size_t i=begin;i<end;++i) if (data[i].dynamic && !data[i].island) integrateVelocity(states[i],data[i],bodies[i],step.h);
         });
         notify(observer,StepStage::Forces);
         joints.apply(states,Pass::warm,step); solve(Pass::warm,round);
@@ -72,13 +113,21 @@ struct Frame {
         notify(observer,StepStage::Normals);
         if (wide) wide->move(states,data,step.h,maxSpin,round);
         else round.move(data.size(),[&](size_t begin,size_t end) {
-            for (size_t i=begin;i<end;++i) if (data[i].moving) integratePosition(states[i],step.h,maxSpin);
+            for (size_t i=begin;i<end;++i) if (data[i].moving && !data[i].island) integratePosition(states[i],step.h,maxSpin);
         });
         notify(observer,StepStage::Motion);
         joints.apply(states,Pass::relax,step); solve(Pass::relax,round);
         notify(observer,StepStage::Friction);
     }
-    void advance(const std::vector<Body>& bodies,JointRows& joints,float maxSpin,int n,ColorPass round) {
+    void advance(const std::vector<Body>& bodies,JointRows& joints,float maxSpin,int n,bool shared,ColorPass round) {
+        if (!schedule.islands.empty())
+            round.jobs(Work::islands,schedule.islands.size(),[&](size_t k) { island(k,bodies,maxSpin,n); });
+        // Наблюдатель по-прежнему видит пять стадий каждого подшага; время островов — в первой стадии «силы».
+        if (!shared) {
+            for (int i=0;i<n;++i)
+                for (auto stage:{StepStage::Forces,StepStage::WarmStart,StepStage::Normals,StepStage::Motion,StepStage::Friction}) notify(observer,stage);
+            return;
+        }
         for (int i=0;i<n;++i) substep(bodies,joints,maxSpin,round);
         if (list.bounce) for (int i=0;i<2;++i) solve(Pass::bounce,round);
     }
@@ -126,15 +175,13 @@ void BoxStep::runFrame(std::vector<Body>& bodies,const JointSet& joints,Vector3 
         Frame frame(bodies,gravity,soft,h,watch,schedule_,round);
         JointRows jointRows(joints,bodies,jointImpulses_);
         prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,next_,frame.step,gaps_,1);
-        updateSchedule(schedule_,frame.list,frame.data,last_);
-#ifdef KP_BOX_W8
-        if (__builtin_cpu_supports("avx2")) frame.wide=makeWide(frame.list,schedule_);
-#endif
-        if (!frame.wide) prepareAllScalar(frame.list);
+        // Острова — только у широкого решателя и без сочленений: строки сочленений идут по всем телам сразу.
+        updateSchedule(schedule_,frame.list,frame.data,last_,avx2() && joints.empty());
+        const bool shared=frame.build(avx2());
         wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
         notify(watch,StepStage::Contacts);
         const float maxSpin=0.25f*float(kPi)/float(dt);
-        frame.advance(bodies,jointRows,maxSpin,n,round);
+        frame.advance(bodies,jointRows,maxSpin,n,shared,round);
         if (frame.wide) frame.wide->finish(frame.list);
         store(frame.list,last_);
         frame.finish(geometry_,bodies,gravity,dt);

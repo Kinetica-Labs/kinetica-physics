@@ -51,7 +51,7 @@ struct BodyData {
     float invMass{}, dampV{};
     F3 dv, dw, principal;
     float dampW{};
-    bool dynamic{}, moving{}, gyro{};
+    bool dynamic{}, moving{}, gyro{}, island{}; // island — тело решает задание острова, а не общий подшаг
 };
 template<class T> struct PointInput {
     Vec<T> a,b;
@@ -119,7 +119,8 @@ struct PairList {
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
              const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
              const Step& step, const BoxContactGaps& gaps, float warmScale);
-void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache);
+void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache,
+                    bool islands = false);
 void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
 BodyData properties(const Body& b, Vector3 gravity, float h);
 void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h);
@@ -134,6 +135,8 @@ struct WideSolver {
     virtual ~WideSolver() = default;
     virtual int wideContacts() const = 0;
     virtual void run(PairList&, StepArray<FState>&, const Step&, Pass, ColorPass&) = 0;
+    // Пачки [begin, end) по порядку, одним потоком: проход одного острова.
+    virtual void solveRange(PairList&, StepArray<FState>&, const Step&, Pass, std::size_t begin, std::size_t end) = 0;
     virtual void move(StepArray<FState>&,const StepArray<BodyData>&,float h,float maxSpin,ColorPass&) = 0;
     virtual void finish(PairList&) = 0;
 };

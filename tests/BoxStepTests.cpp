@@ -461,6 +461,57 @@ void colorStages(int hubEnd) {
     }
 }
 
+// Острова: 30 колонн по три куба на полу, цепь из 600 тел (больше kIslandContacts площадок) и колонна,
+// которой касается ведомое тело. Цепь и колонна с ведомым телом решаются общими стадиями, остальное —
+// группами островов: каждая площадка ровно в одной пачке, тело пишет одна группа, полосы пачки не делят тел.
+void islandGroups() {
+    using namespace kp::boxstep;
+    StepArray<BodyData> bodies(1+30*3+600+4);
+    for (size_t i=1;i<bodies.size();++i) bodies[i].dynamic=bodies[i].moving=true, bodies[i].invMass=1;
+    const int driven=int(bodies.size()-1);
+    bodies[size_t(driven)].dynamic=false, bodies[size_t(driven)].invMass=0;
+    PairList list;
+    const auto add=[&](int a,int b) {
+        auto& c=list.contacts.emplace_back();
+        c.a=a, c.b=b, c.cache=int(list.contacts.size()-1);
+    };
+    for (int k=0;k<31;++k) {
+        const int base=k<30 ? 1+3*k : 1+90+600;
+        add(0,base), add(base,base+1), add(base+1,base+2);
+    }
+    add(driven,1+90+600+2);
+    for (int i=0;i<599;++i) add(91+i,92+i);
+    ContactSchedule graph;
+    std::vector<BoxContactMemory> cache(list.contacts.size());
+    updateSchedule(graph,list,bodies,cache,true);
+    std::vector<int> seen(list.contacts.size()), owner(bodies.size(),-1);
+    for (size_t g=0;g<graph.islands.size();++g)
+        for (size_t i=g ? graph.islands[g-1].bodyEnd : 0;i<graph.islands[g].bodyEnd;++i) {
+            const int b=graph.islandBodies[i];
+            CHECK(owner[size_t(b)]<0,"тело %d в двух группах",b);
+            owner[size_t(b)]=int(g);
+        }
+    for (int b=91;b<691;++b) CHECK(owner[size_t(b)]<0,"тело цепи %d попало в остров",b);
+    for (int b=691;b<694;++b) CHECK(owner[size_t(b)]<0,"колонна с ведомым телом попала в остров, тело %d",b);
+    for (int b=1;b<91;++b) CHECK(owner[size_t(b)]>=0,"тело колонны %d не в острове",b);
+    size_t group=0;
+    for (size_t k=0;k<graph.batches.size();++k) {
+        while (group<graph.islands.size() && k>=graph.islands[group].batchEnd) ++group;
+        const int expected=k<graph.sharedBatches ? -1 : int(group);
+        std::vector<int> lanes(bodies.size());
+        for (int j=0;j<graph.batches[k].count;++j) {
+            const int id=graph.batches[k].contact[size_t(j)];
+            ++seen[size_t(id)];
+            for (int b:{list.contacts[size_t(id)].a,list.contacts[size_t(id)].b}) if (bodies[size_t(b)].invMass>0) {
+                CHECK(owner[size_t(b)]==expected,"площадка %d решается не своей группой",id);
+                CHECK(graph.batches[k].packet<0 || ++lanes[size_t(b)]==1,"тело %d дважды в пачке",b);
+            }
+        }
+    }
+    CHECK(std::count(seen.begin(),seen.end(),1)==int(seen.size()),"площадка потеряна или повторена");
+    CHECK(graph.islands.size()>1 && graph.islands.size()<30,"групп %d: острова не сгруппированы",int(graph.islands.size()));
+}
+
 void colorThreshold(int count) {
     using namespace kp::boxstep;
     StepArray<BodyData> bodies(count+1);
@@ -836,7 +887,7 @@ void boxStepTests() {
     release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
     thinWall(); wholeFace(); speculativeBand(); cachedAxis(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); sweepMiddle(); fastContactLifetime();
     packetDependencies(); partOrder(); shapeCandidates(); colorStages(30); colorStages(300);
-    colorThreshold(120); colorThreshold(121); colorThreshold(128);
+    colorThreshold(120); colorThreshold(121); colorThreshold(128); islandGroups();
 }
 
 void boxStepParallelTests() {
