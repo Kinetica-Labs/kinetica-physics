@@ -1,6 +1,7 @@
 #include "ContactKernel.h"
 #include "ContactMasses.h"
 #include "PoseIntegration.h"
+#include "ColorPass.h"
 #include <algorithm>
 #include <cstring>
 
@@ -174,51 +175,56 @@ struct Packet {
 };
 class PackedSolver final : public WideSolver {
 public:
-    PackedSolver(PairList& list, const ContactSchedule& graph) : batches_(graph.batches) {
-        packets_.reserve(graph.packets);
-        for (const Batch& batch : batches_) if (batch.packet>=0) wideContacts_+=batch.count;
-        list.scalar.reserve(list.contacts.size()-wideContacts_);
-        for (const Batch& batch : batches_) {
-            if (batch.packet >= 0) {
-                packets_.emplace_back().prepare(batch,list);
-            } else {
-                for (int k=0; k<batch.count; ++k) prepareScalar(list,batch.contact[k]);
+    PackedSolver(PairList& list, const ContactSchedule& graph) : packets_(graph.packets), graph_(graph) {
+        wideContacts_=int(list.contacts.size()-graph.scalars);
+        list.scalar.resize(graph.scalars);
+        const auto minimum=list.contacts.size()<kParallelContacts ? graph.batches.size()+1 : kParallelPackets;
+        ranges(graph.batches.size(),minimum,4,[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) {
+                const Batch& batch=graph.batches[i];
+                if (batch.packet>=0) packets_[batch.packet].prepare(batch,list);
+                else for (int k=0;k<batch.count;++k) prepareScalar(list,batch.contact[k],batch.scalar+k);
             }
-        }
+        });
     }
     int wideContacts() const override { return wideContacts_; }
-    void run(PairList& l, StepArray<FState>& b,const Step& s,Pass p) override {
+    void run(PairList& l, StepArray<FState>& b,const Step& s,Pass p,ColorPass& round) override {
         switch (p) {
-        case Pass::warm: pass<Pass::warm>(l,b,s); break;
-        case Pass::push: pass<Pass::push>(l,b,s); break;
-        case Pass::relax: pass<Pass::relax>(l,b,s); break;
-        case Pass::bounce: pass<Pass::bounce>(l,b,s); break;
+        case Pass::warm: pass<Pass::warm>(l,b,s,round); break;
+        case Pass::push: pass<Pass::push>(l,b,s,round); break;
+        case Pass::relax: pass<Pass::relax>(l,b,s,round); break;
+        case Pass::bounce: pass<Pass::bounce>(l,b,s,round); break;
         }
     }
-    void move(StepArray<FState>& states,const StepArray<BodyData>& data,float h,float maxSpin) override {
-        size_t i=0;
-        while (i<data.size()) {
-            if (!data[i].moving) { ++i; continue; }
-            size_t end=i+1;
-            while (end<data.size() && data[end].moving) ++end;
-            for (;i+8<=end;i+=8) moveEight(states,int(i),h,maxSpin);
-            for (;i<end;++i) integratePosition(states[i],h,maxSpin);
-        }
+    void move(StepArray<FState>& states,const StepArray<BodyData>& data,float h,float maxSpin,ColorPass& round) override {
+        round.move(data.size(),[&](size_t i,size_t last) {
+            while (i<last) {
+                if (!data[i].moving) { ++i; continue; }
+                size_t end=i+1;
+                while (end<last && data[end].moving) ++end;
+                for (;i+8<=end;i+=8) moveEight(states,int(i),h,maxSpin);
+                for (;i<end;++i) integratePosition(states[i],h,maxSpin);
+            }
+        });
     }
     void finish(PairList& list) override {
-        for (const auto& p:packets_) p.store(list);
+        const auto minimum=list.contacts.size()<kParallelContacts ? packets_.size()+1 : kParallelPackets;
+        ranges(packets_.size(),minimum,8,[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) packets_[i].store(list);
+        });
     }
 private:
     int wideContacts_{};
     StepArray<Packet> packets_;
-    const std::vector<Batch>& batches_;
-    template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step) {
-        size_t scalar=0;
-        for (const auto& batch : batches_) {
-            if (batch.packet >= 0) packets_[batch.packet].solve<phase>(states, step);
-            else for (int k = 0; k < batch.count; ++k)
-                scalarKernel<phase>(list.scalar[scalar++], states, step);
-        }
+    const ContactSchedule& graph_;
+    template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step,ColorPass& round) {
+        round.contacts(graph_.packetStages,graph_.batches.size(),[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) {
+                const auto& batch=graph_.batches[i];
+                if (batch.packet>=0) packets_[batch.packet].solve<phase>(states,step);
+                else for (int k=0;k<batch.count;++k) scalarKernel<phase>(list.scalar[batch.scalar+k],states,step);
+            }
+        });
     }
 };
 } // namespace

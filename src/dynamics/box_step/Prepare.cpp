@@ -1,5 +1,6 @@
 #include "Recycle.h"
 #include "ReducePatch.h"
+#include "Parallel.h"
 #include <algorithm>
 
 namespace kp::boxstep {
@@ -89,66 +90,125 @@ unsigned char roles(const BodyData& a, const BodyData& b) {
     return a.dynamic | (b.dynamic << 1) | ((a.invMass > 0) << 2) | ((b.invMass > 0) << 3);
 }
 
-// Признак относится только к местам хранения. Тела могут двигаться, все массы и импульсы считаются заново.
-bool retainsSlots(const std::vector<ContactPair>& pairs, size_t count) {
-    size_t slot=0;
-    for (const auto& pair : pairs) {
-        if (!pair.manifold.count && pair.recycledIndex<0) continue;
-        if (pair.recycledIndex<0 || size_t(pair.recycledIndex)!=slot) return false;
-        ++slot;
+// Заранее нумеруем выходы. При переносе всех площадок по тем же номерам
+// каждая задача может обновить свою старую запись на месте.
+struct Slots {
+    StepArray<const ContactPair*> active;
+    bool retained=true;
+    Slots(const std::vector<ContactPair>& pairs,size_t previous) {
+        active.reserve(pairs.size());
+        for (const auto& pair:pairs) {
+            if (!pair.manifold.count && pair.recycledIndex<0) continue;
+            retained &= pair.recycledIndex>=0 && size_t(pair.recycledIndex)==active.size();
+            active.push_back(&pair);
+        }
+        retained &= active.size()==previous;
     }
-    return slot==count;
+};
+
+struct Prepared {
+    bool same=true, bounce=false, dropped=false;
+};
+
+struct Preparation {
+    const Slots& slots;
+    const std::vector<Body>& bodies;
+    const StepArray<BodyData>& data;
+    const StepArray<FState>& states;
+    const std::vector<BoxContactMemory>& cache;
+    const Step& step;
+    const BoxContactGaps& gaps;
+    float warm;
+    std::array<ContactSoftness,2> coefficients;
+
+    Prepared fill(size_t begin,size_t end,StepArray<Constraint>& contacts,std::vector<BoxContactMemory>& destination) const {
+        Prepared result;
+        size_t cursor=kNoPlace;
+        const auto before=[](const BoxContactMemory& m,const EntryKey& k) { return m.key<k; };
+        for (size_t slot=begin;slot<end;++slot) {
+            const auto& pair=*slots.active[slot];
+            const PairFinder::Key key{pair.a,pair.b,pair.partA,pair.partB};
+            if (slots.retained) cursor=slot;
+            else seekEntry(cache,key,&cursor,before);
+            static const BoxContactMemory empty{};
+            const bool cached=cursor<cache.size() && cache[cursor].key==key &&
+                (pair.recycledIndex>=0 || RecycledContacts::sameShapes(cache[cursor].anchors,bodies[pair.a],bodies[pair.b],key));
+            const auto& last=cached ? cache[cursor] : empty;
+            auto& entry=destination[slot];
+            if (!slots.retained) { entry.key=key; entry.color=last.color; }
+            auto& c=contacts[slot];
+            c.cache=int(slot);
+            materials(c,pair,bodies,data,step,coefficients);
+            takePoints(c,entry,last,pair,bodies,states,gaps,warm);
+            if (!c.count) { result.dropped=true; continue; }
+            const unsigned char mask=roles(data[c.a],data[c.b]);
+            result.same &= cached && cursor==slot && mask==last.bodyRoles;
+            entry.bodyRoles=mask;
+            if (c.patch.rolling>0) prepareRolling(c.patch,data[c.a].inertia,data[c.b].inertia);
+            recoverFriction(c,last,warm);
+            result.bounce |= c.patch.restitution>0;
+        }
+        return result;
+    }
+};
+
+// После редукции многоугольника за полосой 20 мм может не остаться точек.
+// При уплотнении одновременно переносим запись памяти и указатель на плечи.
+void compact(PairList& out,std::vector<BoxContactMemory>& entries) {
+    size_t to=0;
+    for (size_t from=0;from<out.contacts.size();++from) {
+        if (!out.contacts[from].count) continue;
+        if (to!=from) {
+            entries[to]=entries[from];
+            auto& c=out.contacts[to];
+            c=out.contacts[from];
+            c.cache=int(to);
+            c.anchors=&entries[to].anchors;
+        }
+        ++to;
+    }
+    out.contacts.resize(to);
+    entries.resize(to);
+    out.sameTopology=false;
 }
 } // namespace
 
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
              const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
              const Step& step, const BoxContactGaps& gaps, float warmScale) {
-    const bool retained=retainsSlots(pairs,cache.size());
-    auto& destination=retained ? cache : next;
-    if (!retained) destination.resize(pairs.size());
-    out.contacts.reserve(pairs.size());
+    const Slots slots(pairs,cache.size());
+    const size_t count=slots.active.size();
+    auto& destination=slots.retained ? cache : next;
+    if (!slots.retained) destination.resize(count);
+    out.contacts.resize(count);
     out.bodies=data.data();
-    const std::array<ContactSoftness,2> coefficients{softness(step,false),softness(step,true)};
-    size_t cursor=0;
-    for (const auto& pair:pairs) {
-        if (!pair.manifold.count && pair.recycledIndex<0) continue;
-        const PairFinder::Key key{pair.a,pair.b,pair.partA,pair.partB};
-        if (retained) cursor=out.contacts.size();
-        else while (cursor<cache.size() && cache[cursor].key<key) ++cursor;
-        static const BoxContactMemory empty{};
-        const bool cached=cursor<cache.size() && cache[cursor].key==key &&
-            (pair.recycledIndex>=0 || RecycledContacts::sameShapes(cache[cursor].anchors,bodies[pair.a],bodies[pair.b],key));
-        const auto& last=cached ? cache[cursor] : empty;
-        const size_t slot=out.contacts.size();
-        auto& entry=destination[slot];
-        if (!retained) { entry.key=key; entry.color=last.color; }
-        auto& c=out.contacts.emplace_back(); c.cache=int(slot);
-        materials(c,pair,bodies,data,step,coefficients);
-        takePoints(c,entry,last,pair,bodies,states,gaps,warmScale);
-        if (c.count==0) {
-            out.contacts.pop_back();
-            continue;
-        }
-        const unsigned char mask=roles(data[c.a],data[c.b]);
-        out.sameTopology &= cached && cursor==slot && mask==last.bodyRoles;
-        entry.bodyRoles=mask;
-        if (c.patch.rolling>0) prepareRolling(c.patch,data[c.a].inertia,data[c.b].inertia);
-        recoverFriction(c,last,warmScale);
-        // Порог скорости относится к отскоку точки. Фаза коррекции включена для любой упругой площадки.
-        out.bounce |= c.patch.restitution>0;
+    const Preparation plan{slots,bodies,data,states,cache,step,gaps,warmScale,{softness(step,false),softness(step,true)}};
+    constexpr size_t grain=32;
+    StepArray<Prepared> results((count+grain-1)/grain);
+    if (count) ranges(count,kParallelContacts,grain,[&](size_t begin,size_t end) {
+        results[begin/grain]=plan.fill(begin,end,out.contacts,destination);
+    });
+    bool dropped=false;
+    for (const auto& result:results) {
+        out.sameTopology &= result.same;
+        out.bounce |= result.bounce;
+        dropped |= result.dropped;
     }
+    if (dropped) compact(out,destination);
     out.sameTopology &= out.contacts.size()==cache.size();
-    if (!retained) { next.resize(out.contacts.size()); cache.swap(next); }
+    if (!slots.retained) cache.swap(next);
 }
 
 void store(const PairList& list, std::vector<BoxContactMemory>& cache) {
-    for (const auto& c:list.contacts) {
-        auto& entry=cache[c.cache];
-        const WarmLoad<float>& load=c.scalar<0 ? c.load : static_cast<const WarmLoad<float>&>(list.scalar[c.scalar].load);
-        entry.normal=load.normal;
-        entry.tangent=real(load.tangent1*c.patch.t1+load.tangent2*c.patch.t2);
-        entry.rolling=real(load.rolling), entry.twist=load.twist;
-    }
+    ranges(list.contacts.size(),kParallelContacts,32,[&](size_t begin,size_t end) {
+        for (size_t i=begin;i<end;++i) {
+            const auto& c=list.contacts[i];
+            auto& entry=cache[c.cache];
+            const WarmLoad<float>& load=c.scalar<0 ? c.load : static_cast<const WarmLoad<float>&>(list.scalar[c.scalar].load);
+            entry.normal=load.normal;
+            entry.tangent=real(load.tangent1*c.patch.t1+load.tangent2*c.patch.t2);
+            entry.rolling=real(load.rolling), entry.twist=load.twist;
+        }
+    });
 }
 } // namespace kp::boxstep

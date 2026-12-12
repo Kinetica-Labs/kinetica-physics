@@ -70,7 +70,14 @@ void WorkerPool::run(size_t count, const std::function<void(size_t)>& job) {
         return;
     }
     {
-        const std::lock_guard<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(mutex_);
+        // Другой мир ещё пользуется счётчиком и job_. При вложенной
+        // выдаче ждать нельзя — вызывающий может сам выполнять это задание.
+        if (job_) {
+            lock.unlock();
+            for (size_t i=0;i<count;++i) job(i);
+            return;
+        }
         job_ = &job, count_ = count, next_ = 0, open_ = true, ++round_;
     }
     if (count > workers_.size()) wake_.notify_all();
@@ -79,6 +86,7 @@ void WorkerPool::run(size_t count, const std::function<void(size_t)>& job) {
     std::unique_lock<std::mutex> lock(mutex_);
     open_ = false;
     finished_.wait(lock, [&] { return busy_ == 0; });
+    job_ = nullptr;
 }
 
 } // namespace kp

@@ -1,5 +1,6 @@
 #include "ContactData.h"
 #include "PacketOrder.h"
+#include "Parallel.h"
 
 namespace kp::boxstep {
 namespace {
@@ -39,6 +40,23 @@ void orderByColor(std::vector<int>& order, const std::vector<BoxContactMemory>& 
     order.resize(contacts.size());
     for (size_t i=0; i<contacts.size(); ++i) order[cursor[bucket(contacts[i].color)]++] = int(i);
 }
+
+// PacketOrder вправе дополнить неполную пачку другим цветом. Такие пачки,
+// переполнение (23) и короткие серии оставляем в исходном порядке.
+template<class Color> void stages(std::vector<ColorStage>& out, size_t count, size_t minimum, size_t grain, Color colorOf) {
+    out.clear();
+    if (count<minimum) return;
+    for (size_t i=0; i<count;) {
+        const int tag=colorOf(i);
+        size_t end=i+1;
+        while (end<count && colorOf(end)==tag) ++end;
+        if (tag>=0 && tag<23 && end-i>=minimum) out.push_back({end,grain});
+        else if (!out.empty() && !out.back().grain) out.back().end=end;
+        else out.push_back({end,0});
+        i=end;
+    }
+    if (out.size()==1 && !out.front().grain) out.clear();
+}
 } // namespace
 
 void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies,
@@ -50,10 +68,20 @@ void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArra
     PacketOrder order(bodies.size(),graph.batches);
     for (int id : graph.scalarOrder) {
         const auto& c = list.contacts[id];
-        order.insert(id, bodies[c.a].invMass > 0 ? c.a : -1, bodies[c.b].invMass > 0 ? c.b : -1);
+        order.insert(id, bodies[c.a].invMass > 0 ? c.a : -1, bodies[c.b].invMass > 0 ? c.b : -1, cache[c.cache].color);
     }
-    graph.packets = 0;
-    for (auto& batch : graph.batches) if (batch.count >= 4) batch.packet = int(graph.packets++);
+    graph.packets=graph.scalars=0;
+    for (auto& batch : graph.batches) {
+        if (batch.count>=4) batch.packet=int(graph.packets++);
+        else {
+            batch.scalar=int(graph.scalars);
+            graph.scalars+=batch.count;
+        }
+    }
+    stages(graph.scalarStages,graph.scalarOrder.size(),kParallelContacts,16,
+           [&](size_t i) { return cache[graph.scalarOrder[i]].color; });
+    stages(graph.packetStages,graph.batches.size(),kColorPackets,2,
+           [&](size_t i) { return graph.batches[i].color; });
     graph.initialized = true;
 }
 } // namespace kp::boxstep

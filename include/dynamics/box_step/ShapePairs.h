@@ -20,6 +20,7 @@ public:
     Real finishMotion(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn,
                       Vector3 velocity, Vector3 omega, Real dt);
 private:
+    struct Search;
     struct Extent {
         const ConvexShape* shape = nullptr;
         Transform local;

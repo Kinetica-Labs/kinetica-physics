@@ -6,6 +6,7 @@
 #include <cstring>
 #include <body/CompoundBodyBuilder.h>
 #include <collision/narrowphase/HullClip.h>
+#include <math/WorkerPool.h>
 #include <world/World.h>
 #include <cmath>
 
@@ -215,6 +216,168 @@ bool samePoints(const ContactPair& a, const ContactPair& b) {
             std::memcmp(&p.onA,&q.onA,sizeof(Vector3)) || std::memcmp(&p.onB,&q.onB,sizeof(Vector3))) return false;
     }
     return true;
+}
+
+// Два слоя на общей опоре, пустые зазоры 30 мм, упругие удары и быстрые
+// тела у края. Вторая неподвижная форма заставляет CCD пройти по дереву.
+World twoLayers() {
+    auto world=falling(0,false);
+    world.soft.substeps=4;
+    world.soft.contactHertz=30;
+    world.addBody(Body::box({4,0.01,4},0,{0,-0.01,0}));
+    world.addBody(Body::box({1,1,1},0,{0,-3,0}));
+    for (int i=0;i<323;++i) {
+        for (int layer=0;layer<2;++layer) {
+            auto b=Body::box({0.1,0.1,0.1},1000,{0.23*(i%19-9),0.099+0.199*layer,0.23*(i/19-8)});
+            b.restitution=0.4;
+            b.linearMomentum={0.01*i,-Real(i%7),0};
+            if (i<19) b.position.y+=0.4, b.linearMomentum.y=-80/b.mass.inverseMass;
+            world.addBody(b);
+        }
+    }
+    return world;
+}
+
+bool sameFrame(const World& one,const World& many) {
+    if (one.bodies().size()!=many.bodies().size()) return false;
+    const auto& left=StepObserver::contactPairs(one);
+    const auto& right=StepObserver::contactPairs(many);
+    if (left.size()!=right.size()) return false;
+    for (size_t i=0;i<left.size();++i) {
+        const auto& a=left[i]; const auto& b=right[i];
+        if (a.a!=b.a || a.b!=b.b || a.partA!=b.partA || a.partB!=b.partB || !samePoints(a,b)) return false;
+    }
+    const auto same=[](const auto& a,const auto& b) { return !std::memcmp(&a,&b,sizeof(a)); };
+    for (size_t i=0;i<one.bodies().size();++i) {
+        const auto& a=one.bodies()[i]; const auto& b=many.bodies()[i];
+        if (!same(a.position,b.position) || !same(a.orientation,b.orientation) ||
+            !same(a.linearMomentum,b.linearMomentum) || !same(a.angularMomentum,b.angularMomentum) ||
+            !same(a.linearVelocity(),b.linearVelocity()) || !same(a.angularVelocity(),b.angularVelocity())) return false;
+    }
+    return StepObserver::boxStep(one).recycledEmpty()==StepObserver::boxStep(many).recycledEmpty();
+}
+
+// Несколько полных групп по восемь подшагов и неполный хвост. Наблюдатель
+// видит каждую стадию в вызывающем потоке, даже когда решатель работает по цветам.
+void observedFrame() {
+    struct Watch : StepObserver {
+        std::thread::id caller=std::this_thread::get_id();
+        int count=0;
+        void after(StepStage,const World&) override {
+            CHECK(std::this_thread::get_id()==caller,"наблюдатель вызван из потока пула");
+            ++count;
+        }
+    } watch;
+    auto one=twoLayers();
+    one.soft.substeps=17;
+    auto grouped=one, observed=one;
+    observed.observer=&watch;
+    WorkerPool::shared().resize(1);
+    one.step(Real(1)/60);
+    WorkerPool::shared().resize(4);
+    grouped.step(Real(1)/60);
+    observed.step(Real(1)/60);
+    CHECK(sameFrame(one,grouped) && sameFrame(one,observed),"разошлись проходы при 17 подшагах");
+    CHECK(watch.count==3+5*17,"стадий %d",watch.count);
+}
+
+// Без контактов сдвиг разбивается отдельно. Статические тела сдвигают
+// границы восьмёрок, часть скоростей достигает ограничения 400 м/с.
+void parallelFlight() {
+    auto one=falling(0,false);
+    one.soft.substeps=2;
+    for (int i=0;i<2051;++i) {
+        Body b=Body::box({0.1,0.1,0.1},i%97 ? 1000 : 0,{Real(i)*20,0,0});
+        if (!b.isStatic()) {
+            b.linearMomentum={i%4==1 ? 3600.0 : 2.0*i,-3,1};
+            b.angularMomentum={0.01*i,i%3==1 ? 5.0 : 0.0,-0.04};
+        }
+        one.addBody(b);
+    }
+    auto many=one;
+    WorkerPool::shared().resize(1);
+    one.step(Real(1)/60);
+    WorkerPool::shared().resize(4);
+    many.step(Real(1)/60);
+    CHECK(sameFrame(one,many),"разошёлся сдвиг тел без контактов");
+}
+
+void parallelFrame() {
+    auto& pool=WorkerPool::shared();
+    const int previous=pool.threads();
+    auto one=twoLayers(), many=one;
+    std::array<World,2> overlap{one,one};
+    WorkerPool callers(2);
+    for (int frame=0;frame<5;++frame) {
+        pool.resize(1);
+        one.step(Real(1)/60);
+        pool.resize(4);
+        many.step(Real(1)/60);
+        CHECK(sameFrame(one,many),"разошлись пары, позы или скорости при 1 и 4 потоках на кадре %d",frame);
+        callers.run(overlap.size(),[&](size_t i) { overlap[i].step(Real(1)/60); });
+        for (const auto& world:overlap) CHECK(sameFrame(one,world),"одновременные шаги двух миров, кадр %d",frame);
+        if (frame==0) CHECK(many.bodies()[2].position.y>0,"быстрое тело прошло сквозь пол");
+    }
+    observedFrame();
+    parallelFlight();
+    pool.resize(previous);
+}
+
+// Общая опора, два больших цвета, остатки в пачке и насыщение всех
+// двадцати цветов пар с двумя массами. Считаем записи в каждом диапазоне.
+void colorStages(int hubEnd) {
+    using namespace kp::boxstep;
+    StepArray<BodyData> bodies(650);
+    for (size_t i=1;i<bodies.size();++i) bodies[i].dynamic=true, bodies[i].invMass=1;
+    PairList list;
+    const auto add=[&](int a,int b) {
+        auto& c=list.contacts.emplace_back();
+        c.a=a, c.b=b, c.cache=int(list.contacts.size()-1);
+    };
+    for (int i=1;i<=323;++i) { add(0,i); add(i,i+323); }
+    for (int i=2;i<hubEnd;++i) add(1,i);
+    ContactSchedule graph;
+    std::vector<BoxContactMemory> cache(list.contacts.size());
+    updateSchedule(graph,list,bodies,cache);
+    CHECK(!graph.scalarStages.empty(),"не образовались скалярные цвета");
+    // При 298 дополнительных рёбрах PacketOrder заполняет пропуски
+    // цепочки переполнения. Самостоятельной серии из 16 пачек уже нет.
+    CHECK(graph.packetStages.empty()==(hubEnd==300),"граница параллельной серии, конец %d",hubEnd);
+    for (bool wide:{false,true}) {
+        const auto& stages=wide ? graph.packetStages : graph.scalarStages;
+        if (stages.empty()) continue;
+        size_t begin=0;
+        for (const auto& stage:stages) {
+            std::vector<int> writers(bodies.size());
+            for (size_t i=begin;stage.grain && i<stage.end;++i) {
+                const int count=wide ? graph.batches[i].count : 1;
+                for (int k=0;k<count;++k) {
+                    const auto& c=list.contacts[wide ? graph.batches[i].contact[k] : graph.scalarOrder[i]];
+                    CHECK(cache[c.cache].color!=23,"переполнение попало в параллельный проход");
+                    for (int b:{c.a,c.b}) if (b) ++writers[b];
+                }
+            }
+            CHECK(*std::max_element(writers.begin(),writers.end())<=1,"повторная запись в цвете");
+            begin=stage.end;
+        }
+        CHECK(begin==(wide ? graph.batches.size() : graph.scalarOrder.size()),"потерян хвост прохода");
+    }
+}
+
+void colorThreshold(int count) {
+    using namespace kp::boxstep;
+    StepArray<BodyData> bodies(count+1);
+    PairList list;
+    for (int i=0;i<count;++i) {
+        bodies[i+1].dynamic=true;
+        bodies[i+1].invMass=1;
+        auto& c=list.contacts.emplace_back();
+        c.a=0, c.b=i+1, c.cache=i;
+    }
+    ContactSchedule graph;
+    std::vector<BoxContactMemory> cache(count);
+    updateSchedule(graph,list,bodies,cache);
+    CHECK(graph.packetStages.size()==size_t(count>15*8),"порог 16 пачек, %d контактов",count);
 }
 
 void observedGaps() {
@@ -575,5 +738,10 @@ void boxStepTests() {
     for (int lane=0;lane<4;++lane) mixedLanes(4,wide,lane);
     release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
     thinWall(); wholeFace(); speculativeBand(); cachedAxis(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); sweepMiddle(); fastContactLifetime();
-    packetDependencies(); partOrder(); shapeCandidates();
+    packetDependencies(); partOrder(); shapeCandidates(); colorStages(30); colorStages(300);
+    colorThreshold(120); colorThreshold(121); colorThreshold(128);
+}
+
+void boxStepParallelTests() {
+    parallelFrame();
 }

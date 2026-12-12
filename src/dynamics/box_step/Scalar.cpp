@@ -1,11 +1,12 @@
 #include "ContactKernel.h"
 #include "ContactMasses.h"
+#include "Parallel.h"
 
 namespace kp::boxstep {
-void prepareScalar(PairList& list, int index) {
+void prepareScalar(PairList& list, int index, int slot) {
     auto& input=list.contacts[index];
-    input.scalar=int(list.scalar.size());
-    auto& c=list.scalar.emplace_back();
+    input.scalar=slot;
+    auto& c=list.scalar[slot];
     c.a=input.a, c.b=input.b, c.count=input.count;
     static_cast<PatchMaterial<float>&>(c.patch)=input.patch;
     static_cast<WarmLoad<float>&>(c.load)=input.load;
@@ -16,8 +17,10 @@ void prepareScalar(PairList& list, int index) {
 }
 
 void prepareAllScalar(PairList& list) {
-    list.scalar.reserve(list.contacts.size());
-    for (size_t i=0; i<list.contacts.size(); ++i) prepareScalar(list,int(i));
+    list.scalar.resize(list.contacts.size());
+    ranges(list.contacts.size(),kParallelContacts,32,[&](size_t begin,size_t end) {
+        for (size_t i=begin;i<end;++i) prepareScalar(list,int(i),int(i));
+    });
 }
 
 void scalarPass(ScalarConstraint& c, StepArray<FState>& states, const Step& step, Pass pass) {

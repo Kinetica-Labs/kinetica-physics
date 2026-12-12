@@ -34,8 +34,11 @@ public:
     using Pair = std::pair<int, int>;
     // Брусок тела с номером body в нынешней позе, шире пути досягаемости на slack.
     using FatBounds = std::function<Bounds(int body, Real slack)>;
+    // Синхронная выдача независимых запросов к готовому дереву, по одному разу на номер.
+    using QueryJobs = void (*)(size_t count, const std::function<void(size_t)>& job);
     // Кандидаты, упорядоченные по номерам, для тел в нынешних позах с путями досягаемости reach.
-    const std::vector<Pair>& update(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat, bool* changed = nullptr);
+    const std::vector<Pair>& update(const std::vector<Body>& bodies, const StepArray<Real>& reach,
+                                    const FatBounds& fat, bool* changed = nullptr, QueryJobs jobs = nullptr);
 
     // Запрос по тем же брускам между обновлениями дерева, например для траектории за кадр.
     template<class Visit> void query(const Bounds& bounds, Visit&& visit) const { tree_.query(bounds, visit); }
@@ -53,7 +56,9 @@ private:
     bool inside(const Body& body, const Origin& was, Real reach) const;
     void place(int body, const Body& state, Real reach, const FatBounds& fat);
     void rebuild(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat);
-    void repair(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat, const StepArray<int>& moved);
+    void repair(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat,
+                const StepArray<int>& moved, QueryJobs jobs);
+    void queryMoved(const StepArray<int>& moved, QueryJobs jobs, StepArray<Pair>& fresh) const;
 
     DynamicTree tree_;
     std::vector<Origin> origin_; // всё ниже живёт между шагами

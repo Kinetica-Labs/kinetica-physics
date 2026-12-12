@@ -123,14 +123,15 @@ void integrateVelocity(FState& state, const BodyData& data, const Body& body, fl
 void integratePosition(FState& state, float h, float maxSpin);
 void restrictMotion(FState& state, float fraction, F3 gravityDt);
 void publish(Body& body, const FState& state);
-void prepareScalar(PairList& list, int index);
+void prepareScalar(PairList& list, int index, int slot);
 void prepareAllScalar(PairList& list);
 void scalarPass(ScalarConstraint& c, StepArray<FState>& states, const Step& step, Pass pass);
+struct ColorPass;
 struct WideSolver {
     virtual ~WideSolver() = default;
     virtual int wideContacts() const = 0;
-    virtual void run(PairList&, StepArray<FState>&, const Step&, Pass) = 0;
-    virtual void move(StepArray<FState>&,const StepArray<BodyData>&,float h,float maxSpin) = 0;
+    virtual void run(PairList&, StepArray<FState>&, const Step&, Pass, ColorPass&) = 0;
+    virtual void move(StepArray<FState>&,const StepArray<BodyData>&,float h,float maxSpin,ColorPass&) = 0;
     virtual void finish(PairList&) = 0;
 };
 #ifdef KP_BOX_W8

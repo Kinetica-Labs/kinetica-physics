@@ -33,16 +33,36 @@ void CandidateMemory::rebuild(const std::vector<Body>& bodies, const StepArray<R
     std::sort(candidates_.begin(), candidates_.end());
 }
 
-// Вышедшие тела — в дерево заново; их пары — запросом, у пары двух вышедших — от меньшего номера. Остальные пары
-// прежние; оба списка упорядочены и не пересекаются, поэтому сливаются без повторов.
-void CandidateMemory::repair(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat, const StepArray<int>& moved) {
+// Если вышли оба, записывает меньший номер. До конца запросов дерево уже не меняется.
+void CandidateMemory::queryMoved(const StepArray<int>& moved, QueryJobs jobs, StepArray<Pair>& fresh) const {
+    const auto query = [&](int i, StepArray<Pair>& pairs) {
+        tree_.query(origin_[size_t(i)].box, [&](int j) {
+            if (j != i && (!moved_[size_t(j)] || i < j)) pairs.emplace_back(std::min(i, j), std::max(i, j));
+        });
+    };
+    constexpr size_t grain=16, minimum=128;
+    if (!jobs || moved.size()<minimum) {
+        for (int i : moved) query(i,fresh);
+        return;
+    }
+    StepArray<StepArray<Pair>> blocks((moved.size()+grain-1)/grain);
+    jobs(blocks.size(),[&](size_t block) {
+        const size_t end=std::min((block+1)*grain,moved.size());
+        for (size_t k=block*grain;k<end;++k) query(moved[k],blocks[block]);
+    });
+    size_t count=0;
+    for (const auto& block : blocks) count+=block.size();
+    fresh.reserve(count);
+    for (const auto& block : blocks) fresh.insert(fresh.end(),block.begin(),block.end());
+}
+
+// Прежние и новые пары упорядочены и не пересекаются, поэтому сливаются без повторов.
+void CandidateMemory::repair(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat,
+                             const StepArray<int>& moved, QueryJobs jobs) {
     moved_.assign(bodies.size(), 0);
     for (const int i : moved) moved_[size_t(i)] = 1, tree_.remove(origin_[size_t(i)].leaf), place(i, bodies[size_t(i)], reach[size_t(i)], fat);
     StepArray<Pair> fresh;
-    for (const int i : moved)
-        tree_.query(origin_[size_t(i)].box, [&](int j) {
-            if (j != i && (!moved_[size_t(j)] || i < j)) fresh.emplace_back(std::min(i, j), std::max(i, j));
-        });
+    queryMoved(moved,jobs,fresh);
     std::sort(fresh.begin(), fresh.end());
     kept_.clear();
     for (const Pair& pair : candidates_)
@@ -51,7 +71,8 @@ void CandidateMemory::repair(const std::vector<Body>& bodies, const StepArray<Re
     std::merge(kept_.begin(), kept_.end(), fresh.begin(), fresh.end(), candidates_.begin());
 }
 
-const std::vector<CandidateMemory::Pair>& CandidateMemory::update(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat, bool* changed) {
+const std::vector<CandidateMemory::Pair>& CandidateMemory::update(const std::vector<Body>& bodies, const StepArray<Real>& reach,
+                                                                const FatBounds& fat, bool* changed, QueryJobs jobs) {
     if (changed) *changed = true;
     if (origin_.size() != bodies.size()) return rebuild(bodies, reach, fat), candidates_;
     StepArray<int> moved;
@@ -59,7 +80,7 @@ const std::vector<CandidateMemory::Pair>& CandidateMemory::update(const std::vec
         if (bodies[i].shape.get() != origin_[i].shape) return rebuild(bodies, reach, fat), candidates_;
         if (bodies[i].shape && !inside(bodies[i], origin_[i], reach[i])) moved.push_back(int(i));
     }
-    if (!moved.empty()) repair(bodies, reach, fat, moved);
+    if (!moved.empty()) repair(bodies, reach, fat, moved, jobs);
     if (changed) *changed = !moved.empty();
     return candidates_;
 }

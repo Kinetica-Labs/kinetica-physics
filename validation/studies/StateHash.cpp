@@ -3,7 +3,8 @@
 // постоянной ценой кадра. Перестановка кода, которая не должна менять физику, обязана оставить
 // каждый отпечаток прежним бит в бит.
 //
-//   study-state-hash [кадров на сцену, по умолчанию 60] [realtime]
+//   study-state-hash [кадров на сцену, по умолчанию 60] [realtime|box3d|box3d-all]
+// box3d сверяет пирамиду из CI, box3d-all — все стандартные сцены при тех же настройках.
 // realtime — только шаг с постоянной ценой кадра: сотни кадров точным шагом считаются часами, а длинный
 // прогон нужен, чтобы сверить две сборки там, куда 60 кадров не доходят (доиск пар, обвал кучи).
 
@@ -72,13 +73,14 @@ void print(const char* key, const char* step, std::uint64_t value) {
 int main(int argc, char** argv) {
     if (const char* threads = std::getenv("KP_THREADS")) kp::WorkerPool::shared().resize(std::atoi(threads)); // число потоков пула
     const int frames = argc > 1 ? std::atoi(argv[1]) : 60;
-    if (argc > 2 && std::strcmp(argv[2], "box3d") == 0) {
-        for (const StandardScene& scene : standardScenes())
-            if (std::strcmp(scene.key, "pyramid") == 0) {
-                print(scene.key, "box3d    ", after(scene.build, scene.control, frames, true, 0, true));
-                return 0;
-            }
-        return 2;
+    const bool allBox = argc > 2 && std::strcmp(argv[2], "box3d-all") == 0;
+    if (allBox || (argc > 2 && std::strcmp(argv[2], "box3d") == 0)) {
+        for (const StandardScene& scene : standardScenes()) {
+            if (!allBox && std::strcmp(scene.key, "pyramid") != 0) continue;
+            print(scene.key, "box3d    ", after(scene.build, scene.control, frames, true, 0, true));
+            if (!allBox) return 0;
+        }
+        return allBox ? 0 : 2;
     }
     const bool exact = argc < 3 || std::strcmp(argv[2], "realtime") != 0;
     for (const StandardScene& scene : standardScenes()) {

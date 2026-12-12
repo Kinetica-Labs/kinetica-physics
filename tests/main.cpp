@@ -1,6 +1,7 @@
 #include "Check.h"
 
 void boxStepTests();
+void boxStepParallelTests();
 void geometryTests();
 void hullTests();
 void collisionTests();
@@ -28,6 +29,9 @@ int main() {
     wheelTests();
     vehicleTests();
     propertyTests();
+    // Большая сцена увеличивает блоки StepMemory до конца процесса.
+    // Оставляем её последней, чтобы check не затирал их на каждом малом шаге.
+    boxStepParallelTests();
     std::printf("проверок %d, отказов %d\n", kp::test::checks, kp::test::failures);
     return kp::test::failures != 0;
 }

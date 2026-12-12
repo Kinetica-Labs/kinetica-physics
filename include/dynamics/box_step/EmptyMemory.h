@@ -14,19 +14,27 @@ struct BoxRelativePose {
 class BoxEmptyMemory {
 public:
     using Key = SeparationMemory::Key;
+    struct Cursor {
+        size_t at = kNoPlace;
+        int sample = -1;
+        bool valid = false;
+    };
     void begin();
+    int match(Cursor& cursor, const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) const;
+    void keep(const Key& key, int sample);
+    bool retainAll(size_t matches);
     bool recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents);
     void remember(const Key& key, const Body& a, const Body& b);
     int recovered() const { return recovered_; }
 private:
     struct Sample {
         BoxRelativePose pose;
-        int next = -2; // -2 ещё не проверена в этом кадре, -1 срок истёк.
+        int next = -1; // номер перенесённой позы, -1 до первого переноса
     };
     struct Entry { Key key; int sample; };
     std::vector<Entry> old_, current_;
     std::vector<Sample> oldPoses_, poses_;
-    size_t cursor_ = 0;
+    Cursor cursor_;
     int bodyA_ = -1, bodyB_ = -1, freshPose_ = -1, recovered_ = 0;
     int add(const BoxRelativePose& pose);
 };

@@ -1,5 +1,5 @@
 #include "Recycle.h"
-#include "FloatEnvironment.h"
+#include "ColorPass.h"
 #include <algorithm>
 
 namespace kp::boxstep {
@@ -47,27 +47,69 @@ struct Frame {
     Frame(const std::vector<Body>& bodies,Vector3 gravity,const SoftStep& soft,float h,const StageObserver& watch,const ContactSchedule& graph)
         : step{h,1.0f/h,float(soft.pushSpeed),float(soft.bounceSpeed),float(soft.rollingResistance),float(soft.contactHertz),
                float(soft.contactDamping),float(soft.jointHertz),float(soft.jointDamping)}, states(bodies.size()),data(bodies.size()),observer(watch),schedule(graph) {
-        for (size_t i=0;i<bodies.size();++i) {
-            states[i].v=narrow(bodies[i].linearVelocity()), states[i].w=narrow(bodies[i].angularVelocity()), states[i].dq.w=1;
-            data[i]=properties(bodies[i],gravity,h);
+        ranges(bodies.size(),kParallelBodies,32,[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) {
+                states[i].v=narrow(bodies[i].linearVelocity()), states[i].w=narrow(bodies[i].angularVelocity()), states[i].dq.w=1;
+                data[i]=properties(bodies[i],gravity,h);
+            }
+        });
+    }
+    void solve(Pass phase,ColorPass& round) {
+        if (wide) { wide->run(list,states,step,phase,round); return; }
+        round.contacts(schedule.scalarStages,schedule.scalarOrder.size(),[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) scalarPass(list.scalar[schedule.scalarOrder[i]],states,step,phase);
+        });
+    }
+    void substep(const std::vector<Body>& bodies,JointRows& joints,float maxSpin,ColorPass& round) {
+        round.move(data.size(),[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) if (data[i].dynamic) integrateVelocity(states[i],data[i],bodies[i],step.h);
+        });
+        notify(observer,StepStage::Forces);
+        joints.apply(states,Pass::warm,step); solve(Pass::warm,round);
+        notify(observer,StepStage::WarmStart);
+        joints.apply(states,Pass::push,step); solve(Pass::push,round);
+        notify(observer,StepStage::Normals);
+        if (wide) wide->move(states,data,step.h,maxSpin,round);
+        else round.move(data.size(),[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) if (data[i].moving) integratePosition(states[i],step.h,maxSpin);
+        });
+        notify(observer,StepStage::Motion);
+        joints.apply(states,Pass::relax,step); solve(Pass::relax,round);
+        notify(observer,StepStage::Friction);
+    }
+    void advance(const std::vector<Body>& bodies,JointRows& joints,float maxSpin,int n,bool freeOfJoints) {
+        const size_t colors=wide ? schedule.packetStages.size() : schedule.scalarStages.size();
+        const auto integrate=[&](ColorPass round,int steps,bool bounce) {
+            for (int i=0;i<steps;++i) substep(bodies,joints,maxSpin,round);
+            if (bounce) for (int i=0;i<2;++i) solve(Pass::bounce,round);
+        };
+        if (observer || !freeOfJoints || !colors || WorkerPool::shared().threads()==1) return integrate({},n,list.bounce);
+        // На подшаг две стадии движения и три прохода по цветам.
+        // Восстановление при ударе идёт дважды после последнего подшага.
+        while (n>0) {
+            const int steps=std::min(n,8);
+            n-=steps;
+            const bool bounce=!n && list.bounce;
+            StepMemory::Scope scope;
+            StepArray<ColorProgress> progress((2+3*colors)*steps+(bounce ? 2*colors : 0));
+            dispatch(size_t(WorkerPool::shared().threads()),[&](size_t) {
+                integrate({progress.data()},steps,bounce);
+            });
         }
     }
-    void solve(Pass phase) {
-        if (wide) { wide->run(list,states,step,phase); return; }
-        for (int id : schedule.scalarOrder) scalarPass(list.scalar[id],states,step,phase);
-    }
-    void substep(const std::vector<Body>& bodies,JointRows& joints,float maxSpin) {
-        for (size_t i=0;i<data.size();++i) if (data[i].dynamic) integrateVelocity(states[i],data[i],bodies[i],step.h);
-        notify(observer,StepStage::Forces);
-        joints.apply(states,Pass::warm,step); solve(Pass::warm);
-        notify(observer,StepStage::WarmStart);
-        joints.apply(states,Pass::push,step); solve(Pass::push);
-        notify(observer,StepStage::Normals);
-        if (wide) wide->move(states,data,step.h,maxSpin);
-        else for (size_t i=0;i<data.size();++i) if (data[i].moving) integratePosition(states[i],step.h,maxSpin);
-        notify(observer,StepStage::Motion);
-        joints.apply(states,Pass::relax,step); solve(Pass::relax);
-        notify(observer,StepStage::Friction);
+    void finish(BoxShapePairs& geometry,std::vector<Body>& bodies,Vector3 gravity,Real dt) {
+        // CCD читает позу своего тела и неизменяемые прокси соседей. Соседние
+        // фильтры, массы и заданные скорости в publish не меняются.
+        ranges(bodies.size(),kParallelBodies,16,[&](size_t begin,size_t end) {
+            for (size_t i=begin;i<end;++i) if (data[i].moving) {
+                auto& s=states[i];
+                const auto q=s.dq;
+                const Real fraction=data[i].dynamic ? geometry.finishMotion(int(i),bodies,real(s.dp),
+                    {q.w,q.v.x,q.v.y,q.v.z},real(s.v),real(s.w),dt) : 1;
+                if (fraction<1) restrictMotion(s,float(fraction),float(dt)*narrow(gravity));
+                publish(bodies[i],s);
+            }
+        });
     }
 };
 } // namespace
@@ -95,6 +137,9 @@ void BoxStep::runFrame(std::vector<Body>& bodies,const JointSet& joints,Vector3 
     gaps_.begin(bodies,last_.size());
     geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs, &empty_, &gaps_);
     notify(observer,StepStage::Pairs);
+    // При первом пуске потоки наследуют режим вызывающего до включения FTZ.
+    if (bodies.size()>=kParallelBodies || pairs.size()>=std::min(kParallelContacts,kFirstColorContacts))
+        WorkerPool::shared();
     const ScopedFloatControl floatMode(FloatControl::read().flush());
     const StageObserver watch = floatMode.external(observer);
     Frame frame(bodies,gravity,soft,h,watch,schedule_);
@@ -108,17 +153,10 @@ void BoxStep::runFrame(std::vector<Body>& bodies,const JointSet& joints,Vector3 
     wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
     notify(watch,StepStage::Contacts);
     const float maxSpin=0.25f*float(kPi)/float(dt);
-    for (int i=0;i<n;++i) frame.substep(bodies,jointRows,maxSpin);
-    if (frame.list.bounce) for (int i=0;i<2;++i) frame.solve(Pass::bounce);
+    frame.advance(bodies,jointRows,maxSpin,n,joints.empty());
     if (frame.wide) frame.wide->finish(frame.list);
     store(frame.list,last_);
-    for (size_t i=0;i<bodies.size();++i) if (frame.data[i].moving) {
-        auto& s = frame.states[i];
-        const auto q = s.dq;
-        const Real fraction = frame.data[i].dynamic ? geometry_.finishMotion(int(i),bodies,real(s.dp),{q.w,q.v.x,q.v.y,q.v.z},real(s.v),real(s.w),dt) : 1;
-        if (fraction < 1) restrictMotion(s,float(fraction),float(dt)*narrow(gravity));
-        publish(bodies[i],s);
-    }
+    frame.finish(geometry_,bodies,gravity,dt);
     started_=true;
     notify(watch,StepStage::Memory);
 }

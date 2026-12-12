@@ -32,7 +32,7 @@ void BoxEmptyMemory::begin() {
     current_.clear();
     poses_.clear();
     bodyA_ = bodyB_ = freshPose_ = -1;
-    cursor_ = 0;
+    cursor_ = {};
     recovered_ = 0;
 }
 
@@ -42,18 +42,42 @@ int BoxEmptyMemory::add(const BoxRelativePose& pose) {
     return id;
 }
 
-bool BoxEmptyMemory::recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) {
+// Каждому участку принадлежит свой курсор. Поза пары тел может понадобиться
+// разным участкам, поэтому во время поиска старая память только читается.
+int BoxEmptyMemory::match(Cursor& cursor, const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) const {
     constexpr Real tolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
-    while (cursor_ < old_.size() && old_[cursor_].key < key) ++cursor_;
-    if (cursor_ == old_.size() || old_[cursor_].key != key) return false;
-    Sample& sample = oldPoses_[old_[cursor_].sample];
-    if (sample.next == -2) {
+    const auto before=[](const Entry& entry,const Key& k) { return entry.key<k; };
+    const size_t at=seekEntry(old_,key,&cursor.at,before);
+    if (at==old_.size() || old_[at].key!=key) return -1;
+    if (cursor.sample!=old_[at].sample) {
         const int a = key[0], b = key[1];
-        sample.next = sample.pose.fits(bodies[a],bodies[b],extents[a],extents[b],tolerance) ? add(sample.pose) : -1;
+        cursor.sample=old_[at].sample;
+        cursor.valid=oldPoses_[cursor.sample].pose.fits(bodies[a],bodies[b],extents[a],extents[b],tolerance);
     }
-    if (sample.next < 0) return false;
+    return cursor.valid ? cursor.sample : -1;
+}
+
+void BoxEmptyMemory::keep(const Key& key, int id) {
+    Sample& sample=oldPoses_[id];
+    if (sample.next<0) sample.next=add(sample.pose);
     current_.push_back({key,sample.next});
     ++recovered_;
+}
+
+// Все найденные ключи различны и упорядочены. Если они целиком из старого
+// списка той же длины, нумерация поз уже готова и копировать её не нужно.
+bool BoxEmptyMemory::retainAll(size_t matches) {
+    if (matches!=old_.size()) return false;
+    current_.swap(old_);
+    poses_.swap(oldPoses_);
+    recovered_=int(matches);
+    return true;
+}
+
+bool BoxEmptyMemory::recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) {
+    const int id=match(cursor_,key,bodies,extents);
+    if (id<0) return false;
+    keep(key,id);
     return true;
 }
 
