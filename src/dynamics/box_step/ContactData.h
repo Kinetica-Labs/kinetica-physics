@@ -1,6 +1,7 @@
 #pragma once
 #include <dynamics/box_step/BoxStep.h>
 #include <dynamics/time_stepping/SoftJoint.h>
+#include "RawArray.h"
 #include <array>
 #include <limits>
 #include <type_traits>
@@ -110,7 +111,7 @@ enum class Pass { warm, push, relax, bounce };
 class SolverTask;
 struct PairList {
     SolverTask* task=nullptr;
-    StepArray<Constraint> contacts;
+    RawArray<Constraint> contacts;
     StepArray<ScalarConstraint> scalar;
     const BodyData* bodies{}; // Свойства тел начала кадра, общие для всех площадок.
     bool bounce = false, sameTopology = true;

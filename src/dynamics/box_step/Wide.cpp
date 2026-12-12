@@ -182,7 +182,7 @@ public:
         ColorPass{list.task}.run(Work::pack,graph.batches.size(),minimum,4,[&](size_t begin,size_t end) {
             for (size_t i=begin;i<end;++i) {
                 const Batch& batch=graph.batches[i];
-                if (batch.packet>=0) packets_[batch.packet].prepare(batch,list);
+                if (batch.packet>=0) packets_.make(size_t(batch.packet)).prepare(batch,list);
                 else for (int k=0;k<batch.count;++k) prepareScalar(list,batch.contact[k],batch.scalar+k);
             }
         });
@@ -215,7 +215,7 @@ public:
     }
 private:
     int wideContacts_{};
-    StepArray<Packet> packets_;
+    RawArray<Packet> packets_;
     const ContactSchedule& graph_;
     template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step,ColorPass& round) {
         round.contacts(phase,graph_.packetStages,graph_.batches.size(),[&](size_t begin,size_t end) {

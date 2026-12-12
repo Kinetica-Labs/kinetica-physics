@@ -125,7 +125,7 @@ struct Preparation {
     float warm;
     std::array<ContactSoftness,2> coefficients;
 
-    template<bool parallel> Prepared fill(size_t begin,size_t end,StepArray<Constraint>& contacts,std::vector<BoxContactMemory>& destination) const {
+    template<bool parallel> Prepared fill(size_t begin,size_t end,RawArray<Constraint>& contacts,std::vector<BoxContactMemory>& destination) const {
         Prepared result;
         size_t cursor=begin ? kNoPlace : 0;
         const auto before=[](const BoxContactMemory& m,const EntryKey& k) { return m.key<k; };
@@ -143,7 +143,7 @@ struct Preparation {
             const auto& last=cached ? cache[cursor] : empty;
             auto& entry=destination[slot];
             if (!slots.retained) { entry.key=key; entry.color=last.color; }
-            auto& c=parallel ? contacts[slot] : contacts.emplace_back();
+            auto& c=parallel ? contacts.make(slot) : contacts.emplace_back();
             c.cache=int(slot);
             materials(c,pair,bodies,data,step,coefficients);
             takePoints(c,entry,last,pair,bodies,states,gaps,warm);
