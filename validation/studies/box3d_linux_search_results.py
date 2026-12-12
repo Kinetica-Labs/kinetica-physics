@@ -93,7 +93,7 @@ def contribution(left, right, keys):
     return nk/FRAMES,nb/FRAMES,ck,cb,tk/(FRAMES*1e6),tb/(FRAMES*1e6),delta,work,cost
 
 
-def coverage(run, n, ns):
+def coverage(run, ns):
     # На этом же исполняемом файле каждая route посчитана внутри search. Вложенные detail здесь исключены.
     route_ms = sum_route(ns, CANDIDATES)/1e6
     search_ms = run.ms["search"]
@@ -123,7 +123,7 @@ def scene_series(root, states, scene, source, sequence, images, tables):
                 raise ValueError(f"timing changed integer search calls in {scene}/{source}/{p}/{r}")
             left_right.append((n,ns))
             values = (plain.wall/FRAMES, counts.wall/FRAMES, timed.wall/FRAMES, plain.ms["search"]/FRAMES,
-                      counts.ms["search"]/FRAMES, timed.ms["search"]/FRAMES, *coverage(timed,n,ns))
+                      counts.ms["search"]/FRAMES, timed.ms["search"]/FRAMES, *coverage(timed,ns))
             stage[p].append(values)
             tables["closure"].append((scene,source,r,p,*values))
             scopes = sum(n.values())-n["input_candidates"]
@@ -159,6 +159,20 @@ def present(scene, source, contribution_rows, stage):
     return [*lines, ""]
 
 
+def clock_calibration(rows):
+    lines = ["### Калибровка вложенных часов", "",
+             "Каждый процесс до шага замерил 10 000 пустых пар отметок. Последняя колонка умножает цену "
+             "полного пустого вызова на число включённых интервалов, в том числе вложенных.", "",
+             "| Сцена / источник / движок | Пустой интервал, нс | Полный вызов, нс | Участков/кадр | Оценка цены часов, мс/кадр |",
+             "|---|---:|---:|---:|---:|"]
+    grouped = defaultdict(list)
+    for scene,source,_,p,*cal in rows:
+        grouped[scene,source,p].append(cal)
+    for key, data in grouped.items():
+        lines.append("| " + " | ".join(("/".join(key),*(spelling(v) for v in zip(*data)))) + " |")
+    return [*lines,""]
+
+
 def search_report(root, states, plain, out):
     images = {v: json.loads((root/f"search-{v}.done").read_text()) for v in ("count","clock")}
     if images["clock"] != images["count"]:
@@ -183,17 +197,7 @@ def search_report(root, states, plain, out):
               "clock_search_ms","candidate_step_pct","candidate_search_pct","counted_pct","without_prepare_relax_pct"),tables["closure"])
     write_csv(out/"search-clock-cost.csv", (*fields,"engine","empty_recorded_ns","complete_call_ns","timed_spans_frame",
               "estimated_clock_ms_frame"),tables["clocks"])
-    lines += ["### Калибровка вложенных часов", "",
-              "Каждый timed-исполняемый файл перед шагом замерил 10 000 пустых пар отметок. Последняя колонка умножает цену "
-              "полного пустого вызова на число включённых интервалов, в том числе вложенных. Сумму из времени поиска не вычитали.", "",
-              "| Сцена / источник / движок | Пустой интервал, нс | Полный вызов, нс | Участков/кадр | Прогноз цены часов, мс/кадр |",
-              "|---|---:|---:|---:|---:|"]
-    grouped = defaultdict(list)
-    for scene,source,_,p,*cal in tables["clocks"]:
-        grouped[scene,source,p].append(cal)
-    for key, data in grouped.items():
-        lines.append("| " + " | ".join(("/".join(key),*(spelling(v) for v in zip(*data)))) + " |")
-    lines.append("")
+    lines.extend(clock_calibration(tables["clocks"]))
     mixed = sum(row[-2] >= 90 for row in tables["closure"])
     separate = sum(row[-1] >= 90 for row in tables["closure"])
     lines += [f"Покрытие ≥90 % живыми кандидатами и стадиями с единицами мельче кадра достигнуто в {mixed}/40 повторов. "

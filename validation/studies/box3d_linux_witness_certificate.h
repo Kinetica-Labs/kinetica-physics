@@ -1,4 +1,6 @@
 #pragma once
+#include <collision/narrowphase/HullClip.h>
+#include <collision/narrowphase/Sat.h>
 // Проверяется уже найденный центр шара. Поиск центра в вычисление расстояний до плоскостей не входит.
 namespace certificate {
 using kp::Vector3;

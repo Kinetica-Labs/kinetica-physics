@@ -9,7 +9,12 @@ from pathlib import Path
 
 from box3d_atom_results import ENGINES, FRAMES, ROUNDS, SCENES, SUBSTEPS
 from box3d_linux_atoms import check_rotation, digest, program, receipt, spelling, write_csv
-from box3d_solver_atoms import RANGES
+from box3d_solver_atoms import NATIVE_SCALAR, NATIVE_WIDE, RANGES
+
+
+# Проверенные номера строк относятся к сравниваемым исходникам Linux.
+LINUX_LINES = {"ours":{"ContactKernel.h":"20adacdf8a3b73d13bb7f3d7b1715d2923db70b228f7def9ec9a782636a785fc"},
+               "box":{"contact_solver.c":NATIVE_SCALAR,"contact_solver_wide.inl":NATIVE_WIDE}}
 
 
 def symbols(exe, addresses):
@@ -116,6 +121,18 @@ def run_series(root, states, source, scene, sequence, images):
     return all_runs
 
 
+def verify_line_sources(build, engine):
+    options = build[engine]["objects"][0]["commands"]
+    tu = Path(options[options.index("-c")+1])
+    root = Path(__file__).resolve().parents[2]
+    roots = (tu.parent,root/"src/dynamics/box_step") if engine=="ours" else (
+        tu.parent,root/"research/refs/box3d/src",root.parents[2]/"research/refs/box3d/src")
+    for name, expected in LINUX_LINES[engine].items():
+        path = next((d/name for d in roots if (d/name).is_file()), None)
+        if path is None or digest(path).lower()!=expected:
+            raise ValueError(f"frozen line ranges differ or source is absent: {name}")
+
+
 def pc_report(root, states, plain, out, exes):
     images = json.loads((root/"sample.done").read_text())
     build = json.loads((exes/"pc-images.json").read_text())
@@ -124,6 +141,7 @@ def pc_report(root, states, plain, out, exes):
     for p in ENGINES:
         if images[p].upper()!=digest(exes/p) or build[p]["sha256"]!=images[p]:
             raise ValueError(f"solver sample executable differs: {exes/p}")
+        verify_line_sources(build,p)
         seen[p] = set()
     for scene in SCENES:
         for source in ENGINES:
@@ -134,6 +152,22 @@ def pc_report(root, states, plain, out, exes):
                     seen[p].update(x for x in s["sites"] if x is not None)
     maps = {p:symbols(exes/p,seen[p]) for p in ENGINES}
     return write_results(scans,maps,out,build)
+
+
+def sample_coverage(stats):
+    lines = ["### Покрытие выборкой и цена прибора", "",
+             "Для каждой пары взято отношение внешнего времени шага с выборкой к повтору plain на том же входе. "
+             "Колонка потерь считает переполнения таймера. Доля явно распознанных адресов относится к сигналам внутри релаксации. "
+             "Проценты от CPU-времени этого прибора и настенные интервалы маршрутов поиска измерены в разных процессах.", "",
+             "| Сцена / источник / движок | Выборок/прогон | Из них в relax | Однозначно среди relax, % | Потеряно срабатываний таймера | CPU шага, мс/кадр | Шаг с выборкой / plain |",
+             "|---|---:|---:|---:|---:|---:|---:|"]
+    grouped = defaultdict(list)
+    for scene,src,_,p,total,relax,normal,_,tangent,twist,rolling,_,over,_,cpu,_,_,ratio in stats:
+        known = 100*(normal+tangent+twist+rolling)/relax
+        grouped[scene,src,p].append((total,relax,known,over,cpu,ratio))
+    for key, values in grouped.items():
+        lines.append("| "+" | ".join(("/".join(key),*(spelling(col) for col in zip(*values))))+" |")
+    return [*lines,""]
 
 
 def write_results(scans,maps,out,build):
@@ -171,6 +205,7 @@ def write_results(scans,maps,out,build):
               "ambiguous_samples","lower_cpu_ms","upper_cpu_ms","lower_cpu_ns_per_unit","upper_cpu_ns_per_unit"),bounds)
     address_rows = ((p,hex(addr),label(stack,p),json.dumps(stack,ensure_ascii=False)) for p in ENGINES for addr,stack in maps[p].items())
     write_csv(out/"pc-symbols.csv",("engine","elf_offset","group","inlined_chain"),address_rows)
+    lines.extend(sample_coverage(stats))
     for p in ENGINES:
         kept = [x["member"] for x in build[p]["objects"] if x["text_and_relocations_equal"]]
         lines.append(f"{p}, SHA-256 `{build[p]['sha256']}`. Сверены инструкции и релокации отладочных объектов: "+", ".join(kept)+".")
