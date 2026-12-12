@@ -1,5 +1,6 @@
 #pragma once
 #include <collision/CandidateMemory.h>
+#include <collision/narrowphase/BoxAxes.h>
 #include <collision/SeparationMemory.h>
 #include <joints/JointSet.h>
 
@@ -35,11 +36,16 @@ private:
     struct Candidate {
         SeparationMemory::Key key;
         int a, b;
+        BoxAxisCache axis{};
     };
+    void resize(const std::vector<Body>& bodies);
     bool updateShapes(const std::vector<Body>& bodies);
     void updateCandidates();
-    std::vector<Candidate> candidates_;
+    std::vector<Candidate> candidates_, previous_;
     bool layoutChanged_ = true;
+    // Если неподвижная часть одна, для CCD достаточно проверить её напрямую.
+    int fixedCount_ = 0, fixedIndex_ = 0;
+    Bounds fixedBounds_{};
     CandidateMemory tree_;
     SeparationMemory apart_;
     std::vector<Body> shapes_;

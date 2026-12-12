@@ -1,6 +1,7 @@
 #include <collision/ContactPair.h>
 
 #include <collision/narrowphase/Gjk.h>
+#include <collision/narrowphase/BoxAxes.h>
 #include <collision/narrowphase/HullClip.h>
 #include <collision/narrowphase/HullVsHullAlgorithm.h>
 #include <collision/narrowphase/NarrowPhaseAlgorithm.h>
@@ -211,8 +212,63 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     return examineWithin<true>(a, b, reach, boundary, separated, band, witnessTime);
 }
 
-std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band) {
-    return examineWithin<false>(a, b, reach, boundary, separated, band, 0);
+// Box3D be8c73189, convex_manifold.c:1295–1451. Направление старого признака
+// строится заново. Даже для ребра проверяем опоры ОБОИХ тел в сегодняшней позе.
+static Vector3 firstAxis(const BoxAxisCache& old, const ConvexHull& a, const ConvexHull& b,
+                         const Transform& pa, const Transform& pb) {
+    if (old.valid()) {
+        if (old.kind==BoxAxisCache::Kind::FaceA && size_t(old.a)<a.faces().size())
+            return pa.direction(a.faces()[old.a].normal);
+        if (old.kind==BoxAxisCache::Kind::FaceB && size_t(old.b)<b.faces().size())
+            return -pb.direction(b.faces()[old.b].normal);
+        if (old.kind==BoxAxisCache::Kind::EdgePair && size_t(old.a)<a.edges().size() && size_t(old.b)<b.edges().size()) {
+            const auto i=a.edges()[old.a], j=b.edges()[old.b];
+            const Vector3 x=pa.direction(a.vertices()[i.head]-a.vertices()[i.tail]);
+            const Vector3 y=pb.direction(b.vertices()[j.head]-b.vertices()[j.tail]);
+            const auto n=x.cross(y);
+            if (n.lengthSquare()>1e-12*x.lengthSquare()*y.lengthSquare())
+                return n.dot(pb.position-pa.position)<0 ? -n : n;
+        }
+    }
+    return pb.position-pa.position;
+}
+
+std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated,
+                                               Real band, BoxAxisCache* axisCache) {
+    if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
+    const auto* hullA = a.shape->hull();
+    const auto* hullB = b.shape->hull();
+    if (!hullA || !hullB || hasSeams(*hullA) || hasSeams(*hullB) || hullA->radius || hullB->radius || band <= 0 || reach != band)
+        return examineWithin<false>(a,b,reach,boundary,separated,band,0);
+    // Для двух острых оболочек Box3D строит площадку сразу по SAT
+    // (b3CollideHullsAtWidth). К полосе в м добавляется запас касания.
+    std::optional<ContactPair> plane;
+    if (againstPlane<false>(a,b,reach,band,0,separated,plane)) return plane;
+    band += kContactDistance;
+    const auto poseA = a.pose(), poseB = b.pose();
+    BoxAxisCache empty;
+    auto& prior=axisCache ? *axisCache : empty;
+    const Vector3 axis = firstAxis(prior,*hullA,*hullB,poseA,poseB);
+    const Real length = axis.length();
+    if (length > 0) {
+        const Vector3 n = (1 / length) * axis;
+        const Real gap = gapAlong(a,b,n);
+        if (gap > band) {
+            if (separated) *separated = {gap,poseA.localDirection(-n)};
+            return std::nullopt;
+        }
+    }
+    SeparatingAxis best;
+    ContactPair pair;
+    pair.manifold = HullVsHullAlgorithm::incidentPatch(*hullA,poseA,*hullB,poseB,band,best,prior);
+    prior.save(best);
+    if (best.separation > band) {
+        if (separated) *separated = {best.separation,-best.normal};
+        return std::nullopt;
+    }
+    pair.reach = reach;
+    pair.distance = std::max(Real(0),best.separation);
+    return pair;
 }
 
 std::optional<ContactPair> examinePair(const std::vector<Body>& bodies, int i, int j, Vector3 gravity, Real h, Real boundary) {

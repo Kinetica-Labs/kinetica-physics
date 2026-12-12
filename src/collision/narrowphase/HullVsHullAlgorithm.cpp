@@ -1,6 +1,7 @@
 #include <collision/narrowphase/HullVsHullAlgorithm.h>
 
 #include <collision/narrowphase/HullClip.h>
+#include <collision/narrowphase/BoxAxes.h>
 #include <collision/narrowphase/Sat.h>
 #include <collision/narrowphase/TransformedHull.h>
 #include <math/StepMemory.h>
@@ -56,9 +57,11 @@ void addDeepestVertex(const TransformedView& A, const TransformedView& B, const 
     }
 }
 
-SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b) {
+SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b, Real margin) {
     const Real tie = sat::axisRoundoff(a, b);
-    const auto fa = sat::faceAxis(a, b, tie), fb = sat::faceAxis(b, a, tie);
+    const auto fa = sat::faceAxis(a, b, tie);
+    if (fa.gap > margin) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
+    const auto fb = sat::faceAxis(b, a, tie);
     if (fa.gap > fb.gap) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
     return {SeparatingAxis::Kind::FaceB, fb.gap, -b.normals[fb.face], 0, fb.face};
 }
@@ -76,8 +79,32 @@ void finiteEdgeContact(const TransformedView& a, const TransformedView& b, const
     manifold.add({pose.point(onA), pose.point(onB), edge.normal.dot(onB - onA), id});
 }
 
-ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, const Transform& pose, Real margin, Real distance) {
-    const SeparatingAxis face = referenceFace(a.view, b.view);
+struct AxisSearch {
+    const TransformedHull& a;
+    const TransformedHull& b;
+    const BoxAxisCache* prior;
+#ifdef KP_BOX_AXES
+    bool wide=prior && __builtin_cpu_supports("avx2") && boxaxes::supported(a.view.shape,b.view.shape);
+#endif
+    SeparatingAxis faces(Real margin) const {
+#ifdef KP_BOX_AXES
+        if (wide) return boxaxes::faces(a.view,b.view,margin,*prior);
+#endif
+        return referenceFace(a.view,b.view,margin);
+    }
+    SeparatingAxis edges(SeparatingAxis face,Real floor,Real margin) const {
+#ifdef KP_BOX_AXES
+        if (wide) return boxaxes::edges(a.view,b.view,face,floor,margin);
+#endif
+        return findEdgeAbove(a,b,face,floor,margin);
+    }
+};
+
+ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, const Transform& pose, Real margin, Real distance,
+                            SeparatingAxis& axis, const BoxAxisCache* prior = nullptr) {
+    const AxisSearch search{a,b,prior};
+    const auto face=search.faces(margin);
+    axis = face;
     ContactManifold manifold;
     if (face.separation > margin) return manifold;
     manifold.normal = pose.direction(face.normal);
@@ -90,13 +117,21 @@ ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, 
     });
     constexpr Real edgeTolerance = Real(0.005); // м, B3_LINEAR_SLOP
     const Real floor = manifold.count ? least + edgeTolerance : std::min(face.separation, edgeTolerance);
-    // Расстояние GJK — верхняя граница зазора любой оси. У вошедших тел эта граница равна нулю.
-    if (distance + sat::axisRoundoff(a.view, b.view) <= floor) return manifold;
-    const auto edge = findEdgeAbove(a, b, face, floor, margin);
+    // Точка среза и её проекция на грань дают верхнюю границу расстояния, м.
+    // Если она ниже порога выбора ребра и полосы, рёбра ничего не изменят.
+    const Real upper = std::min(distance, abs(least));
+    if (manifold.count && upper + sat::axisRoundoff(a.view,b.view) <= std::min(floor,margin)) return manifold;
+    // Выбор грани или пары конечных рёбер как в Box3D convex_manifold.c:1528–1596.
+    const auto edge=search.edges(face,floor,margin);
     if (edge.kind == SeparatingAxis::Kind::EdgePair) {
+        axis = edge;
         if (edge.separation > margin) return {};
         finiteEdgeContact(a.view, b.view, pose, edge, manifold);
     }
+    // Пустой срез одной треугольной грани ещё не означает разрыва.
+    // Лишь после проверки всех осей и только при пересечении берём опорную вершину.
+    if (!manifold.count && axis.kind != SeparatingAxis::Kind::EdgePair && axis.separation < -sat::axisRoundoff(a.view,b.view))
+        addDeepestVertex(a.view,b.view,axis,pose,manifold);
     return manifold;
 }
 
@@ -143,7 +178,15 @@ ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexShape& a, const T
         return collideHulls<false>(a, poseA, b, poseB, closest, margin, touching, boundary);
     const StepMemory::Scope scope;
     const TransformedHull A(hullA), B(hullB, poseA.relative(poseB));
-    return finitePatch(A, B, poseA, margin, closest.coresOverlap ? Real(0) : closest.distance);
+    SeparatingAxis axis;
+    return finitePatch(A, B, poseA, margin, closest.coresOverlap ? Real(0) : closest.distance, axis);
+}
+
+ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB,
+                                                  Real margin, SeparatingAxis& axis, const BoxAxisCache& prior) {
+    const StepMemory::Scope scope;
+    const TransformedHull A(a), B(b, poseA.relative(poseB));
+    return finitePatch(A, B, poseA, margin, std::numeric_limits<Real>::infinity(), axis, &prior);
 }
 
 template <bool adjacent>

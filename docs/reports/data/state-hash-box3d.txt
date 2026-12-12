@@ -1,1 +1,1 @@
-pyramid   box3d    2628edca5e74f43e
+pyramid   box3d    fd823cd80c95f04f

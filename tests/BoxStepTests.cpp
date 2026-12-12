@@ -293,6 +293,48 @@ void wholeFace() {
     CHECK(low<0.02 && high>0.04,"часть грани внутри полосы, зазоры %.9g и %.9g м",double(low),double(high));
 }
 
+// Две параллельные грани. Путь до ближайшей точки и зазор SAT одинаковы в обоих порядках.
+void speculativeBand() {
+    const auto a = Body::box({0.1,0.1,0.1},1000,{});
+    for (Real gap : {-0.009, -0.005, 0.0, 0.01999, 0.02001, 0.02009, 0.02011}) {
+        const auto b = Body::box({0.1,0.1,0.1},1000,{0.2+gap,0,0});
+        for (bool swap : {false,true}) {
+            FarBound far;
+            const auto pair = examineIncidentPair(swap ? b : a,swap ? a : b,0.02,kOnBoundary,&far,0.02);
+            if (gap > 0.02+kContactDistance) {
+                CHECK(!pair && far.distance > 0.02+kContactDistance, "зазор %.8g м за полосой",gap);
+                continue;
+            }
+            CHECK(pair && pair->manifold.count == 4, "зазор %.8g м, ожидалось четыре точки",gap);
+            if (!pair) continue;
+            const auto& patch = pair->manifold;
+            CHECK_NEAR(patch.normal.x, swap ? -1 : 1, 1e-12);
+            for (const auto& point : patch.points) {
+                CHECK_NEAR(point.separation, gap, 1e-12);
+                CHECK_NEAR((point.onB-point.onA).dot(patch.normal), gap, 1e-12);
+            }
+        }
+    }
+}
+
+void cachedAxis() {
+    const Body a=Body::box({0.1,0.1,0.1},780,{});
+    auto b=Body::box({0.1,0.1,0.1},780,{0.199,0,0});
+    BoxAxisCache cache;
+    const auto next=[&]() { return examineIncidentPair(a,b,0.02,kOnBoundary,nullptr,0.02,&cache); };
+    const auto initial=next();
+    CHECK(initial && initial->manifold.count==4 && cache.valid(),"первый контакт по x");
+    b.position={0,0.199,0};
+    const auto turned=next();
+    CHECK(turned && turned->manifold.count==4 && turned->manifold.normal.y>0.999,"старая ось уступает новой по y");
+    b.position.y=0.221;
+    CHECK(!next(),"свежие опоры за границей");
+    b.position={0,0,0.195};
+    cache={BoxAxisCache::Kind::EdgePair,999,999};
+    const auto changed=next();
+    CHECK(changed && changed->manifold.normal.z>0.999,"смена списка рёбер");
+}
+
 void finiteFeatures() {
     const Body a = Body::box({0.1,0.1,0.1},1000,{});
     Body b = Body::box({0.1,0.1,0.1},1000,{0.205,0.206,0});
@@ -355,6 +397,31 @@ void rotatingSweep() {
     bodies[0].drivenVelocity.x = 1;
     geometry.collect(bodies,{}, {},kOnBoundary,contacts);
     CHECK(geometry.sweepFraction(1,bodies,{},q)==1,"кинематическая опора в непрерывной фазе");
+}
+
+void sweepMiddle() {
+    // Оба конца траектории выше грани. При повороте на пол-оборота одна сфера проходит через неё.
+    std::vector<Body> bodies{Body::box({2,0.02,2},0,{}),
+        CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
+                                       Body::sphere(0.08,1000,{0.6,0.36,0})})};
+    BoxShapePairs geometry;
+    std::vector<ContactPair> pairs;
+    const auto fraction = [&] {
+        geometry.collect(bodies,{}, {},kOnBoundary,pairs);
+        return geometry.sweepFraction(1,bodies,{},Quaternion{0,0,0,1});
+    };
+    const Real hit = fraction();
+    CHECK(hit>0 && hit<0.5,"удар на дуге между концами хорды");
+    bodies.push_back(Body::box({0.1,0.1,0.1},0,{50,50,50}));
+    CHECK(fraction()==hit,"одиночная опора и общее дерево дают одну долю");
+    bodies.pop_back();
+    bodies[0].position.y=-1;
+    CHECK(fraction()==1,"свободный поворот выше опоры");
+    bodies[0].position={5,0,0};
+    CHECK(fraction()==1,"свободный поворот сбоку от опоры");
+    bodies[0].position={};
+    bodies[0].filter.group=bodies[1].filter.group=1;
+    CHECK(fraction()==1,"отключённая пара у единственной опоры");
 }
 
 void fastContactLifetime() {
@@ -438,6 +505,28 @@ void floatControls() {
     }
 }
 
+// Один составной объект касается нескольких. Порядок (A,B,p,q) не совпадает
+// с порядком листьев (A,p,B,q). Меняются ширина списка и число частей.
+void partOrder() {
+    const auto pairOfSpheres = [](Real x) {
+        return CompoundBodyBuilder::compound({Body::sphere(0.1,500,{x,-0.11,0}),
+                                              Body::sphere(0.1,500,{x, 0.11,0})});
+    };
+    std::vector<Body> bodies{pairOfSpheres(0),pairOfSpheres(0.15),pairOfSpheres(-0.15)};
+    BoxShapePairs search;
+    std::vector<ContactPair> pairs;
+    for (int i=0; i<3; ++i) {
+        search.collect(bodies,{}, {},kOnBoundary,pairs);
+        std::vector<PairFinder::Key> keys;
+        for (const auto& p : pairs) keys.push_back({p.a,p.b,p.partA,p.partB});
+        CHECK(std::is_sorted(keys.begin(),keys.end()),"порядок пар на шаге %d",i);
+        CHECK(std::adjacent_find(keys.begin(),keys.end())==keys.end(),"повтор пары на шаге %d",i);
+        if (!i) CHECK(keys.size()>=4,"должны встретиться части обоих соседей");
+        if (!i) bodies[2]=Body::sphere(0.13,400,{-0.15,0,0});
+        else bodies.pop_back();
+    }
+}
+
 void shapeCandidates() {
     const Body part = Body::box({0.09,0.12,0.15},750,{0.32,0.07,0});
     std::vector<Body> bodies{CompoundBodyBuilder::compound({part, Body::sphere(0.11,750,{-0.22,0,0})}),
@@ -472,6 +561,6 @@ void boxStepTests() {
     for (int count : {0,7,8,9,16}) flightLanes(count);
     for (int count : {7,8,9,16}) mixedLanes(count);
     release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
-    thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime();
-    packetDependencies(); shapeCandidates();
+    thinWall(); wholeFace(); speculativeBand(); cachedAxis(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); sweepMiddle(); fastContactLifetime();
+    packetDependencies(); partOrder(); shapeCandidates();
 }
