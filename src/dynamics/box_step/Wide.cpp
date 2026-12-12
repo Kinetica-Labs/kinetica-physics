@@ -23,21 +23,31 @@ KP_CONTACT_INLINE Row transpose(const Row& d) {
     }
     return result;
 }
+static_assert(offsetof(FState,v)==0 && offsetof(FState,w)==16);
 static_assert(sizeof(FState)==16*sizeof(float) && offsetof(FState,dp)==32 && offsetof(FState,dq)==48);
+static_assert(std::is_trivially_copyable_v<FState> && alignof(FState)>=alignof(Eight));
+
+// У тела два блока по 32 байта: скорости и приращения позы. Постоянные номера
+// полос позволяют передать блоки в транспонирование без копии массива на стеке.
+template<size_t offset>
+KP_CONTACT_INLINE Row gatherBlock(const StepArray<FState>& states,const Indices& ids) {
+    static_assert(offset+sizeof(Eight)<=sizeof(FState));
+    const auto load=[&](int lane) {
+        Eight block;
+        const auto* bytes=reinterpret_cast<const unsigned char*>(&states[ids[lane]]);
+        std::memcpy(&block,bytes+offset,sizeof(block));
+        return block;
+    };
+    return transpose({load(0),load(1),load(2),load(3),load(4),load(5),load(6),load(7)});
+}
 
 template<bool placementNeeded>
 KP_CONTACT_INLINE State<Eight> gather(const StepArray<FState>& states,const Indices& ids) {
-    Row velocity, placement;
-    for (int k=0;k<8;++k) {
-        const auto& body=states[ids[k]];
-        std::memcpy(&velocity[k],&body.v,32);
-        if constexpr (placementNeeded) std::memcpy(&placement[k],&body.dp,32);
-    }
-    velocity=transpose(velocity);
+    const Row velocity=gatherBlock<0>(states,ids);
     State<Eight> s{};
     s.v={velocity[0],velocity[1],velocity[2]}, s.w={velocity[4],velocity[5],velocity[6]};
     if constexpr (placementNeeded) {
-        placement=transpose(placement);
+        const Row placement=gatherBlock<offsetof(FState,dp)>(states,ids);
         s.dp={placement[0],placement[1],placement[2]}, s.dq={{placement[4],placement[5],placement[6]},placement[7]};
     }
     return s;
@@ -45,12 +55,15 @@ KP_CONTACT_INLINE State<Eight> gather(const StepArray<FState>& states,const Indi
 KP_CONTACT_INLINE void scatter(StepArray<FState>& states,const Indices& ids,const State<Eight>& s,unsigned dynamic) {
     if (dynamic==0) return;
     const Row v=transpose({s.v.x,s.v.y,s.v.z,Eight{},s.w.x,s.w.y,s.w.z,Eight{}});
+    const auto store=[&](int k) {
+        std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
+    };
     if (dynamic==255) {
-        for (int k=0;k<8;++k) std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
+        store(0); store(1); store(2); store(3);
+        store(4); store(5); store(6); store(7);
         return;
     }
-    for (int k=0;k<8;++k) if (dynamic&(1u<<k))
-        std::memcpy(static_cast<void*>(&states[ids[k]]),&v[k],sizeof(Eight));
+    for (int k=0;k<8;++k) if (dynamic&(1u<<k)) store(k);
 }
 
 template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src) {

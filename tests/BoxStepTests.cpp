@@ -83,6 +83,37 @@ void distinctLanes(Real rollingArm) {
         }
     }
 }
+
+// Нижнее тело в части пар неподвижно. Маски записи для двух сторон различны.
+void mixedLanes(int count) {
+    auto group=falling(0,false);
+    std::vector<World> singles;
+    for (int i=0;i<count;++i) {
+        auto& one=singles.emplace_back(falling(0,false));
+        Body a=Body::box({0.12,0.1,0.12},i%3==0 ? 0 : 900,{Real(i),0,0});
+        Body b=Body::box({0.1,0.1,0.1},1000,{Real(i),0.199,0});
+        b.linearMomentum={0.2*i,-1-i*0.5,0.03*i};
+        b.angularMomentum={0.003*i,0.002,-0.001*i};
+        if (i%2) std::swap(a,b);
+        for (auto* world : {&group,&one}) {
+            world->addBody(a);
+            world->addBody(b);
+        }
+    }
+    for (int frame=0;frame<4;++frame) {
+        group.step(Real(1)/60);
+        for (int i=0;i<count;++i) {
+            singles[i].step(Real(1)/60);
+            for (int side=0;side<2;++side) {
+                const auto& a=group.body(BodyId(2*i+side));
+                const auto& b=singles[i].body(BodyId(side));
+                CHECK((a.linearMomentum-b.linearMomentum).lengthSquare()==0 &&
+                      (a.angularMomentum-b.angularMomentum).lengthSquare()==0,
+                      "разные импульсы, пар %d, кадр %d, пара %d, сторона %d",count,frame,i,side);
+            }
+        }
+    }
+}
 void release() {
     auto w=falling(1,true);
     for (int i=0;i<30;++i) w.step(Real(1)/60);
@@ -409,4 +440,10 @@ void shapeCandidates() {
 }
 
 }
-void boxStepTests() { stepAlignment(); flight(); independentPairs(); distinctLanes(0); distinctLanes(0.003); release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls(); thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime(); packetDependencies(); shapeCandidates(); }
+void boxStepTests() {
+    stepAlignment(); flight(); independentPairs(); distinctLanes(0); distinctLanes(0.003);
+    for (int count : {7,8,9,16}) mixedLanes(count);
+    release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
+    thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime();
+    packetDependencies(); shapeCandidates();
+}
