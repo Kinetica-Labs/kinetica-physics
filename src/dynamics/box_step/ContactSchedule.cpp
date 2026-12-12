@@ -1,6 +1,6 @@
 #include "ContactData.h"
 #include "Parallel.h"
-#include <numeric>
+#include "Islands.h"
 
 namespace kp::boxstep {
 namespace {
@@ -53,105 +53,29 @@ void packByColor(std::vector<Batch>& batches, const int* order, size_t count, co
     }
 }
 
-// Остров крупнее стольких площадок решается стадиями цветов всеми потоками: один поток на нём — простой
-// остальных. Выбор от числа потоков не зависит, поэтому и ответ от него не зависит.
-constexpr size_t kIslandContacts = 512;
-// Задание — группа соседних по порядку островов не меньше стольких площадок и тел вместе: пачки режутся
-// по цветам поперёк островов группы. В острове из 10 площадок на цвет приходится 2–3, и поштучное ядро
-// вместо пачки стоило решётке из 1000 кубов +30 % кадра при одном потоке. Тела считаются тоже: иначе все
-// летящие без площадок тела попадали в одну группу, и один поток сдвигал их все подшаги подряд.
-constexpr size_t kGroupItems = 64;
-
-// Группа каждого острова: острова по порядку, новая группа — когда в текущей набралось kGroupItems.
-StepArray<int> groupIslands(const StepArray<size_t>& items) {
-    StepArray<int> group(items.size());
-    int current=0;
-    size_t filled=0;
-    for (size_t k=0; k<items.size(); ++k) {
-        if (filled>=kGroupItems) ++current, filled=0;
-        group[k]=current, filled+=items[k];
-    }
-    return group;
-}
-
-int rootOf(StepArray<int>& parent, int x) {
-    while (parent[size_t(x)]!=x) x=parent[size_t(x)]=parent[size_t(parent[size_t(x)])];
-    return x;
-}
-
-// Корень острова каждого тела или −1, если тело решают общие стадии. Острова связывает площадка, обе
-// стороны которой получают импульс. Остров с ведомым телом (движется без массы) — общий: сдвиг ведомого
-// тела идёт в общем подшаге, а площадки острова читают его в каждом подшаге.
-StepArray<int> islandOf(const PairList& list, const StepArray<BodyData>& bodies) {
-    StepArray<int> parent(bodies.size());
-    std::iota(parent.begin(),parent.end(),0);
-    const auto written=[&](int b) { return bodies[size_t(b)].invMass>0; };
-    const auto driven=[&](int b) { return bodies[size_t(b)].moving && !written(b); };
-    for (size_t i=0; i<list.contacts.size(); ++i) {
-        const auto& c=list.contacts[i];
-        if (written(c.a) && written(c.b)) parent[size_t(rootOf(parent,c.a))]=rootOf(parent,c.b);
-    }
-    StepArray<size_t> load(bodies.size(),0);
-    for (size_t i=0; i<list.contacts.size(); ++i) {
-        const auto& c=list.contacts[i];
-        auto& n=load[size_t(rootOf(parent,written(c.a) ? c.a : c.b))];
-        n=driven(c.a) || driven(c.b) ? kIslandContacts+1 : n+1;
-    }
-    StepArray<int> island(bodies.size(),-1);
-    for (size_t i=0; i<bodies.size(); ++i) {
-        const int root=rootOf(parent,int(i));
-        if (bodies[i].moving && written(int(i)) && load[size_t(root)]<=kIslandContacts) island[i]=root;
-    }
-    return island;
-}
-
-// Устойчивая раскладка items по корзинам bin (−1 — мимо): out подряд по корзинам, ends[k] — конец корзины k.
-template<class Bin> void distribute(const std::vector<int>& items, size_t bins, const Bin& bin, std::vector<int>& out, StepArray<size_t>& ends) {
-    ends.assign(bins,0);
-    for (int x:items) if (bin(x)>=0) ++ends[size_t(bin(x))];
-    std::partial_sum(ends.begin(),ends.end(),ends.begin());
-    out.resize(bins ? ends.back() : 0);
-    StepArray<size_t> cursor(bins,0);
-    for (size_t k=1; k<bins; ++k) cursor[k]=ends[k-1];
-    for (int x:items) if (bin(x)>=0) out[cursor[size_t(bin(x))]++]=x;
-}
-
-// Пачки: сначала общие площадки по цветам, затем группы островов (острова — по порядку их меньшего тела),
-// площадки группы в порядке цветов. Острова группы не делят тел, поэтому порядок обновлений каждого тела
-// тот же, что у общих стадий.
-void packIslands(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies,
-                 const std::vector<BoxContactMemory>& cache, bool islands) {
+// Пачки расписания: сначала общие площадки по цветам — их решают стадии цветов всеми потоками; затем группы
+// островов, у каждой свои пачки по цветам поперёк её островов и свои тела — их решает одно задание целиком.
+void packSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies,
+                  const std::vector<BoxContactMemory>& cache, bool islands) {
     graph.batches.clear(), graph.islands.clear(), graph.islandBodies.clear();
-    const auto island=islands ? islandOf(list,bodies) : StepArray<int>(bodies.size(),-1);
-    StepArray<int> index(bodies.size(),-1);
-    size_t count=0;
-    for (size_t i=0; i<bodies.size(); ++i) if (island[i]>=0 && index[size_t(island[i])]<0) index[size_t(island[i])]=int(count++);
-    const auto ofIsland=[&](int b) { return island[size_t(b)]<0 ? -1 : index[size_t(island[size_t(b)])]; };
-    const auto writtenSide=[&](int id) {
-        const auto& c=list.contacts[size_t(id)];
-        return bodies[size_t(c.a)].invMass>0 ? c.a : c.b;
-    };
-    StepArray<size_t> load(count,0);
-    for (int id:graph.scalarOrder) if (ofIsland(writtenSide(id))>=0) ++load[size_t(ofIsland(writtenSide(id)))];
-    for (size_t i=0; i<bodies.size(); ++i) if (ofIsland(int(i))>=0) ++load[size_t(ofIsland(int(i)))];
-    const auto group=groupIslands(load);
-    count=group.empty() ? 0 : size_t(group.back())+1;
-    const auto ofBody=[&](int b) { return ofIsland(b)<0 ? -1 : group[size_t(ofIsland(b))]; };
-    const auto ofContact=[&](int id) { return ofBody(writtenSide(id)); };
-    std::vector<int> order, all(bodies.size());
-    StepArray<size_t> ends;
-    distribute(graph.scalarOrder,1,[&](int id) { return ofContact(id)<0 ? 0 : -1; },order,ends);
-    packByColor(graph.batches,order.data(),order.size(),cache);
-    graph.sharedBatches=graph.batches.size();
-    distribute(graph.scalarOrder,count,ofContact,order,ends);
-    std::iota(all.begin(),all.end(),0);
-    StepArray<size_t> bodyEnds;
-    distribute(all,count,ofBody,graph.islandBodies,bodyEnds);
-    for (size_t k=0; k<count; ++k) {
-        const size_t begin=k ? ends[k-1] : 0;
-        packByColor(graph.batches,order.data()+begin,ends[k]-begin,cache);
-        graph.islands.push_back({bodyEnds[k],graph.batches.size()});
+    if (!islands) {
+        packByColor(graph.batches,graph.scalarOrder.data(),graph.scalarOrder.size(),cache);
+        graph.sharedBatches=graph.batches.size();
+        return;
     }
+    const IslandGroups groups(list,bodies);
+    const Buckets shared(graph.scalarOrder,1,[&](int c) { return groups.ofContact(c)==kShared ? 0 : kShared; });
+    packByColor(graph.batches,shared.begin(0),shared.size(0),cache);
+    graph.sharedBatches=graph.batches.size();
+    const Buckets contacts(graph.scalarOrder,groups.count(),[&](int c) { return groups.ofContact(c); });
+    std::vector<int> everyBody(bodies.size());
+    std::iota(everyBody.begin(),everyBody.end(),0);
+    Buckets members(everyBody,groups.count(),[&](int b) { return groups.ofBody(b); });
+    for (size_t g=0; g<groups.count(); ++g) {
+        packByColor(graph.batches,contacts.begin(g),contacts.size(g),cache);
+        graph.islands.push_back({members.end(g),graph.batches.size()});
+    }
+    graph.islandBodies=members.release();
 }
 
 // Переполнение (23) и короткие серии идут в исходном порядке.
@@ -177,7 +101,7 @@ void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArra
     if (graph.reused) return;
     color(list,bodies,cache);
     orderByColor(graph.scalarOrder,cache);
-    packIslands(graph,list,bodies,cache,islands);
+    packSchedule(graph,list,bodies,cache,islands);
     graph.islandMode=islands;
     graph.packets=graph.scalars=0;
     for (auto& batch : graph.batches) {

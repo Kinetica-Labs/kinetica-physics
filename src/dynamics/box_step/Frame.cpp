@@ -84,9 +84,9 @@ struct Frame {
         for (const auto& d:data) shared|=d.moving && !d.island;
         return shared;
     }
-    // Остров целиком одним потоком: все n подшагов подряд, тот же порядок, что у общего подшага, но без
-    // стадий между подшагами — у острова до kIslandContacts площадок их синхронизация дороже счёта.
-    void island(size_t k,const std::vector<Body>& bodies,float maxSpin,int n) {
+    // Группа островов целиком одним потоком: все n подшагов подряд, тот же порядок, что у общего подшага,
+    // но без стадий между подшагами — у малых островов их синхронизация дороже счёта (Islands.h).
+    void solveGroup(size_t k,const std::vector<Body>& bodies,float maxSpin,int n) {
         const auto& job=schedule.islands[k];
         const size_t first=k ? schedule.islands[k-1].bodyEnd : 0;
         const size_t begin=k ? schedule.islands[k-1].batchEnd : schedule.sharedBatches;
@@ -121,7 +121,7 @@ struct Frame {
     }
     void advance(const std::vector<Body>& bodies,JointRows& joints,float maxSpin,int n,bool shared,ColorPass round) {
         if (!schedule.islands.empty())
-            round.jobs(Work::islands,schedule.islands.size(),[&](size_t k) { island(k,bodies,maxSpin,n); });
+            round.jobs(Work::islands,schedule.islands.size(),[&](size_t k) { solveGroup(k,bodies,maxSpin,n); });
         // Наблюдатель по-прежнему видит пять стадий каждого подшага; время островов — в первой стадии «силы».
         if (!shared) {
             for (int i=0;i<n;++i)

@@ -13,6 +13,7 @@ add_library(kinetica-physics STATIC
   dynamics/box_step/Motion.cpp
   dynamics/box_step/Prepare.cpp
   dynamics/box_step/ContactSchedule.cpp
+  dynamics/box_step/Islands.cpp
   dynamics/box_step/ContactGaps.cpp
   dynamics/box_step/Recycle.cpp
   dynamics/box_step/EmptyMemory.cpp
