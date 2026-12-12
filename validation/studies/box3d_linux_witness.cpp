@@ -3,6 +3,7 @@
 #include "../engines/pose_contacts.cpp"
 #undef main
 #include "../engines/AtomStateStream.h"
+#include "FloatEnvironment.h"
 #include "ReducePatch.h"
 #include <iostream>
 
@@ -50,6 +51,7 @@ void freshK(KineticaGeometry& geometry,const std::vector<kp::Transform>& poses,b
     geometry.candidates={};
     geometry.fresh(poses,true);
     const kp::StepMemory scratch;
+    const kp::boxstep::ScopedFloatControl solverMode(kp::boxstep::FloatControl::read().flush());
     for (const auto& pair:geometry.pairs) {
         if (!pair.manifold.count) continue;
         const int rows=kp::boxstep::vertices(pair,geometry.world).count;
