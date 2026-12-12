@@ -1,0 +1,13 @@
+scene_input,actual,fit_pass,within_20_1_mm,negative,below_minus_1_mm,minimum_mm,minimum_at
+heap-64-box,actual_with_rows,256393,256268,75370,42446,-25.3077782381,53 22 38 2 2
+heap-64-box,actual_without_rows,31,24,0,0,19.9177175275,49 15 16 1 1
+heap-64-box,actual_empty,5124,2993,87,42,-8.88922720494,28 5 21 0 4
+heap-64-ours,actual_with_rows,67803,67693,5365,674,-20.6827643498,36 43 59 16 6
+heap-64-ours,actual_without_rows,27,19,0,0,19.8612046875,25 11 27 10 10
+heap-64-ours,actual_empty,6955,4967,279,38,-10.7784260325,29 1 17 13 6
+heapb-64-box,actual_with_rows,84521,84371,6060,842,-12.9088330248,87 24 55 1 5
+heapb-64-box,actual_without_rows,30,24,0,0,19.9807172072,34 21 37 15 15
+heapb-64-box,actual_empty,4977,2841,81,38,-8.88922720569,28 5 21 0 4
+heapb-64-ours,actual_with_rows,66522,66304,7123,2092,-21.0504466916,101 37 53 17 5
+heapb-64-ours,actual_without_rows,30,20,0,0,18.9524049874,122 31 47 10 5
+heapb-64-ours,actual_empty,5428,2971,167,65,-17.5277454395,34 37 53 17 4

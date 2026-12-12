@@ -5,6 +5,10 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#ifdef KP_PTHREAD_STEP_MEMORY
+#include <memory>
+#include <pthread.h>
+#endif
 
 namespace kp {
 namespace {
@@ -76,7 +80,23 @@ Reserve::~Reserve() {
     for (char* each : blocks) std::free(each);
 }
 
+#ifdef KP_PTHREAD_STEP_MEMORY
+// У MinGW GCC с winpthreads освобождение блоков падало в деструкторе thread_local Reserve.
+// Ключ хранит адрес запаса в куче и передаёт его деструктору при выходе потока.
+Reserve& makeThreadReserve() {
+    static const pthread_key_t key = [] {
+        pthread_key_t value;
+        if (pthread_key_create(&value, [](void* p) { delete static_cast<Reserve*>(p); }) != 0) throw std::bad_alloc();
+        return value;
+    }();
+    auto owned = std::make_unique<Reserve>();
+    if (pthread_setspecific(key, owned.get()) != 0) throw std::bad_alloc();
+    return *owned.release();
+}
+thread_local Reserve& reserve = makeThreadReserve();
+#else
 thread_local Reserve reserve;
+#endif
 thread_local int depth = 0; // сколько StepMemory открыто этим потоком
 
 } // namespace

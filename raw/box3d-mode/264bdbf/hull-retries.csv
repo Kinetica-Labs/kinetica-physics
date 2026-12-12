@@ -1,0 +1,17 @@
+scene,runs,refused_half_edges,refused_faces,refused_vertices,largest_half_edges,largest_faces
+column100,5,0,0,0,0,0
+column400,5,0,0,0,0,0
+column400-j,5,0,0,0,0,0
+editor-bounded,5,0,0,0,0,0
+editor-scene,5,10,3,0,352,148
+heap-27,5,3,3,0,328,148
+heap-64,5,3,3,0,328,148
+heap-8,5,3,3,0,328,148
+heapb-27,5,0,0,0,0,0
+heapb-64,5,0,0,0,0,0
+stack-pyr140,5,0,0,0,0,0
+stack-pyr285,5,0,0,0,0,0
+stack-pyr385,5,0,0,0,0,0
+stack-pyr385-j,5,0,0,0,0,0
+stack-towers200,5,0,0,0,0,0
+stack-towers200-j,5,0,0,0,0,0

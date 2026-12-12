@@ -1,0 +1,5 @@
+scene,tape,transitions,dynamic_bodies,dynamic_parts,changed_author_transforms,changed_part_owners
+heap-64,ours,599,64,768,38273,459654
+heap-64,box,599,64,768,38330,459972
+heapb-64,ours,599,64,768,38224,459300
+heapb-64,box,599,64,768,38330,459972

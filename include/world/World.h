@@ -22,6 +22,7 @@
 #include <dynamics/event_driven/ContactSolver.h>
 #include <dynamics/event_driven/ExactStep.h>
 #include <dynamics/time_stepping/SoftStep.h>
+#include <dynamics/box_step/BoxStep.h>
 
 #include <vector>
 
@@ -38,6 +39,9 @@ public:
     // Память тёплого старта после последнего решённого подшага. Касательная сила в мировых
     // осях действует на тело b. Для импульса всего кадра требуется учесть каждый подшаг и удар.
     static const ContactForces& cachedContactForces(const World& world);
+    // Список с начала последнего обновления быстрого шага, в момент StepStage::Pairs.
+    static const std::vector<ContactPair>& contactPairs(const World& world);
+    static const BoxStep& boxStep(const World& world);
 };
 
 class World {
@@ -55,6 +59,7 @@ public:
     // Шаг с постоянной ценой кадра (dynamics/time_stepping/SoftStep.h): подшаги и проходы по контактам, как в
     // Box3D; настройки — soft. Приближённый; без этого флага шаг точный и служит эталоном.
     bool realtime = false;
+    bool box3d = false; // режим сравнения быстрого шага с Box3D
     SoftStep soft;
 
     // Сон островов. Остров — тела, связанные касанием или сочленением. Если все тела острова
@@ -101,12 +106,16 @@ public:
     const Report& report() const { return report_; }
 private:
     friend const ContactForces& StepObserver::cachedContactForces(const World&);
+    friend const std::vector<ContactPair>& StepObserver::contactPairs(const World&);
+    friend const BoxStep& StepObserver::boxStep(const World&);
     bool quiet(Real dt) const;
+    void selectStepMemory();
     std::vector<Body> bodies_;
     JointSet joints_;
+    BoxStep boxStep_;
     ContactForces contactForces_; // силы в точках контакта с прошлого отрезка — для тёплого старта
     ManifoldMemory manifolds_;    // площадки пар с прошлого обновления быстрого шага
-    std::vector<ContactPair> pairs_; // пары обновления быстрого шага: память под них держится между обновлениями
+    mutable std::vector<ContactPair> pairs_; // пары обновления быстрого шага: память под них держится между обновлениями
     CandidateMemory candidates_;     // кандидаты в пары с прошлого поиска: в покое дерево брусков заново не строится
     std::vector<std::vector<Real>> jointImpulses_; // импульсы связей сочленений с прошлого кадра (SoftStep)
     Report report_;
@@ -116,6 +125,11 @@ private:
 };
 
 inline const ContactForces& StepObserver::cachedContactForces(const World& world) { return world.contactForces_; }
+inline const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) {
+    world.boxStep_.observe(world.pairs_);
+    return world.pairs_;
+}
+inline const BoxStep& StepObserver::boxStep(const World& world) { return world.boxStep_; }
 
 // Сочленения по общей точке и оси в мире, при нынешних позах тел; упругая привязь точки pointA тела a
 // к точке pointB тела b (точки — в мире). Удобства поверх World::addJoint.

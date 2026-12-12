@@ -51,7 +51,8 @@ void CandidateMemory::repair(const std::vector<Body>& bodies, const StepArray<Re
     std::merge(kept_.begin(), kept_.end(), fresh.begin(), fresh.end(), candidates_.begin());
 }
 
-const std::vector<CandidateMemory::Pair>& CandidateMemory::update(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat) {
+const std::vector<CandidateMemory::Pair>& CandidateMemory::update(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat, bool* changed) {
+    if (changed) *changed = true;
     if (origin_.size() != bodies.size()) return rebuild(bodies, reach, fat), candidates_;
     StepArray<int> moved;
     for (size_t i = 0; i < bodies.size(); ++i) {
@@ -59,6 +60,7 @@ const std::vector<CandidateMemory::Pair>& CandidateMemory::update(const std::vec
         if (bodies[i].shape && !inside(bodies[i], origin_[i], reach[i])) moved.push_back(int(i));
     }
     if (!moved.empty()) repair(bodies, reach, fat, moved);
+    if (changed) *changed = !moved.empty();
     return candidates_;
 }
 

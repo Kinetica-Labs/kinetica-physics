@@ -1,0 +1,490 @@
+// Оракулы режима сравнения: свободный полёт и независимость одинаковых пар при упаковке в AVX2.
+#include "Check.h"
+#include "../src/dynamics/box_step/FloatEnvironment.h"
+#include "../src/dynamics/box_step/PacketOrder.h"
+#include "../src/dynamics/box_step/Recycle.h"
+#include <cstring>
+#include <body/CompoundBodyBuilder.h>
+#include <collision/narrowphase/HullClip.h>
+#include <world/World.h>
+#include <cmath>
+
+namespace {
+using namespace kp;
+World falling(int count, bool withFloor) {
+    World world;
+    world.realtime=world.box3d=true;
+    world.soft.substeps=32, world.soft.contactHertz=240, world.soft.jointHertz=480;
+    if (withFloor) world.addBody(Body::box({2,0.1,2},0,{0,-0.1,0}));
+    Body b=Body::box({0.1,0.1,0.1},1000,{0,0.12,0});
+    b.filter.group=1;
+    b.linearMomentum={3,-4,1};
+    b.angularMomentum={0.003,0.002,0};
+    for (int i=0;i<count;++i) world.addBody(b);
+    return world;
+}
+void flight() {
+    auto world=falling(1,false);
+    const auto initial=world.body(BodyId(0));
+    const Real dt=Real(1)/60,h=dt/world.soft.substeps;
+    world.step(dt);
+    const auto& b=world.body(BodyId(0));
+    const Vector3 p=initial.position+dt*initial.linearVelocity()+(0.5*dt*(dt+h))*world.gravity;
+    CHECK((b.position-p).length()<1e-7,"свободный полёт, м %.9g",(b.position-p).length());
+    CHECK((b.linearVelocity()-initial.linearVelocity()-dt*world.gravity).length()<2e-6,"импульс тяжести");
+}
+// Неподвижное тело разделяет подвижные группы. В нескольких полосах срабатывает отсечка.
+void flightLanes(int count) {
+    auto group=falling(0,false);
+    std::vector<World> separate;
+    for (int i=0;i<2*count+1;++i) {
+        Body b=Body::box({0.1,0.1,0.1},i==count ? 0 : 1000,{Real(i)*40,0,0});
+        if (i!=count) {
+            b.linearMomentum={i%4==1 ? 3600.0 : 2.0*i,-3,1};
+            b.angularMomentum={0.01*i,i%3==1 ? 5.0 : 0.0,-0.04};
+        }
+        group.addBody(b);
+        separate.emplace_back(falling(0,false)).addBody(b);
+    }
+    for (int frame=0;frame<3;++frame) {
+        group.step(Real(1)/60);
+        for (int i=0;i<2*count+1;++i) {
+            separate[i].step(Real(1)/60);
+            const auto& a=group.body(BodyId(i));
+            const auto& b=separate[i].body(BodyId(0));
+            const auto p=a.orientation,q=b.orientation;
+            CHECK((a.position-b.position).lengthSquare()==0 && p.w==q.w && p.x==q.x && p.y==q.y && p.z==q.z &&
+                  (a.linearMomentum-b.linearMomentum).lengthSquare()==0 && (a.angularMomentum-b.angularMomentum).lengthSquare()==0,
+                  "сдвиг тел, размер %d, кадр %d, тело %d",count,frame,i);
+        }
+    }
+}
+
+void stepAlignment() {
+    struct alignas(64) Line { std::array<unsigned char,64> data; };
+    const auto check=[] {
+        StepArray<char> odd(19);
+        StepArray<Line> lines(13);
+        lines.front().data.fill(3);
+        lines.back().data.fill(7);
+        CHECK(reinterpret_cast<std::uintptr_t>(lines.data())%64==0 && lines.front().data[1]==3 &&
+              lines.back().data[63]==7 && odd.size()==19,"память шага для записей по 64 байта");
+    };
+    check();
+    const StepMemory step;
+    check();
+}
+void independentPairs() {
+    auto nine=falling(9,true), one=falling(1,true);
+    for (int frame=0;frame<45;++frame) {
+        one.step(Real(1)/60), nine.step(Real(1)/60);
+        const auto& expected=one.body(BodyId(1));
+        for (int i=1;i<=9;++i) {
+            const auto& b=nine.body(BodyId(i));
+            CHECK((b.position-expected.position).length()<1e-6,"упаковка, кадр %d, тело %d",frame,i);
+            CHECK((b.linearVelocity()-expected.linearVelocity()).length()<1e-5,"скорость пачки, кадр %d",frame);
+        }
+    }
+}
+void distinctLanes(Real rollingArm) {
+    auto group = falling(9,true);
+    group.soft.rollingResistance = rollingArm;
+    std::vector<World> separate;
+    for (int i=0; i<9; ++i) {
+        separate.emplace_back(falling(1,true));
+        separate.back().soft.rollingResistance = rollingArm;
+        Body& b = group.body(BodyId(i+1));
+        b.position.y = 0.105 + 0.002*i;
+        b.orientation = Quaternion::fromRotationVector({0.02*i,-0.015*i,0.03*i});
+        b.restitution = 0.2;
+        separate.back().body(BodyId(1)) = b;
+    }
+    for (int frame=0; frame<12; ++frame) {
+        group.step(Real(1)/60);
+        for (int i=0; i<9; ++i) {
+            separate[i].step(Real(1)/60);
+            const auto& b = group.body(BodyId(i+1));
+            const auto& a = separate[i].body(BodyId(1));
+            CHECK((b.position-a.position).length()<1e-6,"кадр %d, полоса %d, ошибка положения %.9g м",frame,i,double((b.position-a.position).length()));
+            CHECK((b.angularVelocity()-a.angularVelocity()).length()<1e-4,"кадр %d, полоса %d, ошибка вращения %.9g рад/с",frame,i,double((b.angularVelocity()-a.angularVelocity()).length()));
+        }
+    }
+}
+
+// Нижнее тело в части пар неподвижно. Маски записи для двух сторон различны.
+void mixedLanes(int count,bool wide,int longLane=-1) {
+    auto group=falling(0,false);
+    std::vector<World> singles;
+    for (int i=0;i<count;++i) {
+        auto& one=singles.emplace_back(falling(0,false));
+        Body a=Body::box({0.12,0.1,0.12},i%3==0 ? 0 : 900,{Real(i),0,0});
+        Body b=Body::box({0.1,0.1,0.1},1000,{Real(i),0.199,0});
+        if (longLane>=0 && i!=longLane) b=Body::sphere(0.1,1000,{Real(i),0.199,0});
+        b.linearMomentum={0.2*i,-1-i*0.5,0.03*i};
+        b.angularMomentum={0.003*i,0.002,-0.001*i};
+        if (i%2) std::swap(a,b);
+        for (auto* world : {&group,&one}) {
+            world->addBody(a);
+            world->addBody(b);
+        }
+    }
+    for (int frame=0;frame<4;++frame) {
+        group.step(Real(1)/60);
+        if (frame==0) {
+            const auto& step=StepObserver::boxStep(group);
+            if (longLane>=0) CHECK(step.solvedPoints()==count+3,"одна площадка из четырёх точек, полоса %d",longLane);
+            const int tail=count%8;
+            const int packed=wide ? count-(tail<4 ? tail : 0) : 0;
+            CHECK(step.solvedContacts()==count && step.wideContacts()==packed,
+                  "пар %d, живых полос %d, ожидалось %d",count,step.wideContacts(),packed);
+        }
+        for (int i=0;i<count;++i) {
+            singles[i].step(Real(1)/60);
+            for (int side=0;side<2;++side) {
+                const auto& a=group.body(BodyId(2*i+side));
+                const auto& b=singles[i].body(BodyId(side));
+                CHECK((a.linearMomentum-b.linearMomentum).lengthSquare()==0 &&
+                      (a.angularMomentum-b.angularMomentum).lengthSquare()==0,
+                      "разные импульсы, пар %d, кадр %d, пара %d, сторона %d",count,frame,i,side);
+            }
+        }
+    }
+}
+void release() {
+    auto w=falling(1,true);
+    for (int i=0;i<30;++i) w.step(Real(1)/60);
+    auto& b=w.body(BodyId(1));
+    b.position.y+=1;
+    b.linearMomentum={};
+    w.gravity={};
+    w.step(Real(1)/60);
+    CHECK(b.linearMomentum.dot(b.linearMomentum)==0,"разомкнувшаяся пара получила импульс");
+}
+
+void changingSlots() {
+    auto pair=falling(2,true), single=falling(1,true);
+    const Real dt=Real(1)/60;
+    for (int frame=0; frame<48; ++frame) {
+        if (frame==12 || frame==31) pair.body(BodyId(1)).position.x+=6;
+        if (frame==21 || frame==40) pair.body(BodyId(1)).position.x-=6;
+        pair.step(dt);
+        single.step(dt);
+        const auto& actual=pair.body(BodyId(2));
+        const auto& expected=single.body(BodyId(1));
+        CHECK((actual.position-expected.position).lengthSquare()==0,
+              "кадр %d, смена ячейки независимой пары изменила положение",frame);
+        CHECK((actual.angularMomentum-expected.angularMomentum).lengthSquare()==0,
+              "кадр %d, смена ячейки независимой пары изменила момент",frame);
+    }
+}
+
+void scheduleChanges() {
+    auto world=falling(2,true);
+    world.gravity={};
+    for (int i=1; i<=2; ++i) {
+        auto& b=world.body(BodyId(i));
+        b.position={Real(i==1 ? 0 : 5),0.1,0};
+        b.linearMomentum={}, b.angularMomentum={};
+    }
+    const auto check=[&](int count, bool reused) {
+        world.step(Real(1)/60);
+        const auto& step=StepObserver::boxStep(world);
+        CHECK(step.solvedContacts()==count && step.reusedSchedule()==reused,
+              "площадок %d, повтор порядка %d",step.solvedContacts(),int(step.reusedSchedule()));
+    };
+    check(1,false);
+    check(1,true);
+    world.body(BodyId(0)).mass=Body::box({2,0.1,2},1000,{}).mass;
+    check(1,false);
+    check(1,true);
+    world.body(BodyId(1)).position.x=8;
+    world.body(BodyId(2)).position.x=0;
+    check(1,false);
+    check(1,true);
+    world.body(BodyId(2)).position.x=5;
+    check(0,false);
+    check(0,true);
+}
+
+bool samePoints(const ContactPair& a, const ContactPair& b) {
+    if (a.distance!=b.distance || a.recycledIndex!=b.recycledIndex || a.manifold.count!=b.manifold.count) return false;
+    static_assert(sizeof(Vector3)==3*sizeof(Real));
+    for (int i=0; i<a.manifold.count; ++i) {
+        const auto& p=a.manifold.points[i]; const auto& q=b.manifold.points[i];
+        if (p.id!=q.id || std::memcmp(&p.separation,&q.separation,sizeof(Real)) ||
+            std::memcmp(&p.onA,&q.onA,sizeof(Vector3)) || std::memcmp(&p.onB,&q.onB,sizeof(Vector3))) return false;
+    }
+    return true;
+}
+
+void observedGaps() {
+    std::vector<Body> bodies{Body::box({1,1,1},1000,{}),Body::box({1,1,1},1000,{})};
+    BoxContactMemory c;
+    c.key={0,1,0,0}; c.count=2; c.features={19,13};
+    ContactPair fresh; fresh.manifold.normal={0,1,0};
+    boxstep::RecycledContacts::remember(c.anchors,bodies[0],bodies[1],fresh);
+    c.anchors.a[1]=c.anchors.b[1]={0.25,0.125,0.1875};
+    c.anchors.gap={0x1p-10f,0x1p-11f};
+    bodies[1].position.y=0x1p-44;
+    bodies[0].orientation=Quaternion::fromRotationVector({0.001,0.003,0});
+    bodies[1].orientation=Quaternion::fromRotationVector({0.002,-0.002,0});
+    const std::vector<BoxContactMemory> old{c};
+    const std::vector<Vector3> extents(2,Vector3{1,1,1});
+    boxstep::RecycledContacts reader(old,bodies,extents);
+    BoxContactGaps gaps;
+    gaps.begin(bodies,1);
+    std::vector<ContactPair> delayed(1);
+    ContactPair eager;
+    CHECK(reader.recover(0,c.key,eager,nullptr) && reader.recover(0,c.key,delayed[0],&gaps.at(0)),
+          "перенос при малом относительном повороте");
+    bodies[1].position.y+=10;
+    auto copy=gaps;
+    auto copiedPairs=delayed;
+    BoxContactMemory added; added.key={0,0,0,0};
+    const std::vector<BoxContactMemory> reordered{added,c};
+    gaps.observe(reordered,delayed);
+    copy.observe(old,copiedPairs);
+    CHECK(samePoints(eager,delayed[0]) && samePoints(eager,copiedPairs[0]),"мировые точки после сдвига и перестановки слотов");
+    CHECK(eager.manifold.points[0].separation==0x1p-10+0x1p-44 &&
+          Real(float(eager.manifold.points[0].separation))!=eager.manifold.points[0].separation,
+          "зазор для прибора в метрах сохраняет младшие биты double");
+}
+
+void directPairOutput() {
+    BoxStep step;
+    SoftStep settings;
+    const Real h=Real(1)/60;
+    std::vector<ContactPair> pairs;
+    std::vector<Body> bodies{Body::box({1,0.1,1},0,{0,-0.1,0}),Body::box({0.1,0.1,0.1},1000,{0,0.1,0})};
+    step.run(bodies,{}, {},h,settings,pairs,{});
+    step.run(bodies,{}, {},h,settings,pairs,{});
+    CHECK(pairs.size()==1 && pairs[0].recycledIndex==0 && pairs[0].manifold.count==4,
+          "прямой вызов вернул заполненную перенесённую площадку");
+    int atPairs=-1;
+    step.run(bodies,{}, {},h,settings,pairs,[&](StepStage phase) {
+        if (phase==StepStage::Pairs && !pairs.empty()) atPairs=pairs[0].manifold.count;
+    });
+    CHECK(atPairs==4,"прямой наблюдатель получил %d точек при поиске",atPairs);
+}
+
+void thinWall() {
+    const auto throwBall = [](Real speed, bool filtered) {
+        World w;
+        w.gravity = {};
+        w.realtime = w.box3d = true;
+        auto wall = Body::box({2,0.01,2},0,{0,0,0});
+        auto ball = Body::sphere(0.05,1000,{0,1,0});
+        ball.linearMomentum.y = speed/ball.mass.inverseMass;
+        if (filtered) wall.filter.group = ball.filter.group = 1;
+        w.addBody(wall);
+        w.addBody(ball);
+        w.step(Real(1)/60);
+        return w.body(BodyId(1)).position.y;
+    };
+    const Real hit = throwBall(-120,false);
+    CHECK(hit > 0.05 && hit < 0.065,"удар шара о плиту, y=%.6f м",double(hit));
+    CHECK(throwBall(120,false) > 2.99,"шар, уходящий от плиты");
+    CHECK(throwBall(-120,true) < -0.99,"фильтр непрерывного удара");
+}
+
+void wholeFace() {
+    const Body floor = Body::box({2,0.1,2},0,{0,-0.1,0});
+    Body block = Body::box({0.2,0.1,0.15},1000,{0,0.132,0});
+    block.orientation = Quaternion::fromRotationVector({0,0,0.15});
+    const auto pair = examineIncidentPair(floor,block,0.02,kOnBoundary,nullptr,0.02);
+    CHECK(pair && pair->manifold.count==4,"четыре вершины наклонной грани");
+    if (!pair) return;
+    Real low=1,high=-1;
+    for (const auto& p : pair->manifold.points) {
+        low=std::min(low,p.separation);
+        high=std::max(high,p.separation);
+    }
+    CHECK(low<0.02 && high>0.04,"часть грани внутри полосы, зазоры %.9g и %.9g м",double(low),double(high));
+}
+
+void finiteFeatures() {
+    const Body a = Body::box({0.1,0.1,0.1},1000,{});
+    Body b = Body::box({0.1,0.1,0.1},1000,{0.205,0.206,0});
+    const auto count = [&] {
+        const auto p = examineIncidentPair(a,b,0.02,kOnBoundary,nullptr,0.02);
+        return p ? p->manifold.count : 0;
+    };
+    CHECK(count()==0,"пустые многоугольники в полосе дали контакт");
+    b.position.x=0.18;
+    CHECK(count()==4,"перекрывающиеся грани с зазором 6 мм");
+    Vector3 onA,onB;
+    const auto edges = [&](Real x, Real y) {
+        return clip::closestWithinEdges({},{1,0,0},{x,y,0.006},{0,1,0},onA,onB);
+    };
+    CHECK(edges(0.4,-0.7) && (onA-Vector3{0.4,0,0}).length()<1e-12 &&
+          (onB-Vector3{0.4,0,0.006}).length()<1e-12,"общая нормаль конечных рёбер");
+    CHECK(edges(1,-1),"контакт концов рёбер");
+    CHECK(!edges(1.001,-0.7) && !edges(0.4,0.001),"проекция за одним из концов");
+    CHECK(!clip::closestWithinEdges({},{1,0,0},{0,0,0.006},{-1,0,0},onA,onB),"параллельные рёбра");
+}
+
+void emptyContactLifetime() {
+    std::vector<Body> bodies{Body::box({0.1,0.1,0.1},0,{}),Body::box({0.1,0.1,0.1},1000,{0.23,0,0})};
+    BoxShapePairs search;
+    BoxEmptyMemory memory;
+    std::vector<ContactPair> pairs;
+    const auto rows = [&] {
+        search.collect(bodies,{}, {},kOnBoundary,pairs,&memory);
+        return pairs.empty() ? 0 : pairs.front().manifold.count;
+    };
+    CHECK(rows()==0 && memory.recovered()==0,"исходный зазор 30 мм");
+    bodies[1].position.x=0.215;
+    CHECK(rows()==0 && memory.recovered()==1,"перенос пустой пары после хода 15 мм");
+    bodies[1].position.x=0.209;
+    CHECK(rows()==4 && memory.recovered()==0,"свежая грань после суммарного хода 21 мм");
+    bodies[1].position.x=0.23;
+    CHECK(rows()==0,"повторный зазор 30 мм");
+    bodies[1].placed=true;
+    bodies[1].placement.position.x=-0.02;
+    CHECK(rows()==4,"изменилось размещение формы при неподвижном теле");
+    bodies[1].placed=false;
+    CHECK(rows()==0,"форма вернулась в исходное положение");
+    bodies[0].filter.group=bodies[1].filter.group=1;
+    CHECK(rows()==0 && memory.recovered()==0,"пара выключена фильтром");
+    bodies[1].filter.group=0;
+    bodies[1].position.x=0.215;
+    CHECK(rows()==4,"у вновь разрешённой пары нет прежнего пустого контакта");
+}
+
+void rotatingSweep() {
+    std::vector<Body> bodies{Body::box({2,0.02,2},0,{0,0,0}),
+        CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
+                                       Body::sphere(0.08,1000,{0.6,0.36,0})})};
+    BoxShapePairs geometry;
+    std::vector<ContactPair> contacts;
+    geometry.collect(bodies,{}, {},kOnBoundary,contacts);
+    const Quaternion q = Quaternion::fromRotationVector({0,0,1.4});
+    const Real t = geometry.sweepFraction(1,bodies,{},q);
+    CHECK(t>0.2 && t<0.5,"время удара вращающейся смещённой части %.6f",double(t));
+    bodies[0].drivenVelocity.x = 1;
+    geometry.collect(bodies,{}, {},kOnBoundary,contacts);
+    CHECK(geometry.sweepFraction(1,bodies,{},q)==1,"кинематическая опора в непрерывной фазе");
+}
+
+void fastContactLifetime() {
+    struct Watch : StepObserver {
+        void after(StepStage stage, const World& world) override {
+            if (stage==StepStage::Pairs && !contactPairs(world).empty()) index=contactPairs(world).front().recycledIndex;
+        }
+        int index=-2;
+    } watch;
+    World w;
+    w.box3d=w.realtime=true;
+    w.gravity={};
+    w.observer=&watch;
+    w.addBody(Body::box({2,0.1,2},0,{0,-0.1,0}));
+    auto plate=Body::box({0.15,0.005,0.1},1000,{0,0.007,0});
+    plate.linearMomentum={1/plate.mass.inverseMass,0,0}; // 1 м/с, за кадр 16,7 мм
+    const auto id=w.addBody(plate);
+    w.step(Real(1)/60);
+    w.step(Real(1)/60);
+    CHECK(watch.index==-1,"быстрая тонкая форма перенесла старую грань");
+    w.body(id).linearMomentum={};
+    w.step(Real(1)/60);
+    w.step(Real(1)/60);
+    CHECK(watch.index>=0,"прекратившая ход форма не вернулась к переносу");
+}
+
+void packetDependencies() {
+    constexpr int n = 24;
+    std::vector<boxstep::Batch> batches;
+    boxstep::PacketOrder order(n,batches);
+    std::array<std::vector<int>, n> expected, actual;
+    std::vector<std::pair<int,int>> ends;
+    for (int i = 0; i < 320; ++i) {
+        const int a = (i * 7 + i / n) % n;
+        const int b = (i % 3 == 0) ? -1 : (a + 1 + i % (n - 1)) % n;
+        ends.push_back({a,b});
+        order.insert(i,a,b);
+        expected[a].push_back(i);
+        if (b >= 0) expected[b].push_back(i);
+    }
+    int full = 0;
+    for (const auto& batch : batches) {
+        std::array<bool,n> touched{};
+        full += batch.count == 8;
+        for (int k = 0; k < batch.count; ++k) {
+            const int id = batch.contact[k];
+            for (int b : {ends[id].first, ends[id].second}) if (b >= 0) {
+                CHECK(!touched[b], "две записи скорости одного тела в пачке");
+                touched[b] = true;
+                actual[b].push_back(id);
+            }
+        }
+    }
+    CHECK(full > 0 && actual == expected, "порядок всех импульсов каждого тела");
+}
+
+void floatControls() {
+    using namespace kp::boxstep;
+    const FloatControl caller = FloatControl::read();
+    for (const FloatControl requested : {caller,caller.flush()}) {
+        const ScopedFloatControl outer(requested);
+        auto world = falling(1,false);
+        const auto saved = FloatControl::read();
+        const auto flushBits = FloatControl{}.flush().control;
+        bool visited = false;
+        StageObserver probe = [&](StepStage) {
+            visited = true;
+            CHECK((FloatControl::read().control & flushBits) ==
+                  (requested.control & flushBits), "наблюдатель увидел чужой режим float");
+            throw 7;
+        };
+        try {
+            const ScopedFloatControl control(requested.flush());
+            control.external(probe)(StepStage::Contacts);
+        } catch (int code) { CHECK(code == 7, "исключение наблюдателя"); }
+        CHECK(visited && FloatControl::read().control == saved.control,"восстановление после исключения");
+        const auto before = FloatControl::read();
+        world.step(Real(1)/60);
+        const auto after = FloatControl::read();
+        CHECK((before.control & ~std::uint64_t(0x3f)) == (after.control & ~std::uint64_t(0x3f)),"режим float после шага");
+    }
+}
+
+void shapeCandidates() {
+    const Body part = Body::box({0.09,0.12,0.15},750,{0.32,0.07,0});
+    std::vector<Body> bodies{CompoundBodyBuilder::compound({part, Body::sphere(0.11,750,{-0.22,0,0})}),
+                             Body::box({0.18,0.12,0.15},0,{0.58,0,0}), Body::sphere(0.08,500,{-0.41,0,0})};
+    auto round = std::make_shared<Sphere>(0.08);
+    bodies[2].shape = round;
+    BoxShapePairs search;
+    std::vector<ContactPair> seen;
+    for (int frame=0; frame<20; ++frame) {
+        bodies[0].orientation = Quaternion::fromRotationVector({0,0.035*frame,0.015*frame});
+        bodies[0].position.z = -0.008*frame;
+        bodies[0].filter.group = frame >= 5 && frame < 10 ? 1 : 0;
+        bodies[2].filter.group = 1;
+        if (frame==13) round->radius = 0.28;
+        if (frame==16) bodies[1] = Body::sphere(0.19,600,{0.36,0.03,-0.15});
+        search.collect(bodies,{}, {},kOnBoundary,seen);
+        std::vector<PairFinder::Key> expected, actual;
+        for (int a=0; a<int(bodies.size()); ++a) for (int b=a+1; b<int(bodies.size()); ++b) {
+            if (!touches(bodies[a].filter,bodies[b].filter)) continue;
+            for (int i=0; i<bodies[a].partCount(); ++i) for (int j=0; j<bodies[b].partCount(); ++j)
+                if (examineIncidentPair(bodies[a].part(i),bodies[b].part(j),0.02,kOnBoundary,nullptr,0.02))
+                    expected.push_back({a,b,i,j});
+        }
+        for (const auto& p : seen) actual.push_back({p.a,p.b,p.partA,p.partB});
+        CHECK(actual==expected,"дерево частей и полный перебор, кадр %d",frame);
+    }
+}
+
+}
+void boxStepTests() {
+    stepAlignment(); flight(); independentPairs(); distinctLanes(0); distinctLanes(0.003);
+    for (int count : {0,7,8,9,16}) flightLanes(count);
+    auto group=falling(8,true);
+    group.step(Real(1)/60);
+    const bool wide=StepObserver::boxStep(group).wideContacts()==8;
+    for (int count : {3,4,5,6,7,8,9,12,15,16}) mixedLanes(count,wide);
+    for (int lane=0;lane<4;++lane) mixedLanes(4,wide,lane);
+    release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
+    thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime();
+    packetDependencies(); shapeCandidates();
+}

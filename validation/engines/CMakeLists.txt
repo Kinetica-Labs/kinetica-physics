@@ -8,3 +8,7 @@ target_compile_options(compare-ours PRIVATE -Wall -Wextra -Wno-missing-field-ini
 add_executable(compare-gpu gpu.cpp)
 target_link_libraries(compare-gpu PRIVATE kinetica-gpu)
 target_compile_options(compare-gpu PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+
+add_executable(compare-pose-overlap pose_overlap.cpp)
+target_link_libraries(compare-pose-overlap PRIVATE kinetica-physics)
+target_compile_options(compare-pose-overlap PRIVATE -Wno-missing-field-initializers)

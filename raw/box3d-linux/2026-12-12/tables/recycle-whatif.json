@@ -1,0 +1,394 @@
+{
+  "heap-64-box": {
+    "frames": 600,
+    "trace_lines_exact": 600,
+    "readback_exact": true,
+    "totals": {
+      "fresh_positive": 265729,
+      "raw_fresh_points": 1024545,
+      "fresh_prepared": 265668,
+      "fresh_solver_rows": 822774,
+      "recycled": 86281,
+      "recycled_rows": 299040,
+      "solver_patches": 351949,
+      "solver_rows": 1121814,
+      "other": 0,
+      "no_prior_positive": 6461,
+      "layout": 0,
+      "geometry": 0,
+      "fast_a": 6182,
+      "fast_b": 106292,
+      "fast_both": 146794,
+      "key_mismatch": 0,
+      "shape_or_local_placement": 0,
+      "angle": 0,
+      "translation": 0,
+      "arc": 0
+    },
+    "counterfactual": {
+      "actual_and_hypothetical": {
+        "actual_with_rows/pass": 256393,
+        "actual_with_rows/arc": 2690,
+        "actual_empty/pass": 5124,
+        "actual_without_rows/pass": 31,
+        "actual_empty/arc": 527,
+        "actual_empty/angle": 124,
+        "actual_with_rows/angle": 133,
+        "actual_with_rows/translation": 20,
+        "actual_without_rows/arc": 1,
+        "actual_empty/translation": 5
+      },
+      "veto_and_hypothetical": {
+        "fast_b/pass": 106903,
+        "fast_both/arc": 3051,
+        "fast_both/pass": 148428,
+        "fast_both/angle": 250,
+        "fast_b/arc": 160,
+        "fast_both/translation": 25,
+        "fast_a/pass": 6217,
+        "fast_b/angle": 7,
+        "fast_a/arc": 7
+      },
+      "comparable": {
+        "both_nonempty": 256393,
+        "same_row_count": 246064,
+        "same_feature_multiset": 238712
+      },
+      "errors": {
+        "abs_gap_delta_mm": {
+          "n": 256393,
+          "median": 6.21632051455e-06,
+          "p95": 0.0762645316524,
+          "max": 14.9434380341,
+          "max_at": [
+            96,
+            2,
+            39,
+            4,
+            10
+          ]
+        },
+        "normal_angle_deg": {
+          "n": 256393,
+          "median": 0.0,
+          "p95": 1.6243019909449181,
+          "max": 91.8170785293063,
+          "max_at": [
+            24,
+            9,
+            25,
+            13,
+            9
+          ]
+        },
+        "midpoint_hausdorff_mm": {
+          "n": 256393,
+          "median": 4.68463854362e-05,
+          "p95": 8.28491253345,
+          "max": 464.480736149,
+          "max_at": [
+            93,
+            0,
+            40,
+            0,
+            1
+          ]
+        }
+      }
+    }
+  },
+  "heap-64-ours": {
+    "frames": 600,
+    "trace_lines_exact": 600,
+    "readback_exact": true,
+    "totals": {
+      "fresh_positive": 79214,
+      "raw_fresh_points": 301262,
+      "fresh_prepared": 79104,
+      "fresh_solver_rows": 240981,
+      "recycled": 417405,
+      "recycled_rows": 1304287,
+      "solver_patches": 496509,
+      "solver_rows": 1545268,
+      "other": 0,
+      "no_prior_positive": 8619,
+      "layout": 0,
+      "geometry": 0,
+      "fast_a": 1173,
+      "fast_b": 24037,
+      "fast_both": 45385,
+      "key_mismatch": 0,
+      "shape_or_local_placement": 0,
+      "angle": 0,
+      "translation": 0,
+      "arc": 0
+    },
+    "counterfactual": {
+      "actual_and_hypothetical": {
+        "actual_with_rows/pass": 67803,
+        "actual_empty/pass": 6955,
+        "actual_with_rows/arc": 2655,
+        "actual_empty/arc": 604,
+        "actual_with_rows/angle": 93,
+        "actual_without_rows/pass": 27,
+        "actual_empty/angle": 73,
+        "actual_empty/translation": 7,
+        "actual_with_rows/translation": 16,
+        "actual_without_rows/arc": 1
+      },
+      "veto_and_hypothetical": {
+        "fast_b/pass": 24990,
+        "fast_both/arc": 3007,
+        "fast_both/pass": 48544,
+        "fast_both/angle": 163,
+        "fast_b/arc": 244,
+        "fast_a/arc": 9,
+        "fast_a/pass": 1251,
+        "fast_both/translation": 23,
+        "fast_b/angle": 3
+      },
+      "comparable": {
+        "both_nonempty": 67803,
+        "same_row_count": 55365,
+        "same_feature_multiset": 46124
+      },
+      "errors": {
+        "abs_gap_delta_mm": {
+          "n": 67803,
+          "median": 0.00121928466473,
+          "p95": 0.396920505888,
+          "max": 19.0001402354,
+          "max_at": [
+            68,
+            27,
+            43,
+            15,
+            7
+          ]
+        },
+        "normal_angle_deg": {
+          "n": 67803,
+          "median": 0.2416648525087464,
+          "p95": 3.4730501754863634,
+          "max": 92.88022395691677,
+          "max_at": [
+            26,
+            7,
+            23,
+            0,
+            0
+          ]
+        },
+        "midpoint_hausdorff_mm": {
+          "n": 67803,
+          "median": 0.778489685371,
+          "p95": 46.265483863,
+          "max": 215.457371914,
+          "max_at": [
+            105,
+            0,
+            36,
+            0,
+            1
+          ]
+        }
+      }
+    }
+  },
+  "heapb-64-box": {
+    "frames": 600,
+    "trace_lines_exact": 600,
+    "readback_exact": true,
+    "totals": {
+      "fresh_positive": 93487,
+      "raw_fresh_points": 354400,
+      "fresh_prepared": 93429,
+      "fresh_solver_rows": 282768,
+      "recycled": 249246,
+      "recycled_rows": 825433,
+      "solver_patches": 342675,
+      "solver_rows": 1108201,
+      "other": 0,
+      "no_prior_positive": 6291,
+      "layout": 0,
+      "geometry": 0,
+      "fast_a": 7414,
+      "fast_b": 46800,
+      "fast_both": 32982,
+      "key_mismatch": 0,
+      "shape_or_local_placement": 0,
+      "angle": 0,
+      "translation": 0,
+      "arc": 0
+    },
+    "counterfactual": {
+      "actual_and_hypothetical": {
+        "actual_with_rows/pass": 84521,
+        "actual_with_rows/arc": 2498,
+        "actual_empty/pass": 4977,
+        "actual_without_rows/pass": 30,
+        "actual_empty/arc": 524,
+        "actual_empty/angle": 122,
+        "actual_with_rows/angle": 129,
+        "actual_with_rows/translation": 17,
+        "actual_without_rows/arc": 1,
+        "actual_empty/translation": 6
+      },
+      "veto_and_hypothetical": {
+        "fast_b/pass": 47535,
+        "fast_both/arc": 2835,
+        "fast_both/pass": 34503,
+        "fast_both/angle": 244,
+        "fast_b/arc": 177,
+        "fast_both/translation": 23,
+        "fast_a/pass": 7490,
+        "fast_b/angle": 7,
+        "fast_a/arc": 11
+      },
+      "comparable": {
+        "both_nonempty": 84521,
+        "same_row_count": 75586,
+        "same_feature_multiset": 69111
+      },
+      "errors": {
+        "abs_gap_delta_mm": {
+          "n": 84521,
+          "median": 0.000281206536612,
+          "p95": 0.478508082342,
+          "max": 15.2342433422,
+          "max_at": [
+            85,
+            56,
+            60,
+            2,
+            0
+          ]
+        },
+        "normal_angle_deg": {
+          "n": 84521,
+          "median": 0.0,
+          "p95": 3.38042337747481,
+          "max": 91.8170785293063,
+          "max_at": [
+            24,
+            9,
+            25,
+            13,
+            9
+          ]
+        },
+        "midpoint_hausdorff_mm": {
+          "n": 84521,
+          "median": 0.243071837331,
+          "p95": 27.4654510256,
+          "max": 380.88929162,
+          "max_at": [
+            93,
+            0,
+            40,
+            0,
+            1
+          ]
+        }
+      }
+    }
+  },
+  "heapb-64-ours": {
+    "frames": 600,
+    "trace_lines_exact": 600,
+    "readback_exact": true,
+    "totals": {
+      "fresh_positive": 78138,
+      "raw_fresh_points": 306756,
+      "fresh_prepared": 78078,
+      "fresh_solver_rows": 243170,
+      "recycled": 344444,
+      "recycled_rows": 1094868,
+      "solver_patches": 422522,
+      "solver_rows": 1338038,
+      "other": 0,
+      "no_prior_positive": 7472,
+      "layout": 0,
+      "geometry": 0,
+      "fast_a": 1508,
+      "fast_b": 27123,
+      "fast_both": 42035,
+      "key_mismatch": 0,
+      "shape_or_local_placement": 0,
+      "angle": 0,
+      "translation": 0,
+      "arc": 0
+    },
+    "counterfactual": {
+      "actual_and_hypothetical": {
+        "actual_with_rows/pass": 66522,
+        "actual_with_rows/arc": 2920,
+        "actual_empty/pass": 5428,
+        "actual_without_rows/pass": 30,
+        "actual_empty/arc": 702,
+        "actual_with_rows/angle": 1186,
+        "actual_empty/angle": 516,
+        "actual_empty/translation": 10,
+        "actual_with_rows/translation": 8
+      },
+      "veto_and_hypothetical": {
+        "fast_b/pass": 27913,
+        "fast_both/arc": 3449,
+        "fast_both/pass": 42570,
+        "fast_both/angle": 1521,
+        "fast_both/translation": 18,
+        "fast_b/arc": 169,
+        "fast_a/pass": 1497,
+        "fast_b/angle": 118,
+        "fast_a/arc": 4,
+        "fast_a/angle": 63
+      },
+      "comparable": {
+        "both_nonempty": 66522,
+        "same_row_count": 56051,
+        "same_feature_multiset": 48534
+      },
+      "errors": {
+        "abs_gap_delta_mm": {
+          "n": 66522,
+          "median": 0.0065977577026,
+          "p95": 0.809430932217,
+          "max": 19.6474164234,
+          "max_at": [
+            38,
+            19,
+            35,
+            16,
+            4
+          ]
+        },
+        "normal_angle_deg": {
+          "n": 66522,
+          "median": 0.4062497464156129,
+          "p95": 5.87221220668467,
+          "max": 178.21715696450832,
+          "max_at": [
+            29,
+            7,
+            23,
+            2,
+            2
+          ]
+        },
+        "midpoint_hausdorff_mm": {
+          "n": 66522,
+          "median": 1.18407800779,
+          "p95": 36.4861459707,
+          "max": 343.330129038,
+          "max_at": [
+            127,
+            0,
+            32,
+            0,
+            1
+          ]
+        }
+      }
+    }
+  }
+}

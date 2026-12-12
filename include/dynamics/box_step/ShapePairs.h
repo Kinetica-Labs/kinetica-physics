@@ -1,0 +1,48 @@
+#pragma once
+#include <collision/CandidateMemory.h>
+#include <collision/SeparationMemory.h>
+#include <joints/JointSet.h>
+
+namespace kp {
+struct BoxContactMemory;
+class BoxEmptyMemory;
+class BoxContactGaps;
+
+// Дискретный поиск с одним листом дерева на выпуклую часть. Все номера в ответе
+// по-прежнему относятся к исходным телам и их частям.
+class BoxShapePairs {
+public:
+    void collect(const std::vector<Body>& bodies, const JointSet& joints,
+                 const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
+                 BoxEmptyMemory* empty = nullptr, BoxContactGaps* gaps = nullptr);
+    Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn) const;
+    Real finishMotion(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn,
+                      Vector3 velocity, Vector3 omega, Real dt);
+private:
+    struct Extent {
+        const ConvexShape* shape = nullptr;
+        Transform local;
+        Real radius = 0, halfLength = 0, coreRadius = 0, inner = 0, outer = 0;
+        Vector3 bounds;
+        bool update(const ConvexShape* next, const Transform& placement);
+    };
+    std::vector<Extent> extent_;
+    std::vector<Vector3> recycleExtent_;
+    std::vector<Real> firstExtent_, outer_;
+    std::vector<unsigned char> fast_;
+    std::vector<int> first_;
+    std::vector<std::pair<int,int>> blocked_;
+    struct Candidate {
+        SeparationMemory::Key key;
+        int a, b;
+    };
+    bool updateShapes(const std::vector<Body>& bodies);
+    void updateCandidates();
+    std::vector<Candidate> candidates_;
+    bool layoutChanged_ = true;
+    CandidateMemory tree_;
+    SeparationMemory apart_;
+    std::vector<Body> shapes_;
+    std::vector<std::pair<int,int>> owners_;
+};
+} // namespace kp

@@ -33,6 +33,8 @@ struct ContactPair {
     Real reach = 0;        // насколько тела могут сблизиться за шаг: граница скорости сближения × время
     ContactManifold manifold;     // пусто, если тела дальше запаса
 
+    int recycledIndex = -1; // номер сохранённой площадки режима сравнения Box3D
+
     bool inContact() const { return distance <= kContactDistance; }
 };
 
@@ -89,7 +91,15 @@ inline Real approachReach(Real speedA, Real speedB, Vector3 gravity, Real h) { r
 // скорость точки раз на тело, а не на каждую его пару. Если пара отвергнута как далёкая и расстояние между формами
 // доказано не меньше нижней границы, она пишется в *separated (иначе *separated не меняется): так поиск пар помнит, до
 // каких пор пара останется далёкой (SeparationMemory).
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, FarBound* separated = nullptr);
+// band > 0 — полоса точек контакта, м: пара в пределах пути reach остаётся в ответе, но точки площадки берутся только не дальше
+// kContactDistance + min(reach, band); у пары за полосой площадка пуста, а distance — расстояние для перепроверки (MissedContacts).
+// Ноль — полоса равна пути, как прежде.
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary, FarBound* separated = nullptr, Real band = 0);
+// При положительном witnessTime (с) раздельные формы получают строку ближайших
+// точек, если они могут достичь опорной плоскости к следующему обновлению.
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime);
+// Контакт одной обращённой грани для точечного решателя. Та же геометрия тел, запас в метрах.
+std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band);
 // Зазор между охватывающими шарами форм — нижняя граница расстояния между формами. Формы обязаны быть.
 Real sphereGap(const Body& a, const Body& b);
 // Первый отсев examinePairWithin: охватывающие шары форм дальше запаса reach + kContactDistance. Формы обязаны быть.

@@ -52,7 +52,9 @@ public:
 private:
     friend class CompoundBodyBuilder; // отмечает стыки до передачи частей составному телу (markInternal)
     friend HullView viewOf(const ConvexHull& hull);
-    void markInternal(int face) { faces_[size_t(face)].internal = flatFaces_[size_t(face)].internal = true; }
+    friend bool hasSeams(const ConvexHull& hull) { return hull.outerFace >= 0 || hull.internalFaces_; }
+    void markInternal(int face) { internalFaces_ = faces_[size_t(face)].internal = flatFaces_[size_t(face)].internal = true; }
+    bool internalFaces_ = false;
     Vector3 coreExtents() const override { return coreExtents_; }
     Vector3 coreExtents_;
     std::vector<Vector3> vertices_;

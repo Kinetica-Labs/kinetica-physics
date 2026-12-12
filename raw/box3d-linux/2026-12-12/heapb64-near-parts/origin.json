@@ -1,0 +1,37 @@
+{
+  "scene": "heapb-64",
+  "source": "ours",
+  "original_frame": 23,
+  "original_key": [
+    1,
+    17,
+    10,
+    3
+  ],
+  "cold_mask": 4,
+  "source_sha256": {
+    "scene": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "state": "2cf0bf2438a7ea3008c48b4ccf2ef1b0bf43d2e130e253a2939d900b19c6efcd"
+  },
+  "selected_native_point": {
+    "raw_feature": [
+      1,
+      99,
+      1,
+      51
+    ],
+    "gap_m": 0.012542694807052612,
+    "world_mid_m": [
+      -0.9110847562551498,
+      0.23322484642267227,
+      -1.0178259462118149
+    ]
+  },
+  "probe_description": "Trace only. Centre is the reported midpoint of the native row with the smallest gap. The positive radius merely satisfies the certificate CLI.",
+  "probe_radius_m": 1e-05,
+  "files": {
+    "pair.scene.txt": "817af7783aef81b95778ed0809067216e5409cb44ae8aa8fb4a5921337197b41",
+    "pair.kpstate": "1f7e1024ceabfa39082ce9ab58dc286ddf793c84bc9b015486d6268b80c87465",
+    "pair.probe": "804d783f6a12f3197e72513afbe734e2d2787ccddd05a26bc5bf367dfde96bd9"
+  }
+}

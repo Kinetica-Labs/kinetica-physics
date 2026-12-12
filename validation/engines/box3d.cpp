@@ -14,7 +14,7 @@
 //   B3_SPLIT=N — кадр N шагами Box3D по dt/N и ПОДШАГОВ/N подшагов: те же подшаги, но N поисков контакта за кадр, как у
 //   быстрого шага Kinetica (SoftStep::contactUpdates = 4) — сколько стоил бы Box3D наш порядок кадра
 #include "stress/Stress1000.h"
-#include <box3d/box3d.h>
+#include "ReferenceHulls.h"
 
 #include <array>
 #include <cstdio>
@@ -23,6 +23,10 @@
 #include <set>
 #include <stdexcept>
 #include <utility>
+
+#ifdef KP_BOX_CONTACT_PROBE
+#include "BoxContactProbe.h"
+#endif
 
 // Счётчики Box3D в среднем за кадр (B3_PROFILE): контактов (пар брусков), из них в проходе точек, переиспользованных без поиска
 // площадки (b3_contactRecycleFlag) и вызовов разделяющей оси с попаданиями в её кэш.
@@ -79,6 +83,26 @@ static void printTouch(const std::vector<std::array<int, 3>>& frames) {
     std::printf("касающиеся контакты Box3D за кадр (вторая половина): с точками %.0f, точек %.0f (%.2f на контакт, наибольшее %.0f)\n", contacts / n, points / n, points / std::max(contacts, 1.0), widest);
 }
 
+// Одна строка на шаг, до усреднения профиля. Внешний таймер запускается отдельно.
+static void writeFrameProfiles(const std::vector<b3Profile>& stages, const std::vector<b3Counters>& counters,
+                               const std::vector<std::array<int, 3>>& touch) {
+    const char* path = std::getenv("B3_FRAMES_OUT");
+    if (!path) return;
+    if (touch.size() != stages.size() || counters.size() != stages.size() || stages.empty()) throw std::runtime_error("B3_PROFILE and B3_TOUCH required");
+    std::FILE* f = std::fopen(path, "w");
+    if (!f) throw std::runtime_error(std::string("Cannot open ") + path);
+    std::fputs("frame,step,pairs,collide,solve,setup,prepare,velocities,warm,push,motion,relax,bounce,store,transforms,tree,islands,contacts,awake,recycled,sat,sat_hits,manifolds,rows\n", f);
+    for (size_t i = 0; i < stages.size(); ++i) {
+        const auto& p = stages[i];
+        const auto& c = counters[i];
+        std::fprintf(f, "%zu,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d\n",
+                     i, p.step, p.pairs, p.collide, p.solve, p.solverSetup, p.prepareConstraints, p.integrateVelocities, p.warmStart, p.solveImpulses,
+                     p.integratePositions, p.relaxImpulses, p.restitution, p.storeImpulses, p.transforms, p.refit, p.splitIslands, c.contactCount, c.awakeContactCount,
+                     c.recycledContactCount, c.satCallCount, c.satCacheHitCount, touch[i][0], touch[i][1]);
+    }
+    if (std::fclose(f) != 0) throw std::runtime_error(std::string("Cannot write ") + path);
+}
+
 static b3Vec3 toBox3d(V3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 
 // Рамка сочленения в осях тела: начало — точка сочленения, главная ось Box3D (z у шарнира, x у ползуна) — вдоль оси сцены.
@@ -117,26 +141,6 @@ static void addJoint(b3WorldId world, const std::vector<b3BodyId>& ids, const Sc
     }
 }
 
-// Оболочка сложного тела (BoxSpec::hulls) — одна на набор точек; живёт до конца сцены (уничтожает её вызывающий).
-// Оболочка Box3D — не больше B3_MAX_HULL_VERTICES вершин, граней и рёбер: точки как есть, если оболочка из них строится, иначе их
-// крайние точки вдоль всё меньшего числа направлений (extremePoints) — как у окна редактора (kinetica-dev,
-// plugins/physics/box3d/Box3dWorld.cpp, boundedHull): Box3D окна считает эти, более грубые оболочки.
-static const b3HullData* hullOf(const std::vector<V3>& points, std::map<std::vector<double>, b3HullData*>& hulls) {
-    std::vector<double> key;
-    for (const V3& p : points) key.insert(key.end(), {p.x, p.y, p.z});
-    b3HullData*& hull = hulls[key];
-    const auto make = [](const std::vector<V3>& some) {
-        std::vector<b3Vec3> vertices;
-        for (const V3& p : some) vertices.push_back(toBox3d(p));
-        return b3CreateHull(vertices.data(), int(vertices.size()), B3_MAX_HULL_VERTICES);
-    };
-    if (!hull && points.size() <= 256) hull = make(points);
-    for (int directions : {120, 80, 48, 26})
-        if (!hull && int(points.size()) > directions) hull = make(extremePoints(points, directions));
-    if (!hull) throw std::runtime_error("b3CreateHull: оболочка больше пределов Box3D");
-    return hull;
-}
-
 int main(int argc, char** argv) {
     const int substeps = argc > 1 ? std::atoi(argv[1]) : 4;
     const float contactHertz = argc > 3 ? float(std::atof(argv[2])) : b3DefaultWorldDef().contactHertz;
@@ -158,7 +162,7 @@ int main(int argc, char** argv) {
         std::vector<b3Profile> stages;
         std::vector<b3Counters> counters;
         std::vector<std::array<int, 3>> touch; // за кадр: контактов с точками, точек, наибольшее число точек у контакта (B3_TOUCH)
-        std::map<std::vector<double>, b3HullData*> hulls;
+        ReferenceHulls hulls;
         for (const BoxSpec& b : s.boxes) {
             b3BodyDef bd = b3DefaultBodyDef();
             bd.type = b.density != 0 ? b3_dynamicBody : led(b) ? b3_kinematicBody : b3_staticBody;
@@ -172,7 +176,7 @@ int main(int argc, char** argv) {
             if (b.restitution != 0) sd.baseMaterial.restitution = float(b.restitution);
             b3BoxHull box = b3MakeBoxHull(float(b.half.x), float(b.half.y), float(b.half.z));
             if (!compound(b)) b3CreateHullShape(id, &sd, &box.base);
-            for (const std::vector<V3>& hull : b.hulls) b3CreateHullShape(id, &sd, hullOf(hull, hulls)); // сложное тело — оболочки в осях тела
+            for (const std::vector<V3>& hull : b.hulls) b3CreateHullShape(id, &sd, hulls.get(hull)); // сложное тело — оболочки в осях тела
             for (const auto& [centre, radius] : b.balls) {
                 const b3Sphere ball{toBox3d(centre), float(radius)};
                 b3CreateSphereShape(id, &sd, &ball);
@@ -180,14 +184,23 @@ int main(int argc, char** argv) {
             ids.push_back(id);
         }
         for (const JointSpec& j : s.joints) addJoint(world, ids, s, j, jointHertz);
+#ifdef KP_BOX_CONTACT_PROBE
+        BoxContactProbe probe(world, ids);
+#endif
         play([&](double dt) {
             for (const PushSpec& p : s.pushes) b3Body_ApplyForceToCenter(ids[size_t(p.body)], toBox3d(p.force), true), b3Body_ApplyTorque(ids[size_t(p.body)], toBox3d(p.torque), true);
             b3Profile frame{};
+#ifdef KP_BOX_CONTACT_PROBE
+            probe.begin();
+#endif
             for (int k = 0; k < split; ++k) {
                 b3World_Step(world, float(dt / split), substeps / split);
                 const b3Profile step = b3World_GetProfile(world); // поля — только float: сумма по шагам кадра поле за полем
                 for (size_t f = 0; f < sizeof(b3Profile) / sizeof(float); ++f) reinterpret_cast<float*>(&frame)[f] += reinterpret_cast<const float*>(&step)[f];
             }
+#ifdef KP_BOX_CONTACT_PROBE
+            probe.record();
+#endif
             if (std::getenv("B3_PROFILE")) stages.push_back(frame), counters.push_back(b3World_GetCounters(world));
             if (std::getenv("B3_TOUCH")) touch.push_back(touching(ids));
         }, [&] {
@@ -199,9 +212,9 @@ int main(int argc, char** argv) {
                 st.push_back({{p.x, p.y, p.z}, {q.s, q.v.x, q.v.y, q.v.z}, {v.x, v.y, v.z}, {w.x, w.y, w.z}, !b3Body_IsAwake(id)});
             }
             return st; });
+        writeFrameProfiles(stages, counters, touch);
         if (!stages.empty()) printStages(stages), printCounters(counters);
         if (!touch.empty()) printTouch(touch);
         b3DestroyWorld(world);
-        for (auto& [points, hull] : hulls) b3DestroyHull(hull);
     });
 }

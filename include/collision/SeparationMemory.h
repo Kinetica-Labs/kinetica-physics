@@ -47,6 +47,7 @@ public:
     };
     // Память ведётся, только пока в мире есть составные тела: у простых тел пар мало, а в покое их несут записи площадок (ManifoldMemory).
     bool tracking() const { return tracking_; }
+    size_t size() const { return entries_.size(); }
     void track(bool compound) {
         tracking_ = compound;
         if (!compound) entries_.clear();
