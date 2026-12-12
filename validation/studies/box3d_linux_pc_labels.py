@@ -11,7 +11,11 @@ ATOMS = {
     "motion.velocity":"body_step", "motion.position":"body_step",
     "search.gjk_narrow":"gjk_narrow", "search.faces":"sat_faces", "search.edges":"sat_edges",
     "search.sat_combined":"sat_combined", "search.clip":"face_clip", "search.plane":"plane_test",
+    "search.sphere_test":"sphere_test", "prepare.body_properties":"body_frame",
 }
+for phase_name in ("warm","push","relax"):
+    for action in ("gather","scatter"):
+        ATOMS[phase_name+"."+action] = "packet_body_access"
 INDEXED = {
     "warm.kernel":"patch_step","push.kernel":"patch_step","relax.kernel":"patch_step",
     "store.impulses":"patch", "search.fresh_call":"fresh", "search.hull_manifold":"hull_manifold",
@@ -55,13 +59,18 @@ def native_kernel(stack):
 K_FUNCTIONS = (
     (r"kp::boxstep::integrateVelocity\(","motion.velocity"),(r"kp::boxstep::integratePosition\(","motion.position"),
     (r"kp::boxstep::publish\(","store.body"),(r"kp::boxstep::store\(","store.impulses"),
-    (r"kp::boxstep::(?:properties|prepareScalar|prepareAllScalar|prepare|prepareMasses|takePoints|makeWide|prepareRolling|recoverFriction)[(<]","prepare.contacts"),
+    (r"kp::boxstep::properties\(","prepare.body_properties"),
+    (r"kp::boxstep::(?:prepareScalar|prepareAllScalar|prepare|prepareMasses|takePoints|makeWide|prepareRolling|recoverFriction)[(<]","prepare.contacts"),
+    (r"kp::boxstep::(?:Packet::prepare|PackedSolver::PackedSolver)\(","prepare.pack"),
+    (r"kp::boxstep::Packet::store\(","store.impulses"),
     (r"kp::boxstep::(?:updateSchedule|color|orderByColor|PacketOrder::insert)\(","prepare.color"),
-    (r"kp::boxstep::(?:RecycledContacts::recover|BoxRelativePose::fits)\(|kp::(?:BoxRelativePose::fits|BoxEmptyMemory::recover)\(","search.recycle_probe"),
+    (r"kp::boxstep::(?:RecycledContacts::(?:recover|sameShapes)|BoxRelativePose::fits)\(|kp::(?:BoxRelativePose::fits|BoxEmptyMemory::recover)\(","search.recycle_probe"),
     (r"kp::boxstep::RecycledContacts::remember","prepare.cache_write"),(r"kp::BoxEmptyMemory::","search.cache"),
     (r"kp::BoxContactGaps::","cache.unplaced"),(r"kp::BoxShapePairs::finishMotion\(","ccd.motion_screen"),
     (r"kp::BoxShapePairs::sweepFraction\(|kp::firstHit\(","ccd.sweep"),
     (r"kp::BoxShapePairs::updateCandidates\(","search.broad"),(r"kp::BoxShapePairs::(?:updateShapes|Extent::update)\(","search.proxy"),
+    (r"kp::CandidateMemory::","search.broad"),(r"kp::spheresApart\(","search.sphere_test"),
+    (r"kp::TransformedHull::TransformedHull\(","geometry.transform_hull"),(r"kp::ConvexHull::support\(","geometry.hull_support"),
     (r"kp::BoxShapePairs::collect\(","search.candidate_dispatch"),
     (r"kp::(?:examineIncidentPair\(|examineWithin<false>)","search.fresh_call"),
     (r"kp::(?:referenceFace|findEdgeAbove)\(","search.sat_face_or_edge"),
@@ -80,8 +89,11 @@ BOX_FUNCTIONS = (
     (r"\bb3Prepare(?:ConstraintW|Contacts)","prepare.contacts"),(r"\bb3WarmStartContacts","warm.kernel"),
     (r"\bb3PushContacts","push.kernel"),(r"\bb3SolveContacts","relax.kernel"),
     (r"\bb3StoreImpulses","store.impulses"),(r"\bb3ApplyRestitution","store.restitution"),
-    (r"\bb3BuildFaceAContact\b","search.clip"),(r"\bb3ComputeSeparatingAxisAtWidth\b","search.sat_combined"),
-    (r"\bb3CollideHullsAtWidth\b","search.hull_manifold"),(r"\bb3UpdateContact\b","search.fresh_call"),
+    (r"\bb3(?:BuildFace[AB]Contact|ClipPolygon|FindIncidentFace|BuildPolygon)\b","search.clip"),
+    (r"\bb3ComputeSeparatingAxis(?:AtWidth|W[48])\b","search.sat_combined"),
+    (r"\bb3FindHullSupportVertex\b","geometry.hull_support"),
+    (r"\bb3(?:ComputeHullAABB|ComputeFatShapeAABB)\b","geometry.bounds"),
+    (r"\bb3CollideHullsAtWidth\b","search.hull_manifold"),(r"\bb3Update(?:Convex)?Contact\b","search.fresh_call"),
     (r"\bb3(?:Find|Query)(?:Face|Edge)","search.sat_unplaced"),(r"\bb3(?:BuildFaceBContact|ClipSegment|BuildPolygon)","search.clip_unplaced"),
     (r"\bb3(?:ShapeDistance|SolveSimplex|GetProxySupport|ComputeWitnessPoints)","search.gjk_unplaced"),
     (r"\bb3(?:BroadPhase_|UpdateBroadPhase|CrossPairsTask|SelfPairsTask|CollideCrossPairs|CollideProxyAndSubtree|FlushCandidatePairs)","search.broad"),
@@ -103,11 +115,38 @@ def kin_symbol(name):
     return PHASE_NAMES[int(phase[1])] if phase else None
 
 
+def vector_access(stack,engine):
+    """Две стороны полного W8-пакета. Пропуск записи статического тела остаётся частью цены вызова."""
+    for file,line,name in stack:
+        if file=="Wide.cpp" and (29<=line<=43 or 45<=line<=54):
+            action = "gather" if line<=43 else "scatter"
+            break
+        if engine=="box" and ("b3GatherBodies" in name or "b3ScatterBodies" in name):
+            action = "gather" if "Gather" in name else "scatter"
+            break
+    else:
+        return None
+    for _,_,name in stack:
+        if engine=="ours":
+            phase=kin_symbol(name)
+            if phase in PHASE_NAMES[:3]: return phase.split(".")[0]+"."+action
+        if engine=="box":
+            for prefix,phase in (("b3WarmStartContacts","warm"),("b3PushContacts","push"),("b3SolveContacts","relax")):
+                if prefix in name: return phase+"."+action
+    return None
+
+
 def classify(stack, engine, phase):
     leaf = old_kernel(stack,phase) if engine=="ours" else native_kernel(stack)
     if leaf:
         return leaf
+    access = vector_access(stack,engine)
+    if access:
+        return access
     chain = [(f,l,n.replace("(anonymous namespace)::","")) for f,l,n in stack]
+    if engine=="box" and chain and chain[0][2].startswith("native_stage."):
+        case=chain[0][2].split(".")[-1]
+        return "motion."+case if case in ("velocity","position") else "driver."+case
     if engine=="ours":
         if inside(chain,r"kp::referenceFace\("): return "search.faces"
         if inside(chain,r"kp::findEdgeAbove\("): return "search.edges"

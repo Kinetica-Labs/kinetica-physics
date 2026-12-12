@@ -3,7 +3,7 @@ import csv
 import json
 from collections import Counter, defaultdict
 
-from box3d_atom_results import ENGINES, FRAMES, SUBSTEPS, trace
+from box3d_atom_results import BODY_COUNT, ENGINES, FRAMES, SUBSTEPS, trace
 from box3d_linux_atoms import digest, receipt, spelling, write_csv
 from box3d_linux_pc_labels import ATOMS, INDEXED, classify
 from box3d_linux_packets import summarize
@@ -37,17 +37,23 @@ def packet_census(root, scans):
             control = (root/f"1-{scene}-{source}-{p}").with_suffix(".packing" if p=="ours" else ".stages")
             n = summarize(stem.with_suffix(".packets.csv"),control,p)["counts"]
             result[scene,source,p]=dict(lane_row_step=SUBSTEPS*(8*n["vector_iterations"]+n["scalar_rows"]),
-                                        lane_patch_step=SUBSTEPS*(8*n["packets"]+n["scalar_patches"]))
+                                        lane_patch_step=SUBSTEPS*(8*n["packets"]+n["scalar_patches"]),
+                                        packet_body_access=SUBSTEPS*2*n["packets"])
     return result
 
 
 def exposures(run, engine, search, packet):
     out = dict(patch_step=run.count["prepare"]*SUBSTEPS,patch=run.count["prepare"],body_step=run.count["motion"],**packet)
+    if engine=="ours":
+        out["body_frame"] = BODY_COUNT*FRAMES
     if search:
         out.update({k:search[k] for k in ("sat_faces","sat_edges","sat_combined","face_clip","plane_test","hull_manifold")})
         out["gjk_narrow"] = search["gjk_far"]+search["gjk_near"] if engine=="ours" else search["gjk_distance"]
         out["fresh"] = sum(search[k] for k in ("fresh_empty","fresh_positive","sat_hit_empty","sat_hit_positive",
                                                 "sat_full_empty","sat_full_positive"))
+        # В ShapePairs::examine одна проверка до сертификата. В examineWithin та же проверка для каждого свежего входа.
+        if engine=="ours":
+            out["sphere_test"] = search["sphere_reject"]+search["far_certificate"]+2*out["fresh"]
     return out
 
 
@@ -152,6 +158,12 @@ def coverage_report(rows):
               "только внутри подтверждённых циклов по строкам или площадкам. Число успешных переносов не задаёт число "
               "попыток переноса. Число разрешённых площадок не задаёт количество обращений к раскраске либо CCD. "
               "Известный адрес без сопоставимого счётчика сохраняет своё CPU-время в таблице.", ""]
+    lines += ["Загрузка и запись скоростей отнесены к warm, push или relax только при наличии исходной строки "
+              "W8 и родительского прохода в inline-цепочке. На обеих сторонах один пакет вызывает две загрузки и "
+              "две записи по индексам тел, включая сторону с пропущенной статической записью. Единица здесь — "
+              "вызов для восьми полос. В Box3D собственное время SAT W8 входит в число запросов AtWidth. "
+              "В convex-сценах ClipPolygon и FindIncidentFace принадлежат отсечению одной площадки; число отсечений "
+              "полигона отдельной плоскостью в этот знаменатель не входит.", ""]
     return lines
 
 

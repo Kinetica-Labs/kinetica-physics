@@ -14,8 +14,15 @@ from box3d_solver_atoms import NATIVE_SCALAR, NATIVE_WIDE, RANGES
 
 
 # Проверенные номера строк относятся к сравниваемым исходникам Linux.
-LINUX_LINES = {"ours":{"ContactKernel.h":"20adacdf8a3b73d13bb7f3d7b1715d2923db70b228f7def9ec9a782636a785fc"},
-               "box":{"contact_solver.c":NATIVE_SCALAR,"contact_solver_wide.inl":NATIVE_WIDE}}
+LINUX_LINES = {"ours":{"ContactKernel.h":"20adacdf8a3b73d13bb7f3d7b1715d2923db70b228f7def9ec9a782636a785fc",
+                       "Wide.cpp":"3f6628555a727ca5a2ed23e3ac99ae321b93b30834fbd310ae22bce00637e536",
+                       "ShapePairs.cpp":"4b815282c25dcfbf29926142ea5b6644efb11f4e8a5e5d14c8ecb0a7eafd7c79",
+                       "ContactPair.cpp":"da3f166467d9e310266e51f0161f2699537a064cad80bfb54acdf4ed2f93d593"},
+               "box":{"contact_solver.c":NATIVE_SCALAR,"contact_solver_wide.inl":NATIVE_WIDE,
+                      "convex_manifold.c":"f5246950ed876170dd8dd5c1314d6ae1cd19f843b38a2463c7003358e1ea5ba7",
+                      "manifold.c":"e7fda02419fe48c194ef72effcc481e2dfb6953f95fa30eac67351f268bdb1a4",
+                      "solver.c":"aa756b49d6ba1822f38c23fd0df97b3bc7c09d68993f796c298108a7984945ee",
+                      "solver.h":"58488a69f0daa2acfc6ab1a62fc409fd1dcff830fb439750cf474fac25e1d551"}}
 
 
 def symbol_intervals(exe, stack):
@@ -144,7 +151,7 @@ def verify_line_sources(build, engine):
     options = build[engine]["objects"][0]["commands"]
     tu = Path(options[options.index("-c")+1])
     root = Path(__file__).resolve().parents[2]
-    roots = (tu.parent,root/"src/dynamics/box_step") if engine=="ours" else (
+    roots = (tu.parent,root/"src/dynamics/box_step",root/"src/collision") if engine=="ours" else (
         tu.parent,root/"research/refs/box3d/src",root.parents[2]/"research/refs/box3d/src")
     for name, expected in LINUX_LINES[engine].items():
         path = next((d/name for d in roots if (d/name).is_file()), None)
@@ -171,6 +178,9 @@ def pc_report(root, states, plain, out, exes):
                     for phase in s["phases"]:
                         seen[p].update(x for x in phase if isinstance(x,int))
     maps = {p:symbols(exes/p,seen[p]) for p in ENGINES}
+    from box3d_linux_pc_switch import mark
+    dispatch=mark(exes/"box",maps["box"])
+    (out/"pc-block-map.json").write_text(json.dumps(dispatch,indent=2)+"\n")
     from box3d_linux_pc_whole import whole_report
     search_ok = all((root/f"search-{v}.done").is_file() for v in ("clock","count"))
     return write_results(scans,maps,out,build) + whole_report(root,scans,maps,out,search_ok)
