@@ -61,6 +61,9 @@ def targets(mode, out, stem, scene, source, engine):
         env.update(KP_ATOM_REPLAY=tape, KP_ATOM_READBACK=out / (stem + ".readback"))
     if mode == "keys":
         env["KP_ATOM_KEYS"] = out / (stem + ".keys")
+    if mode.startswith("search-"):
+        env["KP_ATOM_SEARCH"] = out / (stem + ".search.csv")
+        env["KP_ATOM_SEARCH_CLOCK"] = "1" if mode == "search-clock" else "0"
     if engine == "ours":
         env.update(KP_FRAME_STAGES=out / (stem + ".stages"), KP_ATOM_PACKING=out / (stem + ".packing"))
     else:
@@ -69,7 +72,7 @@ def targets(mode, out, stem, scene, source, engine):
 
 
 def cases(mode):
-    for r in range(1, 6 if mode in ("baseline", "replay") else 2):
+    for r in range(1, 2 if mode in ("capture", "keys") else 6):
         for s, scene in enumerate(SCENES):
             order = ENGINES if (r + s) % 2 else ENGINES[::-1]
             if mode in ("baseline", "capture"):
@@ -79,7 +82,7 @@ def cases(mode):
                 for source in order:
                     engine_order = ENGINES if (r + s + ENGINES.index(source)) % 2 else ENGINES[::-1]
                     for engine in engine_order:
-                        prefix = str(r) if mode == "replay" else mode
+                        prefix = str(r) if mode == "replay" else (mode if mode == "keys" else f"{mode}-{r}")
                         yield f"{prefix}-{scene}-{source}-{engine}", scene, source, engine
 
 
@@ -123,7 +126,7 @@ def run(mode, folder, stem, scene, source, engine, exe, digest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("baseline", "capture", "replay", "keys"))
+    parser.add_argument("mode", choices=("baseline", "capture", "replay", "keys", "search-clock", "search-count"))
     parser.add_argument("folder", type=Path)
     parser.add_argument("ours", type=Path)
     parser.add_argument("box", type=Path)
