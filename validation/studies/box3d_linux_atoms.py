@@ -149,8 +149,8 @@ def natural(root):
     return control, lines+["", f"SHA-256 программ естественного хода — K `{images['ours']}`, Box3D `{images['box']}`.", ""]
 
 
-def program(root, states, target, scene, source, engine, circle):
-    stem = root / f"{circle}-{scene}-{source}-{engine}"
+def program(root, states, target, scene, source, engine, circle, prefix=""):
+    stem = root / f"{prefix}{circle}-{scene}-{source}-{engine}"
     clock = rows(stem.with_suffix(".clock").read_text(), CLOCK)
     moving = int(stem.with_suffix(".bodies").read_text().strip())
     if moving != BODY_COUNT-1:
@@ -292,11 +292,13 @@ def analyze(root, state_dir, out, baseline):
     control, base_lines = natural(baseline)
     sections.extend(base_lines + captures(state_dir, control) + calibration(root))
     sections += [f"SHA-256 программ повтора — K `{instruments['ours']}`, Box3D `{instruments['box']}`.", ""]
+    plain = {}
     for scene in SCENES:
         for source in ENGINES:
             path = state_dir / f"{scene}-{source}.kpstate"
             target = states.read(path, digest(path))
             sequence = [[program(root, states, target, scene, source, p, r) for p in ENGINES] for r in ROUNDS]
+            plain[scene, source] = sequence
             state_checks.extend(identity(scene, source, states, sequence))
             schedule = []
             for circle, pair in enumerate(sequence, 1):
@@ -325,6 +327,9 @@ def analyze(root, state_dir, out, baseline):
               *ERRORS,"input_sha256","readback_sha256","trace_sha256","counter_sha256"), checks)
     write_csv(out/"state-identity.csv", ("scene","source","round","comparison","left_sha256","right_sha256",
               "different_f32","signed_zeros","different_bytes","different_bits","inverted_quaternions",*ERRORS), state_checks)
+    if (root/"search-clock.done").exists() and (root/"search-count.done").exists():
+        from box3d_linux_search_results import search_report
+        sections.extend(search_report(root, states, plain, out))
     return write_report(out, sections, state_checks, failed_inputs, failed_stages, failed_atomic)
 
 
@@ -333,7 +338,7 @@ def write_report(out, sections, state_checks, failed_inputs, failed_stages, fail
     cross_max = [max(r[i] for r in cross) for i in range(-4, 0)]
     bit_exact = sum(row[6] == 0 for row in cross)
     close = sum(all(x <= lim for x, lim in zip(row[-4:], ERRORS.values())) for row in cross)
-    lines = ["Поштучная цена SAT, GJK, отсечения и переноса в полном шаге и отдельная цена трения остаются открытыми.",
+    lines = ["Раздельная цена нормалей и трения внутри релаксации остаётся открытой.",
              "", "Две кучи, 600 кадров, 32 подшага. Для каждого источника KPSTATE1 и группы операций приведено среднее "
              "пяти парных кругов с 95 % интервалом Стьюдента (t = 2,776). Источник ours или box обозначает естественную "
              "траекторию, записанную до шага. При повторе обе программы читают один файл. Установка состояния вынесена за таймер.",

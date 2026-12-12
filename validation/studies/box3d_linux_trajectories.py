@@ -2,9 +2,39 @@
 import argparse
 import csv
 import json
+import math
+import struct
 from pathlib import Path
 
 from box3d_linux_run import ENGINES, SCENES
+
+
+def first_motion(folder, scene):
+    paths = [folder / f"{scene}-{e}.kpstate" for e in ENGINES]
+    result = {}
+    with paths[0].open("rb") as left, paths[1].open("rb") as right:
+        header = left.read(16)
+        if right.read(16) != header or struct.unpack("<8sII", header) != (b"KPSTATE1", 65, 600):
+            raise ValueError("unexpected state layout")
+        for frame in range(600):
+            if any(stream.read(4) != struct.pack("<I",frame) for stream in (left,right)):
+                raise ValueError("bad frame number")
+            for body in range(65):
+                a,b = [struct.unpack("<13f", f.read(52)) for f in (left,right)]
+                q,r = a[3:7],b[3:7]
+                q = tuple(x/math.hypot(*q) for x in q)
+                r = tuple(x/math.hypot(*r) for x in r)
+                chord = min(math.dist(q,r), math.dist(q,tuple(-x for x in r)))
+                mm = 1000*math.dist(a[:3],b[:3])
+                deg = math.degrees(4*math.asin(min(1,chord/2)))
+                for label, hit in (("position_1_mm", mm>=1), ("orientation_0.1_deg", deg>=0.1)):
+                    if hit and label not in result:
+                        result[label] = dict(pre_step_frame=frame, body=body, position_delta_mm=mm,
+                                             angle_delta_deg=deg, k_position_m=a[:3], b_position_m=b[:3],
+                                             speed_delta_m_s=math.dist(a[7:10],b[7:10]))
+        if left.read(1) or right.read(1):
+            raise ValueError("extra data after last frame")
+    return result
 
 
 def totals(stem, engine):
@@ -26,7 +56,9 @@ def measure(root, scene, origins):
             if any(x != runs[0] for x in runs[1:]):
                 raise ValueError(f"operation counts changed across repeats: {scene} {source} {engine}")
             within[source, engine] = runs[0]
-    return compare(root, scene, natural, within, origins)
+    result = compare(root, scene, natural, within, origins)
+    result["first_motion"] = first_motion(root, scene)
+    return result
 
 
 def compare(root, scene, natural, within, origins):
