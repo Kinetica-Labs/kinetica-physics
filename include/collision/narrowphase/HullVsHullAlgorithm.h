@@ -6,6 +6,9 @@
 
 namespace kp {
 
+struct SeparatingAxis;
+struct BoxAxisCache;
+
 class HullVsHullAlgorithm final : public NarrowPhaseAlgorithm {
 public:
     ContactManifold collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB, const ClosestPoints& closest, Real margin,
@@ -16,6 +19,10 @@ public:
     // Площадка из одной обрезанной грани, в порядке обхода, для последовательных точечных строк.
     static ContactManifold incidentPatch(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB,
                                          const ClosestPoints& closest, Real margin, Real touching, Real boundary);
+    // Нескруглённые оболочки без швов. Ось в осях A, зазор в м. При превышении
+    // margin достаточно любой разделяющей оси. Ближайшие точки не нужны.
+    static ContactManifold incidentPatch(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB,
+                                         Real margin, SeparatingAxis& axis, const BoxAxisCache& prior);
 private:
     template <bool adjacent>
     static ContactManifold collideHulls(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB,
