@@ -41,6 +41,24 @@
     "mask1:face_gap": 5,
     "mask2:empty_hull_manifold": 2
   },
+  "native_sat_gaps_mm": {
+    "mask3:face_gap:20<g<=20.1": 2492,
+    "mask2:face_gap:20<g<=20.1": 27,
+    "mask3:edge_gap:20<g<=20.1": 79,
+    "mask1:face_gap:20<g<=20.1": 5
+  },
+  "original_positive_rows_sat_gaps_mm": {
+    "mask3:face_gap:20<g<=20.1": 2448,
+    "mask3:edge_gap:20<g<=20.1": 78,
+    "mask1:face_gap:20<g<=20.1": 4
+  },
+  "opposite_presence": {
+    "K_only_raw": 8323,
+    "K_only_rows_positive": 8265,
+    "K_and_matched_only_raw": 8312,
+    "B_only_raw": 16977,
+    "B_and_matched_only_raw": 12908
+  },
   "first": {
     "both_different_rows": {
       "frame": 19,
@@ -49,6 +67,15 @@
         1,
         0,
         0
+      ]
+    },
+    "negative_mask3:face_gap:20<g<=20.1": {
+      "frame": 22,
+      "key": [
+        0,
+        7,
+        0,
+        4
       ]
     },
     "cold_K_only": {
@@ -67,6 +94,15 @@
         17,
         10,
         3
+      ]
+    },
+    "negative_mask2:face_gap:20<g<=20.1": {
+      "frame": 25,
+      "key": [
+        15,
+        31,
+        15,
+        9
       ]
     },
     "B_live_only": {
@@ -92,6 +128,24 @@
         "recycled_patch": "-1",
         "persisted_point": "0"
       }
+    },
+    "negative_mask3:edge_gap:20<g<=20.1": {
+      "frame": 32,
+      "key": [
+        6,
+        23,
+        4,
+        7
+      ]
+    },
+    "negative_mask1:face_gap:20<g<=20.1": {
+      "frame": 51,
+      "key": [
+        33,
+        49,
+        9,
+        3
+      ]
     },
     "K_live_only": {
       "frame": 53,

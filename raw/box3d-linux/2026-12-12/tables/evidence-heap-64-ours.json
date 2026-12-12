@@ -43,6 +43,31 @@
     "mask2:empty_hull_manifold": 26,
     "mask3:edge_gap": 490
   },
+  "native_sat_gaps_mm": {
+    "mask2:edge_gap:20<g<=20.1": 2,
+    "mask1:face_gap:g>20.1": 5491,
+    "mask1:edge_gap:g>20.1": 1996,
+    "mask3:face_gap:20<g<=20.1": 2302,
+    "mask2:face_gap:20<g<=20.1": 29,
+    "mask1:face_gap:20<g<=20.1": 31,
+    "mask1:edge_gap:20<g<=20.1": 8,
+    "mask3:edge_gap:20<g<=20.1": 490
+  },
+  "original_positive_rows_sat_gaps_mm": {
+    "mask1:face_gap:g>20.1": 5490,
+    "mask1:edge_gap:g>20.1": 1996,
+    "mask3:face_gap:20<g<=20.1": 1744,
+    "mask1:face_gap:20<g<=20.1": 30,
+    "mask1:edge_gap:20<g<=20.1": 8,
+    "mask3:edge_gap:20<g<=20.1": 489
+  },
+  "opposite_presence": {
+    "B_only_raw": 33559,
+    "B_and_matched_only_raw": 27656,
+    "K_only_raw": 21269,
+    "K_only_rows_positive": 20696,
+    "K_and_matched_only_raw": 11159
+  },
   "first": {
     "both_different_rows": {
       "frame": 19,
@@ -71,6 +96,15 @@
         2
       ]
     },
+    "negative_mask2:edge_gap:20<g<=20.1": {
+      "frame": 23,
+      "key": [
+        6,
+        22,
+        2,
+        1
+      ]
+    },
     "B_live_only": {
       "frame": 24,
       "key": [
@@ -94,6 +128,51 @@
         "recycled_patch": "-1",
         "persisted_point": "0"
       }
+    },
+    "negative_mask1:face_gap:g>20.1": {
+      "frame": 25,
+      "key": [
+        34,
+        50,
+        0,
+        0
+      ]
+    },
+    "negative_mask1:edge_gap:g>20.1": {
+      "frame": 26,
+      "key": [
+        14,
+        15,
+        1,
+        2
+      ]
+    },
+    "negative_mask3:face_gap:20<g<=20.1": {
+      "frame": 27,
+      "key": [
+        11,
+        27,
+        13,
+        13
+      ]
+    },
+    "negative_mask2:face_gap:20<g<=20.1": {
+      "frame": 30,
+      "key": [
+        27,
+        43,
+        10,
+        10
+      ]
+    },
+    "negative_mask1:face_gap:20<g<=20.1": {
+      "frame": 31,
+      "key": [
+        20,
+        35,
+        0,
+        1
+      ]
     },
     "K_cold_only": {
       "frame": 33,
@@ -128,6 +207,15 @@
         "persisted_point": "-1"
       }
     },
+    "negative_mask1:edge_gap:20<g<=20.1": {
+      "frame": 35,
+      "key": [
+        36,
+        52,
+        3,
+        0
+      ]
+    },
     "B_cold_only": {
       "frame": 37,
       "key": [
@@ -135,6 +223,15 @@
         21,
         7,
         5
+      ]
+    },
+    "negative_mask3:edge_gap:20<g<=20.1": {
+      "frame": 49,
+      "key": [
+        8,
+        24,
+        0,
+        0
       ]
     }
   },
