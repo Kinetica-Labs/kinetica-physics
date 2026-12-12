@@ -11,6 +11,22 @@ from scipy.spatial import ConvexHull
 from box3d_linux_witness_centre import centre,cloud
 
 
+def skins(path,key):
+    selected={(key[0],key[2]),(key[1],key[3])}; found={}
+    with path.open() as file:
+        for line in file:
+            fields=line.split()
+            if not fields: continue
+            if fields[0]=='body': body,part=int(fields[1]),-1
+            elif fields[0]=='part':
+                part+=1
+                if (body,part) in selected:
+                    if fields[1]!='hull': raise ValueError('hull witness required')
+                    found[body,part]=float(fields[fields.index('radius')+1])
+    if set(found)!=selected or any(found.values()): raise ValueError('certificate requires unrounded hulls')
+    return [found[key[0],key[2]],found[key[1],key[3]]]
+
+
 def edges(p,hull):
     indices={tuple(sorted(edge)) for a,b,c in hull.simplices for edge in ((a,b),(b,c),(c,a))}
     return np.array([p[b]-p[a] for a,b in sorted(indices)])
@@ -45,7 +61,8 @@ def report(args):
             points=cloud(trial)
             gap=separate(points)
             result=dict(whatif_and_observed=record,scene_sha256=hashlib.sha256(scene_file.read_bytes()).hexdigest(),
-                        tape_sha256=hashlib.sha256(state.read_bytes()).hexdigest(),vertices=list(map(len,points)))
+                        tape_sha256=hashlib.sha256(state.read_bytes()).hexdigest(),vertices=list(map(len,points)),
+                        surface_radii_m=skins(scene_file,pair))
             if gap['signed_interval_mm']>1e-5:
                 result.update(source_clouds='separated',projection=gap)
             else:

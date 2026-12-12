@@ -179,6 +179,9 @@ def whole_report(root,scans,maps,out,verified_search):
     for key,engines in scans.items():
         paired_rows(key,engines,census,packets,maps,symbols,tables)
     index=("scene","source","round")
+    receipts=((*key,r,p,x[1].meta["pose_sha"],x[1].meta["readback_sha"],x[1].meta["trace_sha"])
+              for key,eng in scans.items() for p,runs in eng.items() for r,x in enumerate(runs,1))
+    write_csv(out/"pc-identity.csv",(*index,"engine","tape_sha","readback_sha","trace_sha"),receipts)
     write_csv(out/"pc-whole-coverage.csv",(*index,"engine","samples","named","denominated","atomic","paired_atomic",
               "overruns","weight_ns","named_pct","denominated_pct","atomic_pct","paired_atomic_pct","paired_worst_overrun_pct"),tables["coverage"])
     write_csv(out/"pc-whole-units.csv",(*index,"engine","operation","grade","unit","n_frame","samples","sample_pct",

@@ -79,6 +79,7 @@ K_FUNCTIONS = (
     (r"kp::(?:referenceFace|findEdgeAbove)\(","search.sat_face_or_edge"),
     (r"kp::sat::faceAxis\(","search.faces"),(r"kp::sat::bestEdgePair\(","search.edges"),
     (r"kp::(?:findFaceAxis|findContactAxis|findSeparatingAxis|sat::)","search.sat_unplaced"),
+    (r"kp::clip::clipAgainstFace<false>","search.clip"),
     (r"kp::(?:clip::|HullVsHullAlgorithm::clipFaces)","search.clip_unplaced"),
     (r"kp::HullVsHullAlgorithm::incidentPatch\(|kp::finitePatch\(","search.hull_manifold"),
     (r"kp::HullVsHullAlgorithm::","search.hull_unplaced"),

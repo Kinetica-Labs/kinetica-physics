@@ -23,6 +23,10 @@
       14,
       27
     ],
+    "surface_radii_m": [
+      0.0,
+      0.0
+    ],
     "source_clouds": "intersect",
     "interior_center_m": [
       -0.9959796275772762,
@@ -55,6 +59,10 @@
     "vertices": [
       27,
       8
+    ],
+    "surface_radii_m": [
+      0.0,
+      0.0
     ],
     "source_clouds": "separated",
     "projection": {
@@ -92,6 +100,10 @@
       19,
       21
     ],
+    "surface_radii_m": [
+      0.0,
+      0.0
+    ],
     "source_clouds": "intersect",
     "interior_center_m": [
       -0.8213548574696294,
@@ -124,6 +136,10 @@
     "vertices": [
       24,
       27
+    ],
+    "surface_radii_m": [
+      0.0,
+      0.0
     ],
     "source_clouds": "separated",
     "projection": {
@@ -161,6 +177,10 @@
       14,
       27
     ],
+    "surface_radii_m": [
+      0.0,
+      0.0
+    ],
     "source_clouds": "intersect",
     "interior_center_m": [
       -0.9959796275772762,
@@ -193,6 +213,10 @@
     "vertices": [
       27,
       8
+    ],
+    "surface_radii_m": [
+      0.0,
+      0.0
     ],
     "source_clouds": "separated",
     "projection": {
@@ -230,6 +254,10 @@
       31,
       27
     ],
+    "surface_radii_m": [
+      0.0,
+      0.0
+    ],
     "source_clouds": "intersect",
     "interior_center_m": [
       -0.9924948421436087,
@@ -262,6 +290,10 @@
     "vertices": [
       14,
       21
+    ],
+    "surface_radii_m": [
+      0.0,
+      0.0
     ],
     "source_clouds": "separated",
     "projection": {

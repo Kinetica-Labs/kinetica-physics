@@ -133,24 +133,39 @@ def write_csv(path,rows):
 
 def reduce(args):
     names={f'{s}-{v}.whatif.csv':(s,v) for s in SCENES for v in SOURCES}
-    targets,digests={},{}
+    receipts={f'{s}-{v}.json':(s,v) for s in SCENES for v in SOURCES}
+    targets,digests,kin,inputs={},{},{},{}
     def read_kin(name,file):
-        targets[names[name]],digests[name]=selected(file)
-    members(args.whatif,names,read_kin)
+        if name in names: targets[names[name]],digests[name]=selected(file)
+        else: kin[receipts[name]]=json.load(file)
+    members(args.whatif,sorted(set(names)|set(receipts)),read_kin)
     rows,examples=[],{}
     for s in SCENES:
         lookup={f'keys-{s}-{v}-box.keys':v for v in SOURCES}
+        logs={f'keys-{s}-{v}-box.json':v for v in SOURCES}
+        native_inputs={}
         def read_native(name,file):
+            if name in logs:
+                native_inputs[logs[name]]=json.load(file)['identity']
+                return
             v=lookup[name]; events=targets[s,v]
             digests[name]=native(file,events)
             summary,witness=summarize(s+'-'+v,events)
             rows.extend(summary); examples[s+'-'+v]=witness
         archived=args.keys/f'keys-{s}.tar.gz'
-        members(archived if archived.is_file() else args.keys,lookup,read_native)
+        members(archived if archived.is_file() else args.keys,sorted(set(lookup)|set(logs)),read_native)
+        for v in SOURCES:
+            sample=kin[s,v]; k=sample['identity']; b=native_inputs[v]
+            if any(k[j]!=b[j] for j in ('scene_sha256','input_sha256')) or b['env']['FRAMES']!='600':
+                raise ValueError('mismatched scene, state or physics time')
+            if digests[f'{s}-{v}.whatif.csv']!=sample['outputs']['whatif'] or sample['audit']['trace_lines_exact']!=600:
+                raise ValueError('counterfactual file differs from the validated run')
+            inputs[f'{s}-{v}']=dict(tape_sha256=k['input_sha256'],scene_sha256=k['scene_sha256'],
+                                    kinetica_exe_sha256=k['exe_sha256'],box3d_exe_sha256=b['exe_sha256'])
     args.out.mkdir(parents=True,exist_ok=True)
     rows.sort(key=lambda r:(r['scene_input'],r['actual'],r['band']))
     write_csv(args.out/'recycle-oracle.csv',rows)
-    text=json.dumps(dict(inputs=digests,examples=examples),sort_keys=True,indent=2,allow_nan=False)
+    text=json.dumps(dict(inputs=digests,matched_replay_inputs=inputs,examples=examples),sort_keys=True,indent=2,allow_nan=False)
     (args.out/'recycle-oracle.json').write_text(text+'\n')
 
 
