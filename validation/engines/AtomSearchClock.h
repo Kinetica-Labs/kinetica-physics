@@ -15,6 +15,7 @@ enum AtomSearchKind {
     atomSearchKinds
 };
 extern int atomSearchClock;
+extern const char* const atomSearchLabels[atomSearchKinds];
 extern uint64_t atomSearchCalls[atomSearchKinds], atomSearchNs[atomSearchKinds];
 void atomSearchBeginFrame(void);
 void atomSearchEndFrame(void);

@@ -117,6 +117,33 @@ def frame_clock(src):
     return one(src,"atoms.finish();","atoms.finish(); atomSearchClose();")
 
 
+def with_routes(src, side):
+    if side=="k":
+        tag = "const auto& key = candidate.key;"
+        return one(src,tag,tag+"\n        const AtomRouteCandidate sample{key.data(),&candidateSpan.kind};")
+    for kind in ("atomDisjoint","wasTouching ? atomRecyclePositive : atomRecycleEmpty","kind"):
+        tag = "atomSearchRecord("+kind+",atomCandidateStart);"
+        src = one(src,tag,tag+" atomRouteNative(shapeIdA,shapeIdB,"+kind+");")
+    return src
+
+
+def route_frame(src, side):
+    src = one(src,"atomSearchBeginFrame();","atomRouteBegin(); atomSearchBeginFrame();")
+    src = one(src,"atomSearchEndFrame();","atomSearchEndFrame(); atomRouteEnd();")
+    src = one(src,"atomSearchClose();","atomSearchClose(); atomRouteClose();")
+    if side=="b":
+        tag = "        atomstudy::BoxInput atoms(ids,"
+        src = one(src,tag,"""        for (size_t body=0;body<ids.size();++body) {
+            std::vector<b3ShapeId> shapes(size_t(b3Body_GetShapeCount(ids[body])));
+            const int n=b3Body_GetShapes(ids[body],shapes.data(),int(shapes.size()));
+            if (n!=int(shapes.size())) throw std::runtime_error("native shape map");
+            std::sort(shapes.begin(),shapes.end(),[](auto a,auto b){return a.index1<b.index1;});
+            for (int part=0;part<n;++part) atomRouteMapShape(shapes[part].index1-1,int(body),part);
+        }
+"""+tag)
+    return src
+
+
 def flags_for(library, target, language):
     path = library.parent/"CMakeFiles"/(target+".dir")/"flags.make"
     options = {}
@@ -154,21 +181,31 @@ def build(args):
     inc = "-I"+str(eng)
     for original,edit,side in sources:
         dest = out/original.name
-        manifest[dest.name] = copy_source(original,dest,edit,C_SCOPE if edit==native_hull else "")
+        code = C_SCOPE if edit==native_hull else ""
+        if args.route_probe and edit in (shape_pairs,native_world):
+            original_edit=edit
+            edit=lambda src: with_routes(original_edit(src),side)
+            code+='#include "AtomSearchKeys.h"\n'
+        manifest[dest.name] = copy_source(original,dest,edit,code)
         obj = dest.with_suffix(".o")
         compiler,flags = ("g++",kin_flags) if side=="k" else ("gcc",box_flags)
         check([compiler,*flags,inc,"-I"+str(original.parent),"-c",dest,"-o",obj])
         objects[side].append(obj)
-    clock = out/"AtomSearchClock.o"
-    check(["gcc","-std=gnu17","-O3","-DNDEBUG","-c",eng/"AtomSearchClock.c","-o",clock])
+    runtime=[]
+    for support in (["AtomSearchClock","AtomSearchKeys"] if args.route_probe else ["AtomSearchClock"]):
+        obj=out/(support+".o")
+        check(["gcc","-std=gnu17","-O3","-DNDEBUG","-c",eng/(support+".c"),"-o",obj])
+        runtime.append(obj)
     for name,side,lib in (("ours","k",args.kin),("box","b",args.box)):
-        file = name+".cpp"
-        manifest[file] = copy_source(args.harness/"src"/file,out/file,frame_clock)
+        file = "ours.cpp" if side=="k" else "box3d.cpp"
+        driver = (lambda src: route_frame(frame_clock(src),side)) if args.route_probe else frame_clock
+        before = '#include "AtomSearchKeys.h"\n' if args.route_probe else ''
+        manifest[file] = copy_source(args.harness/"src"/file,out/file,driver,before)
         flags=["-std=c++17","-O3","-DNDEBUG","-ffp-contract=off","-DKP_ATOM_PREPARED_COUNTS",inc]
         flags+=["-Iinclude","-Isrc/dynamics/box_step","-I"+str(native.parent/"include")]
         if side=="b" and "-DBOX3D_DOUBLE_PRECISION" in box_flags:
             flags.append("-DBOX3D_DOUBLE_PRECISION")
-        check(["g++",*flags,out/file,*objects[side],clock,lib,"-lpthread","-o",out/(name+".next")])
+        check(["g++",*flags,out/file,*objects[side],*runtime,lib,"-lpthread","-o",out/(name+".next")])
     for name in ("ours","box"):
         (out/(name+".next")).replace(out/name)
         manifest[name] = hashlib.sha256((out/name).read_bytes()).hexdigest()
@@ -179,4 +216,5 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     for field in ("harness","kin","box","out"):
         parser.add_argument(field,type=Path)
+    parser.add_argument("--route-probe",action="store_true",help="record every candidate's route on selected frames")
     build(parser.parse_args())

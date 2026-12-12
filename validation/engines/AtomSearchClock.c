@@ -7,13 +7,13 @@ int atomSearchClock;
 uint64_t atomSearchCalls[atomSearchKinds], atomSearchNs[atomSearchKinds];
 static FILE* output;
 static int frame;
-static const char* const labels[]={
+const char* const atomSearchLabels[]={
     "filtered","sphere_reject","far_certificate","recycle_empty","recycle_positive",
     "fresh_empty","fresh_positive","sat_hit_empty","sat_hit_positive","sat_full_empty","sat_full_positive",
     "disjoint","candidate_loop","proxy_update","broad_update","plane_test","gjk_distance","hull_manifold",
     "sat_faces","sat_edges","face_clip","sat_combined","input_candidates","gjk_far","gjk_near"
 };
-_Static_assert(sizeof(labels)/sizeof(*labels)==atomSearchKinds,"atomic search labels");
+_Static_assert(sizeof(atomSearchLabels)/sizeof(*atomSearchLabels)==atomSearchKinds,"atomic search labels");
 
 static void failure(const char* message) {
     fprintf(stderr,"search audit: %s\n",message);
@@ -49,7 +49,7 @@ void atomSearchEndFrame(void) {
     if (classified!=atomSearchCalls[atomCandidateInput]) failure("unclassified or duplicated candidates");
     for (int i=0;i<atomSearchKinds;++i) {
         const char* level=i<atomLoop ? "candidate" : i==atomLoop ? "loop" : "detail";
-        if (fprintf(output,"%d,%s,%s,%llu,%llu\n",frame,level,labels[i],
+        if (fprintf(output,"%d,%s,%s,%llu,%llu\n",frame,level,atomSearchLabels[i],
                     (unsigned long long)atomSearchCalls[i],(unsigned long long)atomSearchNs[i])<0)
             failure("failed to write frame");
     }
