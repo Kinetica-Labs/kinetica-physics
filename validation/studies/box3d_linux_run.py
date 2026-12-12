@@ -76,8 +76,9 @@ def cases(mode):
                 for engine in order:
                     yield f"{mode}-{r}-{scene}-{engine}", scene, engine, engine
             else:
-                for i, source in enumerate(order):
-                    for engine in (order if i == 0 else order[::-1]):
+                for source in order:
+                    engine_order = ENGINES if (r + s + ENGINES.index(source)) % 2 else ENGINES[::-1]
+                    for engine in engine_order:
                         prefix = str(r) if mode == "replay" else mode
                         yield f"{prefix}-{scene}-{source}-{engine}", scene, source, engine
 
