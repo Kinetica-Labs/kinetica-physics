@@ -4,9 +4,12 @@ import json
 import math
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
+from pathlib import Path
 
 from box3d_atom_results import ENGINES, FRAMES, ROUNDS, SCENES
-from box3d_linux_atoms import DENOMINATED, check_rotation, program, receipt, spelling, write_csv
+from box3d_linux_atoms import DENOMINATED, check_rotation, digest, program, receipt, spelling, write_csv
+from box3d_linux_search_budget import budget_report, budget_rows
 
 
 ROUTES = {
@@ -74,7 +77,27 @@ def read_version(root, states, scene, source, p, r, version, plain, images):
         if len(cal)!=1 or int(cal[0][2])!=10000:
             raise ValueError(f"{stem}: missing matched empty-clock calibration")
         run.meta["empty_ns"],run.meta["complete_ns"] = map(float,cal[0][:2])
+        if p=="ours":
+            run.meta["parts"] = shape_count(rec["identity"]["env"]["EDITOR_SCENE"],rec["identity"]["scene_sha256"])
     return rec, run, n, ns
+
+
+@lru_cache(maxsize=8)
+def shape_count(path, expected):
+    path = Path(path)
+    if not path.is_file():
+        local = Path(__file__).resolve().parents[2]/"build/remote/input"/path.name
+        if not local.is_file():
+            return None
+        path = local
+    if digest(path).lower()!=expected.lower():
+        raise ValueError(f"{path}: scene file changed since run")
+    words = path.read_text().split()
+    words = words[:words.index("world")] if "world" in words else words
+    n=words.count("placement")
+    if n<=0 or n!=words.count("part") or words.count("body")!=65:
+        raise ValueError(f"{path}: cannot establish input shape exposure")
+    return n
 
 
 def sum_route(data, family):
@@ -127,6 +150,7 @@ def scene_series(root, states, scene, source, sequence, images, tables):
             stage[p].append(values)
             tables["closure"].append((scene,source,r,p,*values))
             scopes = sum(n.values())-n["input_candidates"]
+            tables["budget"].append((scene,source,r,p,timed.wall,budget_rows(p,timed,n,ns,ROUTES)))
             tables["clocks"].append((scene,source,r,p,timed.meta["empty_ns"],timed.meta["complete_ns"],
                                      scopes/FRAMES,timed.meta["complete_ns"]*scopes/(FRAMES*1e6)))
             for op in n:
@@ -184,7 +208,7 @@ def search_report(root, states, plain, out):
              "Класс результата кандидата может содержать несколько примитивов. Верхние вложенные таймеры и внутренние GJK/SAT/отсечение приведены в search-detail.csv "
              "отдельно. Цены поиска из диагностического запуска в чистое время не подставлялись.", "",
              f"SHA-256 приборов поиска — K `{images['clock']['ours']}`, Box3D `{images['clock']['box']}`.", ""]
-    tables = {k: [] for k in ("route","detail","closure","clocks")}
+    tables = {k: [] for k in ("route","detail","closure","clocks","budget")}
     for scene in SCENES:
         for source in ENGINES:
             series, stage = scene_series(root,states,scene,source,plain[scene,source],images,tables)
@@ -198,6 +222,7 @@ def search_report(root, states, plain, out):
     write_csv(out/"search-clock-cost.csv", (*fields,"engine","empty_recorded_ns","complete_call_ns","timed_spans_frame",
               "estimated_clock_ms_frame"),tables["clocks"])
     lines.extend(clock_calibration(tables["clocks"]))
+    lines.extend(budget_report(tables["budget"],out))
     mixed = sum(row[-2] >= 90 for row in tables["closure"])
     separate = sum(row[-1] >= 90 for row in tables["closure"])
     lines += [f"Покрытие ≥90 % живыми кандидатами и стадиями с единицами мельче кадра достигнуто в {mixed}/40 повторов. "

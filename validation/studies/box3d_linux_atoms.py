@@ -170,6 +170,9 @@ def program(root, states, target, scene, source, engine, circle, prefix=""):
                 trace_sha=trace(stem.with_suffix(".log").read_text()), max_errors=max_errors, rejected=len(rejected),
                 first_invalid_frame=rejected[0] if rejected else None)
     run = aggregate(meta, clock, stages, counter)
+    if not ours:
+        run.meta["stock_ms"]={name:math.fsum(s[name] for s in stages) for name in
+                              ("pairs","collide","setup","prepare","bounce","store","transforms","tree")}
     run.meta["native_clock_gap"] = (run.wall-math.fsum(s["step"] for s in stages))/FRAMES if not ours else None
     run.meta["minimum_frame_pct"] = min(100*sum(group_times(s, ours).values())/c["step_ms"] for s, c in zip(stages, clock))
     return run
