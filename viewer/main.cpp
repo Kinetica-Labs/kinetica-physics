@@ -165,6 +165,7 @@ int main(int argc, char** argv) {
     int frameLimit = 0, blastFrame = -1, directRows = -1;
     bool exact = false, measured = false, throughGdi = false;
     int fast = -1; // -1 — как задала сборка (KP_FAST_STEP)
+    bool overlays = true; // номера тел и отладочная геометрия (точки контактов и др.); --overlays 0 — только тела
     std::string screenshot, record;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string key = argv[i];
@@ -178,6 +179,7 @@ int main(int argc, char** argv) {
         if (key == "--hull-data") hull_events::csvPath = argv[i + 1];
         if (key == "--frames") frameLimit = std::atoi(argv[i + 1]);
         if (key == "--exact") exact = std::atoi(argv[i + 1]) != 0;
+        if (key == "--overlays") overlays = std::atoi(argv[i + 1]) != 0;
         if (key == "--fast") fast = std::atoi(argv[i + 1]) != 0; // шаг как Box3D (World::box3d)
         if (key == "--screenshot") screenshot = argv[i + 1];
         if (key == "--record") record = argv[i + 1];
@@ -196,6 +198,7 @@ int main(int argc, char** argv) {
     Viewer viewer;
     viewer.realtime = !exact;
     if (fast >= 0) viewer.box3d = fast != 0;
+    if (!overlays) viewer.showBodyNumbers = viewer.show[2] = viewer.show[3] = viewer.show[4] = viewer.show[5] = false; // DebugKind::ContactPoint…TreeNode
     if (directRows >= 0) viewer.directContactRows = directRows;
     viewer.load(firstScene);
     if (measured) viewer.measure();
