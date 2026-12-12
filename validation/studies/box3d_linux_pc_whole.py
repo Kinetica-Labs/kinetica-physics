@@ -3,9 +3,10 @@ import csv
 import json
 from collections import Counter, defaultdict
 
-from box3d_atom_results import ENGINES, FRAMES, SUBSTEPS
-from box3d_linux_atoms import spelling, write_csv
+from box3d_atom_results import ENGINES, FRAMES, SUBSTEPS, trace
+from box3d_linux_atoms import digest, receipt, spelling, write_csv
 from box3d_linux_pc_labels import ATOMS, INDEXED, classify
+from box3d_linux_packets import summarize
 
 
 def search_census(out, verified):
@@ -21,9 +22,27 @@ def search_census(out, verified):
     return result
 
 
-def exposures(run, engine, search):
-    out = dict(row_step=run.count["push"],patch_step=run.count["prepare"]*SUBSTEPS,
-               patch=run.count["prepare"],body_step=run.count["motion"])
+def packet_census(root, scans):
+    if not (root/"packets.done").is_file():
+        return defaultdict(dict)
+    images = json.loads((root/"packets.done").read_text())
+    result = {}
+    for (scene,source),engines in scans.items():
+        for p,sampled in engines.items():
+            base = sampled[0][2]
+            stem = root/f"packets-{scene}-{source}-{p}"
+            receipt(stem,scene,p,images,base.meta["pose_sha"])
+            if digest(stem.with_suffix(".readback"))!=base.meta["readback_sha"] or trace(stem.with_suffix(".log").read_text())!=base.meta["trace_sha"]:
+                raise ValueError(f"{stem}: packet counters changed trace or restored wire input")
+            control = (root/f"1-{scene}-{source}-{p}").with_suffix(".packing" if p=="ours" else ".stages")
+            n = summarize(stem.with_suffix(".packets.csv"),control,p)["counts"]
+            result[scene,source,p]=dict(lane_row_step=SUBSTEPS*(8*n["vector_iterations"]+n["scalar_rows"]),
+                                        lane_patch_step=SUBSTEPS*(8*n["packets"]+n["scalar_patches"]))
+    return result
+
+
+def exposures(run, engine, search, packet):
+    out = dict(patch_step=run.count["prepare"]*SUBSTEPS,patch=run.count["prepare"],body_step=run.count["motion"],**packet)
     if search:
         out.update({k:search[k] for k in ("sat_faces","sat_edges","sat_combined","face_clip","plane_test","hull_manifold")})
         out["gjk_narrow"] = search["gjk_far"]+search["gjk_near"] if engine=="ours" else search["gjk_distance"]
@@ -91,14 +110,14 @@ def delta(hist, weights, dens, lab):
             frame(tk-tb),frame(work),frame(price))
 
 
-def paired_rows(key, engines, census, maps, symbols, tables):
+def paired_rows(key, engines, census, packets, maps, symbols, tables):
     scene,source = key
     for i,(left,right) in enumerate(zip(*(engines[p] for p in ENGINES),strict=True),1):
         sketches,weights,dens=[],[],[]
         for p,(sample,run,_) in zip(ENGINES,(left,right)):
             sketches.append(attributed(sample,p,maps[p],symbols))
             weights.append(sample["cpu_ns"]/sketches[-1].total())
-            dens.append(exposures(run,p,census[scene,source,i,p]))
+            dens.append(exposures(run,p,census[scene,source,i,p],packets[scene,source,p]))
         for j,(p,triple) in enumerate(zip(ENGINES,(left,right))):
             rows,coverage=account(triple[0],sketches[j],dens[j],dens[1-j],(scene,source,i,p))
             tables["units"].extend(rows)
@@ -115,7 +134,10 @@ def coverage_report(rows):
              "Знаменатель — все сигналы в интервале шага, в том числе libc и неразрешённые адреса. Самый глубокий "
              "подтверждённый участок фактической inline-цепочки получает один отсчёт. Общие листовые GJK и обход дерева "
              "учтены как именованные с неопределённым вызывающим контекстом. Распределение использует CPU-время "
-             "только того же профилированного процесса. Счётчики пар и строк сверены с plain по каждому кадру. Счётчики "
+             "только того же профилированного процесса. При наличии packets число реально исполненных строковых полос за "
+             "подшаг равно 8 × числу SIMD-итераций + скалярные строки. Для площадок используется 8 × число пакетов + "
+             "скалярные площадки, включая нулевые и заполнители. Пересчёт сверяется с геометрическими строками plain "
+             "по каждому кадру и с SHA TRACE и установленного состояния. Счётчики "
              "узкой фазы доступны при совпадении входа, TRACE, readback и контактных счётчиков запуска search-count.", "",
              "| Сцена / источник / движок | Всего сигналов | Узнана операция, % | Есть счётчик, % | Однородный атом, % "
              "| Есть общий знаменатель K и B, % | При всех потерях таймера в остатке, % |",
@@ -133,11 +155,12 @@ def coverage_report(rows):
     return lines
 
 
-def whole_report(scans,maps,out,verified_search):
+def whole_report(root,scans,maps,out,verified_search):
     census=search_census(out,verified_search)
+    packets=packet_census(root,scans)
     symbols,tables={},{k:[] for k in ("coverage","units","delta")}
     for key,engines in scans.items():
-        paired_rows(key,engines,census,maps,symbols,tables)
+        paired_rows(key,engines,census,packets,maps,symbols,tables)
     index=("scene","source","round")
     write_csv(out/"pc-whole-coverage.csv",(*index,"engine","samples","named","denominated","atomic","paired_atomic",
               "overruns","weight_ns","named_pct","denominated_pct","atomic_pct","paired_atomic_pct","paired_worst_overrun_pct"),tables["coverage"])

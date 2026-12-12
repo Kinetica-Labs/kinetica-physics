@@ -173,7 +173,7 @@ def pc_report(root, states, plain, out, exes):
     maps = {p:symbols(exes/p,seen[p]) for p in ENGINES}
     from box3d_linux_pc_whole import whole_report
     search_ok = all((root/f"search-{v}.done").is_file() for v in ("clock","count"))
-    return write_results(scans,maps,out,build) + whole_report(scans,maps,out,search_ok)
+    return write_results(scans,maps,out,build) + whole_report(root,scans,maps,out,search_ok)
 
 
 def sample_coverage(stats):

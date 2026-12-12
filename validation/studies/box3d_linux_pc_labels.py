@@ -5,9 +5,9 @@ import re
 # Одна метка на RIP. atom допускает лишь локально наблюдаемую операцию с однородной единицей;
 # indexed — адрес принадлежит целой процедуре с доказанным входным счётчиком. Это разные доли.
 ATOMS = {
-    "warm.normal_row":"row_step", "warm.patch_impulse":"patch_step", "push.normal_row":"row_step",
-    "push.normal_setup":"patch_step", "relax.normal_row":"row_step", "relax.normal_setup":"patch_step",
-    "relax.load_lever":"row_step", "relax.twist":"patch_step", "relax.tangent":"patch_step",
+    "warm.normal_row":"lane_row_step", "warm.patch_impulse":"lane_patch_step", "push.normal_row":"lane_row_step",
+    "push.normal_setup":"lane_patch_step", "relax.normal_row":"lane_row_step", "relax.normal_setup":"lane_patch_step",
+    "relax.load_lever":"lane_row_step", "relax.twist":"lane_patch_step", "relax.tangent":"lane_patch_step",
     "motion.velocity":"body_step", "motion.position":"body_step",
     "search.gjk_narrow":"gjk_narrow", "search.faces":"sat_faces", "search.edges":"sat_edges",
     "search.sat_combined":"sat_combined", "search.clip":"face_clip", "search.plane":"plane_test",
@@ -58,21 +58,24 @@ K_FUNCTIONS = (
     (r"kp::boxstep::(?:properties|prepareScalar|prepareAllScalar|prepare|prepareMasses|takePoints|makeWide|prepareRolling|recoverFriction)[(<]","prepare.contacts"),
     (r"kp::boxstep::(?:updateSchedule|color|orderByColor|PacketOrder::insert)\(","prepare.color"),
     (r"kp::boxstep::(?:RecycledContacts::recover|BoxRelativePose::fits)\(|kp::(?:BoxRelativePose::fits|BoxEmptyMemory::recover)\(","search.recycle_probe"),
-    (r"kp::(?:BoxEmptyMemory::|BoxContactGaps::|boxstep::RecycledContacts::remember)","search.cache"),
-    (r"kp::BoxShapePairs::(?:sweepFraction|finishMotion)\(|kp::firstHit\(","ccd.sweep"),
+    (r"kp::boxstep::RecycledContacts::remember","prepare.cache_write"),(r"kp::BoxEmptyMemory::","search.cache"),
+    (r"kp::BoxContactGaps::","cache.unplaced"),(r"kp::BoxShapePairs::finishMotion\(","ccd.motion_screen"),
+    (r"kp::BoxShapePairs::sweepFraction\(|kp::firstHit\(","ccd.sweep"),
     (r"kp::BoxShapePairs::updateCandidates\(","search.broad"),(r"kp::BoxShapePairs::(?:updateShapes|Extent::update)\(","search.proxy"),
     (r"kp::BoxShapePairs::collect\(","search.candidate_dispatch"),
     (r"kp::(?:examineIncidentPair\(|examineWithin<false>)","search.fresh_call"),
     (r"kp::(?:referenceFace|findEdgeAbove)\(","search.sat_face_or_edge"),
     (r"kp::(?:findFaceAxis|findContactAxis|findSeparatingAxis|sat::)","search.sat_unplaced"),
     (r"kp::(?:clip::|HullVsHullAlgorithm::clipFaces)","search.clip_unplaced"),
-    (r"kp::HullVsHullAlgorithm::|kp::finitePatch\(","search.hull_manifold"),
-    (r"kp::(?:closestPoints\(|gjk::)","search.gjk_unplaced"),(r"kp::DynamicTree::","tree.unplaced"),
+    (r"kp::HullVsHullAlgorithm::incidentPatch\(|kp::finitePatch\(","search.hull_manifold"),
+    (r"kp::HullVsHullAlgorithm::","search.hull_unplaced"),
+    (r"kp::(?:closestPoints(?:Of)?\(|gjk::)","search.gjk_unplaced"),(r"kp::DynamicTree::","tree.unplaced"),
     (r"kp::SeparationMemory::(?:holding|entryOf|replace)","search.separation"),
 )
 BOX_FUNCTIONS = (
     (r"\bb3IntegrateVelocitiesTask\b","motion.velocity"),(r"\bb3IntegratePositionsTask\b","motion.position"),
-    (r"\bb3(?:SolveContinuous|ContinuousQueryCallback|TimeOfImpact|BulletBodyTask|IsShapeFast)\b","ccd.sweep"),
+    (r"\bb3(?:SolveContinuous|ContinuousQueryCallback|TimeOfImpact|BulletBodyTask)\b","ccd.sweep"),
+    (r"\bb3IsShapeFast\b","ccd.motion_screen"),
     (r"\bb3(?:AddContactToGraph|RemoveContactFromGraph)\b","prepare.color"),
     (r"\bb3Prepare(?:ConstraintW|Contacts)","prepare.contacts"),(r"\bb3WarmStartContacts","warm.kernel"),
     (r"\bb3PushContacts","push.kernel"),(r"\bb3SolveContacts","relax.kernel"),
@@ -110,7 +113,7 @@ def classify(stack, engine, phase):
         if inside(chain,r"kp::findEdgeAbove\("): return "search.edges"
         if inside(chain,r"kp::clip::contactPoints<false") and inside(chain,r"kp::finitePatch\("): return "search.clip"
         if inside(chain,r"kp::againstPlane<false"): return "search.plane"
-    gjk = r"kp::(?:closestPoints\(|gjk::)" if engine=="ours" else r"\bb3(?:ShapeDistance|SolveSimplex)"
+    gjk = r"kp::(?:closestPoints(?:Of)?\(|gjk::)" if engine=="ours" else r"\bb3(?:ShapeDistance|SolveSimplex)"
     caller = r"kp::(?:examineIncidentPair\(|examineWithin<false>)" if engine=="ours" else r"\bb3CollideHullAnd(?:Capsule|Sphere)"
     if inside(chain,gjk) and inside(chain,caller): return "search.gjk_narrow"
     for _,_,name in chain:
