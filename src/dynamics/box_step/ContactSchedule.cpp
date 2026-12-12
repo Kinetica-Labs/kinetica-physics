@@ -88,7 +88,7 @@ void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArra
     }
     stages(graph.scalarStages,graph.scalarOrder.size(),kParallelContacts,16,
            [&](size_t i) { return cache[graph.scalarOrder[i]].color; });
-    stages(graph.packetStages,graph.batches.size(),kColorPackets,4,
+    stages(graph.packetStages,graph.batches.size(),kColorPackets,8,
            [&](size_t i) { return graph.batches[i].color; });
     graph.initialized = true;
 }
