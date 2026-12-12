@@ -71,10 +71,10 @@ struct NativeContact {
     bool swapped=false;
 };
 
-bool referenceContact(const ReferenceShape& a,const ReferenceShape& b,const std::vector<b3WorldTransform>& poses,
-                      NativeContact* capture=nullptr) {
+int referenceContact(const ReferenceShape& a,const ReferenceShape& b,const std::vector<b3WorldTransform>& poses,
+                     NativeContact* capture=nullptr) {
     if (!a.hull && b.hull) {
-        const bool result=referenceContact(b,a,poses,capture);
+        const int result=referenceContact(b,a,poses,capture);
         if (capture) capture->swapped=true;
         return result;
     }
@@ -94,7 +94,7 @@ bool referenceContact(const ReferenceShape& a,const ReferenceShape& b,const std:
         capture->normal=manifold.normal;
         capture->points.assign(points,points+manifold.pointCount);
     }
-    return manifold.pointCount>0;
+    return manifold.pointCount;
 }
 
 int sphereHullFace(const ReferenceShape& hull,const ReferenceShape& sphere,b3Transform relative) {
@@ -217,7 +217,7 @@ struct ReferenceGeometry {
         nativeFeature(out,first,second,b3InvMulWorldTransforms(transforms[first.body],transforms[second.body]),contact);
         nativePoints(out,contact,transforms[first.body]);
     }
-    Contacts fresh(const std::vector<kp::Transform>& poses) {
+    Contacts fresh(const std::vector<kp::Transform>& poses,std::map<Key,int>* pointCounts=nullptr) {
         transforms.clear();
         for (const auto& p : poses) transforms.push_back(referencePose(p));
         kp::DynamicTree tree;
@@ -228,8 +228,12 @@ struct ReferenceGeometry {
         tree.queryPairs([&](int i,int j) {
             const auto& a = shapes[std::min(i,j)];
             const auto& b = shapes[std::max(i,j)];
-            if (a.body != b.body && !(a.fixed && b.fixed) && referenceContact(a,b,transforms))
-                contacts.insert({a.body,b.body,a.part,b.part});
+            if (a.body==b.body || (a.fixed && b.fixed)) return;
+            const int count=referenceContact(a,b,transforms);
+            if (count==0) return;
+            const Key key{a.body,b.body,a.part,b.part};
+            contacts.insert(key);
+            if (pointCounts) pointCounts->emplace(key,count);
         });
         return contacts;
     }
