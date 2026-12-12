@@ -83,7 +83,9 @@ void SolverTask::wait(int worker) {
         uint64_t bits;
         int spins=0;
         while ((bits=syncBits_.load(std::memory_order_acquire))==last) {
-            if (spins>5) { std::this_thread::yield(); spins=0; }
+            // Box3D уступает ядро после 5 кругов по две паузы; с 64 кругами, сборка с блоком цвета в 8 пачек,
+            // участник реже сидит в sched_yield, когда ведущий открывает стадию (замер — validation/attempts.jsonl).
+            if (spins>64) { std::this_thread::yield(); spins=0; }
             else { relax(0); relax(0); ++spins; }
         }
         if (bits==UINT64_MAX) return;
