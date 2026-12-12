@@ -5,9 +5,11 @@ import json
 import os
 import subprocess
 from datetime import datetime, timezone
+from itertools import groupby
 from pathlib import Path
 
 from box3d_linux_run import COMMANDS, ENGINES, cases, quiet, sha
+from box3d_linux_run import run as run_plain
 
 
 def validate(clock_path, batch_path, engine):
@@ -109,17 +111,32 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('folder','ours','box'):
         parser.add_argument(name,type=Path)
+    parser.add_argument('--reference',type=Path,help='Directory of observer-free ours and box replay binaries')
     parser.add_argument('--rounds',type=int,choices=range(1,6),default=5)
     args=parser.parse_args()
     folder=args.folder.resolve()
     images={k:v.resolve() for k,v in zip(ENGINES,(args.ours,args.box))}
     hashes={k:sha(v) for k,v in images.items()}
-    for stem,scene,source,engine in cases('batch'):
-        if int(stem.split('-')[1])>args.rounds:
+    reference={k:(args.reference/k).resolve() for k in ENGINES} if args.reference else {}
+    reference_sha={k:sha(v) for k,v in reference.items()}
+    for pair_index,(_,rows) in enumerate(groupby(cases('batch'),key=lambda r:r[0].rsplit('-',1)[0])):
+        pair=list(rows)
+        round_number=int(pair[0][0].split('-')[1])
+        if round_number>args.rounds:
             break
-        run(folder,stem,scene,source,engine,images[engine],hashes[engine])
+        # Keep both engines adjacent within each pair, rotate the two instruments as well.
+        modes=('batch','plain') if (round_number+pair_index)%2 else ('plain','batch')
+        for mode in (modes if reference else ('batch',)):
+            for stem,scene,source,engine in pair:
+                if mode=='batch':
+                    run(folder,stem,scene,source,engine,images[engine],hashes[engine])
+                else:
+                    run_plain('plain',folder,stem.replace('batch-','plain-',1),scene,source,engine,
+                              reference[engine],reference_sha[engine])
     if args.rounds==5:
         (folder/'batch.done').write_text(json.dumps(hashes)+'\n')
+        if reference:
+            (folder/'plain.done').write_text(json.dumps(reference_sha)+'\n')
 
 
 if __name__=='__main__':

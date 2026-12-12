@@ -54,6 +54,10 @@ def targets(mode, out, stem, scene, source, engine):
     if mode == "baseline":
         return env
     tape = out / (scene + "-" + source + ".kpstate")
+    if mode == "plain":
+        env.update(KP_ATOM_CLOCK=out / (stem + ".clock"), KP_ATOM_REPLAY=tape,
+                   KP_ATOM_READBACK=out / (stem + ".readback"))
+        return env
     env.update(KP_ATOM_CLOCK=out / (stem + ".clock"), KP_ATOM_BODIES=out / (stem + ".bodies"))
     if mode == "capture":
         env["KP_ATOM_CAPTURE"] = tape
@@ -140,7 +144,7 @@ def run(mode, folder, stem, scene, source, engine, exe, digest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("baseline", "capture", "replay", "keys", "search-clock", "search-count",
+    parser.add_argument("mode", choices=("baseline", "capture", "plain", "replay", "keys", "search-clock", "search-count",
                                          "sample", "packets", "routes"))
     parser.add_argument("folder", type=Path)
     parser.add_argument("ours", type=Path)
