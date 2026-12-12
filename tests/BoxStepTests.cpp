@@ -112,13 +112,14 @@ void distinctLanes(Real rollingArm) {
 }
 
 // Нижнее тело в части пар неподвижно. Маски записи для двух сторон различны.
-void mixedLanes(int count,bool wide) {
+void mixedLanes(int count,bool wide,int longLane=-1) {
     auto group=falling(0,false);
     std::vector<World> singles;
     for (int i=0;i<count;++i) {
         auto& one=singles.emplace_back(falling(0,false));
         Body a=Body::box({0.12,0.1,0.12},i%3==0 ? 0 : 900,{Real(i),0,0});
         Body b=Body::box({0.1,0.1,0.1},1000,{Real(i),0.199,0});
+        if (longLane>=0 && i!=longLane) b=Body::sphere(0.1,1000,{Real(i),0.199,0});
         b.linearMomentum={0.2*i,-1-i*0.5,0.03*i};
         b.angularMomentum={0.003*i,0.002,-0.001*i};
         if (i%2) std::swap(a,b);
@@ -131,6 +132,7 @@ void mixedLanes(int count,bool wide) {
         group.step(Real(1)/60);
         if (frame==0) {
             const auto& step=StepObserver::boxStep(group);
+            if (longLane>=0) CHECK(step.solvedPoints()==count+3,"одна площадка из четырёх точек, полоса %d",longLane);
             const int tail=count%8;
             const int packed=wide ? count-(tail<4 ? tail : 0) : 0;
             CHECK(step.solvedContacts()==count && step.wideContacts()==packed,
@@ -481,6 +483,7 @@ void boxStepTests() {
     group.step(Real(1)/60);
     const bool wide=StepObserver::boxStep(group).wideContacts()==8;
     for (int count : {3,4,5,6,7,8,9,12,15,16}) mixedLanes(count,wide);
+    for (int lane=0;lane<4;++lane) mixedLanes(4,wide,lane);
     release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
     thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime();
     packetDependencies(); shapeCandidates();
