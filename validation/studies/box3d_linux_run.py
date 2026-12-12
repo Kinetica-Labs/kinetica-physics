@@ -64,6 +64,19 @@ def targets(mode, out, stem, scene, source, engine):
     if mode.startswith("search-"):
         env["KP_ATOM_SEARCH"] = out / (stem + ".search.csv")
         env["KP_ATOM_SEARCH_CLOCK"] = "1" if mode == "search-clock" else "0"
+    if mode == "routes":
+        plan = (out / f"evidence-{scene}-{source}.keys.txt").read_text().splitlines()
+        frames = {0, 17, 18, 19, 20, 22, 29, 30, 299, 599}
+        frames.update(int(line.split()[0]) for line in plan)
+        env.update(KP_ATOM_SEARCH=out / (stem + ".search.csv"), KP_ATOM_SEARCH_CLOCK="0",
+                   KP_ATOM_ROUTE_KEYS=out / (stem + ".routes.csv"),
+                   KP_ATOM_ROUTE_FRAMES=",".join(map(str, sorted(frames))))
+    if mode == "packets":
+        env["KP_SOLVER_PACKING"] = out / (stem + ".packets.csv")
+    if mode == "sample":
+        r = int(stem.split("-")[1])
+        env.update(KP_SAMPLE_OUT=out / (stem + ".pc.csv"), KP_SAMPLE_PERIOD_US="1000",
+                   KP_SAMPLE_PHASE_US=str((2*r-1)*100))
     if engine == "ours":
         env.update(KP_FRAME_STAGES=out / (stem + ".stages"), KP_ATOM_PACKING=out / (stem + ".packing"))
     else:
@@ -72,7 +85,8 @@ def targets(mode, out, stem, scene, source, engine):
 
 
 def cases(mode):
-    for r in range(1, 2 if mode in ("capture", "keys") else 6):
+    once = mode in ("capture", "keys", "routes", "packets")
+    for r in range(1, 2 if once else 6):
         for s, scene in enumerate(SCENES):
             order = ENGINES if (r + s) % 2 else ENGINES[::-1]
             if mode in ("baseline", "capture"):
@@ -82,7 +96,7 @@ def cases(mode):
                 for source in order:
                     engine_order = ENGINES if (r + s + ENGINES.index(source)) % 2 else ENGINES[::-1]
                     for engine in engine_order:
-                        prefix = str(r) if mode == "replay" else (mode if mode == "keys" else f"{mode}-{r}")
+                        prefix = str(r) if mode == "replay" else (mode if once else f"{mode}-{r}")
                         yield f"{prefix}-{scene}-{source}-{engine}", scene, source, engine
 
 
@@ -126,7 +140,8 @@ def run(mode, folder, stem, scene, source, engine, exe, digest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("baseline", "capture", "replay", "keys", "search-clock", "search-count"))
+    parser.add_argument("mode", choices=("baseline", "capture", "replay", "keys", "search-clock", "search-count",
+                                         "sample", "packets", "routes"))
     parser.add_argument("folder", type=Path)
     parser.add_argument("ours", type=Path)
     parser.add_argument("box", type=Path)
