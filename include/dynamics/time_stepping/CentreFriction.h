@@ -33,6 +33,7 @@ public:
 
 private:
     friend class CoupledFriction;
+    template<int Width> friend struct SpringPacket;
     void solveTwist(SolverBody& a, SolverBody& b, const Frame& at, Real leverLoad);
     void setTangent(SolverBody& a, SolverBody& b, const Frame& at, Vector2 rub, Real load);
     Matrix2x2 tangentMass_; // обратная матрица отклика трения в центре

@@ -42,6 +42,7 @@ add_library(kinetica-physics STATIC
   dynamics/time_stepping/SoftStep.cpp
   dynamics/time_stepping/EquilibriumStep.cpp
   dynamics/time_stepping/SoftContact.cpp
+  dynamics/time_stepping/SpringContacts.cpp
   dynamics/time_stepping/IslandNormals.cpp
   dynamics/time_stepping/SupportNormals.cpp
   dynamics/time_stepping/ContactLevels.cpp
@@ -93,3 +94,7 @@ target_link_libraries(kinetica-physics PUBLIC Threads::Threads) # пул пот�
 # Слияние умножения со сложением (FMA) меняет биты от компилятора к компилятору — запрещено
 # и движку, и всем, кто включает его заголовки.
 target_compile_options(kinetica-physics PUBLIC -ffp-contract=off PRIVATE -Wall -Wextra -Wpedantic)
+# Только проходы пружин. У других единиц трансляции прежний набор команд.
+if(KP_HOST_AVX2)
+  set_source_files_properties(dynamics/time_stepping/SpringContacts.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
+endif()

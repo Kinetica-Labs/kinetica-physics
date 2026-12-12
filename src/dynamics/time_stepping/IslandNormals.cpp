@@ -16,6 +16,11 @@ constexpr Real kViolated = Real(1e-6);      // м/с: сближение све�
 constexpr char kOutside = 0, kWorking = 1, kEntered = 2; // точка вне рабочего набора, в нём, только что вошла
 constexpr size_t kParallelRows = 256;       // меньше точек дешевле решить в одном потоке, чем будить остальные
 
+void appendSpring(SpringContacts::Islands& groups, int& slot, size_t c) {
+    if (slot < 0) slot = int(groups.size()), groups.emplace_back();
+    groups[size_t(slot)].push_back(c);
+}
+
 // Свободные скорости: убираем отклик уже приложенных импульсов, включая диагональную регуляризацию.
 void subtractWarmStart(ContactSystem& system, const StepArray<Real>& impulse, StepArray<Real>& free) {
     const size_t total = impulse.size();
@@ -67,16 +72,17 @@ void IslandNormals::choose(const StepArray<SoftContact>& contacts, const std::ve
     for (size_t i = 0; i < bodies.size(); ++i)
         if (!bodies[i].isStatic()) freedoms[size_t(find(int(i)))] += 6;
     methods_.assign(contacts.size(), Method::Together), islands_.clear();
-    hasLayers_ = false;
+    SpringContacts::Islands groups;
+    hasLayers_ = false, springPairs_ = 0;
     for (size_t c = 0; c < contacts.size(); ++c) {
         const SoftContact::NormalRow row = contacts[c].normalRow(0);
         const size_t leader = size_t(top(row));
         if (count[leader] > rowLimit_) {
-            // Сотни точек на нескольких составных телах дают мало независимых реакций.
             // Обход по слоям нужен при большом числе степеней свободы самого острова.
             const bool large = freedoms[leader] > size_t(std::max(0, rowLimit_));
             methods_[c] = large ? Method::Layered : Method::Pairwise;
-            hasLayers_ |= large;
+            hasLayers_ |= large, ++springPairs_;
+            if (large && separateFriction_) appendSpring(groups, islandOf[leader], c);
             continue;
         }
         if (islandOf[leader] < 0) islandOf[leader] = int(islands_.size()), islands_.emplace_back();
@@ -85,6 +91,23 @@ void IslandNormals::choose(const StepArray<SoftContact>& contacts, const std::ve
         for (size_t k = 0; k < contacts[c].pointCount(); ++k) island.rows.push_back({c, k, a, b});
     }
     for (Island& island : islands_) island.working.assign(island.rows.size(), kOutside);
+    if (!groups.empty() || !springs.empty()) springs.build(contacts, bodies, groups);
+}
+
+void IslandNormals::warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states) {
+    if (methods_.size() != contacts.size()) choose(contacts, bodies);
+    if (!springs.empty()) springs.warmStart(contacts, states);
+    if (springs.size() < contacts.size()) levels.each(contacts, states, [&](size_t c) {
+        if (!springs.holds(c)) contacts[c].warmStart(states);
+    });
+}
+
+void IslandNormals::rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real rollingArm, bool follow) {
+    if (!springs.empty()) springs.solveFriction(contacts, states);
+    if (springs.size() < contacts.size()) levels.each(contacts, states, [&](size_t c) {
+        if (follow) contacts[c].follow(states);
+        if (!springs.holds(c)) contacts[c].solveFriction(states, rollingArm);
+    });
 }
 
 // Скорость вдоль нормали точки сверх цели; отрицательная — условие v_n ≥ цель нарушено.
@@ -101,8 +124,9 @@ void IslandNormals::solve(StepArray<SoftContact>& contacts, const std::vector<Bo
                           const StepArray<char>* moving) {
     if (methods_.size() != contacts.size()) choose(contacts, bodies);
     const auto stirs = [&](int body) { return !moving || (*moving)[size_t(body)]; };
-    levels.each(contacts, states, [&](size_t c) {
-        if (methods_[c] != Method::Together && (stirs(contacts[c].normalRow(0).a) || stirs(contacts[c].normalRow(0).b))) contacts[c].solveNormals(states, withBias, h, pushSpeed);
+    if (!springs.empty()) springs.solveNormals(contacts, states, withBias, h, pushSpeed, moving);
+    if (springs.size() < springPairs_) levels.each(contacts, states, [&](size_t c) {
+        if (methods_[c] != Method::Together && !springs.holds(c) && (stirs(contacts[c].normalRow(0).a) || stirs(contacts[c].normalRow(0).b))) contacts[c].solveNormals(states, withBias, h, pushSpeed);
     });
     const Pass pass{withBias, h, pushSpeed};
     size_t rows = 0;

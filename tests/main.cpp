@@ -5,6 +5,7 @@ void hullTests();
 void collisionTests();
 void contactPatchTests();
 void dynamicsTests();
+void springTests();
 void frictionTests();
 void gearTests();
 void linkageTests();
@@ -18,6 +19,7 @@ int main() {
     collisionTests();
     contactPatchTests();
     dynamicsTests();
+    springTests();
     frictionTests();
     gearTests();
     linkageTests();

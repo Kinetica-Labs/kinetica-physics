@@ -7,6 +7,12 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 enable_testing()
 
+set(kp_avx2_default OFF)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64|amd64)$" AND NOT (MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
+  set(kp_avx2_default ON)
+endif()
+option(KP_HOST_AVX2 "Ядра процессора — с командами AVX2" ${kp_avx2_default})
+
 add_subdirectory(src)                # библиотека libkinetica-physics.a
 add_subdirectory(tests)              # модульные проверки: unit-tests
 add_subdirectory(examples)           # примеры использования

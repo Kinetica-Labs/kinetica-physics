@@ -25,7 +25,7 @@
 #include <math/StepMemory.h>
 #include <dynamics/event_driven/SetFactor.h>
 #include <dynamics/time_stepping/ContactLevels.h>
-#include <dynamics/time_stepping/SoftContact.h>
+#include <dynamics/time_stepping/SpringContacts.h>
 
 #include <vector>
 
@@ -34,7 +34,11 @@ namespace kp {
 class IslandNormals {
 public:
     // iterations — SoftStep::directIterations: шагов перебора набора на островок за одно решение, не больше; ноль — без предела.
-    IslandNormals(int rowLimit, Real biasRate, int iterations) : rowLimit_(rowLimit), iterations_(iterations), biasRate_(biasRate) {}
+    IslandNormals(int rowLimit, Real biasRate, int iterations, Real rollingArm = 0, bool coupled = false)
+        : rowLimit_(rowLimit), iterations_(iterations), biasRate_(biasRate), separateFriction_(rollingArm == 0 && !coupled) {}
+    void warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states);
+    void rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real rollingArm, bool follow);
+    SpringContacts springs;
     // moving — по телам: решаются только контакты и островки, где движется хоть одно тело; nullptr — все.
     void solve(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed,
                const StepArray<char>* moving = nullptr);
@@ -92,7 +96,8 @@ private:
     Real biasRate_;
     enum class Method : char { Together, Pairwise, Layered };
     StepArray<Method> methods_; // по контактам, одно решение на весь остров
-    bool hasLayers_ = false;
+    bool separateFriction_, hasLayers_ = false;
+    size_t springPairs_ = 0;
     StepArray<Island> islands_;
 };
 

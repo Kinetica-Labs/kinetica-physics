@@ -20,10 +20,10 @@ CASES = (
     ("oblique-settled", "study-oblique-grip", ["--settled"], 48, 33),
     ("groove", "study-groove-friction", [], 32, 11),
     ("groove-holdout", "study-groove-friction", ["--holdout"], 32, 11),
-    ("state", "study-state-hash", ["60", "realtime"], 27, 0),
+    ("state", "study-state-hash", ["60", "realtime"], 28, 0),
 )
 STATE_KEYS = ("stack pyramid heavy arch slope dominoes wall bullet cradle chain buckets balls "
-              "pile gripper bowl hills swing drift rail thrust platforms pendulum gyroscope cone crank chain100 beam").split()
+              "pile gripper bowl hills swing drift rail thrust platforms pendulum gyroscope cone crank chain100 beam pyr285").split()
 ORDER = ("left-first", "right-first")
 BASE_MU = ((.5, .5), (.05, .6), (.6, .05), (0, 0))
 
