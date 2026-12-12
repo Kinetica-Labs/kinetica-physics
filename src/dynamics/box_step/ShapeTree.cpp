@@ -6,12 +6,18 @@
 
 namespace kp::boxstep {
 namespace {
-// Та же граница выхода в метрах, что в CandidateMemory при постоянной досягаемости.
-constexpr Real reach=kSpeculation+kContactDistance, slack=2*reach;
-bool outside(const Transform& pose,const Transform& origin,Real radius) {
+constexpr Real reach=kSpeculation+kContactDistance;
+// Запас бруска сверх досягаемости, м: b3ComputeShapeMargin и b3UpdateShapeAABBs (shape.c) — у подвижной части
+// min(0,05; 0,125 · радиус), у неподвижной — зазор упреждения. Прежний постоянный запас 2 · досягаемость (0,04 м)
+// на севшей решётке кубов 0,1 м доставал через соседа: 16 902 пустые пары против 10 533 у Box3D.
+Real margin(const Body& proxy) {
+    return proxy.isStatic() ? kSpeculation : std::min(Real(0.05),Real(0.125)*proxy.boundingRadius());
+}
+// Брусок держит часть, пока её точки ушли от позы постройки не дальше запаса (сдвиг плюс дуга поворота).
+bool outside(const Transform& pose,const Transform& origin,Real radius,Real slack) {
     const auto turn=pose.orientation*origin.orientation.conjugate();
     const Real drift=(pose.position-origin.position).length()+2*Vector3{turn.x,turn.y,turn.z}.length()*radius;
-    return drift+reach-reach>slack;
+    return drift>slack;
 }
 } // namespace
 
@@ -45,16 +51,17 @@ void ShapeTree::mark(int index) {
 // следующего шага, поскольку снаружи разрешены телепортация и смена формы.
 void ShapeTree::markMotion(int shape,const Transform& pose,Real radius) {
     const auto& proxy=proxies_[shape];
-    if (!marks_.empty() && proxy.leaf>=0 && outside(pose,proxy.origin,radius)) mark(proxy.leaf);
+    if (!marks_.empty() && proxy.leaf>=0 && outside(pose,proxy.origin,radius,proxy.margin)) mark(proxy.leaf);
 }
 
 void ShapeTree::update(int shape,const Body& body) {
     auto& proxy=proxies_[shape];
     if (proxy.leaf<0 || !body.shape) return;
     const Transform pose{body.position,body.orientation};
-    if (!outside(pose,proxy.origin,body.boundingRadius())) return;
+    if (!outside(pose,proxy.origin,body.boundingRadius(),proxy.margin)) return;
     proxy.origin=pose;
-    nodes_[proxy.leaf].box=shapeBounds(body,reach+slack);
+    proxy.margin=margin(body);
+    nodes_[proxy.leaf].box=shapeBounds(body,reach+proxy.margin);
     mark(proxy.leaf);
 }
 
@@ -68,7 +75,8 @@ void ShapeTree::reset(const std::vector<Body>& shapes,const std::vector<Pair>& o
         const auto& b=shapes[i];
         if (!b.shape) continue;
         proxies_[i].origin={b.position,b.orientation};
-        const auto box=shapeBounds(b,reach+slack);
+        proxies_[i].margin=margin(b);
+        const auto box=shapeBounds(b,reach+proxies_[i].margin);
         leaves.push_back({int(nodes_.size()),0.5*(box.lower+box.upper)});
         nodes_.push_back({box,-1,-1,int(i),owners[i].first});
     }

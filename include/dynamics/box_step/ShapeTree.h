@@ -38,7 +38,7 @@ public:
 
 private:
     static constexpr int kMaxDepth=48;
-    struct Proxy { Transform origin; int leaf=-1; };
+    struct Proxy { Transform origin; Real margin=0; int leaf=-1; };
     struct Node {
         Bounds box;
         int parent=-1,left=-1,shape=-1,owner=-1;

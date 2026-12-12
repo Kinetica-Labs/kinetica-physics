@@ -7,6 +7,7 @@
 import math, pathlib, statistics, sys
 from collections import defaultdict
 
+BASE = sys.argv[2] if len(sys.argv) > 2 else "B"  # с чем сравнивать M: B — Box3D, O — прежняя сборка M
 T975 = {2: 12.706, 3: 4.303, 4: 3.182, 5: 2.776, 6: 2.571, 7: 2.447, 8: 2.365, 9: 2.306, 10: 2.262}
 
 
@@ -23,10 +24,10 @@ def main(root):
         runs[(scene, int(threads))][(int(r), engine)] = frame_stats(path)
     print("сцена     потоки  M мед  B мед  M p99  B p99  M макс B макс | M/B мед [95 %]        M быстрее")
     for (scene, threads), cell in sorted(runs.items()):
-        rounds = sorted({r for r, _ in cell if (r, "M") in cell and (r, "B") in cell})
+        rounds = sorted({r for r, _ in cell if (r, "M") in cell and (r, BASE) in cell})
         if not rounds: continue
-        get = lambda e, k: statistics.median(cell[(r, e)][k] for r in rounds)
-        logs = [math.log(cell[(r, "M")]["med"] / cell[(r, "B")]["med"]) for r in rounds]
+        get = lambda e, k: statistics.median(cell[(r, BASE if e == "B" else e)][k] for r in rounds)
+        logs = [math.log(cell[(r, "M")]["med"] / cell[(r, BASE)]["med"]) for r in rounds]
         n, mean = len(logs), statistics.mean(logs)
         half = T975.get(n - 1, 2.0) * statistics.stdev(logs) / math.sqrt(n) if n > 1 else float("nan")
         faster = sum(x < 0 for x in logs)
