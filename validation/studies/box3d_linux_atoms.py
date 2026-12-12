@@ -335,6 +335,8 @@ def analyze(root, state_dir, out, baseline, sample_images=None):
               *ERRORS,"input_sha256","readback_sha256","trace_sha256","counter_sha256"), checks)
     write_csv(out/"state-identity.csv", ("scene","source","round","comparison","left_sha256","right_sha256",
               "different_f32","signed_zeros","different_bytes","different_bits","inverted_quaternions",*ERRORS), state_checks)
+    from box3d_linux_gap import report as heldout
+    sections.extend(heldout(out))
     if (root/"search-clock.done").exists() and (root/"search-count.done").exists():
         from box3d_linux_search_results import search_report
         sections.extend(search_report(root, states, plain, out))
