@@ -1,0 +1,481 @@
+{
+  "examples": {
+    "heap-64-box": {
+      "actual_empty/all": {
+        "key": [
+          28,
+          5,
+          21,
+          0,
+          4
+        ],
+        "native_gap_mm": -8.75146687,
+        "native_rows": 2,
+        "previous_native_gap_mm": 0.691607594,
+        "previous_native_rows": 2,
+        "raw": 0,
+        "recovered_gap_mm": -8.88922720494,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_different_sign": {
+        "key": [
+          114,
+          16,
+          31,
+          0,
+          13
+        ],
+        "native_gap_mm": 3.72566283,
+        "native_rows": 4,
+        "previous_native_gap_mm": 4.2616874000000005,
+        "previous_native_rows": 4,
+        "raw": 0,
+        "recovered_gap_mm": -2.58531280536,
+        "recovered_rows": 1,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_same_sign": {
+        "key": [
+          28,
+          5,
+          21,
+          0,
+          4
+        ],
+        "native_gap_mm": -8.75146687,
+        "native_rows": 2,
+        "previous_native_gap_mm": 0.691607594,
+        "previous_native_rows": 2,
+        "raw": 0,
+        "recovered_gap_mm": -8.88922720494,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      },
+      "actual_empty/no_native_rows": {
+        "key": [
+          97,
+          47,
+          63,
+          4,
+          2
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 6.66852668,
+        "previous_native_rows": 3,
+        "raw": 0,
+        "recovered_gap_mm": -0.107085521847,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/all": {
+        "key": [
+          49,
+          15,
+          16,
+          1,
+          1
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": null,
+        "previous_native_rows": 0,
+        "raw": 5,
+        "recovered_gap_mm": 19.9177175275,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/native_same_sign": {
+        "key": [
+          39,
+          0,
+          13,
+          0,
+          10
+        ],
+        "native_gap_mm": 20.0059414,
+        "native_rows": 4,
+        "previous_native_gap_mm": 19.8633075,
+        "previous_native_rows": 4,
+        "raw": 8,
+        "recovered_gap_mm": 20.0057497996,
+        "recovered_rows": 3,
+        "veto": "fast_b"
+      },
+      "actual_without_rows/no_native_rows": {
+        "key": [
+          49,
+          15,
+          16,
+          1,
+          1
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": null,
+        "previous_native_rows": 0,
+        "raw": 5,
+        "recovered_gap_mm": 19.9177175275,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      }
+    },
+    "heap-64-ours": {
+      "actual_empty/all": {
+        "key": [
+          29,
+          1,
+          17,
+          13,
+          6
+        ],
+        "native_gap_mm": -10.591790099999999,
+        "native_rows": 4,
+        "previous_native_gap_mm": -5.97685575,
+        "previous_native_rows": 4,
+        "raw": 0,
+        "recovered_gap_mm": -10.7784260325,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_different_sign": {
+        "key": [
+          79,
+          19,
+          35,
+          13,
+          6
+        ],
+        "native_gap_mm": 0.344514847,
+        "native_rows": 4,
+        "previous_native_gap_mm": -1.17234141,
+        "previous_native_rows": 4,
+        "raw": 0,
+        "recovered_gap_mm": -0.796475866782,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_same_sign": {
+        "key": [
+          29,
+          1,
+          17,
+          13,
+          6
+        ],
+        "native_gap_mm": -10.591790099999999,
+        "native_rows": 4,
+        "previous_native_gap_mm": -5.97685575,
+        "previous_native_rows": 4,
+        "raw": 0,
+        "recovered_gap_mm": -10.7784260325,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_empty/no_native_rows": {
+        "key": [
+          53,
+          3,
+          19,
+          10,
+          3
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": -0.7959604259999999,
+        "previous_native_rows": 4,
+        "raw": 0,
+        "recovered_gap_mm": -1.00947988958,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/all": {
+        "key": [
+          25,
+          11,
+          27,
+          10,
+          10
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 15.3333321,
+        "previous_native_rows": 4,
+        "raw": 5,
+        "recovered_gap_mm": 19.8612046875,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/no_native_rows": {
+        "key": [
+          25,
+          11,
+          27,
+          10,
+          10
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 15.3333321,
+        "previous_native_rows": 4,
+        "raw": 5,
+        "recovered_gap_mm": 19.8612046875,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      }
+    },
+    "heapb-64-box": {
+      "actual_empty/all": {
+        "key": [
+          28,
+          5,
+          21,
+          0,
+          4
+        ],
+        "native_gap_mm": -8.75146687,
+        "native_rows": 2,
+        "previous_native_gap_mm": 0.691607594,
+        "previous_native_rows": 2,
+        "raw": 0,
+        "recovered_gap_mm": -8.88922720569,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_different_sign": {
+        "key": [
+          70,
+          19,
+          35,
+          12,
+          6
+        ],
+        "native_gap_mm": 0.544331968,
+        "native_rows": 4,
+        "previous_native_gap_mm": -0.8516386149999999,
+        "previous_native_rows": 3,
+        "raw": 0,
+        "recovered_gap_mm": -0.461877499191,
+        "recovered_rows": 1,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_same_sign": {
+        "key": [
+          28,
+          5,
+          21,
+          0,
+          4
+        ],
+        "native_gap_mm": -8.75146687,
+        "native_rows": 2,
+        "previous_native_gap_mm": 0.691607594,
+        "previous_native_rows": 2,
+        "raw": 0,
+        "recovered_gap_mm": -8.88922720569,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      },
+      "actual_empty/no_native_rows": {
+        "key": [
+          97,
+          47,
+          63,
+          4,
+          2
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 6.66852668,
+        "previous_native_rows": 3,
+        "raw": 0,
+        "recovered_gap_mm": -0.107085539869,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/all": {
+        "key": [
+          34,
+          21,
+          37,
+          15,
+          15
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 19.978717,
+        "previous_native_rows": 3,
+        "raw": 5,
+        "recovered_gap_mm": 19.9807172072,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/native_same_sign": {
+        "key": [
+          39,
+          0,
+          13,
+          0,
+          10
+        ],
+        "native_gap_mm": 20.0059414,
+        "native_rows": 4,
+        "previous_native_gap_mm": 19.8633075,
+        "previous_native_rows": 4,
+        "raw": 8,
+        "recovered_gap_mm": 20.0059093385,
+        "recovered_rows": 4,
+        "veto": "fast_b"
+      },
+      "actual_without_rows/no_native_rows": {
+        "key": [
+          34,
+          21,
+          37,
+          15,
+          15
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 19.978717,
+        "previous_native_rows": 3,
+        "raw": 5,
+        "recovered_gap_mm": 19.9807172072,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      }
+    },
+    "heapb-64-ours": {
+      "actual_empty/all": {
+        "key": [
+          34,
+          37,
+          53,
+          17,
+          4
+        ],
+        "native_gap_mm": -17.784036699999998,
+        "native_rows": 3,
+        "previous_native_gap_mm": -20.2808753,
+        "previous_native_rows": 3,
+        "raw": 0,
+        "recovered_gap_mm": -17.5277454395,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_different_sign": {
+        "key": [
+          42,
+          1,
+          17,
+          13,
+          5
+        ],
+        "native_gap_mm": 0.0237375498,
+        "native_rows": 4,
+        "previous_native_gap_mm": -0.7334724069999999,
+        "previous_native_rows": 1,
+        "raw": 0,
+        "recovered_gap_mm": -0.170455994253,
+        "recovered_rows": 1,
+        "veto": "fast_both"
+      },
+      "actual_empty/native_same_sign": {
+        "key": [
+          34,
+          37,
+          53,
+          17,
+          4
+        ],
+        "native_gap_mm": -17.784036699999998,
+        "native_rows": 3,
+        "previous_native_gap_mm": -20.2808753,
+        "previous_native_rows": 3,
+        "raw": 0,
+        "recovered_gap_mm": -17.5277454395,
+        "recovered_rows": 3,
+        "veto": "fast_both"
+      },
+      "actual_empty/no_native_rows": {
+        "key": [
+          84,
+          11,
+          27,
+          12,
+          6
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 0.0017285347,
+        "previous_native_rows": 3,
+        "raw": 0,
+        "recovered_gap_mm": -0.000927962833945,
+        "recovered_rows": 3,
+        "veto": "fast_b"
+      },
+      "actual_without_rows/all": {
+        "key": [
+          122,
+          31,
+          47,
+          10,
+          5
+        ],
+        "native_gap_mm": 16.410520299999998,
+        "native_rows": 1,
+        "previous_native_gap_mm": 17.8583413,
+        "previous_native_rows": 4,
+        "raw": 7,
+        "recovered_gap_mm": 18.9524049874,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/native_same_sign": {
+        "key": [
+          122,
+          31,
+          47,
+          10,
+          5
+        ],
+        "native_gap_mm": 16.410520299999998,
+        "native_rows": 1,
+        "previous_native_gap_mm": 17.8583413,
+        "previous_native_rows": 4,
+        "raw": 7,
+        "recovered_gap_mm": 18.9524049874,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      },
+      "actual_without_rows/no_native_rows": {
+        "key": [
+          125,
+          34,
+          35,
+          1,
+          8
+        ],
+        "native_gap_mm": null,
+        "native_rows": 0,
+        "previous_native_gap_mm": 17.2049925,
+        "previous_native_rows": 4,
+        "raw": 5,
+        "recovered_gap_mm": 19.9383143529,
+        "recovered_rows": 4,
+        "veto": "fast_both"
+      }
+    }
+  },
+  "inputs": {
+    "heap-64-box.whatif.csv": "f1080f768eae58f2312d0007cd414416e28593cfe7246ec09f3b1349ed18807f",
+    "heap-64-ours.whatif.csv": "6fa7118ab9bb30dd7568bf7a6f12400de97db50849bc0832ab48c8d7a2be2e00",
+    "heapb-64-box.whatif.csv": "9237252a7188c1762e9d07dff3d2de16fdba95fa58f99a70e603d6c45dee25d3",
+    "heapb-64-ours.whatif.csv": "86d55a7f1e6bd2ff3ddf2fa59560e73c902fbd0067b1090a732b5f3afe8bdb0a",
+    "keys-heap-64-box-box.keys": "cfed1ca7ea292972217b08a89ac3f343b37f3e321e583a90edcc7ef0232774fd",
+    "keys-heap-64-ours-box.keys": "3c953986a6ca924e06cf8ed179e6103ba7b77434f2865265974f34a046b8b1ae",
+    "keys-heapb-64-box-box.keys": "cfed1ca7ea292972217b08a89ac3f343b37f3e321e583a90edcc7ef0232774fd",
+    "keys-heapb-64-ours-box.keys": "49efb14931fdffd98a62336b731ee94a5d6f9dffd7e13790142e3d01ceb7d665"
+  }
+}
