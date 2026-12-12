@@ -20,7 +20,7 @@ namespace {
 void inspect(const Batch& batch,const PairList& list,const Memories& memory,AtomSolverCounts& out) {
     int rows[8]={};
     const bool wide=batch.packet>=0;
-    atomSolverRequire(batch.count>0 && batch.count<=8 && (batch.count==8)==wide,"invalid prepared batch");
+    atomSolverRequire(batch.count>0 && batch.count<=8 && (batch.count>=4)==wide,"invalid prepared batch");
     for (int lane=0;lane<batch.count;++lane) {
         const auto& c=list.contacts[batch.contact[lane]];
         rows[lane]=c.count;

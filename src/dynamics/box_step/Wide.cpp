@@ -130,20 +130,25 @@ struct Packet {
     Load<Eight> l;
     Indices a{},b{},contact{};
     unsigned writeA{},writeB{};
-    int count{};
-    void prepare(const Indices& ids, const PairList& list) {
-        contact=ids;
+    int count{},live{};
+    void prepare(const Batch& batch, const PairList& list) {
+        live=batch.count;
+        contact=batch.contact;
+        // Заполняем остаток допустимым входом. Из повторных полос ничего не записываем.
+        std::fill(contact.begin()+live,contact.end(),contact[live-1]);
         std::array<const Constraint*,8> inputs;
         std::array<const PatchMaterial<float>*,8> materials;
         std::array<const WarmLoad<float>*,8> loads;
         Eight counts;
         for (int k=0; k<8; ++k) {
-            const auto& c=list.contacts[ids[k]];
+            const auto& c=list.contacts[contact[k]];
             a[k]=c.a, b[k]=c.b;
             count=std::max(count,c.count), counts[k]=float(c.count);
             inputs[k]=&c, materials[k]=&c.patch, loads[k]=&c.load;
         }
         writeA=packBodies(p.ia,p.ma,a,list.bodies), writeB=packBodies(p.ib,p.mb,b,list.bodies);
+        const unsigned mask=(1u<<live)-1;
+        writeA&=mask, writeB&=mask;
         pack(static_cast<PatchMaterial<Eight>&>(p),materials);
         for (int i=0; i<count; ++i) packPoint(p.points[i],inputs,i);
         pack(static_cast<WarmLoad<Eight>&>(l),loads);
@@ -154,7 +159,7 @@ struct Packet {
         Row columns;
         std::memcpy(columns.data(),from,sizeof(columns));
         const Row rows=transpose(columns);
-        for (int k=0; k<8; ++k) {
+        for (int k=0; k<live; ++k) {
             auto* to=reinterpret_cast<unsigned char*>(&list.contacts[contact[k]].load);
             std::memcpy(to,&rows[k],sizeof(Eight));
             for (size_t j=sizeof(Eight); j<sizeof(WarmLoad<float>); j+=sizeof(float))
@@ -171,16 +176,17 @@ class PackedSolver final : public WideSolver {
 public:
     PackedSolver(PairList& list, const ContactSchedule& graph) : batches_(graph.batches) {
         packets_.reserve(graph.packets);
-        list.scalar.reserve(list.contacts.size()-8*graph.packets);
+        for (const Batch& batch : batches_) if (batch.packet>=0) wideContacts_+=batch.count;
+        list.scalar.reserve(list.contacts.size()-wideContacts_);
         for (const Batch& batch : batches_) {
-            if (batch.count == 8) {
-                packets_.emplace_back().prepare(batch.contact,list);
+            if (batch.packet >= 0) {
+                packets_.emplace_back().prepare(batch,list);
             } else {
                 for (int k=0; k<batch.count; ++k) prepareScalar(list,batch.contact[k]);
             }
         }
     }
-    int wideContacts() const override { return int(packets_.size()) * 8; }
+    int wideContacts() const override { return wideContacts_; }
     void run(PairList& l, StepArray<FState>& b,const Step& s,Pass p) override {
         switch (p) {
         case Pass::warm: pass<Pass::warm>(l,b,s); break;
@@ -203,6 +209,7 @@ public:
         for (const auto& p:packets_) p.store(list);
     }
 private:
+    int wideContacts_{};
     StepArray<Packet> packets_;
     const std::vector<Batch>& batches_;
     template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step) {

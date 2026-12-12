@@ -53,7 +53,7 @@ void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArra
         order.insert(id, bodies[c.a].invMass > 0 ? c.a : -1, bodies[c.b].invMass > 0 ? c.b : -1);
     }
     graph.packets = 0;
-    for (auto& batch : graph.batches) if (batch.count == 8) batch.packet = int(graph.packets++);
+    for (auto& batch : graph.batches) if (batch.count >= 4) batch.packet = int(graph.packets++);
     graph.initialized = true;
 }
 } // namespace kp::boxstep

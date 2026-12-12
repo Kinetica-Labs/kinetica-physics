@@ -112,7 +112,7 @@ void distinctLanes(Real rollingArm) {
 }
 
 // Нижнее тело в части пар неподвижно. Маски записи для двух сторон различны.
-void mixedLanes(int count) {
+void mixedLanes(int count,bool wide) {
     auto group=falling(0,false);
     std::vector<World> singles;
     for (int i=0;i<count;++i) {
@@ -129,6 +129,13 @@ void mixedLanes(int count) {
     }
     for (int frame=0;frame<4;++frame) {
         group.step(Real(1)/60);
+        if (frame==0) {
+            const auto& step=StepObserver::boxStep(group);
+            const int tail=count%8;
+            const int packed=wide ? count-(tail<4 ? tail : 0) : 0;
+            CHECK(step.solvedContacts()==count && step.wideContacts()==packed,
+                  "пар %d, живых полос %d, ожидалось %d",count,step.wideContacts(),packed);
+        }
         for (int i=0;i<count;++i) {
             singles[i].step(Real(1)/60);
             for (int side=0;side<2;++side) {
@@ -470,7 +477,10 @@ void shapeCandidates() {
 void boxStepTests() {
     stepAlignment(); flight(); independentPairs(); distinctLanes(0); distinctLanes(0.003);
     for (int count : {0,7,8,9,16}) flightLanes(count);
-    for (int count : {7,8,9,16}) mixedLanes(count);
+    auto group=falling(8,true);
+    group.step(Real(1)/60);
+    const bool wide=StepObserver::boxStep(group).wideContacts()==8;
+    for (int count : {3,4,5,6,7,8,9,12,15,16}) mixedLanes(count,wide);
     release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
     thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime();
     packetDependencies(); shapeCandidates();
