@@ -60,18 +60,28 @@ void MissedContacts::adopt(const ContactPair& pair, const std::vector<Body>& bod
 //   — зазор вдоль любого направления не больше расстояния со знаком
 //     (proofs/plane_gap_bounds_distance.smt2): если вдоль прежней нормали пары тела не вошли глубже
 //     известного, то и вообще не вошли.
-bool MissedContacts::find(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const StepArray<SolverBody>& states, Real h, const Maker& make) {
+bool MissedContacts::calm(const StepArray<SolverBody>& states, Real h) {
     StepArray<Real> speed(states.size()), spin(states.size()), shift(states.size()), chord(states.size());
     for (size_t i = 0; i < states.size(); ++i) {
         const Quaternion& q = states[i].turned;
         speed[i] = states[i].v.length(), spin[i] = states[i].w.length(), shift[i] = states[i].moved.length(), chord[i] = 2 * Vector3{q.x, q.y, q.z}.length();
     }
-    bool found = false;
+    suspects_.clear();
     for (size_t p = 0; p < pairCount(); ++p) {
         const size_t a = size_t(bodyA_[p]), b = size_t(bodyB_[p]);
         if ((speed[a] + spin[a] * radiusA_[p] + speed[b] + spin[b] * radiusB_[p]) * h <= depth_) continue;
+        if (pair(p).distance - (shift[a] + chord[a] * radiusA_[p] + shift[b] + chord[b] * radiusB_[p]) >= -depth_) continue;
+        suspects_.push_back(p);
+    }
+    return suspects_.empty();
+}
+
+// Третий отсев и полная проверка — у пар, отобранных calm.
+bool MissedContacts::find(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const Maker& make) {
+    bool found = false;
+    for (const size_t p : suspects_) {
+        const size_t a = size_t(bodyA_[p]), b = size_t(bodyB_[p]);
         const ContactPair& pair = this->pair(p);
-        if (pair.distance - (shift[a] + chord[a] * radiusA_[p] + shift[b] + chord[b] * radiusB_[p]) >= -depth_) continue;
         if (pair.manifold.count > 0 && gapAlongParts(viewOf(bodies[a], pair.partA), viewOf(bodies[b], pair.partB), pair.manifold.normal) >= -(known_[p] + depth_)) continue;
         const Body partA = bodies[a].part(pair.partA), partB = bodies[b].part(pair.partB);
         std::optional<ContactPair> now = examinePair(partA, partB, Vector3{}, 0, boundary_);

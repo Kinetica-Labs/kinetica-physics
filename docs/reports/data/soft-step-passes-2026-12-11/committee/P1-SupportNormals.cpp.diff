@@ -1,0 +1,11 @@
+--- a/src/dynamics/time_stepping/SupportNormals.cpp	2026-12-11 05:38:07.515548417 +0200
++++ b/src/dynamics/time_stepping/SupportNormals.cpp	2026-12-11 15:46:26.204213961 +0200
+@@ -2,6 +2,8 @@
+ #include <dynamics/time_stepping/IslandNormals.h>
+ 
+ namespace kp {
++// Контрольная сборка P1: невызываемая функция сдвигает код следующих объектов; исполняемая работа шага та же.
++Real layoutProbe(Real x, Real y) { return x > y ? x * x + y : y * y - x; }
+ namespace {
+ 
+ // На сколько скорость сближения точки отстаёт от цели, м/с. u — скорость сближения со знаком вдоль нормали A → B;

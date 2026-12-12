@@ -111,7 +111,9 @@ void carriedManifoldMatchesSearch() {
         CHECK(known != nullptr, "проба %d: запись не годится при сдвиге в пределах допуска", trial);
         const std::optional<ContactPair> fresh = examinePair(bodies, 0, 1, gravity, h);
         if (!known || !fresh) continue;
-        const Mismatch worst = mismatchOf(ManifoldMemory::carried(*known, bodies[0], bodies[1], found->reach).manifold, fresh->manifold);
+        ContactPair carried;
+        ManifoldMemory::carryInto(*known, bodies[0].pose(), bodies[1].pose(), found->reach, carried);
+        const Mismatch worst = mismatchOf(carried.manifold, fresh->manifold);
         CHECK(fresh->manifold.count >= 2 && worst.separation < Real(1e-6) && worst.place < 4 * tolerance, "проба %d: зазоры расходятся на %.2e м, места точек на %.2e м", trial,
               double(worst.separation), double(worst.place));
         CHECK(memory.valid({0, 1, 0, 0}, bodies[0], bodies[1], found->reach + 2 * tolerance) == nullptr, "проба %d: запись годится при выросшем пути сближения", trial);

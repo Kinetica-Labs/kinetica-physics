@@ -1,0 +1,18 @@
+BASE SRC 4b1802880a8082636ab4445ece02f47cbf092f41d280cb04a62a79413ae60dfb
+FINAL SRC e4a634d6c732f401a6655da305a73fd386d20f3f08446f500df24220cdaae785
+CONFIGURE_EXIT=0
+TALL base compare-ours BUILD_EXIT=0 15:38:22
+TALL base study-state-hash BUILD_EXIT=0 15:39:10
+TALL base SRC 4b1802880a808263 EXE 356019700FC3
+TALL base HASH threads=1 lines=52 diff=0
+TALL base HASH threads=12 lines=52 diff=0
+TALL base HASH memcheck threads=4 lines=52 diff=0
+TALL final compare-ours BUILD_EXIT=0 15:53:24
+TALL final study-state-hash BUILD_EXIT=0 15:53:37
+TALL final SRC e4a634d6c732f401 EXE 886CF89411EC
+TALL final HASH threads=1 lines=52 diff=0
+TALL final HASH threads=12 lines=52 diff=0
+TALL final HASH memcheck threads=4 lines=52 diff=0
+TALL HASH base против final (1): строк 52, различий 0
+TALL HASH base против final (12): строк 52, различий 0
+TALL HASH base против final (check): строк 52, различий 0

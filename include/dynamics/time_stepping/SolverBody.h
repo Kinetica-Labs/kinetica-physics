@@ -24,11 +24,12 @@ struct SolverBody {
     Vector3 spinFrom(Vector3 torque) const { return inverseInertia * torque; }
     // Импульс P в точках с плечами rA и rB: телу b — плюс, телу a — минус. Неподвижное тело не
     // трогается: его скорости и так ноль, а общее на все островки тело не должны писать разные потоки.
-    static void push(SolverBody& a, SolverBody& b, Vector3 rA, Vector3 rB, Vector3 impulse) {
+    // Встраивается всегда: компилятор оставлял вызов — на каждую точку каждого прохода, с тремя векторами через стек.
+    [[gnu::always_inline]] static void push(SolverBody& a, SolverBody& b, Vector3 rA, Vector3 rB, Vector3 impulse) {
         if (a.inverseMass != 0) a.v -= a.inverseMass * impulse, a.w -= a.spinFrom(rA.cross(impulse));
         if (b.inverseMass != 0) b.v += b.inverseMass * impulse, b.w += b.spinFrom(rB.cross(impulse));
     }
-    static void twist(SolverBody& a, SolverBody& b, Vector3 torque) {
+    [[gnu::always_inline]] static void twist(SolverBody& a, SolverBody& b, Vector3 torque) {
         if (a.inverseMass != 0) a.w -= a.spinFrom(torque);
         if (b.inverseMass != 0) b.w += b.spinFrom(torque);
     }

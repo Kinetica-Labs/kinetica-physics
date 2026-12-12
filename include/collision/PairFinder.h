@@ -70,12 +70,17 @@ private:
     };
     // Пары частей двух тел и записи памяти площадок для следующего обновления.
     struct Found {
+        // Пара частей partA и partB с путём сближения reach. Площадку перенесённой пары сборка списка строит сразу на месте
+        // (assemble, ManifoldMemory::carryInto): через найденное пара (624 байта) копировалась дважды и брала память шага.
         struct Pair {
-            ContactPair pair;
+            int partA, partB;
+            Real reach;
             const ManifoldMemory::Entry* carried; // прежняя запись памяти, по которой пара перенесена
-            std::ptrdiff_t fresh;                 // или номер новой записи в fresh; −1 — записи нет
+            std::ptrdiff_t examined;              // или номер пары, найденной поиском, в examined
+            std::ptrdiff_t fresh;                 // и номер её новой записи в fresh; −1 — записи нет
         };
         StepArray<Pair> pairs;
+        StepArray<ContactPair> examined;
         StepArray<ManifoldMemory::Entry> fresh;
         size_t manifoldAt = kNoPlace;                     // место поиска в памяти площадок (seekEntry)
         bool manifolds = true; // есть ли у пары тел записи площадок: без них valid пуст у каждой пары частей и не зовётся
@@ -96,9 +101,11 @@ private:
     void quietRemember(int i, int j, const Body& a, const Body& b, StepArray<QuietPairs::Part>& together, Found& found) const;
     void rememberQuiet(const StepArray<Far>& far) const;
     StepArray<std::pair<int, int>> candidates(Real h, const StepArray<Real>& fastest) const;
-    Found between(int i, int j, Real h, Real reach, Far* far) const;
+    // at — место в памяти площадок, где кончил поиск прошлый кандидат (кандидаты идут по возрастанию, как записи); на выходе — своё.
+    Found between(int i, int j, Real h, Real reach, Far* far, size_t& at) const;
     bool listed(int i, int j, int partA, int partB) const;
-    bool carryAll(Real h, const StepArray<Real>& fastest, const StepArray<std::pair<int, int>>& candidates, std::vector<ContactPair>& pairs) const;
+    // Найденное по кандидатам — в список пар, записи площадок — в память.
+    void assemble(const StepArray<std::pair<int, int>>& candidates, const StepArray<Found>& found, std::vector<ContactPair>& pairs) const;
     void collect(Real h, std::vector<ContactPair>& pairs) const;
 
     const std::vector<Body>& bodies_;

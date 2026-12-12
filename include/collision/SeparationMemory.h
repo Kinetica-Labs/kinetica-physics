@@ -45,7 +45,7 @@ public:
         Real radiusA, radiusB;              // R частей
         Vector3 axis;                       // опорная ось границы в осях A (FarBound::axis); ноль — оси нет
     };
-    // Память ведётся, только пока в мире есть составные тела: у простых тел пар мало, а отсев у них — carryAll.
+    // Память ведётся, только пока в мире есть составные тела: у простых тел пар мало, а в покое их несут записи площадок (ManifoldMemory).
     bool tracking() const { return tracking_; }
     void track(bool compound) {
         tracking_ = compound;

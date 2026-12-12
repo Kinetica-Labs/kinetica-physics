@@ -36,9 +36,12 @@ public:
     // отдельный проход по всем точкам ради неё стоил восьмой части обращений шага в память.
     void forget() { known_.assign(pairCount(), 0); }
     void note(size_t contact, Real depth) { known_[owner_[contact]] = std::max(known_[owner_[contact]], depth); }
-    // Проверяет пары в позах после сдвига и дописывает недостающие контакты (их создаёт make);
-    // h — подшаг. true — дописан хотя бы один.
-    bool find(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const StepArray<SolverBody>& states, Real h, const Maker& make);
+    // Отбирает пары, у которых глубина за подшаг h могла вырасти на допуск (первые два отсева, MissedContacts.cpp); states — после
+    // сдвига. true — таких пар нет: перепроверять нечего, и глубины пар (forget, note) собирать незачем.
+    bool calm(const StepArray<SolverBody>& states, Real h);
+    // Проверяет пары, отобранные последним calm, в позах после сдвига и дописывает недостающие контакты (их создаёт make).
+    // true — дописан хотя бы один.
+    bool find(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const Maker& make);
 
 private:
     size_t pairCount() const { return listed_.size() + adopted_.size(); }
@@ -51,6 +54,7 @@ private:
     StepArray<int> bodyA_, bodyB_;      // тела пары: первый отсев идёт по плотным массивам, запись пары (624 байта) не читается
     StepArray<Real> radiusA_, radiusB_; // охватывающие радиусы частей пары от центров масс тел
     StepArray<Real> known_;             // глубина пары до сдвига
+    StepArray<size_t> suspects_;        // пары, отобранные последним calm
     Real depth_, boundary_;
 };
 
