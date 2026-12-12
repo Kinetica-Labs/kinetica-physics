@@ -43,11 +43,6 @@ target_include_directories(kinetica-kernels-host PRIVATE ${PROJECT_SOURCE_DIR}/i
 # половинами; ответ тот же бит в бит. Программа с этим ключом идёт только на процессорах с AVX2 (с 2013 года); на x86-64 он
 # включён по умолчанию: Box3D считает так же по 8 (B3_SIMD_WIDTH), без AVX2 кадр дольше в 1,4 раза (журнал попыток, 2026-12-10).
 # Кроме g++ под MinGW: он не выравнивает стек на 32 байта, и ядра с AVX2 падают (mass-mode-* — SegFault на стенде).
-set(kp_avx2_default OFF)
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64|amd64)$" AND NOT (MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
-  set(kp_avx2_default ON)
-endif()
-option(KP_HOST_AVX2 "Ядра процессора — с командами AVX2" ${kp_avx2_default})
 if(KP_HOST_AVX2)
   target_compile_options(kinetica-kernels-host PRIVATE -mavx2)
 endif()

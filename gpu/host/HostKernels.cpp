@@ -9,7 +9,10 @@
 #if defined(__SSE__)
 #include <immintrin.h> // широкие команды (WidePairs.h): до переименования пространства имён движка
 #endif
-#include "Transpose8.h"
+#include <math/Transpose8.h>
+#ifdef __AVX2__
+using kp::simd::transpose;
+#endif
 
 #define kp kp_float
 #define KP_REAL float

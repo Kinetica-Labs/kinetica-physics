@@ -227,13 +227,10 @@ struct LiveContacts {
     // только сдвиги и повороты тел и пишет в свой контакт, трение их не меняет, поэтому ответ тот же, что у двух проходов, а
     // память контактов читается один раз. Так идёт проход одним потоком; потоками follow идёт своим проходом, как прежде.
     void rub(Moving& moving, Real rollingArm) {
-        const bool together = stale && (WorkerPool::shared().threads() == 1 || (contacts.size() + kChunk - 1) / kChunk < kParallelChunks);
+        const bool together = stale && normals.springs.empty() && (WorkerPool::shared().threads() == 1 || (contacts.size() + kChunk - 1) / kChunk < kParallelChunks);
         if (!together) catchUp(moving);
         stale = false;
-        normals.levels.each(contacts, moving.states, [&](size_t c) {
-            if (together) contacts[c].follow(moving.states);
-            contacts[c].solveFriction(moving.states, rollingArm);
-        });
+        normals.rub(contacts, moving.states, rollingArm, together);
     }
     // Нормали с поправкой положения и сдвиг тел на h; remaining — время до конца обновления. Сдвиг
     // пробный: если после него нашлись пропущенные контакты, тела возвращаются и нормали решаются
@@ -245,7 +242,7 @@ struct LiveContacts {
             for (int k = 0; k < kRechecks && discover(moving, h, remaining); ++k) impact(moving, h);
             notify(observer, StepStage::Recheck);
             if (supports) normals.solveSupports(contacts, arms, moving.bodies, moving.states, gravity, h);
-            moving.advance(h);
+            moving.advance(h), normals.springs.moved();
             // Пропущенным контактам взяться неоткуда (последний круг или MissedContacts::calm): перепроверки нет, и за телами
             // контакты пойдут позже — перед вторым решением нормалей (catchUp) или одним проходом с трением (rub).
             stale = round == kRechecks || missed.calm(moving.states, h);
@@ -299,7 +296,7 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     jointMemory.resize(joints.size());
     JointRows rows;
     rows.build(joints, bodies, states, jointMemory, directJoints);
-    IslandNormals normals(directContactRows, soft.biasRate, directIterations);
+    IslandNormals normals(directContactRows, soft.biasRate, directIterations, rollingResistance, coupledFriction);
     LiveContacts live{contacts, normals, missed, reach, maker, joints, pushSpeed, bounceSpeed, edgeSlop, observer, gravity, shockPropagation,
                       std::any_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.restitution != 0; }), arms};
     notify(observer, StepStage::Contacts);
@@ -307,7 +304,7 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
         step_motion::applyForces(states, bodies, gravity, h);
         // Тёплый старт: накопленные импульсы прикладываются к новым скоростям.
         rows.warmStart(states);
-        normals.levels.each(contacts, states, [&](size_t c) { contacts[c].warmStart(states); });
+        normals.warmStart(contacts, bodies, states);
         notify(observer, StepStage::WarmStart);
         rows.solve(states, true, jointCorrection, h, jointSoft, pushSpeed), notify(observer, StepStage::Joints);
         live.solveAndMove(moving, h, (substeps - substep) * h);

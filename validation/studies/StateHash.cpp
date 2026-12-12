@@ -7,6 +7,7 @@
 // realtime — только шаг с постоянной ценой кадра: сотни кадров точным шагом считаются часами, а длинный
 // прогон нужен, чтобы сверить две сборки там, куда 60 кадров не доходят (доиск пар, обвал кучи).
 
+#include "../engines/bodies.h"
 #include <math/WorkerPool.h>
 #include "../../examples/scenes/ExactScenes.h"
 #include "../../examples/scenes/StandardScenes.h"
@@ -19,6 +20,16 @@
 using namespace kp;
 
 namespace {
+
+// У стандартной пирамиды мало независимых пар. Здесь 9 ярусов, достаточно
+// и для пружин, и для полных восьмёрок, и для остатка.
+World widePyramid() {
+    World world;
+    BodyMaker make;
+    const SceneSpec scene = pyramid3d(9);
+    for (const BoxSpec& b : scene.boxes) world.addBody(make(b));
+    return world;
+}
 
 // FNV-1a по байтам чисел.
 struct Hash {
@@ -71,4 +82,5 @@ int main(int argc, char** argv) {
         if (exact && std::strcmp(scene.key, "chain100") != 0) print(scene.key, "точный   ", after(scene.build, nullptr, frames, false, 64));
         print(scene.key, "быстрый  ", after(scene.build, nullptr, frames, true));
     }
+    print("pyr285", "быстрый  ", after(widePyramid, nullptr, frames, true));
 }

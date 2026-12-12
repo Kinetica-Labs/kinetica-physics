@@ -50,3 +50,4 @@ crank     быстрый  4ddc98bf314cade8
 chain100  быстрый  ba4603823d6e1834
 beam      точный   c4b6c905a2b87ff1
 beam      быстрый  da08719951d1c68b
+pyr285    быстрый  925d6598633830b3
