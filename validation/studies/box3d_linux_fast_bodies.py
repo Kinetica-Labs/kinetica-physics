@@ -144,13 +144,22 @@ def observe(args,scene,source,name):
 def summarize(k,b,first):
     keys=[key for key in sorted(k) if key[0]>=first]
     counts={'both_fast':0,'k_only':0,'b_only':0,'both_slow':0}
+    drivers={name:{'pose_only':0,'speed_only':0,'both_terms':0} for name in ('k_only','b_only')}
+    swapped={'ours':0,'box':0}
     for key in keys:
         flags=k[key][0],b[key][0]
         name={(True,True):'both_fast',(True,False):'k_only',(False,True):'b_only',(False,False):'both_slow'}[flags]
         counts[name]+=1
+        for label,own,peer in (('ours',k[key],b[key]),('box',b[key],k[key])):
+            swapped[label]+=(max(own[2:])>peer[1])!=own[0]
+        if name in drivers:
+            _,limit,pose,speed=k[key] if flags[0] else b[key]
+            reason={(True,False):'pose_only',(False,True):'speed_only',(True,True):'both_terms'}[pose>limit,speed>limit]
+            drivers[name][reason]+=1
     worst=max(keys,key=lambda key:abs(k[key][1]-b[key][1]))
     diff=[key for key in keys if k[key][0]!=b[key][0]]
-    return dict(frames=600-first,counts=counts,max_threshold_difference_mm=1000*abs(k[worst][1]-b[worst][1]),
+    return dict(frames=600-first,counts=counts,disagreements_by_term=drivers,threshold_swap_changes=swapped,
+                max_threshold_difference_mm=1000*abs(k[worst][1]-b[worst][1]),
                 max_threshold_at=worst,first_difference=(dict(frame_body=diff[0],kinetica=k[diff[0]],box=b[diff[0]]) if diff else None))
 
 

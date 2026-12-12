@@ -58,8 +58,11 @@ def split(key,peers,searched,pc_cov,batched):
         bound=signals+int(check["overruns"])
         if hist["atom"]<int(check["paired_atomic"]): raise ValueError(f"{key}/{p}: lost a common atom")
         pick=unknown.most_common(1)[0] if unknown else ("",0)
+        # The sampler did not record callers for these addresses. A successful-recycle counter cannot count failed probes.
+        unresolved=("residual.exe","residual.external","tree.unplaced","search.gjk_unplaced","geometry.hull_support","search.recycle_probe")
+        lacking=sum(unknown[n] for n in unresolved)
         groups.append((*key,p,signals,bound,100*hist["atom"]/bound,100*(hist["atom"]+hist["procedure"])/bound,
-                       pick[0],100*pick[1]/signals))
+                       pick[0],100*pick[1]/signals,100*lacking/signals,100*(bound-lacking)/bound))
     return output,groups
 
 
@@ -92,7 +95,8 @@ def report(pc,search,coverage,batch,out):
     k=("scene","source","round","engine")
     write_csv(out/"pc-common-operations.csv",(*k,"operation","grade","common_unit","samples"),detail)
     write_csv(out/"pc-common-coverage.csv",(*k,"samples","samples_plus_overruns","common_atomic_pct",
-              "common_including_procedures_pct","largest_open","largest_open_pct"),groups)
+              "common_including_procedures_pct","largest_open","largest_open_pct","without_caller_or_attempt_count_pct",
+              "ceiling_if_all_other_samples_resolved_pct"),groups)
     unique=defaultdict(list)
     for s,q,r,p,*cols in groups: unique[s,q,p].append(cols)
     lines=["## Общие натуральные единицы и предел детализации", "",
@@ -103,12 +107,15 @@ def report(pc,search,coverage,batch,out):
            "колонке общие инструкции проходов, свежих геометрических запросов, хранения импульсов и (при проверенном "
            "счётчике обоих движков) непрерывного обзора быстрого тела оплачиваются на вызов целой процедуры. "
            "Эта часть не выделяет нормаль или трение. Времена разных бинарных образов и вложенных этапов не складываются.", "",
-           "| Сцена / лента / движок | Общие атомы, % | Включая общие процедуры, % | Крупнейший остаток | % всех PC |",
-           "|---|---:|---:|---|---:|"]
+           "Последняя колонка — потолок доступного свидетельства, если все прочие адреса и все пропущенные "
+           "сигналы удалось бы разметить. Исключены внешние/неразрешённые адреса, дерево и GJK с неопределённым "
+           "вызывающим контекстом, общий support и попытки переноса без счётчика отказов.", "",
+           "| Сцена / лента / движок | Общие атомы, % | Включая общие процедуры, % | Крупнейший остаток | % всех PC | Условный потолок, % |",
+           "|---|---:|---:|---|---:|---:|"]
     for key,series in sorted(unique.items()):
         cols=list(zip(*series)); names=Counter(cols[4])
         labels=", ".join(f"{n} ({c}/5)" for n,c in names.most_common())
-        lines.append("| "+" | ".join(("/".join(key),spelling(cols[2]),spelling(cols[3]),labels,spelling(cols[5])))+" |")
+        lines.append("| "+" | ".join(("/".join(key),spelling(cols[2]),spelling(cols[3]),labels,spelling(cols[5]),spelling(cols[7])))+" |")
     passed=lambda col: sum(row[col]>=90 for row in groups)
     lines += ["",f"Порог 90% достигнут для общих атомов в {passed(6)}/{len(groups)} запусках, "
               f"при добавлении смешанных процедур — в {passed(7)}/{len(groups)}.", ""]
