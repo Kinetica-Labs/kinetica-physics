@@ -82,7 +82,7 @@ def group(rows):
     return out
 
 
-def cross(pc_path,batch_path,out):
+def cross(pc_path,batch_path,out,raw=None):
     stages=table(pc_path/"stage-atoms.csv","group")
     counts=table(pc_path/"pc-counts.csv")
     timing=table(batch_path/"batch-closure.csv")
@@ -113,6 +113,8 @@ def cross(pc_path,batch_path,out):
            "| Сцена / лента / движок | Среднее время observer минус clean, мс/кадр |","|---|---:|"]
     for key,values in sorted(descriptions.items()): lines.append("| "+"/".join(key)+f" | {mean(values):.4f} |")
     (out/"cross-check.md").write_text("\n".join(lines)+"\n")
+    if raw:
+        common.assign_gjk(pc,pc_path,raw,out)
     common.report(pc,search,table(pc_path/"pc-whole-coverage.csv"),batch,out)
 
 
@@ -121,6 +123,7 @@ if __name__=="__main__":
     parser.add_argument("pc_tables",type=Path)
     parser.add_argument("batch_tables",type=Path)
     parser.add_argument("output",type=Path)
+    parser.add_argument("--raw",type=Path,help="directory with the measured search-count, batch and sample outputs")
     args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
-    cross(args.pc_tables,args.batch_tables,args.output)
+    cross(args.pc_tables,args.batch_tables,args.output,args.raw)

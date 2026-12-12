@@ -133,9 +133,9 @@ def times(stem):
         rows=list(csv.DictReader(stream))
     if list(map(lambda v:int(v['frame']),rows))!=list(range(FRAMES)):
         raise ValueError(f'incomplete step clock: {stem}')
+    if any(not 0<=float(row[k])<=limit for row in rows for k,limit in ERRORS.items()):
+        raise ValueError(f'KPSTATE1 restoration exceeds declared tolerance: {stem}')
     maxima={k:max(float(v[k]) for v in rows) for k in ERRORS}
-    if any(not 0<=maxima[k]<=limit for k,limit in ERRORS.items()):
-        raise ValueError(f'KPSTATE1 restoration exceeds declared tolerance: {stem}/{maxima}')
     return sum(round(float(v['step_ms'])*1e6) for v in rows),maxima
 
 
@@ -160,14 +160,22 @@ def read_pair_member(root,reference,ref_prefix,key,tape_hash):
     if 'audit' in pr and physical!=pr['audit']:
         raise ValueError(f'physical audit changed since collection: {probe}')
     moving=int(probe.with_suffix('.bodies').read_text())
-    if moving!=int(base.with_suffix('.bodies').read_text()):
-        raise ValueError(f'moving body count changed: {probe}')
+    count_source=base
+    if not base.with_suffix('.bodies').exists():
+        count_source=reference/suffix
+        legacy=verify_receipt(count_source,scene,engine,tape_hash)['identity']
+        if (legacy['scene_sha256']!=bi['scene_sha256'] or sha(count_source.with_suffix('.readback'))!=digests[0]
+                or trace(count_source.with_suffix('.log').read_text())!=digests[1]):
+            raise ValueError(f'independent body count belongs to different states: {count_source}')
+    if moving!=int(count_source.with_suffix('.bodies').read_text()):
+        raise ValueError(f'independent count of moving bodies differs: {probe}/{count_source}')
     ops,native=collect(probe.with_suffix('.batch.csv'),engine,moving)
     if sum(v.total() for v in ops.values())!=physical['exclusive_ns']:
         raise ValueError(f'operation partition does not close: {probe}')
     elf=lambda i:i.get('elf_sha256',i.get('exe_sha256'))
     stamp=dict(scene_sha=pi['scene_sha256'],tape_sha=tape_hash,readback_sha=digests[0],trace_sha=digests[1],
                batch_elf=elf(pi),reference_elf=elf(bi),reference_stage_observer=int('KP_FRAME_STAGES' in bi['env']),
+               moving_body_count=moving,body_count_receipt=count_source.name+'.json',
                cpu1_first=pr['load_pct'][0]['cpu1'],cpu13_first=pr['load_pct'][0]['cpu13'],
                cpu1_second=pr['load_pct'][1]['cpu1'],cpu13_second=pr['load_pct'][1]['cpu13'],
                cpu1_plain_first=br['load_pct'][0]['cpu1'],cpu13_plain_first=br['load_pct'][0]['cpu13'],
@@ -268,6 +276,7 @@ def holdout(all_runs,key,pair,outputs):
         outputs.append(dict(scene=scene,source=src,round=r,model=model,training_runs_per_engine=len(train),
             priced_k_observed_ms=k[1]/SCALE,priced_b_observed_ms=b[1]/SCALE,priced_k_predicted_ms=k[0]/SCALE,
             priced_b_predicted_ms=b[0]/SCALE,priced_delta_observed_ms=observed,predicted_delta_ms=predicted,
+            trainable_k_pct=100*k[1]/pair[0]['wall'],trainable_b_pct=100*b[1]/pair[1]['wall'],
             priced_delta_error_ms=predicted-observed,physical_delta_ms=wall,physical_error_ms=predicted-wall,
             reference_delta_ms=ref,reference_error_ms=predicted-ref,
             reference_error_pct=100*abs(predicted-ref)/abs(ref) if ref else None))
@@ -293,6 +302,8 @@ def report(root,ref,ref_prefix,out):
     data={}
     sources={}
     checks={}
+    qualified=json.loads((root/'batch.done').read_text())
+    reference_images=json.loads((ref/((ref_prefix.rstrip('-') or 'replay')+'.done')).read_text())
     outputs={k:[] for k in ('operations','delta','closure','balance','holdout','integrity')}
     for scene in SCENES:
         for src in ENGINES:
@@ -307,6 +318,8 @@ def report(root,ref,ref_prefix,out):
                     stamp=member['stamp']
                     identity=(stamp['trace_sha'],stamp['readback_sha'],tuple(sorted((k,*v[:3]) for k,v in member['native'].items())))
                     code=(stamp['batch_elf'],stamp['reference_elf'])
+                    if code!=(qualified[e],reference_images[e]):
+                        raise ValueError(f'ELF differs from completion receipt: {key}')
                     if e in sources and sources[e]!=code:
                         raise ValueError(f'ELF changed between runs: {key}')
                     if (scene,src,e) in checks and checks[scene,src,e]!=identity:

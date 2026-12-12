@@ -14,7 +14,7 @@ def census(pc,geometry):
     return counts
 
 
-def rank(lab,both,has_sweep):
+def rank(lab,both,engine,batch_n):
     nonzero=lambda unit: all(d.get(unit,0)>0 for d in both)
     if lab in ("search.faces","search.edges","search.sat_combined") and both[0]["sat_faces"] and both[1]["sat_combined"]:
         return "atom","full_sat_request"
@@ -22,25 +22,32 @@ def rank(lab,both,has_sweep):
         return "atom",ATOMS[lab]
     pairs={"warm.kernel":"patch_step","push.kernel":"patch_step","relax.kernel":"patch_step",
            "store.impulses":"patch","search.fresh_call":"fresh","search.hull_manifold":"hull_manifold",
-           "search.sat_cache_support":"hull_manifold","geometry.rotate_hull":"hull_manifold","geometry.local_hull":"hull_manifold"}
+           "search.sat_cache_support":"hull_manifold","geometry.rotate_hull":"hull_manifold","geometry.local_hull":"hull_manifold",
+           "prepare.contacts":"patch","prepare.pack":"patch","search.gjk_discrete_only":"fresh"}
+    # physics_world.c:584–796 consumes the contact interval. BoxShapePairs::collect also updates every proxy before its loop.
+    if engine=="box" and lab=="search.candidate_dispatch": pairs[lab]="input_candidates"
     if lab in pairs and nonzero(pairs[lab]):
         return "procedure",pairs[lab]
-    if lab=="ccd.sweep" and has_sweep:
-        return "procedure","swept_body"
+    for operation,unit in (("ccd.sweep","swept_body"),("ccd.gjk_only","swept_body"),
+                           ("store.restitution","offered_bounce_row"),("store.body","finalized_body")):
+        if lab==operation and batch_n.get(unit,False): return "procedure",unit
     return "open",""
 
 
 def split(key,peers,searched,pc_cov,batched):
     k,b=(peers[(*key,p)] for p in ENGINES)
     counts=[census(records,searched[(*key,p)]) for p,records in zip(ENGINES,(k,b))]
-    sweep=None
+    batch_n={}
     if batched:
-        sweep=[float(batched[(*key,"ours")]["k_finish_motion"]["aux"]),float(batched[(*key,"box")]["b_solve_continuous"]["n"])]
+        for unit,kname,col,bname in (("swept_body","k_finish_motion","aux","b_solve_continuous"),
+                                    ("offered_bounce_row","k_restitution","n","b_restitution"),
+                                    ("finalized_body","k_publish_bodies","n","b_finalize_bodies")):
+            batch_n[unit]=min(float(batched[(*key,"ours")][kname][col]),float(batched[(*key,"box")][bname]["n"]))>0
     output,groups=[],[]
     for p,rows in zip(ENGINES,(k,b)):
         hist,unknown=Counter(),Counter()
         for lab,row in rows.items():
-            grade,unit=rank(lab,counts,sweep is not None and min(sweep)>0)
+            grade,unit=rank(lab,counts,p,batch_n)
             samples=int(row["samples"])
             hist[grade]+=samples
             if grade=="open": unknown[lab]+=samples
@@ -63,6 +70,21 @@ def calculate(pc,search,coverage,batch=None):
         detail.extend(pieces)
         groups.extend(summary)
     return detail,groups
+
+
+def assign_gjk(pc,pc_path,raw,out):
+    import box3d_linux_pc_gjk as gjk
+    sites=gjk.locations(pc_path/"pc-whole-symbols.csv")
+    result=[]
+    for key,rows in pc.items():
+        hits=gjk.attribution(raw,key,sites,rows)
+        if not hits["no_caller"] and "search.gjk_unplaced" in rows:
+            item=rows["search.gjk_unplaced"]
+            for name,part in (("search.gjk_discrete_only","only_discrete"),("ccd.gjk_only","only_ccd")):
+                if hits[part]: rows[name]=dict(item,samples=hits[part])
+            rows["search.gjk_unplaced"]=dict(item,samples=hits["both"])
+        result.append((*key,*(hits[k] for k in ("only_discrete","only_ccd","both","no_caller"))))
+    write_csv(out/"pc-gjk-callers.csv",("scene","source","round","engine","discrete_only","ccd_only","ambiguous","no_caller"),result)
 
 
 def report(pc,search,coverage,batch,out):
