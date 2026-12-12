@@ -1,0 +1,278 @@
+{
+  "heap-64-box/actual_empty/all": {
+    "whatif_and_observed": {
+      "key": [
+        28,
+        5,
+        21,
+        0,
+        4
+      ],
+      "native_gap_mm": -8.75146687,
+      "native_rows": 2,
+      "previous_native_gap_mm": 0.691607594,
+      "previous_native_rows": 2,
+      "raw": 0,
+      "recovered_gap_mm": -8.88922720494,
+      "recovered_rows": 4,
+      "veto": "fast_both"
+    },
+    "scene_sha256": "715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+    "tape_sha256": "64f39abebca367630b7e17bd6a6c65d7776a0caac86d64ce6e032a120f4e4364",
+    "vertices": [
+      14,
+      27
+    ],
+    "source_clouds": "intersect",
+    "interior_center_m": [
+      -0.9959796275772762,
+      0.20993219422674617,
+      -0.4360516373790121
+    ],
+    "inside_radius_mm": 3.4983670038049035,
+    "max_input_vertex_outside_m": 1.1102230246251565e-16
+  },
+  "heap-64-box/actual_empty/no_native_rows": {
+    "whatif_and_observed": {
+      "key": [
+        97,
+        47,
+        63,
+        4,
+        2
+      ],
+      "native_gap_mm": null,
+      "native_rows": 0,
+      "previous_native_gap_mm": 6.66852668,
+      "previous_native_rows": 3,
+      "raw": 0,
+      "recovered_gap_mm": -0.107085521847,
+      "recovered_rows": 3,
+      "veto": "fast_both"
+    },
+    "scene_sha256": "715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+    "tape_sha256": "64f39abebca367630b7e17bd6a6c65d7776a0caac86d64ce6e032a120f4e4364",
+    "vertices": [
+      27,
+      8
+    ],
+    "source_clouds": "separated",
+    "projection": {
+      "axis_world": [
+        -0.5707576193209238,
+        -0.7802185943185141,
+        0.25591929404941965
+      ],
+      "maximum_A_m": -0.06496269998418397,
+      "minimum_B_m": -0.06357828461178189,
+      "signed_interval_mm": 1.3844153724020813
+    }
+  },
+  "heap-64-ours/actual_empty/all": {
+    "whatif_and_observed": {
+      "key": [
+        29,
+        1,
+        17,
+        13,
+        6
+      ],
+      "native_gap_mm": -10.591790099999999,
+      "native_rows": 4,
+      "previous_native_gap_mm": -5.97685575,
+      "previous_native_rows": 4,
+      "raw": 0,
+      "recovered_gap_mm": -10.7784260325,
+      "recovered_rows": 3,
+      "veto": "fast_both"
+    },
+    "scene_sha256": "715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+    "tape_sha256": "a520cfb07b4451c1b6756393b7051084fdf28798f1f95714597828426b7d5f48",
+    "vertices": [
+      19,
+      21
+    ],
+    "source_clouds": "intersect",
+    "interior_center_m": [
+      -0.8213548574696294,
+      0.20454643957435503,
+      -0.863962680263488
+    ],
+    "inside_radius_mm": 5.245414642319729,
+    "max_input_vertex_outside_m": 2.220446049250313e-16
+  },
+  "heap-64-ours/actual_empty/no_native_rows": {
+    "whatif_and_observed": {
+      "key": [
+        53,
+        3,
+        19,
+        10,
+        3
+      ],
+      "native_gap_mm": null,
+      "native_rows": 0,
+      "previous_native_gap_mm": -0.7959604259999999,
+      "previous_native_rows": 4,
+      "raw": 0,
+      "recovered_gap_mm": -1.00947988958,
+      "recovered_rows": 4,
+      "veto": "fast_both"
+    },
+    "scene_sha256": "715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+    "tape_sha256": "a520cfb07b4451c1b6756393b7051084fdf28798f1f95714597828426b7d5f48",
+    "vertices": [
+      24,
+      27
+    ],
+    "source_clouds": "separated",
+    "projection": {
+      "axis_world": [
+        -0.8819188507089918,
+        0.09584908708366213,
+        0.4615539982161995
+      ],
+      "maximum_A_m": -0.4579512710444966,
+      "minimum_B_m": -0.4553424518928824,
+      "signed_interval_mm": 2.6088191516142056
+    }
+  },
+  "heapb-64-box/actual_empty/all": {
+    "whatif_and_observed": {
+      "key": [
+        28,
+        5,
+        21,
+        0,
+        4
+      ],
+      "native_gap_mm": -8.75146687,
+      "native_rows": 2,
+      "previous_native_gap_mm": 0.691607594,
+      "previous_native_rows": 2,
+      "raw": 0,
+      "recovered_gap_mm": -8.88922720569,
+      "recovered_rows": 4,
+      "veto": "fast_both"
+    },
+    "scene_sha256": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "tape_sha256": "64f39abebca367630b7e17bd6a6c65d7776a0caac86d64ce6e032a120f4e4364",
+    "vertices": [
+      14,
+      27
+    ],
+    "source_clouds": "intersect",
+    "interior_center_m": [
+      -0.9959796275772762,
+      0.20993219422674625,
+      -0.4360516373790126
+    ],
+    "inside_radius_mm": 3.498367003804903,
+    "max_input_vertex_outside_m": 2.220446049250313e-16
+  },
+  "heapb-64-box/actual_empty/no_native_rows": {
+    "whatif_and_observed": {
+      "key": [
+        97,
+        47,
+        63,
+        4,
+        2
+      ],
+      "native_gap_mm": null,
+      "native_rows": 0,
+      "previous_native_gap_mm": 6.66852668,
+      "previous_native_rows": 3,
+      "raw": 0,
+      "recovered_gap_mm": -0.107085539869,
+      "recovered_rows": 3,
+      "veto": "fast_both"
+    },
+    "scene_sha256": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "tape_sha256": "64f39abebca367630b7e17bd6a6c65d7776a0caac86d64ce6e032a120f4e4364",
+    "vertices": [
+      27,
+      8
+    ],
+    "source_clouds": "separated",
+    "projection": {
+      "axis_world": [
+        -0.5707576193209238,
+        -0.7802185943185141,
+        0.25591929404941965
+      ],
+      "maximum_A_m": -0.06496269998418397,
+      "minimum_B_m": -0.06357828461178189,
+      "signed_interval_mm": 1.3844153724020813
+    }
+  },
+  "heapb-64-ours/actual_empty/all": {
+    "whatif_and_observed": {
+      "key": [
+        34,
+        37,
+        53,
+        17,
+        4
+      ],
+      "native_gap_mm": -17.784036699999998,
+      "native_rows": 3,
+      "previous_native_gap_mm": -20.2808753,
+      "previous_native_rows": 3,
+      "raw": 0,
+      "recovered_gap_mm": -17.5277454395,
+      "recovered_rows": 3,
+      "veto": "fast_both"
+    },
+    "scene_sha256": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "tape_sha256": "2cf0bf2438a7ea3008c48b4ccf2ef1b0bf43d2e130e253a2939d900b19c6efcd",
+    "vertices": [
+      31,
+      27
+    ],
+    "source_clouds": "intersect",
+    "interior_center_m": [
+      -0.9924948421436087,
+      0.6720978233050626,
+      -0.3916444805704795
+    ],
+    "inside_radius_mm": 6.525608278613065,
+    "max_input_vertex_outside_m": 2.220446049250313e-16
+  },
+  "heapb-64-ours/actual_empty/no_native_rows": {
+    "whatif_and_observed": {
+      "key": [
+        84,
+        11,
+        27,
+        12,
+        6
+      ],
+      "native_gap_mm": null,
+      "native_rows": 0,
+      "previous_native_gap_mm": 0.0017285347,
+      "previous_native_rows": 3,
+      "raw": 0,
+      "recovered_gap_mm": -0.000927962833945,
+      "recovered_rows": 3,
+      "veto": "fast_b"
+    },
+    "scene_sha256": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "tape_sha256": "2cf0bf2438a7ea3008c48b4ccf2ef1b0bf43d2e130e253a2939d900b19c6efcd",
+    "vertices": [
+      14,
+      21
+    ],
+    "source_clouds": "separated",
+    "projection": {
+      "axis_world": [
+        -0.017452146213140184,
+        0.10365975139000427,
+        0.9944596917594587
+      ],
+      "maximum_A_m": -0.022923674096857687,
+      "minimum_B_m": -0.022758713267811096,
+      "signed_interval_mm": 0.1649608290465905
+    }
+  }
+}

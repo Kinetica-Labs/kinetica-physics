@@ -89,7 +89,8 @@ def build(args):
         cpp.write_text(driver(original.read_text(),native))
         extras=['-DBOX3D_DOUBLE_PRECISION'] if '-DBOX3D_DOUBLE_PRECISION' in flags else []
         check(['g++','-std=c++17','-O3','-DNDEBUG','-ffp-contract=off','-DKP_ATOM_PREPARED_COUNTS',*extras,
-               '-I'+str(engine),'-Iinclude','-I'+str(ref/'include'),cpp,obj,lib,'-lpthread','-o',out/name])
+               '-I'+str(engine),'-Iinclude','-I'+str(sources['ours'].parent),'-I'+str(ref/'include'),
+               cpp,obj,lib,'-lpthread','-o',out/name])
         receipt[name]={p.name:sha(p) for p in (source,cpp,lib,out/name)}
         receipt[name]['patched_source']=sha(patched)
     (out/'images.json').write_text(json.dumps(receipt,indent=2)+'\n')
