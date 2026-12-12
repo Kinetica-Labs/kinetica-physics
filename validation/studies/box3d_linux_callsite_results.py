@@ -4,9 +4,10 @@ import csv
 import json
 import re
 from collections import Counter, defaultdict
+from itertools import islice
 from pathlib import Path
 
-from box3d_atom_results import ENGINES, FRAMES, ROUNDS, SCENES
+from box3d_atom_results import BODY_COUNT, ENGINES, FRAMES, ROUNDS, SCENES, WIRE, body_values
 from box3d_linux_atoms import check_rotation, receipt, write_csv
 from box3d_linux_batch_results import times
 from box3d_linux_callsite_run import TAGS, census, same_physics
@@ -25,6 +26,38 @@ BATCH={'ours':(('proxy_poses',1,'k_update_shapes','n'),('proxy_poses',2,'k_updat
        'box':(('ccd',0,'b_solve_continuous','n'),('finalize',1,'b_finalize_bodies','n'),
               ('broad',1,'b_generate_candidate_pairs','n'),('broad',2,'b_generate_candidate_pairs','aux'),
               ('refit',1,'b_refit_trees','n'),('rebuild',1,'b_rebuild_trees','n'))}
+
+
+def pose_changes(tape,scene):
+    # Счёт общих входных преобразований на 599 переходах KPSTATE1, независимо от внутренних деревьев.
+    parts=[]
+    dynamic=[]
+    for line in scene.read_text().splitlines():
+        words=line.split()
+        if not words:
+            continue
+        if words[0]=='world':
+            break
+        if words[0]=='body':
+            weight='inverse_mass' if 'inverse_mass' in words else 'density'
+            dynamic.append(float(words[words.index(weight)+1])>0)
+            parts.append(0)
+        elif words[0]=='part':
+            parts[-1]+=1
+    if len(parts)!=BODY_COUNT or sum(parts)!=769 or sum(dynamic)!=64:
+        raise ValueError(f'{scene}: unexpected registered bodies/parts')
+    data=body_values(tape.read_bytes(),WIRE)
+    previous=list(islice(data,BODY_COUNT))
+    moved_bodies=moved_parts=0
+    for _ in range(1,FRAMES):
+        current=list(islice(data,BODY_COUNT))
+        for i,(a,b) in enumerate(zip(previous,current,strict=True)):
+            turn=a[3:7]!=b[3:7] and a[3:7]!=tuple(-x for x in b[3:7])
+            if dynamic[i] and (a[:3]!=b[:3] or turn):
+                moved_bodies+=1
+                moved_parts+=parts[i]
+        previous=current
+    return FRAMES-1,sum(dynamic),sum(parts[i] for i in range(BODY_COUNT) if dynamic[i]),moved_bodies,moved_parts
 
 
 def independent(root,prefix,engine,frames):
@@ -154,6 +187,14 @@ def report(raw,plain,prior,bins,out,unit_tables=None,batch_tables=None,ref=Path(
             series[scene,source,p,tag].append((n/FRAMES,first/FRAMES,nh,ms,cost*nh/n if n else None))
     def save(name,head,rows):
         write_csv(out/('callsite-'+name+'.csv'),head.split(),rows)
+    moving=[]
+    for s in SCENES:
+        candidates=[Path.home()/'CODE/kp-scenes'/(s+'.txt'),Path('build/remote/input')/(s+'.txt')]
+        scene=next((f for f in candidates if f.is_file() and sha(f)==HULL_SCENES[s]),None)
+        if scene is not None:
+            for q in ENGINES:
+                moving.append((s,q,*pose_changes(raw/f'{s}-{q}.kpstate',scene)))
+    save('input-motion','scene tape transitions dynamic_bodies dynamic_parts changed_author_transforms changed_part_owners',moving)
     save('samples','scene tape round engine tag calls_frame first_frame second_frame samples named_gjk_samples '
          'cpu_ms_frame lost_lower_ms lost_upper_ms ns_per_call',raw_counts)
     save('integrity','scene tape round engine cpu_ms_frame sampled_wall_ms_frame clean_wall_ms_frame wall_ratio samples overruns '
