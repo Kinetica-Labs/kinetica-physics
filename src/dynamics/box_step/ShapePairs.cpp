@@ -298,14 +298,31 @@ struct BoxShapePairs::Search {
         geometry.apart_.replace(entries);
     }
 
+    // Пустые пары всех участков подряд, в порядке ключей. Части одной пары тел идут подряд, и поза
+    // у них общая, если общий источник: старая поза (тот же номер) или поиск в этом кадре (-1).
+    // Каждая запись ищет первую такую назад по своей паре тел и пишет своё место параллельно.
     void mergeEmpty(const StepArray<Block>& blocks) const {
+        StepArray<std::pair<size_t,int>> all;
+        int recovered=0;
         for (const auto& block:blocks) {
-            for (const auto& [i,sample]:block.pending) {
-                const auto& key=geometry.candidates_[i].key;
-                if (sample>=0) empty->keep(key,sample);
-                else empty->remember(key,bodies[key[0]],bodies[key[1]]);
-            }
+            all.insert(all.end(),block.pending.begin(),block.pending.end());
+            for (const auto& item:block.pending) recovered+=item.second>=0;
         }
+        empty->place(all.size(),recovered);
+        constexpr size_t grain=256;
+        round.jobs(Work::empty,(all.size()+grain-1)/grain,[&](size_t job) {
+            for (size_t at=job*grain;at<std::min(all.size(),(job+1)*grain);++at) {
+                const auto& key=geometry.candidates_[all[at].first].key;
+                const int source=all[at].second;
+                size_t first=at;
+                for (size_t j=at;j-->0;) {
+                    const auto& other=geometry.candidates_[all[j].first].key;
+                    if (other[0]!=key[0] || other[1]!=key[1]) break;
+                    if (all[j].second==source) first=j;
+                }
+                empty->put(at,key,first,source,bodies[key[0]],bodies[key[1]]);
+            }
+        });
     }
 
     void run(std::vector<ContactPair>& pairs) const {

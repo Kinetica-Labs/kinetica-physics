@@ -4,7 +4,8 @@
 #include "Parallel.h"
 
 namespace kp::boxstep {
-enum class Work { shapes, pairs, candidates, search, merge, properties, prepare, pack, motion, unpack, store, finalize, count };
+// Метка — одна стадия на кадр: разметка блоков берётся по первому вызову. Поиск — до properties.
+enum class Work { shapes, pairs, candidates, search, merge, empty, properties, prepare, pack, motion, unpack, store, finalize, count };
 
 class SolverTask {
 public:

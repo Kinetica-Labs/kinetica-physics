@@ -60,11 +60,15 @@ int BoxEmptyMemory::match(Cursor& cursor, const Key& key, const std::vector<Body
     return cursor.valid ? cursor.sample : -1;
 }
 
-void BoxEmptyMemory::keep(const Key& key, int id) {
-    Sample& sample=oldPoses_[id];
-    if (sample.next<0) sample.next=add(sample.pose);
-    current_.push_back({key,sample.next});
-    ++recovered_;
+void BoxEmptyMemory::place(size_t count, int recovered) {
+    current_.resize(count);
+    poses_.resize(count);
+    recovered_ = recovered;
+}
+
+void BoxEmptyMemory::put(size_t at, const Key& key, size_t first, int old, const Body& a, const Body& b) {
+    if (first == at) poses_[at] = {old >= 0 ? oldPoses_[size_t(old)].pose : BoxRelativePose::of(a,b)};
+    current_[at] = {key, int(first)};
 }
 
 // Все найденные ключи различны и упорядочены. Если они целиком из старого

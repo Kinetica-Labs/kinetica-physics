@@ -21,8 +21,12 @@ public:
     };
     void begin();
     int match(Cursor& cursor, const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) const;
-    void keep(const Key& key, int sample);
     bool retainAll(size_t matches);
+    // Запись найденных пустых пар потоками: сначала число записей, затем каждая на своё место at.
+    // Поза — общая у частей одной пары тел; её номер — место первой из них (first), так что
+    // нумерация не зависит от того, какой поток пишет. old — старая поза пары или -1 (поза сейчас).
+    void place(size_t count, int recovered);
+    void put(size_t at, const Key& key, size_t first, int old, const Body& a, const Body& b);
     bool recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents);
     void remember(const Key& key, const Body& a, const Body& b);
     int recovered() const { return recovered_; }
