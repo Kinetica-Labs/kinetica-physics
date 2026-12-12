@@ -41,6 +41,10 @@ void Viewer::step() {
     world.soft.contactUpdates = current.singleSubstep ? 1 : contactUpdates;
     world.soft.substeps = current.singleSubstep ? 1 : substeps;
     world.soft.directContactRows = directContactRows;
+    world.box3d = box3d;
+    // Жёсткость как у Box3D: при 4 подшагах — его значения по умолчанию (b3DefaultWorldDef, 30 и 60 Гц), при 32 —
+    // 240 и 480 Гц, как в сравнении с ним; частота пружины растёт вместе с частотой подшагов.
+    if (box3d) world.soft.contactHertz = Real(7.5) * Real(world.soft.substeps), world.soft.jointHertz = 2 * world.soft.contactHertz;
     const Real dt = kFrame / current.updatesPerFrame;
     lastStep = 0;
     for (int update = 0; update < current.updatesPerFrame; ++update) {

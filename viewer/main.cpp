@@ -1,6 +1,6 @@
 // Окно просмотра: сцены движка в реальном времени на OpenGL.
 //
-//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N]
+//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--fast 1|0] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N]
 //
 // Управление — на панели в окне и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг,
 // R — сцена заново, T — состояние мира в консоль, левая кнопка мыши на теле — взять и тянуть его,
@@ -164,6 +164,7 @@ int main(int argc, char** argv) {
     size_t firstScene = 0;
     int frameLimit = 0, blastFrame = -1, directRows = -1;
     bool exact = false, measured = false, throughGdi = false;
+    int fast = -1; // -1 — как задала сборка (KP_FAST_STEP)
     std::string screenshot, record;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string key = argv[i];
@@ -177,6 +178,7 @@ int main(int argc, char** argv) {
         if (key == "--hull-data") hull_events::csvPath = argv[i + 1];
         if (key == "--frames") frameLimit = std::atoi(argv[i + 1]);
         if (key == "--exact") exact = std::atoi(argv[i + 1]) != 0;
+        if (key == "--fast") fast = std::atoi(argv[i + 1]) != 0; // шаг как Box3D (World::box3d)
         if (key == "--screenshot") screenshot = argv[i + 1];
         if (key == "--record") record = argv[i + 1];
         if (key == "--blast") blastFrame = std::atoi(argv[i + 1]);
@@ -193,6 +195,7 @@ int main(int argc, char** argv) {
 
     Viewer viewer;
     viewer.realtime = !exact;
+    if (fast >= 0) viewer.box3d = fast != 0;
     if (directRows >= 0) viewer.directContactRows = directRows;
     viewer.load(firstScene);
     if (measured) viewer.measure();

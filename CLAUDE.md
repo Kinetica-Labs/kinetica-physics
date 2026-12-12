@@ -19,7 +19,9 @@ z3 proofs/<лемма>.smt2                                  # одна лемм
 ./proofs/check.sh                                       # все леммы и дыры (counterexamples/ обязаны быть sat)
 ./proofs/why3/check.sh                                  # модели Why3: каждое условие проверки доказано Z3 или Alt-Ergo
 cmake -B build -DKP_VIEWER=ON && cmake --build build -j # окно; тянет GLFW и ImGui через FetchContent
-./build/viewer/viewer --scene N [--exact 1]             # быстрый шаг по умолчанию, --exact 1 — точный
+./build/viewer/viewer --scene N [--exact 1] [--fast 1]  # быстрый шаг по умолчанию, --exact 1 — точный, --fast 1 — как Box3D
+cmake -B build -DKP_FAST_STEP=ON                        # по умолчанию шаг как Box3D (World::box3d): скорость Box3D, его
+                                                        # точность; хэш и CI — только при OFF (по умолчанию)
 ./build/viewer/viewer --scene N --frames 150 --screenshot кадр.ppm   # закрывается само, пишет последний кадр;
                                                         # --record префикс — каждый кадр (нужен графический экран)
                                                         # --blast кадр — взрыв в точке взгляда на этом кадре: проверка источников импульсов без мыши

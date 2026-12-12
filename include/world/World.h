@@ -59,7 +59,15 @@ public:
     // Шаг с постоянной ценой кадра (dynamics/time_stepping/SoftStep.h): подшаги и проходы по контактам, как в
     // Box3D; настройки — soft. Приближённый; без этого флага шаг точный и служит эталоном.
     bool realtime = false;
-    bool box3d = false; // режим сравнения быстрого шага с Box3D
+    // Быстрый шаг «как Box3D» (dynamics/box_step/): float, 8 площадок одной командой, точность Box3D — стопки
+    // не держит, 11 из 21 стандартной сцены не проходит (2026-12-12). Без флага быстрый шаг точный (SoftStep).
+    // Что выбрано по умолчанию, задаёт сборка: cmake -DKP_FAST_STEP=ON — «быстро», без него — «точно».
+#ifdef KP_FAST_STEP
+    static constexpr bool kDefaultBox3d = true;
+#else
+    static constexpr bool kDefaultBox3d = false;
+#endif
+    bool box3d = kDefaultBox3d;
     SoftStep soft;
 
     // Сон островов. Остров — тела, связанные касанием или сочленением. Если все тела острова

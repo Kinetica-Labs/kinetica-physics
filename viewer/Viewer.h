@@ -24,6 +24,7 @@ struct Viewer {
     bool sleeping = true;          // покоящиеся острова тел засыпают (World::sleeping)
     int segmentLimit = 8;          // отрезков на кадр точного шага, не больше (World::maxSegments)
     bool realtime = true;          // шаг с постоянной ценой кадра (World::realtime); без него шаг точный
+    bool box3d = kp::World::kDefaultBox3d; // быстрый шаг как Box3D (World::box3d): жёсткость 7,5 Гц на подшаг, точность Box3D
     // Плечо трения качения, мм (SoftStep::rollingResistance). По умолчанию ноль, как в Bullet и
     // ReactPhysics3D: это сухое трение, и на остром ребре оно держит куб в неустойчивом равновесии
     // (при 1 мм — в окне ±0,3° вместе со сном). Движение гасит сопротивление среды.

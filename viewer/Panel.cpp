@@ -50,8 +50,13 @@ void drawHeader(Viewer& viewer) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("шаг:");
     ImGui::SameLine();
-    if (ImGui::RadioButton("быстрый", viewer.realtime) && !viewer.realtime) viewer.realtime = true, viewer.load(viewer.scene);
-    hint("цена кадра постоянна, тела могут немного войти друг в друга.\nСмена режима начинает сцену заново");
+    if (ImGui::RadioButton("как Box3D", viewer.realtime && viewer.box3d) && !(viewer.realtime && viewer.box3d))
+        viewer.realtime = viewer.box3d = true, viewer.load(viewer.scene);
+    hint("быстро: скорость Box3D и его точность — стопки падают, тела входят друг в друга.\nСмена режима начинает сцену заново");
+    ImGui::SameLine();
+    if (ImGui::RadioButton("быстрый", viewer.realtime && !viewer.box3d) && !(viewer.realtime && !viewer.box3d))
+        viewer.realtime = true, viewer.box3d = false, viewer.load(viewer.scene);
+    hint("цена кадра постоянна, стопки стоят, тела входят друг в друга на миллиметры.\nСмена режима начинает сцену заново");
     ImGui::SameLine();
     if (ImGui::RadioButton("точный", !viewer.realtime) && viewer.realtime) viewer.realtime = false, viewer.load(viewer.scene);
     hint("эталон: без перекрытий, цена кадра растёт с числом событий.\nСмена режима начинает сцену заново");
