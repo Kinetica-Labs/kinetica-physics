@@ -13,6 +13,7 @@
 #include <dynamics/Integrator.h>
 #include <dynamics/event_driven/ContactSystem.h>
 #include <dynamics/event_driven/ShockPropagation.h>
+#include <world/IslandSleep.h>
 #include <world/World.h>
 
 #include <algorithm>
@@ -1036,6 +1037,30 @@ void triangleGround() {
     }
 }
 
+// Пара, которую решатель держит контактом, связывает остров, даже если её зазор в списке шага шире полосы касания: у шага
+// как Box3D зазор переиспользованной площадки — оценка по якорям (в куче 0,79 мм при свежем нуле), а её точки в списке не лежат
+// (recycledIndex). Без связи кубы засыпали двумя островами, и бодрствующий сосед будил уснувшего касанием — сон перебрасывался
+// каждые 2 с, а поиск пробуждения шёл каждый шаг.
+void contactsLinkIsland() {
+    for (const bool recycled : {false, true}) {
+        std::vector<Body> bodies{Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), Body::box({0.125, 0.125, 0.125}, 64, {0, 0.125, 0}),
+                                 Body::box({0.125, 0.125, 0.125}, 64, {0.25, 0.125, 0})};
+        ContactPair side;
+        side.a = 1, side.b = 2, side.distance = Real(7.9e-4);
+        side.manifold.normal = {1, 0, 0};
+        if (recycled) side.recycledIndex = 0;
+        else side.manifold.add({{0.125, 0.1, 0}, {0.125, 0.1, 0}, Real(7.9e-4), {}});
+        const std::vector<ContactPair> touching{side};
+        IslandSleep sleep;
+        sleep.track(bodies.size());
+        sleep.settle(bodies, JointSet(), {0, -9.81, 0}, Real(0.01), Real(0.05), Real(0.005), &touching);
+        CHECK(sleep.count() == 2, "уснуло %d тел из 2", sleep.count());
+        sleep.wake(bodies, 1);
+        CHECK(sleep.count() == 0, "%s: пробуждение куба оставило спать соседа по контакту: спят %d",
+              recycled ? "переиспользованная площадка" : "точки в списке", sleep.count());
+    }
+}
+
 // Сон островов: покоящаяся стопка засыпает и просыпается, когда её трогают.
 void islandsSleepAndWake() {
     const auto stack = [](World& world) {
@@ -1729,6 +1754,7 @@ void dynamicsTests() {
     limitsStopAndDrivesYield();
     compoundBodies();
     triangleGround();
+    contactsLinkIsland();
     islandsSleepAndWake();
     jointsResistMotion();
     realtimeStep();

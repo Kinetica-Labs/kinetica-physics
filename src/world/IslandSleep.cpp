@@ -124,8 +124,12 @@ void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vect
     };
     // Поиск пар заново стоил трети кадра кучи из 64 составных тел: он идёт каждый кадр, пока хоть одно тело покоится дольше time.
     const std::vector<ContactPair> found = touching ? std::vector<ContactPair>() : PairFinder(bodies, gravity).pairs(0);
+    // Остров связывает пара, которую решатель держит контактом, как граф касаний Box3D: точки в списке или переиспользованная
+    // площадка шага как Box3D (recycledIndex, её точки в списке не лежат), — не только зазор в полосе касания. Зазор
+    // переиспользованной площадки — оценка по якорям (в куче 0,79 мм при свежем нуле), и кубы засыпали порознь, а
+    // бодрствующий сосед будил уснувшего касанием (wakeTouched) каждые sleepTime.
     for (const ContactPair& pair : touching ? *touching : found)
-        if (pair.inContact()) join(pair.a, pair.b);
+        if (pair.inContact() || pair.manifold.count > 0 || pair.recycledIndex >= 0) join(pair.a, pair.b);
     std::vector<char> restless(bodies.size(), 0); // остров, которому спать нельзя, помечен в корне
     for (const Joint& joint : joints) {
         join(joint.a, joint.b);
