@@ -1,0 +1,177 @@
+{
+  "bodies": 65,
+  "frames": 600,
+  "sha256": {
+    "scene": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "state": "64f39abebca367630b7e17bd6a6c65d7776a0caac86d64ce6e032a120f4e4364"
+  },
+  "inputs": {
+    "witness-1-heapb-64-box.csv": "95ccfbbf9f88f9fb1ed79a3a5c23149ccc87840bdeb6e8fa1e355953c0c53df8",
+    "witness-1-heapb-64-box.jsonl": "76d95ce1d93ceea8b6a3f2352e0779db2dd2eba975c5195b178edcc1af1b412c",
+    "witness-1-heapb-64-box-keys.csv": "ce4d47bd169e205d15bf6a9f97d0e397d5dc2015dd5ddabbf8f47fb93ec0090e",
+    "witness-1-heapb-64-box-refused.csv": "7708b7df894b809abcf868e592ab66034d1d159940d11405f750eaf476c7645d",
+    "keys-heapb-64-box-ours.keys": "0ba562bfdcb5f881a2a75900c54dbc0e9e79351beaa12101fdb9a174adaefe65",
+    "keys-heapb-64-box-box.keys": "cfed1ca7ea292972217b08a89ac3f343b37f3e321e583a90edcc7ef0232774fd"
+  },
+  "cold_totals": {
+    "original": 342694,
+    "matched": 343723,
+    "reference": 341978,
+    "original_points": 1444438,
+    "matched_points": 1093990,
+    "native_points": 1139724,
+    "original_rows": 1110004,
+    "matched_rows": 1035794
+  },
+  "raw_masks": {
+    "7": 331604,
+    "3": 7462,
+    "4": 2117,
+    "6": 4640,
+    "5": 3617,
+    "2": 17,
+    "1": 11
+  },
+  "negative_native_queries": {
+    "mask3:face_gap": 212,
+    "mask3:empty_hull_manifold": 6713,
+    "mask2:face_gap": 16,
+    "mask3:edge_gap": 537,
+    "mask1:empty_hull_manifold": 11,
+    "mask2:empty_hull_manifold": 1
+  },
+  "first": {
+    "both_different_rows": {
+      "frame": 19,
+      "key": [
+        0,
+        1,
+        0,
+        0
+      ]
+    },
+    "cold_K_only": {
+      "frame": 22,
+      "key": [
+        0,
+        3,
+        0,
+        9
+      ]
+    },
+    "cold_B_only": {
+      "frame": 23,
+      "key": [
+        1,
+        17,
+        0,
+        2
+      ]
+    },
+    "B_live_only": {
+      "frame": 24,
+      "key": [
+        2,
+        19,
+        4,
+        0
+      ],
+      "live": {
+        "frame": "24",
+        "body_a": "2",
+        "body_b": "19",
+        "part_a": "4",
+        "part_b": "0",
+        "rows": "1",
+        "deepest_feature": "393482",
+        "min_gap_m": "0.0183687508",
+        "nx": "0.997858584",
+        "ny": "0.00801517814",
+        "nz": "0.0649145097",
+        "recycled_patch": "-1",
+        "persisted_point": "1"
+      }
+    },
+    "K_live_only": {
+      "frame": 34,
+      "key": [
+        0,
+        13,
+        0,
+        11
+      ],
+      "live": {
+        "frame": "34",
+        "body_a": "0",
+        "body_b": "13",
+        "part_a": "0",
+        "part_b": "11",
+        "rows": "3",
+        "deepest_feature": "2",
+        "min_gap_m": "0.0201140453",
+        "nx": "4.66507061e-20",
+        "ny": "1",
+        "nz": "-4.66507061e-20",
+        "recycled_patch": "1",
+        "persisted_point": "-1"
+      }
+    },
+    "K_cold_only": {
+      "frame": 93,
+      "key": [
+        11,
+        28,
+        11,
+        1
+      ]
+    },
+    "B_cold_only": {
+      "frame": 93,
+      "key": [
+        11,
+        28,
+        11,
+        1
+      ]
+    }
+  },
+  "planned_keys": "evidence-heapb-64-box.keys.txt",
+  "signed_balance": {
+    "patches": {
+      "live_K": 342675,
+      "cold_K": 342632,
+      "cold_matched": 343689,
+      "cold_B": 341978,
+      "live_B": 345896,
+      "K_live_minus_cold": 43,
+      "K_hulls_minus_realized": -1057,
+      "K_realized_minus_B_cold": 1711,
+      "B_cold_minus_live": -3918,
+      "live_gap": -3221
+    },
+    "rows": {
+      "live_K": 1108201,
+      "cold_K": 1110004,
+      "cold_matched": 1035794,
+      "cold_B": 1139724,
+      "live_B": 1141136,
+      "K_live_minus_cold": -1803,
+      "K_hulls_minus_realized": 74210,
+      "K_realized_minus_B_cold": -103930,
+      "B_cold_minus_live": -1412,
+      "live_gap": -32935
+    }
+  },
+  "live_cold_membership": {
+    "B_live_only:persisted=1": 6049,
+    "B_live_only:persisted=0": 85,
+    "K_live_only:recycled=1": 2595,
+    "K_cold_only:recycled=absent": 2552,
+    "B_cold_only:persisted=absent": 2216
+  },
+  "minimal_state": {
+    "original_frame": 22,
+    "sha256": "095c8b6a7c5fa956970570e0c8b2684c8d412c6719b91b347b2bfa87e26fc2f7",
+    "file": "evidence-heapb-64-box.one.kpstate"
+  }
+}

@@ -10,7 +10,11 @@
       "gap": 253.82666666666665,
       "common_state_engine": 0.7608333333333334,
       "trajectory": 250.26083333333332,
-      "own_replay": 2.805
+      "own_replay": 2.805,
+      "K_live_minus_cold": -5.5008333333333335,
+      "K_hulls_minus_realized": -0.3525,
+      "K_realized_minus_B_cold": -1.7641666666666667,
+      "B_cold_minus_live": 8.378333333333334
     },
     "rows": {
       "natural_k": 2584.625,
@@ -22,7 +26,11 @@
       "gap": 682.935,
       "common_state_engine": -93.69,
       "trajectory": 767.2433333333333,
-      "own_replay": 9.381666666666666
+      "own_replay": 9.381666666666666,
+      "K_live_minus_cold": -28.275,
+      "K_hulls_minus_realized": 92.58583333333333,
+      "K_realized_minus_B_cold": -215.91,
+      "B_cold_minus_live": 57.909166666666664
     },
     "first_motion": {
       "position_1_mm": {
@@ -72,7 +80,11 @@
       "gap": 127.64333333333333,
       "common_state_engine": -9.603333333333333,
       "trajectory": 137.31333333333333,
-      "own_replay": -0.06666666666666667
+      "own_replay": -0.06666666666666667,
+      "K_live_minus_cold": -4.6525,
+      "K_hulls_minus_realized": -4.023333333333333,
+      "K_realized_minus_B_cold": -2.695,
+      "B_cold_minus_live": 1.7675
     },
     "rows": {
       "natural_k": 2229.905,
@@ -84,7 +96,11 @@
       "gap": 328.215,
       "common_state_engine": -87.07833333333333,
       "trajectory": 415.24833333333333,
-      "own_replay": 0.045
+      "own_replay": 0.045,
+      "K_live_minus_cold": -30.315,
+      "K_hulls_minus_realized": 99.5875,
+      "K_realized_minus_B_cold": -182.94833333333332,
+      "B_cold_minus_live": 26.5975
     },
     "first_motion": {
       "position_1_mm": {
