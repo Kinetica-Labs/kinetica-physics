@@ -9,6 +9,7 @@ add_library(kinetica-physics STATIC
   math/UpdatedCholesky.cpp
   math/WorkerPool.cpp
   dynamics/box_step/Frame.cpp
+  dynamics/box_step/SolverTask.cpp
   dynamics/box_step/Motion.cpp
   dynamics/box_step/Prepare.cpp
   dynamics/box_step/ContactSchedule.cpp
@@ -16,6 +17,8 @@ add_library(kinetica-physics STATIC
   dynamics/box_step/Recycle.cpp
   dynamics/box_step/EmptyMemory.cpp
   dynamics/box_step/ShapePairs.cpp
+  dynamics/box_step/ShapeTree.cpp
+  dynamics/box_step/TreeRebuild.cpp
   dynamics/box_step/Continuous.cpp
   dynamics/box_step/ShapeExtent.cpp
   dynamics/box_step/Scalar.cpp

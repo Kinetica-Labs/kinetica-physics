@@ -16,7 +16,7 @@ test "$(grep -c 'probe::mark(probe::solve)' build/ChainFrame.cpp)" = 1
 flags=(-O3 -std=c++17 -DNDEBUG -ffp-contract=off -Iinclude -I"$v" -Ibuild/probe -Isrc/dynamics/box_step)
 g++ "${flags[@]}" -DKP_BOX_W8 -c build/ChainFrame.cpp -o build/ChainFrame.o
 g++ "${flags[@]}" -Iinput/validation/engines -DKP_EQUAL_MODE -DKP_EQUAL_PRIVATE build/equal4.cpp \
-    build/probe/{World,CandidateMemory,ShapePairs,Prepare,Wide}.o build/ChainFrame.o \
+    build/probe/{World,ShapeTree,SolverTask,ShapePairs,Prepare,Wide}.o build/ChainFrame.o \
     build/src/libkinetica-physics.a -lpthread -o bin/chain
 sha256sum bin/chain build/ChainFrame.cpp build/src/libkinetica-physics.a >raw/chain/sha256
 path=input/kp-scenes-canon/heap-64.txt

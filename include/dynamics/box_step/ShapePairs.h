@@ -1,5 +1,5 @@
 #pragma once
-#include <collision/CandidateMemory.h>
+#include <dynamics/box_step/ShapeTree.h>
 #include <collision/narrowphase/BoxAxes.h>
 #include <collision/SeparationMemory.h>
 #include <joints/JointSet.h>
@@ -15,7 +15,9 @@ class BoxShapePairs {
 public:
     void collect(const std::vector<Body>& bodies, const JointSet& joints,
                  const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
-                 BoxEmptyMemory* empty = nullptr, BoxContactGaps* gaps = nullptr);
+                 BoxEmptyMemory* empty = nullptr, BoxContactGaps* gaps = nullptr, boxstep::SolverTask* task = nullptr);
+    bool parallelSearch() const;
+    void markMotion(int id,const Body& body);
     Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn) const;
     Real finishMotion(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn,
                       Vector3 velocity, Vector3 omega, Real dt);
@@ -40,14 +42,14 @@ private:
         BoxAxisCache axis{};
     };
     void resize(const std::vector<Body>& bodies);
-    bool updateShapes(const std::vector<Body>& bodies);
-    void updateCandidates();
+    bool updateShapes(const std::vector<Body>& bodies,boxstep::SolverTask* task);
+    void updateCandidates(boxstep::SolverTask* task);
     std::vector<Candidate> candidates_, previous_;
     bool layoutChanged_ = true;
     // Если неподвижная часть одна, для CCD достаточно проверить её напрямую.
     int fixedCount_ = 0, fixedIndex_ = 0;
     Bounds fixedBounds_{};
-    CandidateMemory tree_;
+    boxstep::ShapeTree tree_;
     SeparationMemory apart_;
     std::vector<Body> shapes_;
     std::vector<std::pair<int,int>> owners_;

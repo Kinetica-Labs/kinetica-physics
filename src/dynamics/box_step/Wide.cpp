@@ -179,7 +179,7 @@ public:
         wideContacts_=int(list.contacts.size()-graph.scalars);
         list.scalar.resize(graph.scalars);
         const auto minimum=list.contacts.size()<kParallelContacts ? graph.batches.size()+1 : kParallelPackets;
-        ranges(graph.batches.size(),minimum,4,[&](size_t begin,size_t end) {
+        ColorPass{list.task}.run(Work::pack,graph.batches.size(),minimum,4,[&](size_t begin,size_t end) {
             for (size_t i=begin;i<end;++i) {
                 const Batch& batch=graph.batches[i];
                 if (batch.packet>=0) packets_[batch.packet].prepare(batch,list);
@@ -209,7 +209,7 @@ public:
     }
     void finish(PairList& list) override {
         const auto minimum=list.contacts.size()<kParallelContacts ? packets_.size()+1 : kParallelPackets;
-        ranges(packets_.size(),minimum,8,[&](size_t begin,size_t end) {
+        ColorPass{list.task}.run(Work::unpack,packets_.size(),minimum,8,[&](size_t begin,size_t end) {
             for (size_t i=begin;i<end;++i) packets_[i].store(list);
         });
     }
@@ -218,7 +218,7 @@ private:
     StepArray<Packet> packets_;
     const ContactSchedule& graph_;
     template<Pass phase> void pass(PairList& list, StepArray<FState>& states, const Step& step,ColorPass& round) {
-        round.contacts(graph_.packetStages,graph_.batches.size(),[&](size_t begin,size_t end) {
+        round.contacts(phase,graph_.packetStages,graph_.batches.size(),[&](size_t begin,size_t end) {
             for (size_t i=begin;i<end;++i) {
                 const auto& batch=graph_.batches[i];
                 if (batch.packet>=0) packets_[batch.packet].solve<phase>(states,step);

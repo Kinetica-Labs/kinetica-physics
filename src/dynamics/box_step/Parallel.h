@@ -8,9 +8,8 @@ namespace kp::boxstep {
 constexpr size_t kParallelPairs = 256;
 constexpr size_t kParallelContacts = 256;
 constexpr size_t kParallelBodies = 512;
-constexpr size_t kParallelMotion = 2048; // дешёвые проходы по скоростям и сдвигам, без CCD
 constexpr size_t kParallelPackets = 32;
-constexpr size_t kColorPackets = 16; // восемь заданий по две пачки
+constexpr size_t kColorPackets = 16; // четыре задания по четыре пачки
 // Внутри одного цвета подвижные тела различны. Перед созданием
 // следующей однородной пачки PacketOrder заполняет предыдущую.
 constexpr size_t kFirstColorContacts = (kColorPackets-1)*8+1;
@@ -29,11 +28,4 @@ template<class Job> void dispatch(size_t count, const Job& job) {
     });
 }
 
-template<class Range> void ranges(size_t count, size_t minimum, size_t grain, const Range& range) {
-    if (!pooled(count,minimum)) return range(0,count);
-    dispatch((count+grain-1)/grain, [&](size_t block) {
-        const size_t begin = block*grain;
-        range(begin,std::min(begin+grain,count));
-    });
-}
 } // namespace kp::boxstep

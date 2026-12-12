@@ -29,12 +29,12 @@ public:
 private:
     struct Sample {
         BoxRelativePose pose;
-        int next = -1; // номер перенесённой позы, -1 до первого переноса
+        int next = -2; // -2 до проверки, -1 у неподходящей позы
     };
     struct Entry { Key key; int sample; };
     std::vector<Entry> old_, current_;
     std::vector<Sample> oldPoses_, poses_;
-    Cursor cursor_;
+    size_t cursor_=0;
     int bodyA_ = -1, bodyB_ = -1, freshPose_ = -1, recovered_ = 0;
     int add(const BoxRelativePose& pose);
 };

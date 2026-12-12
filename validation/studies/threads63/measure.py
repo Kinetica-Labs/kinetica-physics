@@ -44,7 +44,7 @@ def usage(before, after):
 def settings(scene, engine, n, out):
     env = dict(PATH=os.defpath, LC_ALL='C', KP_THREADS=str(n))
     b = engine == 'B'
-    exe = {'B':'bin/Btime', 'M0':'bin/M0', 'M':'bin/M', 'P':'bin/probe'}[engine]
+    exe = {'B':'bin/Btime', 'M0':'bin/M0', 'M':'bin/M', 'P':'bin/probe', 'previous':'bin/previous'}[engine]
     if engine == 'P':
         env['PHASES_OUT'] = str(out/'phases.csv')
     args = [exe, '4', '30', '60'] if b else [exe, 'realtime', '4', '--box3d', '--hertz=30']
@@ -60,7 +60,7 @@ def settings(scene, engine, n, out):
     env.update(EDITOR_SCENE=spec, FRAMES='600')
     if not b:
         env.update(KP_TOLERANCES=spec+'.tol')
-        args = [{'M0':'bin/equal0', 'M':'bin/equal', 'P':'bin/probe-equal'}[engine],'time']
+        args = [{'M0':'bin/equal0', 'M':'bin/equal', 'P':'bin/probe-equal', 'previous':'bin/previous-equal'}[engine],'time']
     return args,env,600
 
 

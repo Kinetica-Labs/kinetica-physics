@@ -23,23 +23,25 @@ box = 'dynamics/box_step/'
 instrument('world/World.cpp', [
     ('void World::step(Real dt) {', 'void World::step(Real dt) {\n    probe::Step timer;'),
     before('boxStep_.runFrame(', 'world')])
-instrument('collision/CandidateMemory.cpp', [
-    before('moved_.assign(bodies.size(), 0);', 'tree'),
-    before('queryMoved(moved,jobs,fresh);', 'leaves'),
+instrument(box+'ShapeTree.cpp', [
+    before('const bool marked=', 'tree'),
+    before('selfPairs(fresh,task);', 'leaves'),
     before('std::sort(fresh.begin()', 'queries'),
-    after('fresh.end(), candidates_.begin());', 'sort')])
+    before('if (matched==', 'sort')])
 instrument(box+'ShapePairs.cpp', [
-    after('const bool newGeometry = updateShapes(bodies);', 'shapes'),
-    after('tree_.update(shapes_,reach,bounds,&changed,jobs);', 'tree'),
+    after('const bool newGeometry = updateShapes(bodies,task);', 'shapes'),
+    ('if (!tree_.findPairs(task)) return;', 'const bool changed=tree_.findPairs(task); probe::mark(probe::tree); if (!changed) return;'),
     before('search.run(pairs);', 'candidates'),
     before('scan(0,count,far,pairs,nullptr);', 'blocks'),
     after('scan(0,count,far,pairs,nullptr);', 'narrow'),
-    before('boxstep::dispatch(blocks.size(),[&]', 'blocks'),
+    before('round.jobs(Work::search,blocks.size()+rebuild,[&]', 'blocks'),
     before('merge(blocks,pairs);', 'narrow'),
     before('if (empty && (newPose', 'publish'),
     after('search.run(pairs);', 'merge')])
 instrument(box+'Prepare.cpp', [
-    before('if (count) ranges(count,kParallelContacts', 'slots'),
+    before('const auto result=plan.fill<false>', 'slots'),
+    before('out.sameTopology=result.same', 'prepare'),
+    before('if (count) ColorPass{out.task}', 'slots'),
     before('bool dropped=false;', 'prepare')])
 instrument(box+'Frame.cpp', [
     before('geometry_.collect(', 'gaps'),
@@ -52,7 +54,7 @@ instrument(box+'Frame.cpp', [
     before('store(frame.list,last_);', 'unpack'),
     before('frame.finish(geometry_', 'store'),
     before('started_=true;', 'finish')])
-instrument(box+'ColorPass.h', [
+instrument(box+'SolverTask.cpp', [
     ('for (long spins=0;', 'const auto t=probe::Clock::now();\n        for (long spins=0;'),
-    ('++spins) relax(spins);', '++spins) relax(spins);\n        probe::waited(t);')])
+    ('stage.completionCount.store(0,', 'probe::waited(t); stage.completionCount.store(0,')])
 instrument(box+'Wide.cpp', [])

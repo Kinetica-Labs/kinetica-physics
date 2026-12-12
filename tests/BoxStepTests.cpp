@@ -1,5 +1,6 @@
 // Оракулы режима сравнения: свободный полёт и независимость одинаковых пар при упаковке в AVX2.
 #include "Check.h"
+#include "../src/dynamics/box_step/ColorPass.h"
 #include "../src/dynamics/box_step/FloatEnvironment.h"
 #include "../src/dynamics/box_step/PacketOrder.h"
 #include "../src/dynamics/box_step/Recycle.h"
@@ -257,7 +258,7 @@ bool sameFrame(const World& one,const World& many) {
     return StepObserver::boxStep(one).recycledEmpty()==StepObserver::boxStep(many).recycledEmpty();
 }
 
-// Несколько полных групп по восемь подшагов и неполный хвост. Наблюдатель
+// Больше восьми подшагов в одном задании. Наблюдатель
 // видит каждую стадию в вызывающем потоке, даже когда решатель работает по цветам.
 void observedFrame() {
     struct Watch : StepObserver {
@@ -302,6 +303,75 @@ void parallelFlight() {
     CHECK(sameFrame(one,many),"разошёлся сдвиг тел без контактов");
 }
 
+void workerNumbers() {
+    WorkerPool pool(4);
+    const auto caller=std::this_thread::get_id();
+    std::array<std::atomic<int>,4> visits{};
+    std::atomic<int> errors{0};
+    for (int round=0;round<32;++round) pool.runWorkers([&](int i,int n) {
+        if (n!=4 || i<0 || i>=4 || ((i==0)!=(std::this_thread::get_id()==caller))) { ++errors; return; }
+        ++visits[i];
+        pool.runWorkers([&](int j,int count) { if (j || count!=1) ++errors; });
+        pool.run(3,[&](size_t) { ++visits[i]; });
+    });
+    CHECK(!errors,"нарушены номера участников или вложенный вызов");
+    for (auto& count:visits) CHECK(count==128,"повтор или пропуск задания");
+}
+
+void stageOwnership() {
+    using namespace kp::boxstep;
+    const std::vector<ColorStage> colors{{1,0},{18,4},{35,0},{292,4}};
+    std::array<std::atomic<int>,292> hits{};
+    std::atomic<int> errors{0};
+    runSolver([&](ColorPass round) {
+        for (int pass=0;pass<300;++pass) {
+            const auto check=[&](size_t begin,size_t end) {
+                for (size_t i=begin;i<end;++i) if (hits[i]++!=pass) ++errors;
+            };
+            round.contacts(Pass(pass%4),colors,hits.size(),check);
+            if (hits.back()!=pass+1) ++errors;
+        }
+    });
+    for (const auto& count:hits) if (count!=300) ++errors;
+    CHECK(!errors,"потеря, дублирование или перестановка блоков");
+}
+
+// Оракул — прежнее дерево с удалением и вставкой. После отметки
+// перемещения меняем позу ещё раз, как при внешнем редактировании.
+void movedBranches() {
+    using namespace kp::boxstep;
+    ShapeTree tree;
+    CandidateMemory oracle;
+    const Real reach=kSpeculation+kContactDistance;
+    std::vector<Body> bodies(513,Body::box({0.1,0.1,0.1},1000,{}));
+    const StepArray<Real> widths(bodies.size(),reach);
+    const auto bounds=[&](int i,Real slack) { return shapeBounds(bodies[i],reach+slack); };
+    for (int i=0;i<513;++i) bodies[i].position=0.27*Vector3{Real(i%9),Real(i/9%8),Real(i/72)};
+    std::vector<ShapeTree::Pair> owners;
+    for (int i=0;i<513;++i) owners.emplace_back(i,0);
+    tree.reset(bodies,owners);
+    unsigned seed=63;
+    for (int frame=0;frame<32;++frame) {
+        const bool parallel=frame%3!=1;
+        tree.begin(parallel);
+        for (auto& b:bodies) {
+            seed=1664525u*seed+1013904223u;
+            if (frame && seed%7<3) b.position.x+=seed%2 ? 0.053 : -0.053;
+        }
+        const auto move=[&](size_t i) {
+            auto& b=bodies[i];
+            tree.markMotion(int(i),b.pose(),b.boundingRadius());
+            if ((i+frame)%17==0) b.position.z+=0.08;
+            tree.update(int(i),b);
+        };
+        if (parallel) WorkerPool::shared().run(bodies.size(),move);
+        else for (size_t i=0;i<bodies.size();++i) move(i);
+        tree.findPairs(nullptr);
+        CHECK(tree.pairs()==oracle.update(bodies,widths,bounds),"изменились ключи дерева, кадр %d",frame);
+        tree.rebuild();
+    }
+}
+
 void parallelFrame() {
     auto& pool=WorkerPool::shared();
     const int previous=pool.threads();
@@ -318,6 +388,8 @@ void parallelFrame() {
         for (const auto& world:overlap) CHECK(sameFrame(one,world),"одновременные шаги двух миров, кадр %d",frame);
         if (frame==0) CHECK(many.bodies()[2].position.y>0,"быстрое тело прошло сквозь пол");
     }
+    stageOwnership();
+    movedBranches();
     observedFrame();
     parallelFlight();
     pool.resize(previous);
@@ -743,5 +815,6 @@ void boxStepTests() {
 }
 
 void boxStepParallelTests() {
+    workerNumbers();
     parallelFrame();
 }

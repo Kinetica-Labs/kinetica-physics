@@ -1,4 +1,4 @@
-"""Время стадий в копиях исходников с часами. Время ожидания суммируется по потокам."""
+"""Время стадий в копиях исходников с часами. Сборка с SolverTask считает ожидание ведущего."""
 import csv
 import json
 import re
@@ -18,13 +18,16 @@ def kinetica(folder, frames, calls):
     phases = keys[1:keys.index('wait_sum')]
     totals = {k:sum(r[k] for r in rows) for k in keys}
     wall = sum(totals[k] for k in phases)
-    # В этих сценах меньше 2048 тел. Без крупного цвета все проходы
-    # решателя и сдвиг в подшагах этого вызова исполняет вызывающий поток.
-    serial = sum(totals[k] for k in FIXED)+sum(r['solve'] for r in rows if not r['parallel'])
+    serial = sum(totals[k] for k in FIXED)
+    # В старом архиве у сцен без параллельного цвета и сдвиг был последовательным.
+    if not (ROOT/'solver-task').exists():
+        serial += sum(r['solve'] for r in rows if not r['parallel'])
     result = {k:totals[k]/frames/1e6 for k in phases}
     result.update(total=wall/frames/1e6, wait_sum=totals['wait_sum']/frames/1e6,
                   serial_observed=serial/wall, batches=totals['batches'], chain=totals['chain'],
                   longest=max(r['longest'] for r in rows), parallel=totals['parallel'], mixed=totals['mixed'])
+    if (ROOT/'solver-task').exists():
+        result['wait_main']=result.pop('wait_sum')
     return result
 
 

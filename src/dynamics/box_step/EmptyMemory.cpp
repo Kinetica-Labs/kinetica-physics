@@ -32,7 +32,7 @@ void BoxEmptyMemory::begin() {
     current_.clear();
     poses_.clear();
     bodyA_ = bodyB_ = freshPose_ = -1;
-    cursor_ = {};
+    cursor_ = 0;
     recovered_ = 0;
 }
 
@@ -47,8 +47,11 @@ int BoxEmptyMemory::add(const BoxRelativePose& pose) {
 int BoxEmptyMemory::match(Cursor& cursor, const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) const {
     constexpr Real tolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
     const auto before=[](const Entry& entry,const Key& k) { return entry.key<k; };
-    const size_t at=seekEntry(old_,key,&cursor.at,before);
+    if (cursor.at==kNoPlace) seekEntry(old_,key,&cursor.at,before);
+    else while (cursor.at<old_.size() && old_[cursor.at].key<key) ++cursor.at;
+    const size_t at=cursor.at;
     if (at==old_.size() || old_[at].key!=key) return -1;
+    ++cursor.at;
     if (cursor.sample!=old_[at].sample) {
         const int a = key[0], b = key[1];
         cursor.sample=old_[at].sample;
@@ -75,9 +78,17 @@ bool BoxEmptyMemory::retainAll(size_t matches) {
 }
 
 bool BoxEmptyMemory::recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) {
-    const int id=match(cursor_,key,bodies,extents);
-    if (id<0) return false;
-    keep(key,id);
+    constexpr Real tolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
+    while (cursor_ < old_.size() && old_[cursor_].key < key) ++cursor_;
+    if (cursor_ == old_.size() || old_[cursor_].key != key) return false;
+    Sample& sample = oldPoses_[old_[cursor_++].sample];
+    if (sample.next == -2) {
+        const int a = key[0], b = key[1];
+        sample.next = sample.pose.fits(bodies[a],bodies[b],extents[a],extents[b],tolerance) ? add(sample.pose) : -1;
+    }
+    if (sample.next < 0) return false;
+    current_.push_back({key,sample.next});
+    ++recovered_;
     return true;
 }
 

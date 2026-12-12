@@ -3,6 +3,7 @@
 #include <math/StepMemory.h>
 
 #include <algorithm>
+#include <exception>
 
 namespace kp {
 
@@ -30,13 +31,13 @@ void WorkerPool::stop() {
 // размер пула первым делом, падала с ошибкой кучи (проверка poolStopsRightAfterStart).
 void WorkerPool::resize(int threads) {
     stop();
-    for (int k = 1; k < threads; ++k) workers_.emplace_back([this] { work(); });
+    for (int k = 1; k < threads; ++k) workers_.emplace_back([this,k] { work(k); });
     std::unique_lock<std::mutex> lock(mutex_);
     finished_.wait(lock, [&] { return started_ == workers_.size(); });
 }
 
 // Поток ждёт нового круга заданий и входит в него, только если круг ещё открыт.
-void WorkerPool::work() {
+void WorkerPool::work(int index) {
     StepMemory::serve();
     {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -51,9 +52,10 @@ void WorkerPool::work() {
             if (stopping_) return;
             seen = round_;
             if (!open_) continue;
-            ++busy_;
+            if (!workerJob_) ++busy_;
         }
-        drain();
+        if (workerJob_) (*workerJob_)(index,threads());
+        else drain();
         const std::lock_guard<std::mutex> lock(mutex_);
         if (--busy_ == 0) finished_.notify_one();
     }
@@ -73,7 +75,7 @@ void WorkerPool::run(size_t count, const std::function<void(size_t)>& job) {
         std::unique_lock<std::mutex> lock(mutex_);
         // Другой мир ещё пользуется счётчиком и job_. При вложенной
         // выдаче ждать нельзя — вызывающий может сам выполнять это задание.
-        if (job_) {
+        if (job_ || workerJob_) {
             lock.unlock();
             for (size_t i=0;i<count;++i) job(i);
             return;
@@ -87,6 +89,31 @@ void WorkerPool::run(size_t count, const std::function<void(size_t)>& job) {
     open_ = false;
     finished_.wait(lock, [&] { return busy_ == 0; });
     job_ = nullptr;
+}
+
+void WorkerPool::runWorkers(const WorkerJob& job) {
+    if (workers_.empty()) return job(0,1);
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (job_ || workerJob_) {
+        lock.unlock();
+        return job(0,1);
+    }
+    // Номера выдаются один раз при старте потока. Учитываем даже тех,
+    // кто проснётся уже после последней стадии ведущего.
+    workerJob_ = &job;
+    busy_ = workers_.size();
+    open_ = true;
+    ++round_;
+    lock.unlock();
+    wake_.notify_all();
+    std::exception_ptr failure;
+    try { job(0,threads()); }
+    catch (...) { failure = std::current_exception(); }
+    lock.lock();
+    finished_.wait(lock, [&] { return busy_ == 0; });
+    open_ = false;
+    workerJob_ = nullptr;
+    if (failure) std::rethrow_exception(failure);
 }
 
 } // namespace kp

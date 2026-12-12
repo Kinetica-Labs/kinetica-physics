@@ -6,7 +6,133 @@ CMake, Python 3.10, GNU ld и рабочий снимок с этими приб
 Сборка Release, `-j 4`, GPU выключен. В CMake движка уже задан
 `-ffp-contract=off`. Ни один скрипт не управляет чужими процессами.
 
-## Подготовка
+## Задания на весь шаг и дерево Box3D
+
+[Отчёт о планировщике](../../../docs/reports/boxstep-solver-linux-2026-12-12.md)
+и [архив](../../../raw/box3d-linux/2026-12-12/threads63/solver.tar.gz)
+относятся к одному опыту. В нём `previous` основной контрольной серии
+означает `4ec81d4`. У M0 ревизия `9b2a28c`. В таблицах M используется
+дерево исходников `7552c12d4adfada99a1bfb8fd2709cae19788118`.
+
+### Пересчёт без запуска физики
+
+Из корня этой ревизии на стенде, в новом пустом каталоге для данных,
+под оболочкой сборки выполняется следующая последовательность.
+
+```bash
+root=$PWD
+out=$(mktemp -d)
+tar -xzf raw/box3d-linux/2026-12-12/threads63/solver.tar.gz -C "$out"
+cd "$out"
+ln -s "$root/validation" validation
+ln -s "$root/docs" docs
+bash validation/studies/threads63/audit.sh
+```
+
+Скрипт сравнивает хэши, проверяет выбор запусков по файлам `ok`,
+показания физической линейки, число участников и хвосты, заново вычисляет
+таблицы в `raw/final`, `raw/control`, `raw/diagnostic` и `raw/verified`.
+Измерения сохраняются в исходных каталогах. Пустой файл `done` у серии
+создаётся только после последнего запуска. Проверка интервалов охватывает
+в том числе предварительные серии `screen` и `combined`. В `combined`
+отдельный файл `run.py` подставляет вместо `previous` снимок `screen`.
+Каталог `raw/rejected` содержит остановленную серию со старой пометкой
+узлов. Она исключена из всех таблиц.
+
+### Повтор со сборкой
+
+Для точного снимка в чистой копии `4ec81d4` применить один патч
+`raw/source-patches/retest.patch` из архива с помощью `git apply --index`
+и сверить `git write-tree` с `retest.tree`. Другие патчи в этом же каталоге
+применяются по отдельности к тому же родителю. Итоговые скрипты анализа
+и проверки взять из текущей ревизии. Сверить `include`, `src`, `tests`
+по `raw/verified/sources.sha256`. Архив и новый опыт держать раздельно.
+
+Подготовить M0, оболочки, B, M и общие сцены по общему рецепту ниже
+вплоть до `bash "$study/trace.sh"` включительно. Собрать `4ec81d4` в другой
+чистой копии со своим `build` по тому же рецепту с `equal.sh`.
+Из неё перенести `bin/M` и `bin/equal` в каталог нового опыта как
+`bin/previous` и `bin/previous-equal`. Затем в новом опыте запустить
+под оболочкой сборки с `set -euo pipefail` следующее.
+
+```bash
+study=validation/studies/threads63
+mkdir -p raw/verified raw/probe
+touch raw/{pool,equal}/done
+bash "$study/reset.sh"
+bash "$study/probe.sh" >raw/verified/probe.sha256
+for n in 1 8; do
+    PHASES_OUT=raw/probe/$n-phases.csv KP_THREADS=$n STRESS_PASS=verify STRESS_SCENE=rain1000 \
+        bin/probe realtime 1 --box3d --hertz=7.5 >raw/probe/$n.csv
+    cmp raw/probe/$n.csv raw/base/rain1000.csv
+    spec=input/kp-scenes-canon/heap-64.txt
+    PHASES_OUT=raw/probe/$n-heap-phases.csv KP_THREADS=$n FRAMES=120 EDITOR_SCENE="$spec" \
+        KP_TOLERANCES="$spec.tol" bin/probe-equal hash >raw/probe/$n-heap
+    cmp raw/equal/heap-64/base raw/probe/$n-heap
+done
+bash "$study/chain.sh"
+touch raw/probe/done
+for check in first viewer scalar race; do bash "$study/$check.sh"; done
+bash "$study/check.sh" raw/verified raw/base
+touch raw/verified/done
+python3 validation/case_table.py --check
+```
+
+После снятия паузы и проверки загрузки выполнить замеры по одному
+из корня опыта в отдельной оболочке. Привязку исполняемых файлов
+к процессорам выбирает сам прибор. Повторный вызов с теми же файлами
+продолжает серию, сохраняя уже готовые результаты.
+
+```bash
+set -euo pipefail
+study=validation/studies/threads63
+mkdir -p raw/{final,control,diagnostic}
+exec 6>raw/timer.lock
+flock -n 6
+touch raw/{final,control,diagnostic}/adaptive raw/diagnostic/solver-task
+python3 "$study/measure.py" final full
+python3 "$study/summary.py" final
+python3 "$study/landing.py" final
+python3 "$study/solver_results.py" final
+python3 "$study/measure.py" diagnostic stages
+python3 "$study/phase_summary.py" diagnostic
+python3 "$study/screen.py" control 5
+python3 "$study/control.py" control
+python3 "$study/solver_results.py" audit final diagnostic control
+python3 "$study/physics.py"
+```
+
+Файл `solver-task` указывает, что `wait_main` измеряет время ведущего
+после обхода блоков. При исходном запуске маски N=1/2/4/8 шли
+с файлом `checking`, исключающим 10 и 11. Между основной частью
+и N=12 проведены замеры стадий. После завершения проверок в исходной
+серии `checking` снят. В повторе выше все замеры идут уже после проверок.
+У `raw/log` в архиве сохранены команды, коды готовности и журналы.
+
+После освобождения ядер таймера вернуться в оболочку сборки. Для полной
+проверки стандартных сцен взять из распакованного архива только команды
+`standard.sh`, `slope.sh` и `longM.sh` в каталоге `raw/log`. Переменная
+`archive` ниже обозначает абсолютный путь к каталогу распаковки.
+
+```bash
+test -f raw/control/done
+mkdir -p raw/log
+touch raw/log/control.done
+for check in standard slope longM; do
+    bash "$archive/raw/log/$check.sh" >"raw/log/$check.log" 2>&1
+done
+python3 validation/studies/threads63/standard.py
+```
+
+Для каждой сборки проверяются все поля JSON, кроме двух показаний
+часов, и отдельные файлы очертаний. Для K проверяется N=4, для M
+проверяются N=1/4/12 против исходного N=1. В файлах без расширения
+`M-1`, `M-4`, `M-12` и `K-4` записаны показания счётчика памяти.
+
+## Предыдущие серии и общий рецепт сборки
+
+Для повторения старых опытов целиком использовать приборы из `4ec81d4`.
+В частности, у прежнего прибора `wait_sum` охватывает всех участников.
 
 У итоговой сборки порог 16 однородных пачек в решателе и 32 при
 отдельной упаковке. Архив `threads63/step16.tar.gz` содержит её

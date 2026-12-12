@@ -32,9 +32,13 @@ public:
     // Число потоков вместе с вызывающим; один — задания идут в вызывающем потоке по порядку.
     void resize(int threads);
     void run(size_t count, const std::function<void(size_t)>& job);
+    // Один вызов на участника. Вызывающий всегда имеет номер 0, остальные
+    // получают номера 1…count−1. Занятый пул даёт вложенному вызову (0,1).
+    using WorkerJob = std::function<void(int index, int count)>;
+    void runWorkers(const WorkerJob& job);
 
 private:
-    void work();
+    void work(int index);
     void drain();
     void stop();
 
@@ -42,6 +46,7 @@ private:
     std::mutex mutex_;
     std::condition_variable wake_, finished_;
     const std::function<void(size_t)>* job_ = nullptr;
+    const WorkerJob* workerJob_ = nullptr;
     size_t count_ = 0, busy_ = 0, round_ = 0, started_ = 0; // busy_ — потоков, разбирающих задания круга; started_ — вошедших в работу
     std::atomic<size_t> next_{0};
     bool open_ = false, stopping_ = false;     // open_ — круг ещё принимает потоки

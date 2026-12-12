@@ -107,7 +107,9 @@ struct Step {
 };
 enum class Pass { warm, push, relax, bounce };
 
+class SolverTask;
 struct PairList {
+    SolverTask* task=nullptr;
     StepArray<Constraint> contacts;
     StepArray<ScalarConstraint> scalar;
     const BodyData* bodies{}; // Свойства тел начала кадра, общие для всех площадок.
