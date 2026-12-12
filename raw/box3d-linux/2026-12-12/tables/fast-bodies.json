@@ -1,0 +1,394 @@
+{
+  "heap-64-ours": {
+    "0": {
+      "frames": 600,
+      "counts": {
+        "both_fast": 8994,
+        "k_only": 80,
+        "b_only": 8527,
+        "both_slow": 20799
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 10,
+          "speed_only": 32,
+          "both_terms": 38
+        },
+        "b_only": {
+          "pose_only": 16,
+          "speed_only": 6964,
+          "both_terms": 1547
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        0,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          31,
+          7
+        ],
+        "kinetica": [
+          true,
+          0.0013720761812247555,
+          0.0007686531674514828,
+          0.0017609905089115917
+        ],
+        "box": [
+          false,
+          0.0013720765709877014,
+          0.0008556953398510814,
+          0.0010528020793572068
+        ]
+      }
+    },
+    "400": {
+      "frames": 200,
+      "counts": {
+        "both_fast": 223,
+        "k_only": 7,
+        "b_only": 3454,
+        "both_slow": 9116
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 0,
+          "speed_only": 4,
+          "both_terms": 3
+        },
+        "b_only": {
+          "pose_only": 2,
+          "speed_only": 2822,
+          "both_terms": 630
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        400,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          400,
+          2
+        ],
+        "kinetica": [
+          false,
+          0.0023437514899999697,
+          1.2183980044449494e-06,
+          2.4161314552685974e-06
+        ],
+        "box": [
+          true,
+          0.002343747764825821,
+          0.001154615543782711,
+          0.002427467377856374
+        ]
+      }
+    }
+  },
+  "heap-64-box": {
+    "0": {
+      "frames": 600,
+      "counts": {
+        "both_fast": 9087,
+        "k_only": 20620,
+        "b_only": 27,
+        "both_slow": 8666
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 2962,
+          "speed_only": 17,
+          "both_terms": 17641
+        },
+        "b_only": {
+          "pose_only": 4,
+          "speed_only": 8,
+          "both_terms": 15
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        0,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          33,
+          13
+        ],
+        "kinetica": [
+          true,
+          0.0013720761812247555,
+          0.0019176872182838913,
+          0.002072429368462353
+        ],
+        "box": [
+          false,
+          0.0013720765709877014,
+          0.0001417530293110758,
+          5.576763578574173e-05
+        ]
+      }
+    },
+    "400": {
+      "frames": 200,
+      "counts": {
+        "both_fast": 174,
+        "k_only": 8816,
+        "b_only": 2,
+        "both_slow": 3808
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 1412,
+          "speed_only": 0,
+          "both_terms": 7404
+        },
+        "b_only": {
+          "pose_only": 1,
+          "speed_only": 0,
+          "both_terms": 1
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        400,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          400,
+          2
+        ],
+        "kinetica": [
+          true,
+          0.0023437514899999697,
+          0.00872858705560133,
+          0.0016248474199560272
+        ],
+        "box": [
+          false,
+          0.002343747764825821,
+          1.4328843178645911e-07,
+          4.592620683752102e-08
+        ]
+      }
+    }
+  },
+  "heapb-64-ours": {
+    "0": {
+      "frames": 600,
+      "counts": {
+        "both_fast": 9862,
+        "k_only": 60,
+        "b_only": 3614,
+        "both_slow": 24864
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 17,
+          "speed_only": 15,
+          "both_terms": 28
+        },
+        "b_only": {
+          "pose_only": 685,
+          "speed_only": 533,
+          "both_terms": 2396
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        0,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          40,
+          7
+        ],
+        "kinetica": [
+          false,
+          0.0013720761812247555,
+          0.001105437912466633,
+          0.0010826753190846343
+        ],
+        "box": [
+          true,
+          0.0013720765709877014,
+          0.002309675794094801,
+          0.0020515352953225374
+        ]
+      }
+    },
+    "400": {
+      "frames": 200,
+      "counts": {
+        "both_fast": 0,
+        "k_only": 0,
+        "b_only": 1494,
+        "both_slow": 11306
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 0,
+          "speed_only": 0,
+          "both_terms": 0
+        },
+        "b_only": {
+          "pose_only": 293,
+          "speed_only": 201,
+          "both_terms": 1000
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        400,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          400,
+          7
+        ],
+        "kinetica": [
+          false,
+          0.0013720761812247555,
+          3.3156596945315345e-07,
+          1.37263884088821e-07
+        ],
+        "box": [
+          true,
+          0.0013720765709877014,
+          0.008688260801136494,
+          0.007297684904187918
+        ]
+      }
+    }
+  },
+  "heapb-64-box": {
+    "0": {
+      "frames": 600,
+      "counts": {
+        "both_fast": 9071,
+        "k_only": 1155,
+        "b_only": 43,
+        "both_slow": 28131
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 501,
+          "speed_only": 127,
+          "both_terms": 527
+        },
+        "b_only": {
+          "pose_only": 11,
+          "speed_only": 16,
+          "both_terms": 16
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        0,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          38,
+          1
+        ],
+        "kinetica": [
+          true,
+          0.0013720761812247555,
+          0.001383376318617975,
+          0.0012838159229279801
+        ],
+        "box": [
+          false,
+          0.0013720765709877014,
+          0.0012919281143695116,
+          0.0011265770299360156
+        ]
+      }
+    },
+    "400": {
+      "frames": 200,
+      "counts": {
+        "both_fast": 174,
+        "k_only": 412,
+        "b_only": 2,
+        "both_slow": 12212
+      },
+      "disagreements_by_term": {
+        "k_only": {
+          "pose_only": 211,
+          "speed_only": 0,
+          "both_terms": 201
+        },
+        "b_only": {
+          "pose_only": 0,
+          "speed_only": 0,
+          "both_terms": 2
+        }
+      },
+      "threshold_swap_changes": {
+        "ours": 0,
+        "box": 0
+      },
+      "max_threshold_difference_mm": 3.7251741487505374e-06,
+      "max_threshold_at": [
+        400,
+        2
+      ],
+      "first_difference": {
+        "frame_body": [
+          400,
+          35
+        ],
+        "kinetica": [
+          true,
+          0.0013720761812247555,
+          0.0013820166933964423,
+          0.0006207010483943963
+        ],
+        "box": [
+          false,
+          0.0013720765709877014,
+          2.0925321564391197e-07,
+          6.787465167690243e-08
+        ]
+      }
+    }
+  }
+}
