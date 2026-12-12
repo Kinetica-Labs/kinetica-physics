@@ -1,6 +1,6 @@
 # Чужой код
 
-В библиотеке движка (`engine/`) чужого кода нет: C++17 и стандартная библиотека.
+Библиотека написана на C++17. Переносы из сторонних проектов перечислены ниже.
 
 | Что | Где используется | Версия | Лицензия | Как попадает |
 |---|---|---|---|---|
@@ -21,3 +21,41 @@
 Dirk Gregorius). Формула записана заново в обозначениях Kinetica; выбор оси остаётся прежним полным перебором среди рёбер, прошедших
 отсев. Массовый режим на процессоре решает пары пачками на широких числах по образцу `b3SolveContacts`, `b3PrepareContactsTask` и
 `b3GatherBodies` Box3D (там же); код написан заново. [Исходный поиск оси Box3D](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/convex_manifold_wide.inl)
+
+### Решатель контактов в режиме сравнения с Box3D
+
+В `src/dynamics/box_step` адаптированы подготовка масс точек и площадки, прогрев, коррекция, релаксация, трение, качение, кручение и отскок из `contact_solver.c` и `contact_solver_wide.inl`. Файл `ContactMasses.h` адаптирует из `b3PrepareConstraintW` вычисление масс точек, взвешенного центра и касательной матрицы одновременно для восьми площадок разной длины. В `Recycle.cpp` проверка срока площадки по относительной позе и пересчёт зазора по двум якорям адаптированы из `b3CollideTask` в `physics_world.c` той же ревизии. Раскраска использует порядок цветов из `constraint_graph.c`, сдвиг и фазы кадра — из `solver.c`, транспонирование регистров — из `simd_avx2.h`. В `Continuous.cpp` и `Motion.cpp` условие быстрого движения выпуклой формы, интерполяция до момента удара и поправка гравитации адаптированы из `b3IsShapeFast` и `b3SolveContinuous` в `solver.c`. Целевой зазор между ядрами и его допуск взяты из `b3TimeOfImpact` в `distance.c`; продвижение вдоль траектории использует GJK Kinetica. Построение обращённой грани, проверка её минимального зазора и отбор до четырёх точек в сравнительном режиме адаптированы из `b3BuildFaceAContact`, `b3ReduceManifoldPoints` в `convex_manifold.c` и `b3ArbitraryPerp` в `math_internal.h`; соответствующие файлы Kinetica — `HullClip.h`, `ContactPair.cpp`, `HullVsHullAlgorithm.cpp` и `ReducePatch.h`. Источник всех переносов — Box3D, commit be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, лицензия MIT. [Исходные тексты](https://github.com/erincatto/box3d/tree/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src) Определение быстрого движения по скорости или смещению и запрет переноса до следующей свежей площадки следуют `b3FinalizeBodiesTask` и `b3CollideTask` той же ревизии.
+
+`HullVsHullAlgorithm.cpp` переносит выбор между обрезанной гранью и конечными рёбрами из `b3CollideHullsAtWidth` и `b3BuildEdgeContact`. Проверка обеих долей длины в `HullClip.h` следует контракту `b3LineDistance` и `b3IsWithinSegments` из этой же версии Box3D (MIT, copyright 2026 Erin Catto). [Выбор площадки](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/convex_manifold.c)
+
+Для пары без точек `EmptyMemory.cpp` переносит из `b3CollideTask` допуск относительного движения, равный меньшей из ширины спекулятивного контакта и дистанции переноса. Общая поза для нескольких частей одного тела хранится средствами Kinetica. Источник — Box3D, commit be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Исходная формула](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/physics_world.c#L652)
+
+Прибор сравнения на сохранённых позах повторяет выбор глубокой грани для пары оболочка–сфера из `b3CollideHullAndSphere` и читает публичный `b3SATCache` для двух оболочек. Реализация в `validation/engines/pose_contacts.cpp`, Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Обработка оболочки и сферы](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/convex_manifold.c#L315)
+
+В диагностическом приборе `validation/engines/PoseContactAtoms.h` функция `AnchorProbe::updateB` адаптирует обновление разделения по сохранённым якорям из `b3CollideTask`, Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Перенос якорей в Box3D](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/physics_world.c#L697-L725)
+
+Диагностический адаптер `validation/engines/AtomSolverBox.cpp` читает внутренние структуры цветовых групп и число точек контакта по схеме подготовки широких и скалярных ограничений Box3D be8c7318901dbb14b9fbb26fe0a7a48850f53b0e, Copyright (c) 2026 Erin Catto, MIT. [Схема подготовки Box3D](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/solver.c)
+
+```text
+MIT License
+
+Copyright (c) 2026 Erin Catto
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

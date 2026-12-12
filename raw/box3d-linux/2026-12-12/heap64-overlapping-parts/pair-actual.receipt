@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "taskset",
+    "-c",
+    "1",
+    "/home/wera/CODE/kinetica-box3d/build/box3d-linux-certificate",
+    "certificate",
+    "/home/wera/CODE/kinetica-box3d/raw/box3d-linux/2026-12-12/heap64-overlapping-parts/pair.scene.txt",
+    "/home/wera/CODE/kinetica-box3d/raw/box3d-linux/2026-12-12/heap64-overlapping-parts/pair.kpstate",
+    "/home/wera/CODE/kinetica-box3d/run12/ccd/heap64-overlapping-parts.json",
+    "1",
+    "/home/wera/CODE/kinetica-box3d/raw/box3d-linux/2026-12-12/heap64-overlapping-parts/pair.probe"
+  ],
+  "exe_sha256": "dabacd865d4200fd0794a4725766d8d2045769318a87a7b40fedcb1f538bd5a5",
+  "load_pct": [
+    {
+      "cpu1": 1.4492753623188406,
+      "cpu13": 1.4285714285714286
+    },
+    {
+      "cpu1": 1.4285714285714286,
+      "cpu13": 5.714285714285714
+    }
+  ],
+  "output_sha256": "1017f74218cdb3c4300dd201c562902e4ce483663f037318bcc343ce79fb8a85"
+}

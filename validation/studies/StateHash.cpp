@@ -43,9 +43,11 @@ struct Hash {
 };
 
 // control — управление сценой по времени (захват); maxSegments — предел отрезков точного шага.
-std::uint64_t after(World (*build)(), void (*control)(World&, double), int frames, bool realtime, int maxSegments = 0) {
+std::uint64_t after(World (*build)(), void (*control)(World&, double), int frames, bool realtime, int maxSegments = 0, bool box3d = false) {
     World world = build();
     world.realtime = realtime;
+    world.box3d = box3d;
+    if (box3d) world.soft.substeps = 32, world.soft.contactHertz = 240, world.soft.jointHertz = 480;
     world.maxSegments = maxSegments;
     for (int frame = 0; frame < frames; ++frame) {
         if (control) control(world, frame / 60.0);
@@ -70,6 +72,14 @@ void print(const char* key, const char* step, std::uint64_t value) {
 int main(int argc, char** argv) {
     if (const char* threads = std::getenv("KP_THREADS")) kp::WorkerPool::shared().resize(std::atoi(threads)); // число потоков пула
     const int frames = argc > 1 ? std::atoi(argv[1]) : 60;
+    if (argc > 2 && std::strcmp(argv[2], "box3d") == 0) {
+        for (const StandardScene& scene : standardScenes())
+            if (std::strcmp(scene.key, "pyramid") == 0) {
+                print(scene.key, "box3d    ", after(scene.build, scene.control, frames, true, 0, true));
+                return 0;
+            }
+        return 2;
+    }
     const bool exact = argc < 3 || std::strcmp(argv[2], "realtime") != 0;
     for (const StandardScene& scene : standardScenes()) {
         // Стена точным шагом считается минутами: её отпечаток берётся только у быстрого шага.

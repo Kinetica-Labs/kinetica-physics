@@ -1,0 +1,138 @@
+#pragma once
+#include <dynamics/box_step/BoxStep.h>
+#include <dynamics/time_stepping/SoftJoint.h>
+#include <array>
+#include <limits>
+#include <type_traits>
+
+namespace kp::boxstep {
+
+template<class T> struct Vec {
+    T x{}, y{}, z{};
+    T dot(Vec b) const { return x*b.x + y*b.y + z*b.z; }
+    Vec cross(Vec b) const { return {y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x}; }
+};
+template<class T> inline Vec<T> operator+(Vec<T> a, Vec<T> b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+template<class T> inline Vec<T> operator-(Vec<T> a, Vec<T> b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+template<class T> inline Vec<T> operator*(T s, Vec<T> a) { return {s*a.x, s*a.y, s*a.z}; }
+
+template<class T> struct Symmetric {
+    T xx{}, xy{}, xz{}, yy{}, yz{}, zz{};
+    Vec<T> apply(Vec<T> v) const {
+        return {xx*v.x+xy*v.y+xz*v.z, xy*v.x+yy*v.y+yz*v.z, xz*v.x+yz*v.y+zz*v.z};
+    }
+};
+template<class T> struct Rotation {
+    Vec<T> v{};
+    T w{};
+    Vec<T> inverse(Vec<T> u) const {
+        const auto t = v.cross(u);
+        const auto d = v.cross(t) - w*t;
+        return u + (d+d);
+    }
+};
+template<class T> inline Vec<T> operator*(Vec<T> v, float s) { return {v.x*s, v.y*s, v.z*s}; }
+// Две загрузки AVX2 на тело. Его скорости и поза помещаются в одну 64-байтовую строку кеша.
+template<class T> struct alignas(std::is_same_v<T,float> ? 64 : alignof(T)) State {
+    Vec<T> v; T padV{}; Vec<T> w; T padW{}; Vec<T> dp; T padP{}; Rotation<T> dq;
+};
+
+using F3 = Vec<float>;
+using FState = State<float>;
+inline F3 narrow(Vector3 v) { return {float(v.x), float(v.y), float(v.z)}; }
+inline Vector3 real(F3 v) { return {v.x, v.y, v.z}; }
+inline float reciprocal(float x) { return x > 0 ? 1.0f/x : 0.0f; }
+inline float length(F3 v) { return rootOf(v.dot(v)); }
+inline F3 unit(F3 v) { return reciprocal(length(v))*v; }
+
+struct BodyData {
+    Symmetric<float> inertia;
+    float invMass{}, dampV{};
+    F3 dv, dw, principal;
+    float dampW{};
+    bool dynamic{}, moving{}, gyro{};
+};
+template<class T> struct PointInput {
+    Vec<T> a,b;
+    T separation{}, approach{};
+};
+template<class T> struct Point : PointInput<T> {
+    T mass{}, lever{};
+    Vec<T> responseA, responseB; // I⁻¹(r × n), рад/с на один Н·с, в осях начала кадра.
+};
+template<class T> struct PatchMaterial {
+    Vec<T> normal, t1,t2;
+    Symmetric<T> rollingMass;
+    T friction{}, rolling{}, restitution{};
+    T bias{}, massScale{}, impulseScale{};
+};
+template<class T> struct Patch : PatchMaterial<T> {
+    Symmetric<T> ia,ib;
+    T ma{},mb{};
+    Vec<T> centerA,centerB;
+    T tanXX{},tanXY{},tanYY{}, twistMass{};
+    std::array<Point<T>,4> points{};
+};
+template<class T> struct WarmLoad {
+    std::array<T,4> normal{};
+    T tangent1{}, tangent2{}, twist{};
+    Vec<T> rolling;
+};
+template<class T> struct Load : WarmLoad<T> {
+    std::array<T,4> total{}, bounced{};
+};
+struct ScalarConstraint {
+    Patch<float> patch;
+    Load<float> load;
+    int a{}, b{}, count{};
+};
+
+// Плечи в метрах принадлежат слоту площадки. При переносе меняется только зазор текущего кадра.
+struct Constraint {
+    PatchMaterial<float> patch;
+    WarmLoad<float> load;
+    const BoxAnchorFrame* anchors{};
+    const std::array<Real,4>* gaps{};
+    std::array<float,4> approach{};
+    int a{}, b{}, count{}, cache{}, scalar{-1};
+
+    PointInput<float> point(int i) const {
+        if (i >= count) return {};
+        return {narrow(anchors->a[i]), narrow(anchors->b[i]),
+                gaps ? float((*gaps)[i]) : anchors->gap[i], approach[i]};
+    }
+};
+struct Step {
+    float h, invH, pushSpeed, bounceSpeed, rolling, contactHz, damping, jointHz, jointDamping;
+};
+enum class Pass { warm, push, relax, bounce };
+
+struct PairList {
+    StepArray<Constraint> contacts;
+    StepArray<ScalarConstraint> scalar;
+    const BodyData* bodies{}; // Свойства тел начала кадра, общие для всех площадок.
+    bool bounce = false, sameTopology = true;
+};
+void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
+             const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
+             const Step& step, const BoxContactGaps& gaps, float warmScale);
+void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache);
+void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
+BodyData properties(const Body& b, Vector3 gravity, float h);
+void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h);
+void integratePosition(FState& state, float h, float maxSpin);
+void restrictMotion(FState& state, float fraction, F3 gravityDt);
+void publish(Body& body, const FState& state);
+void prepareScalar(PairList& list, int index);
+void prepareAllScalar(PairList& list);
+void scalarPass(ScalarConstraint& c, StepArray<FState>& states, const Step& step, Pass pass);
+struct WideSolver {
+    virtual ~WideSolver() = default;
+    virtual int wideContacts() const = 0;
+    virtual void run(PairList&, StepArray<FState>&, const Step&, Pass) = 0;
+    virtual void finish(PairList&) = 0;
+};
+#ifdef KP_BOX_W8
+std::unique_ptr<WideSolver> makeWide(PairList& list, const ContactSchedule& graph);
+#endif
+} // namespace kp::boxstep

@@ -1,0 +1,222 @@
+[
+  {
+    "scene": "heap-64",
+    "engine": "ours",
+    "peak_mm": 38.255433451,
+    "frame": 20,
+    "pair": [
+      2,
+      18,
+      3,
+      1
+    ],
+    "load": [
+      {
+        "cpu1": 5.797101449275362,
+        "cpu13": 2.857142857142857
+      },
+      {
+        "cpu1": 1.4492753623188406,
+        "cpu13": 2.898550724637681
+      }
+    ],
+    "depth_load": [
+      {
+        "cpu1": 1.4285714285714286,
+        "cpu13": 2.898550724637681
+      },
+      {
+        "cpu1": 1.4492753623188406,
+        "cpu13": 1.4492753623188406
+      }
+    ],
+    "exe_sha256": "d9c289dc33d861f91ec86fbf3ed527c582cc3ce692daa1efdffc9b944a3ad4c0",
+    "scene_sha256": "715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+    "trace_sha256": "9F0AA8D98F0B6A694D8EA3EBBB3C0E04B177FD4ADB85BF0787A447A20C8521E2",
+    "pose_sha256": "e3bf6d396edd23cd67c017449f3e01be2da70ca5d5c6cbb0edefcfb8a4058103",
+    "oracle_sha256": "f43c42b36c4af1c07442175a1ef2b90c3231bc605d1312322b5189a6189cc377",
+    "args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/build/validation/engines/compare-ours",
+      "realtime",
+      "32",
+      "--box3d"
+    ],
+    "oracle_args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/run12/quality-bin",
+      "/home/wera/CODE/kp-scenes/heap-64.txt",
+      "/home/wera/CODE/kinetica-box3d/run12/quality/heap-64-ours.poses",
+      "600"
+    ]
+  },
+  {
+    "scene": "heap-64",
+    "engine": "box",
+    "peak_mm": 27.571198967,
+    "frame": 61,
+    "pair": [
+      63,
+      64,
+      10,
+      2
+    ],
+    "load": [
+      {
+        "cpu1": 1.4285714285714286,
+        "cpu13": 2.857142857142857
+      },
+      {
+        "cpu1": 1.4492753623188406,
+        "cpu13": 1.4285714285714286
+      }
+    ],
+    "depth_load": [
+      {
+        "cpu1": 4.3478260869565215,
+        "cpu13": 1.4285714285714286
+      },
+      {
+        "cpu1": 15.714285714285714,
+        "cpu13": 2.857142857142857
+      }
+    ],
+    "exe_sha256": "133029bdefacf600ec8c3f6ae764c7e6ff1797c27d873e442047114e5eecef50",
+    "scene_sha256": "715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+    "trace_sha256": "4151B08A154BD2B49829F24BAA5CBE4C4E26AEEFEEC39680DF33646029521E8F",
+    "pose_sha256": "84fea70c954173d0717fc690244a635549d8c427ab4f6601afa790d9715c42f7",
+    "oracle_sha256": "f43c42b36c4af1c07442175a1ef2b90c3231bc605d1312322b5189a6189cc377",
+    "args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/build/box3d/compare-box3d-split",
+      "32",
+      "240",
+      "480"
+    ],
+    "oracle_args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/run12/quality-bin",
+      "/home/wera/CODE/kp-scenes/heap-64.txt",
+      "/home/wera/CODE/kinetica-box3d/run12/quality/heap-64-box.poses",
+      "600"
+    ]
+  },
+  {
+    "scene": "heapb-64",
+    "engine": "box",
+    "peak_mm": 24.585222037,
+    "frame": 22,
+    "pair": [
+      26,
+      42,
+      3,
+      1
+    ],
+    "load": [
+      {
+        "cpu1": 2.857142857142857,
+        "cpu13": 2.857142857142857
+      },
+      {
+        "cpu1": 1.4492753623188406,
+        "cpu13": 2.857142857142857
+      }
+    ],
+    "depth_load": [
+      {
+        "cpu1": 1.4705882352941178,
+        "cpu13": 17.142857142857142
+      },
+      {
+        "cpu1": 1.4492753623188406,
+        "cpu13": 19.11764705882353
+      }
+    ],
+    "exe_sha256": "133029bdefacf600ec8c3f6ae764c7e6ff1797c27d873e442047114e5eecef50",
+    "scene_sha256": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "trace_sha256": "4151B08A154BD2B49829F24BAA5CBE4C4E26AEEFEEC39680DF33646029521E8F",
+    "pose_sha256": "84fea70c954173d0717fc690244a635549d8c427ab4f6601afa790d9715c42f7",
+    "oracle_sha256": "f43c42b36c4af1c07442175a1ef2b90c3231bc605d1312322b5189a6189cc377",
+    "args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/build/box3d/compare-box3d-split",
+      "32",
+      "240",
+      "480"
+    ],
+    "oracle_args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/run12/quality-bin",
+      "/home/wera/CODE/kp-scenes/heapb-64.txt",
+      "/home/wera/CODE/kinetica-box3d/run12/quality/heapb-64-box.poses",
+      "600"
+    ]
+  },
+  {
+    "scene": "heapb-64",
+    "engine": "ours",
+    "peak_mm": 46.978817352,
+    "frame": 29,
+    "pair": [
+      41,
+      57,
+      12,
+      3
+    ],
+    "load": [
+      {
+        "cpu1": 2.898550724637681,
+        "cpu13": 15.714285714285714
+      },
+      {
+        "cpu1": 4.225352112676056,
+        "cpu13": 15.492957746478874
+      }
+    ],
+    "depth_load": [
+      {
+        "cpu1": 1.4492753623188406,
+        "cpu13": 1.4492753623188406
+      },
+      {
+        "cpu1": 1.4492753623188406,
+        "cpu13": 1.4285714285714286
+      }
+    ],
+    "exe_sha256": "d9c289dc33d861f91ec86fbf3ed527c582cc3ce692daa1efdffc9b944a3ad4c0",
+    "scene_sha256": "898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf",
+    "trace_sha256": "E641F6FFA95837B4B057593059F9576163BB290A9661B86C74ABAB090C717FE7",
+    "pose_sha256": "f9052be92ab11d93780bf0981d50072323a9c6b7a184b384b1c14e41f253992e",
+    "oracle_sha256": "f43c42b36c4af1c07442175a1ef2b90c3231bc605d1312322b5189a6189cc377",
+    "args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/build/validation/engines/compare-ours",
+      "realtime",
+      "32",
+      "--box3d"
+    ],
+    "oracle_args": [
+      "taskset",
+      "-c",
+      "1",
+      "/home/wera/CODE/kinetica-box3d/run12/quality-bin",
+      "/home/wera/CODE/kp-scenes/heapb-64.txt",
+      "/home/wera/CODE/kinetica-box3d/run12/quality/heapb-64-ours.poses",
+      "600"
+    ]
+  }
+]

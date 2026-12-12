@@ -1,0 +1,277 @@
+{
+  "bodies": 65,
+  "frames": 600,
+  "sha256": {
+    "scene": "715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+    "state": "a520cfb07b4451c1b6756393b7051084fdf28798f1f95714597828426b7d5f48"
+  },
+  "inputs": {
+    "witness-1-heap-64-ours.csv": "c9b4bc878d4b4d6a1fe2f28196412313256b8ca9ec890cc6ca2b2b265bfef39e",
+    "witness-1-heap-64-ours.jsonl": "4c7d0eb30996c63672df6b699ed910608cbd50f133dc75810e7ac4f3d6991314",
+    "witness-1-heap-64-ours-keys.csv": "fe34fe6de564dbf578f9b7fdec30391377760d682bda5508166ee8bd95093e1e",
+    "witness-1-heap-64-ours-refused.csv": "d9d27756aa3f909d9ed0215572a21fbad9b27625effdddf161473e70d24f246e",
+    "keys-heap-64-ours-ours.keys": "d9ba572094d2f84efe0e453d10b986d466fc213dcd946f82842557733e82c540",
+    "keys-heap-64-ours-box.keys": "3c953986a6ca924e06cf8ed179e6103ba7b77434f2865265974f34a046b8b1ae"
+  },
+  "cold_totals": {
+    "original": 503331,
+    "matched": 511896,
+    "reference": 515621,
+    "original_points": 1997895,
+    "matched_points": 1666177,
+    "native_points": 1709277,
+    "original_rows": 1574586,
+    "matched_rows": 1554115
+  },
+  "raw_masks": {
+    "7": 473024,
+    "6": 27656,
+    "1": 10110,
+    "4": 5903,
+    "5": 9038,
+    "2": 57,
+    "3": 11159
+  },
+  "negative_native_queries": {
+    "mask1:empty_hull_manifold": 2584,
+    "mask2:edge_gap": 2,
+    "mask3:empty_hull_manifold": 8367,
+    "mask1:face_gap": 5522,
+    "mask1:edge_gap": 2004,
+    "mask3:face_gap": 2302,
+    "mask2:face_gap": 29,
+    "mask2:empty_hull_manifold": 26,
+    "mask3:edge_gap": 490
+  },
+  "native_sat_gaps_mm": {
+    "mask2:edge_gap:20<g<=20.1": 2,
+    "mask1:face_gap:g>20.1": 5491,
+    "mask1:edge_gap:g>20.1": 1996,
+    "mask3:face_gap:20<g<=20.1": 2302,
+    "mask2:face_gap:20<g<=20.1": 29,
+    "mask1:face_gap:20<g<=20.1": 31,
+    "mask1:edge_gap:20<g<=20.1": 8,
+    "mask3:edge_gap:20<g<=20.1": 490
+  },
+  "original_positive_rows_sat_gaps_mm": {
+    "mask1:face_gap:g>20.1": 5490,
+    "mask1:edge_gap:g>20.1": 1996,
+    "mask3:face_gap:20<g<=20.1": 1744,
+    "mask1:face_gap:20<g<=20.1": 30,
+    "mask1:edge_gap:20<g<=20.1": 8,
+    "mask3:edge_gap:20<g<=20.1": 489
+  },
+  "opposite_presence": {
+    "B_only_raw": 33559,
+    "B_and_matched_only_raw": 27656,
+    "K_only_raw": 21269,
+    "K_only_rows_positive": 20696,
+    "K_and_matched_only_raw": 11159
+  },
+  "first": {
+    "both_different_rows": {
+      "frame": 19,
+      "key": [
+        0,
+        1,
+        0,
+        0
+      ]
+    },
+    "cold_B_only": {
+      "frame": 21,
+      "key": [
+        2,
+        18,
+        2,
+        2
+      ]
+    },
+    "cold_K_only": {
+      "frame": 21,
+      "key": [
+        2,
+        18,
+        3,
+        2
+      ]
+    },
+    "negative_mask2:edge_gap:20<g<=20.1": {
+      "frame": 23,
+      "key": [
+        6,
+        22,
+        2,
+        1
+      ]
+    },
+    "B_live_only": {
+      "frame": 24,
+      "key": [
+        6,
+        7,
+        4,
+        7
+      ],
+      "live": {
+        "frame": "24",
+        "body_a": "6",
+        "body_b": "7",
+        "part_a": "4",
+        "part_b": "7",
+        "rows": "1",
+        "deepest_feature": "18022400",
+        "min_gap_m": "0.00438719988",
+        "nx": "0.944617569",
+        "ny": "-0.200054169",
+        "nz": "-0.260146201",
+        "recycled_patch": "-1",
+        "persisted_point": "0"
+      }
+    },
+    "negative_mask1:face_gap:g>20.1": {
+      "frame": 25,
+      "key": [
+        34,
+        50,
+        0,
+        0
+      ]
+    },
+    "negative_mask1:edge_gap:g>20.1": {
+      "frame": 26,
+      "key": [
+        14,
+        15,
+        1,
+        2
+      ]
+    },
+    "negative_mask3:face_gap:20<g<=20.1": {
+      "frame": 27,
+      "key": [
+        11,
+        27,
+        13,
+        13
+      ]
+    },
+    "negative_mask2:face_gap:20<g<=20.1": {
+      "frame": 30,
+      "key": [
+        27,
+        43,
+        10,
+        10
+      ]
+    },
+    "negative_mask1:face_gap:20<g<=20.1": {
+      "frame": 31,
+      "key": [
+        20,
+        35,
+        0,
+        1
+      ]
+    },
+    "K_cold_only": {
+      "frame": 33,
+      "key": [
+        7,
+        23,
+        0,
+        4
+      ]
+    },
+    "K_live_only": {
+      "frame": 33,
+      "key": [
+        7,
+        23,
+        13,
+        13
+      ],
+      "live": {
+        "frame": "33",
+        "body_a": "7",
+        "body_b": "23",
+        "part_a": "13",
+        "part_b": "13",
+        "rows": "1",
+        "deepest_feature": "3221311498",
+        "min_gap_m": "0.0185951565",
+        "nx": "0.00290395347",
+        "ny": "0.999995589",
+        "nz": "-0.000623346911",
+        "recycled_patch": "1",
+        "persisted_point": "-1"
+      }
+    },
+    "negative_mask1:edge_gap:20<g<=20.1": {
+      "frame": 35,
+      "key": [
+        36,
+        52,
+        3,
+        0
+      ]
+    },
+    "B_cold_only": {
+      "frame": 37,
+      "key": [
+        5,
+        21,
+        7,
+        5
+      ]
+    },
+    "negative_mask3:edge_gap:20<g<=20.1": {
+      "frame": 49,
+      "key": [
+        8,
+        24,
+        0,
+        0
+      ]
+    }
+  },
+  "planned_keys": "evidence-heap-64-ours.keys.txt",
+  "signed_balance": {
+    "patches": {
+      "live_K": 496509,
+      "cold_K": 502758,
+      "cold_matched": 511793,
+      "cold_B": 515621,
+      "live_B": 501649,
+      "K_live_minus_cold": -6249,
+      "K_hulls_minus_realized": -9035,
+      "K_realized_minus_B_cold": -3828,
+      "B_cold_minus_live": 13972,
+      "live_gap": -5140
+    },
+    "rows": {
+      "live_K": 1545268,
+      "cold_K": 1574586,
+      "cold_matched": 1554115,
+      "cold_B": 1709277,
+      "live_B": 1638374,
+      "K_live_minus_cold": -29318,
+      "K_hulls_minus_realized": 20471,
+      "K_realized_minus_B_cold": -155162,
+      "B_cold_minus_live": 70903,
+      "live_gap": -93106
+    }
+  },
+  "live_cold_membership": {
+    "B_live_only:persisted=0": 94,
+    "B_live_only:persisted=1": 9473,
+    "K_cold_only:recycled=absent": 23466,
+    "K_live_only:recycled=1": 17217,
+    "B_cold_only:persisted=absent": 23539
+  },
+  "minimal_state": {
+    "original_frame": 21,
+    "sha256": "2db3cb54e2ab8a874c75059aba44d32972344655972d882e9bc008f71397b7d0",
+    "file": "evidence-heap-64-ours.one.kpstate"
+  }
+}

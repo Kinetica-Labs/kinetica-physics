@@ -35,7 +35,10 @@ public:
     // Брусок тела с номером body в нынешней позе, шире пути досягаемости на slack.
     using FatBounds = std::function<Bounds(int body, Real slack)>;
     // Кандидаты, упорядоченные по номерам, для тел в нынешних позах с путями досягаемости reach.
-    const std::vector<Pair>& update(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat);
+    const std::vector<Pair>& update(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat, bool* changed = nullptr);
+
+    // Запрос по тем же брускам между обновлениями дерева, например для траектории за кадр.
+    template<class Visit> void query(const Bounds& bounds, Visit&& visit) const { tree_.query(bounds, visit); }
 
 private:
     struct Origin {

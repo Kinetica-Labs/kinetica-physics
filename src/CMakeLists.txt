@@ -8,6 +8,17 @@ add_library(kinetica-physics STATIC
   math/StepMemory.cpp
   math/UpdatedCholesky.cpp
   math/WorkerPool.cpp
+  dynamics/box_step/Frame.cpp
+  dynamics/box_step/Motion.cpp
+  dynamics/box_step/Prepare.cpp
+  dynamics/box_step/ContactSchedule.cpp
+  dynamics/box_step/ContactGaps.cpp
+  dynamics/box_step/Recycle.cpp
+  dynamics/box_step/EmptyMemory.cpp
+  dynamics/box_step/ShapePairs.cpp
+  dynamics/box_step/Continuous.cpp
+  dynamics/box_step/ShapeExtent.cpp
+  dynamics/box_step/Scalar.cpp
   world/World.cpp
   world/VehicleConstraint.cpp
   world/IslandSleep.cpp
@@ -91,10 +102,22 @@ target_include_directories(kinetica-physics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.
 target_compile_features(kinetica-physics PUBLIC cxx_std_17)
 find_package(Threads REQUIRED)
 target_link_libraries(kinetica-physics PUBLIC Threads::Threads) # пул потоков (math/WorkerPool.h)
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_USE_PTHREADS_INIT)
+  set_property(SOURCE math/StepMemory.cpp APPEND PROPERTY COMPILE_DEFINITIONS KP_PTHREAD_STEP_MEMORY)
+endif()
 # Слияние умножения со сложением (FMA) меняет биты от компилятора к компилятору — запрещено
 # и движку, и всем, кто включает его заголовки.
 target_compile_options(kinetica-physics PUBLIC -ffp-contract=off PRIVATE -Wall -Wextra -Wpedantic)
 # Только проходы пружин. У других единиц трансляции прежний набор команд.
 if(KP_HOST_AVX2)
   set_source_files_properties(dynamics/time_stepping/SpringContacts.cpp PROPERTIES COMPILE_OPTIONS "-mavx2")
+endif()
+
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_sources(kinetica-physics PRIVATE dynamics/box_step/Wide.cpp)
+  set_source_files_properties(dynamics/box_step/Wide.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
+  set_source_files_properties(dynamics/box_step/Frame.cpp PROPERTIES COMPILE_DEFINITIONS KP_BOX_W8)
+  if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_property(SOURCE dynamics/box_step/Wide.cpp APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
+  endif()
 endif()

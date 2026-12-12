@@ -1,0 +1,147 @@
+{
+  "exe_sha256": "dabacd865d4200fd0794a4725766d8d2045769318a87a7b40fedcb1f538bd5a5",
+  "length_unit": "m",
+  "coordinate_frame": "world",
+  "first": {
+    "original_key": [
+      2,
+      18,
+      2,
+      2
+    ],
+    "pair_key": [
+      0,
+      1,
+      2,
+      2
+    ],
+    "original_frame": 21,
+    "full_output_equals_two_body_bytes_after_key_relabel": true,
+    "non_key_scalar_leaves": {
+      "int": 56,
+      "float": 89,
+      "bool": 17,
+      "NoneType": 4,
+      "str": 7
+    },
+    "contains_ball": true,
+    "ball_radius_m": 0.00246,
+    "min_plane_clearance_m": 0.0024701028945849583,
+    "separation_translation_lower_bound_m": 0.00492,
+    "sat_gap_m": -0.005588946310623424,
+    "trace": {
+      "face_a": 1,
+      "gap_a_m": -0.005588946310623424,
+      "face_b": 104,
+      "gap_b_m": -0.01293056373821274,
+      "incident": 104,
+      "side_counts": [
+        3,
+        0
+      ],
+      "edge_scanned": true,
+      "edge_selected": false,
+      "edge_a": 1,
+      "edge_b": 0,
+      "last_axis_gap_m": -0.005588946310623424,
+      "finite_edges_meet": false,
+      "direct_points": 0
+    },
+    "files_sha256": {
+      "actual.json": "c91056e98545e096d1d49b79faae22bff8280706f4a627df1aad08a64f227a3d",
+      "actual.receipt": "0a16013fb3e66001038ee1a95367903e262593116b96b4bdc4a797b7aadcd3fd",
+      "centre.json": "8fe860e18d3c747c7e33f2976d0dfc1605274ce91eeab50f1178d877412a4211",
+      "input.kpstate": "2db3cb54e2ab8a874c75059aba44d32972344655972d882e9bc008f71397b7d0",
+      "pair-actual.json": "1017f74218cdb3c4300dd201c562902e4ce483663f037318bcc343ce79fb8a85",
+      "pair-actual.log": "21a3408827f0208323a2b91227c03edd9669385f5544bebae7fa53d0f4a6d900",
+      "pair-actual.receipt": "0ce90e49b6f70b6558567fd7287a09c449405210bb7ee1f8414ad4cdfd716c29",
+      "pair.kpstate": "ca53cc132d604f35f1ffe934fb53c72f1bd2c666eb470670239f6c228e01c5cf",
+      "pair.probe": "ff6b6e4d2e3597d4ffb7580b7545234ae29a7f2c0cdb758c1f8382da07c9f683",
+      "pair.scene.txt": "0039dc1442cf1d776a0f5859a17d47a791b8a33a148da98f447785c119891d30",
+      "probe.txt": "82c87e093bb552907265bad870398097b724e5305cb0f531940db59b714e473b"
+    }
+  },
+  "second": {
+    "original_key": [
+      1,
+      17,
+      10,
+      3
+    ],
+    "pair_key": [
+      0,
+      1,
+      10,
+      3
+    ],
+    "original_frame": 23,
+    "datum": "speculative_gap",
+    "contains_ball_at_probed_midpoint": false,
+    "native_signed_gap_m": 0.012542694807052612,
+    "gaps_projected_on_native_axis_m": {
+      "original": 0.012542683768699409,
+      "matched": 0.012542683445323416,
+      "native": 0.0125426845085288
+    },
+    "trace_original": {
+      "face_a": 14,
+      "gap_a_m": 0.01254268627880525,
+      "face_b": 0,
+      "gap_b_m": 0.012402268387667448,
+      "incident": 0,
+      "side_counts": [
+        13,
+        13,
+        13,
+        0
+      ],
+      "edge_scanned": true,
+      "edge_selected": true,
+      "edge_a": 41,
+      "edge_b": 21,
+      "last_axis_gap_m": 0.012524483953379104,
+      "finite_edges_meet": false,
+      "direct_points": 0
+    },
+    "trace_matched": {
+      "face_a": 40,
+      "gap_a_m": 0.012542684458226875,
+      "face_b": 43,
+      "gap_b_m": 0.012402288173641038,
+      "incident": 20,
+      "side_counts": [
+        3,
+        3,
+        3,
+        0
+      ],
+      "edge_scanned": true,
+      "edge_selected": true,
+      "edge_a": 52,
+      "edge_b": 46,
+      "last_axis_gap_m": 0.012524484135495517,
+      "finite_edges_meet": false,
+      "direct_points": 0
+    },
+    "native_face": [
+      11
+    ],
+    "native_point_gaps_m": [
+      0.012667655944824219,
+      0.01255064457654953,
+      0.012542694807052612,
+      0.01278173178434372
+    ],
+    "full_scene_native_and_original_collector_records_equal": true,
+    "full_scene_matched_gjk_gap_identical": true,
+    "full_scene_witness_sha256": "8247ae578175ff28918e2e6b6168bd709602ed0cd7af09fbf84f9c9cf17182d6",
+    "files_sha256": {
+      "origin.json": "c6274561ed20a1b2bdaa0dc984f04ee25a91851e3fc6b89a93b4dd0f3145c384",
+      "pair-actual.json": "f578867ed3a6e4ab81d5ad5c43f37058af683217e6439e1d666e67b630cc903e",
+      "pair-actual.receipt": "1a6624b8e9e46fac45b5bc2c620bf21627b1e2a671cab537a42ef064812ab8f4",
+      "pair.kpstate": "1f7e1024ceabfa39082ce9ab58dc286ddf793c84bc9b015486d6268b80c87465",
+      "pair.probe": "804d783f6a12f3197e72513afbe734e2d2787ccddd05a26bc5bf367dfde96bd9",
+      "pair.scene.txt": "817af7783aef81b95778ed0809067216e5409cb44ae8aa8fb4a5921337197b41"
+    }
+  }
+}

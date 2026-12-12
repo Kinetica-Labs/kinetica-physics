@@ -1,0 +1,46 @@
+{
+  "heap-64-ours": {
+    "bodies": 65,
+    "frame_transitions": 599,
+    "poses_checked": 38935,
+    "differing_binary32_body_poses": 0,
+    "max_position_m": 0.0,
+    "max_quaternion_chord": 0.0,
+    "max_written_unit_norm_error": 1.5424133636976478e-07,
+    "tape_sha256": "a520cfb07b4451c1b6756393b7051084fdf28798f1f95714597828426b7d5f48",
+    "poses_sha256": "e3bf6d396edd23cd67c017449f3e01be2da70ca5d5c6cbb0edefcfb8a4058103"
+  },
+  "heap-64-box": {
+    "bodies": 65,
+    "frame_transitions": 599,
+    "poses_checked": 38935,
+    "differing_binary32_body_poses": 0,
+    "max_position_m": 0.0,
+    "max_quaternion_chord": 0.0,
+    "max_written_unit_norm_error": 1.5321033619564162e-07,
+    "tape_sha256": "64f39abebca367630b7e17bd6a6c65d7776a0caac86d64ce6e032a120f4e4364",
+    "poses_sha256": "84fea70c954173d0717fc690244a635549d8c427ab4f6601afa790d9715c42f7"
+  },
+  "heapb-64-ours": {
+    "bodies": 65,
+    "frame_transitions": 599,
+    "poses_checked": 38935,
+    "differing_binary32_body_poses": 0,
+    "max_position_m": 0.0,
+    "max_quaternion_chord": 0.0,
+    "max_written_unit_norm_error": 1.532263491643704e-07,
+    "tape_sha256": "2cf0bf2438a7ea3008c48b4ccf2ef1b0bf43d2e130e253a2939d900b19c6efcd",
+    "poses_sha256": "f9052be92ab11d93780bf0981d50072323a9c6b7a184b384b1c14e41f253992e"
+  },
+  "heapb-64-box": {
+    "bodies": 65,
+    "frame_transitions": 599,
+    "poses_checked": 38935,
+    "differing_binary32_body_poses": 0,
+    "max_position_m": 0.0,
+    "max_quaternion_chord": 0.0,
+    "max_written_unit_norm_error": 1.5321033619564162e-07,
+    "tape_sha256": "64f39abebca367630b7e17bd6a6c65d7776a0caac86d64ce6e032a120f4e4364",
+    "poses_sha256": "84fea70c954173d0717fc690244a635549d8c427ab4f6601afa790d9715c42f7"
+  }
+}

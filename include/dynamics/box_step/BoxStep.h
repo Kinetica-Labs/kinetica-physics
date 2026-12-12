@@ -1,0 +1,62 @@
+#pragma once
+// Импульсы режима сравнения между кадрами. Ключ площадки состоит из номеров тел и частей.
+#include <collision/PairFinder.h>
+#include <dynamics/time_stepping/SoftStep.h>
+#include <dynamics/box_step/ShapePairs.h>
+#include <dynamics/box_step/EmptyMemory.h>
+#include <dynamics/box_step/ContactSchedule.h>
+#include <dynamics/box_step/ContactGaps.h>
+
+namespace kp {
+struct BoxAnchorFrame {
+    std::array<Vector3,4> a{}, b{};
+    std::array<float,4> gap{};
+    Vector3 normal;
+    BoxRelativePose reference;
+    const ConvexShape* shapeA = nullptr;
+    const ConvexShape* shapeB = nullptr;
+    Real radiusA = 0, radiusB = 0;
+    Transform placementA, placementB;
+};
+struct BoxContactMemory {
+    BoxAnchorFrame anchors;
+    PairFinder::Key key{};
+    std::array<std::uint32_t, 4> features{};
+    std::array<float, 4> normal{};
+    Vector3 tangent, rolling;
+    float twist = 0;
+    int count = 0, color = -1;
+    unsigned char bodyRoles = 0;
+};
+
+class BoxStep {
+public:
+    void run(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
+             const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
+    bool started() const { return started_; }
+    int wideContacts() const { return wideContacts_; }
+    bool reusedSchedule() const { return schedule_.reused; }
+    int recycledEmpty() const { return empty_.recovered(); }
+    int solvedContacts() const { return int(last_.size()); }
+    int solvedPoints() const {
+        int rows = 0;
+        for (const auto& patch : last_) rows += patch.count;
+        return rows;
+    }
+    void clear();
+private:
+    friend class World;
+    friend class StepObserver;
+    void observe(std::vector<ContactPair>& pairs) const { gaps_.observe(last_,pairs); }
+    void runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
+                  const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
+    BoxShapePairs geometry_;
+    BoxEmptyMemory empty_;
+    boxstep::ContactSchedule schedule_;
+    BoxContactGaps gaps_;
+    std::vector<BoxContactMemory> last_, next_;
+    std::vector<std::vector<Real>> jointImpulses_;
+    bool started_ = false;
+    int wideContacts_ = 0;
+};
+} // namespace kp
