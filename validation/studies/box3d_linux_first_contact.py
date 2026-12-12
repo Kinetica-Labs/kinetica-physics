@@ -83,10 +83,11 @@ def first_witness(path, frame, key):
     with path.open() as src:
         for line in src:
             record = json.loads(line)
-            if record['frame'] == frame:
-                for sample in record['samples']:
-                    if sample['key'] == key:
-                        return sample
+            if record['frame'] != frame:
+                continue
+            for sample in record.get('samples', (record,)):
+                if sample['key'] == key:
+                    return sample
     raise ValueError(f'{path}: missing contact witness {frame} {key}')
 
 
