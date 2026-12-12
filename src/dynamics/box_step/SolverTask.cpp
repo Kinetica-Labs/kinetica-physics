@@ -22,7 +22,8 @@ int workerStartIndex(int worker,int blocks,int workers) {
 
 void SolverTask::initBlocks(Stage& stage,size_t first,size_t count,size_t minimum) {
     const auto dim=computeBlockCount(count,minimum,4*size_t(workers_));
-    stage.storage=StepArray<SyncBlock>(dim.count);
+    // Блоки с атомиками нельзя перемещать по одному. Меняем буфер целиком.
+    StepArray<SyncBlock>(dim.count).swap(stage.storage);
     stage.blocks=stage.storage.data();
     stage.blockCount=int(dim.count);
     for (size_t i=0;i<dim.count;++i) {
@@ -34,7 +35,7 @@ void SolverTask::initBlocks(Stage& stage,size_t first,size_t count,size_t minimu
 // Номера блоков одного цвета общие у прогрева, решения, релаксации и отскока.
 // Смешанные пачки и переполнение имеют только один блок.
 void SolverTask::initColorStages(const std::vector<ColorStage>& colors) {
-    colors_=StepArray<Stage>(4*colors.size());
+    StepArray<Stage>(4*colors.size()).swap(colors_);
     size_t first=0;
     for (size_t i=0;i<colors.size();++i) {
         const size_t count=colors[i].end-first;
