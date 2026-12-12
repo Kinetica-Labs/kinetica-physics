@@ -2,13 +2,6 @@
 #include "ContactMath.h"
 
 namespace kp::boxstep {
-// Нулевая обратная масса соответствует двум неподвижным степеням свободы.
-template<class T> inline T inversePositive(T x) {
-    const T one = splat<T>(1), zero{};
-    const auto valid = x > zero;
-    return choose(valid, one / choose(valid, x, one), zero);
-}
-
 template<class T> void prepareFriction(Patch<T>& p) {
     const auto a1 = p.centerA.cross(p.t1), a2 = p.centerA.cross(p.t2);
     const auto b1 = p.centerB.cross(p.t1), b2 = p.centerB.cross(p.t2);

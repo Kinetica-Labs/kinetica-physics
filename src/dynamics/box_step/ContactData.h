@@ -130,6 +130,7 @@ struct WideSolver {
     virtual ~WideSolver() = default;
     virtual int wideContacts() const = 0;
     virtual void run(PairList&, StepArray<FState>&, const Step&, Pass) = 0;
+    virtual void move(StepArray<FState>&,const StepArray<BodyData>&,float h,float maxSpin) = 0;
     virtual void finish(PairList&) = 0;
 };
 #ifdef KP_BOX_W8

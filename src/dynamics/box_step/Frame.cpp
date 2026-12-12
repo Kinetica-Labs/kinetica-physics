@@ -63,7 +63,8 @@ struct Frame {
         notify(observer,StepStage::WarmStart);
         joints.apply(states,Pass::push,step); solve(Pass::push);
         notify(observer,StepStage::Normals);
-        for (size_t i=0;i<data.size();++i) if (data[i].moving) integratePosition(states[i],step.h,maxSpin);
+        if (wide) wide->move(states,data,step.h,maxSpin);
+        else for (size_t i=0;i<data.size();++i) if (data[i].moving) integratePosition(states[i],step.h,maxSpin);
         notify(observer,StepStage::Motion);
         joints.apply(states,Pass::relax,step); solve(Pass::relax);
         notify(observer,StepStage::Friction);

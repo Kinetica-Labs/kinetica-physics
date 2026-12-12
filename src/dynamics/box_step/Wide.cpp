@@ -1,5 +1,6 @@
 #include "ContactKernel.h"
 #include "ContactMasses.h"
+#include "PoseIntegration.h"
 #include <algorithm>
 #include <cstring>
 
@@ -24,6 +25,9 @@ KP_CONTACT_INLINE Row transpose(const Row& d) {
     return result;
 }
 static_assert(offsetof(FState,v)==0 && offsetof(FState,w)==16);
+// Скорости и поза записывают нули в те же поля, что и конструктор состояния.
+static_assert(offsetof(FState,padV)==12 && offsetof(FState,padW)==28 && offsetof(FState,padP)==44);
+static_assert(FState{}.padV==0 && FState{}.padW==0 && FState{}.padP==0);
 static_assert(sizeof(FState)==16*sizeof(float) && offsetof(FState,dp)==32 && offsetof(FState,dq)==48);
 static_assert(std::is_trivially_copyable_v<FState> && alignof(FState)>=alignof(Eight));
 
@@ -64,6 +68,18 @@ KP_CONTACT_INLINE void scatter(StepArray<FState>& states,const Indices& ids,cons
         return;
     }
     for (int k=0;k<8;++k) if (dynamic&(1u<<k)) store(k);
+}
+
+// Восемь соседних тел двигаются независимо, в порядке номеров.
+void moveEight(StepArray<FState>& states,int i,float h,float maxSpin) {
+    const Indices ids{i,i+1,i+2,i+3,i+4,i+5,i+6,i+7};
+    auto s=gather<true>(states,ids);
+    if (advancePose(s,h,maxSpin)) scatter(states,ids,s,255);
+    const Row pose=transpose({s.dp.x,s.dp.y,s.dp.z,Eight{},s.dq.v.x,s.dq.v.y,s.dq.v.z,s.dq.w});
+    for (int lane=0;lane<8;++lane) {
+        auto* bytes=reinterpret_cast<unsigned char*>(&states[i+lane]);
+        std::memcpy(bytes+offsetof(FState,dp),&pose[lane],sizeof(Eight));
+    }
 }
 
 template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src) {
@@ -171,6 +187,16 @@ public:
         case Pass::push: pass<Pass::push>(l,b,s); break;
         case Pass::relax: pass<Pass::relax>(l,b,s); break;
         case Pass::bounce: pass<Pass::bounce>(l,b,s); break;
+        }
+    }
+    void move(StepArray<FState>& states,const StepArray<BodyData>& data,float h,float maxSpin) override {
+        size_t i=0;
+        while (i<data.size()) {
+            if (!data[i].moving) { ++i; continue; }
+            size_t end=i+1;
+            while (end<data.size() && data[end].moving) ++end;
+            for (;i+8<=end;i+=8) moveEight(states,int(i),h,maxSpin);
+            for (;i<end;++i) integratePosition(states[i],h,maxSpin);
         }
     }
     void finish(PairList& list) override {

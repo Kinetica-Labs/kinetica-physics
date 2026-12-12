@@ -1,15 +1,8 @@
-#include "ContactData.h"
+#include "PoseIntegration.h"
 
 namespace kp::boxstep {
 namespace {
 Rotation<float> rotation(Quaternion q) { return {{float(q.x),float(q.y),float(q.z)},float(q.w)}; }
-Rotation<float> product(Rotation<float> a,Rotation<float> b) {
-    return {a.w*b.v+b.w*a.v+a.v.cross(b.v),a.w*b.w-a.v.dot(b.v)};
-}
-Rotation<float> normalized(Rotation<float> q) {
-    const float inv=reciprocal(rootOf(q.w*q.w+q.v.dot(q.v)));
-    return {inv*q.v,inv*q.w};
-}
 F3 forward(Rotation<float> q,F3 v) {
     const auto t=q.v.cross(v);
     const auto d=q.w*t+q.v.cross(t);
@@ -25,10 +18,6 @@ F3 gyro(F3 w,F3 i,float h) {
     if (det==0) return w;
     const F3 correction{rhs.dot(y.cross(z)),x.dot(rhs.cross(z)),x.dot(y.cross(rhs))};
     return w-(1.0f/det)*correction;
-}
-F3 capped(F3 v,float maxSpeed) {
-    const float squared=v.dot(v);
-    return squared>maxSpeed*maxSpeed ? (maxSpeed/rootOf(squared))*v : v;
 }
 } // namespace
 
@@ -56,17 +45,14 @@ void integrateVelocity(FState& s,const BodyData& d,const Body& b,float h) {
     }
 }
 void integratePosition(FState& s,float h,float maxSpin) {
-    s.v=capped(s.v,400.0f), s.w=capped(s.w,maxSpin);
-    s.dp=s.dp+h*s.v;
-    const auto change=product({(0.5f*h)*s.w,0},s.dq);
-    s.dq=normalized({s.dq.v+change.v,s.dq.w+change.w});
+    advancePose(s,h,maxSpin);
 }
 
 void restrictMotion(FState& state, float fraction, F3 gravityDt) {
     state.dp = fraction*state.dp;
     auto q = state.dq;
     if (q.w < 0) q = {-1.0f*q.v,-q.w};
-    state.dq = normalized({fraction*q.v,1.0f+fraction*(q.w-1.0f)});
+    state.dq = normalized<float>({fraction*q.v,1.0f+fraction*(q.w-1.0f)});
     state.v = state.v-(1.0f-fraction)*gravityDt;
 }
 void publish(Body& b,const FState& state) {

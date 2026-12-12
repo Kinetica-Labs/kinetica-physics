@@ -33,6 +33,33 @@ void flight() {
     CHECK((b.position-p).length()<1e-7,"свободный полёт, м %.9g",(b.position-p).length());
     CHECK((b.linearVelocity()-initial.linearVelocity()-dt*world.gravity).length()<2e-6,"импульс тяжести");
 }
+// Неподвижное тело разделяет подвижные группы. В нескольких полосах срабатывает отсечка.
+void flightLanes(int count) {
+    auto group=falling(0,false);
+    std::vector<World> separate;
+    for (int i=0;i<2*count+1;++i) {
+        Body b=Body::box({0.1,0.1,0.1},i==count ? 0 : 1000,{Real(i)*40,0,0});
+        if (i!=count) {
+            b.linearMomentum={i%4==1 ? 3600.0 : 2.0*i,-3,1};
+            b.angularMomentum={0.01*i,i%3==1 ? 5.0 : 0.0,-0.04};
+        }
+        group.addBody(b);
+        separate.emplace_back(falling(0,false)).addBody(b);
+    }
+    for (int frame=0;frame<3;++frame) {
+        group.step(Real(1)/60);
+        for (int i=0;i<2*count+1;++i) {
+            separate[i].step(Real(1)/60);
+            const auto& a=group.body(BodyId(i));
+            const auto& b=separate[i].body(BodyId(0));
+            const auto p=a.orientation,q=b.orientation;
+            CHECK((a.position-b.position).lengthSquare()==0 && p.w==q.w && p.x==q.x && p.y==q.y && p.z==q.z &&
+                  (a.linearMomentum-b.linearMomentum).lengthSquare()==0 && (a.angularMomentum-b.angularMomentum).lengthSquare()==0,
+                  "сдвиг тел, размер %d, кадр %d, тело %d",count,frame,i);
+        }
+    }
+}
+
 void stepAlignment() {
     struct alignas(64) Line { std::array<unsigned char,64> data; };
     const auto check=[] {
@@ -442,6 +469,7 @@ void shapeCandidates() {
 }
 void boxStepTests() {
     stepAlignment(); flight(); independentPairs(); distinctLanes(0); distinctLanes(0.003);
+    for (int count : {0,7,8,9,16}) flightLanes(count);
     for (int count : {7,8,9,16}) mixedLanes(count);
     release(); changingSlots(); scheduleChanges(); observedGaps(); directPairOutput(); floatControls();
     thinWall(); wholeFace(); finiteFeatures(); emptyContactLifetime(); rotatingSweep(); fastContactLifetime();
