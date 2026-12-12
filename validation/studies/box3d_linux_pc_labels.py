@@ -12,6 +12,7 @@ ATOMS = {
     "search.gjk_narrow":"gjk_narrow", "search.faces":"sat_faces", "search.edges":"sat_edges",
     "search.sat_combined":"sat_combined", "search.clip":"face_clip", "search.plane":"plane_test",
     "search.sphere_test":"sphere_test", "prepare.body_properties":"body_frame",
+    "geometry.rotate_hull":"transformed_hull", "geometry.local_hull":"transformed_hull",
 }
 for phase_name in ("warm","push","relax"):
     for action in ("gather","scatter"):
@@ -70,10 +71,13 @@ K_FUNCTIONS = (
     (r"kp::BoxShapePairs::sweepFraction\(|kp::firstHit\(","ccd.sweep"),
     (r"kp::BoxShapePairs::updateCandidates\(","search.broad"),(r"kp::BoxShapePairs::(?:updateShapes|Extent::update)\(","search.proxy"),
     (r"kp::CandidateMemory::","search.broad"),(r"kp::spheresApart\(","search.sphere_test"),
-    (r"kp::TransformedHull::TransformedHull\(","geometry.transform_hull"),(r"kp::ConvexHull::support\(","geometry.hull_support"),
+    (r"kp::TransformedHull::TransformedHull\(kp::ConvexHull const&, kp::Transform const&\)","geometry.rotate_hull"),
+    (r"kp::TransformedHull::TransformedHull\(kp::ConvexHull const&\)","geometry.local_hull"),
+    (r"kp::ConvexHull::support\(","geometry.hull_support"),
     (r"kp::BoxShapePairs::collect\(","search.candidate_dispatch"),
     (r"kp::(?:examineIncidentPair\(|examineWithin<false>)","search.fresh_call"),
     (r"kp::(?:referenceFace|findEdgeAbove)\(","search.sat_face_or_edge"),
+    (r"kp::sat::faceAxis\(","search.faces"),(r"kp::sat::bestEdgePair\(","search.edges"),
     (r"kp::(?:findFaceAxis|findContactAxis|findSeparatingAxis|sat::)","search.sat_unplaced"),
     (r"kp::(?:clip::|HullVsHullAlgorithm::clipFaces)","search.clip_unplaced"),
     (r"kp::HullVsHullAlgorithm::incidentPatch\(|kp::finitePatch\(","search.hull_manifold"),
@@ -91,7 +95,7 @@ BOX_FUNCTIONS = (
     (r"\bb3StoreImpulses","store.impulses"),(r"\bb3ApplyRestitution","store.restitution"),
     (r"\bb3(?:BuildFace[AB]Contact|ClipPolygon|FindIncidentFace|BuildPolygon)\b","search.clip"),
     (r"\bb3ComputeSeparatingAxis(?:AtWidth|W[48])\b","search.sat_combined"),
-    (r"\bb3FindHullSupportVertex\b","geometry.hull_support"),
+    (r"\bb3FindHullSupportVertex\b","search.sat_cache_support"),
     (r"\bb3(?:ComputeHullAABB|ComputeFatShapeAABB)\b","geometry.bounds"),
     (r"\bb3CollideHullsAtWidth\b","search.hull_manifold"),(r"\bb3Update(?:Convex)?Contact\b","search.fresh_call"),
     (r"\bb3(?:Find|Query)(?:Face|Edge)","search.sat_unplaced"),(r"\bb3(?:BuildFaceBContact|ClipSegment|BuildPolygon)","search.clip_unplaced"),

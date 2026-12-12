@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from box3d_atom_results import BODY_COUNT, ENGINES, FRAMES, SUBSTEPS, trace
 from box3d_linux_atoms import digest, receipt, spelling, write_csv
 from box3d_linux_pc_labels import ATOMS, INDEXED, classify
+import box3d_linux_pc_sat as sat
 from box3d_linux_packets import summarize
 
 
@@ -54,6 +55,9 @@ def exposures(run, engine, search, packet):
         # В ShapePairs::examine одна проверка до сертификата. В examineWithin та же проверка для каждого свежего входа.
         if engine=="ours":
             out["sphere_test"] = search["sphere_reject"]+search["far_certificate"]+2*out["fresh"]
+            if out["sat_faces"]!=out["hull_manifold"] or out["sat_edges"]>out["sat_faces"]:
+                raise ValueError("sharp hull tape took a second SAT path without a counter")
+            out["transformed_hull"]=out["hull_manifold"]
     return out
 
 
@@ -130,6 +134,7 @@ def paired_rows(key, engines, census, packets, maps, symbols, tables):
             tables["coverage"].append(coverage)
         for lab in sorted(set(sketches[0])|set(sketches[1])):
             tables["delta"].append((scene,source,i,*delta(sketches,weights,dens,lab)))
+        tables["sat"].extend(sat.rows(scene,source,i,sketches,weights,dens))
 
 
 def coverage_report(rows):
@@ -170,7 +175,7 @@ def coverage_report(rows):
 def whole_report(root,scans,maps,out,verified_search):
     census=search_census(out,verified_search)
     packets=packet_census(root,scans)
-    symbols,tables={},{k:[] for k in ("coverage","units","delta")}
+    symbols,tables={},{k:[] for k in ("coverage","units","delta","sat")}
     for key,engines in scans.items():
         paired_rows(key,engines,census,packets,maps,symbols,tables)
     index=("scene","source","round")
@@ -183,4 +188,4 @@ def whole_report(root,scans,maps,out,verified_search):
     address_rows=((p,phase,hex(site) if isinstance(site,int) else site[1],op,n,
                    json.dumps(maps[p].get(site,()),ensure_ascii=False)) for (p,phase,site),(op,n) in symbols.items())
     write_csv(out/"pc-whole-symbols.csv",("engine","relax","exe_offset_or_external_module","operation","hits","inline_chain"),address_rows)
-    return coverage_report(tables["coverage"])
+    return coverage_report(tables["coverage"])+sat.report(tables["sat"],out)

@@ -17,12 +17,17 @@ from box3d_solver_atoms import NATIVE_SCALAR, NATIVE_WIDE, RANGES
 LINUX_LINES = {"ours":{"ContactKernel.h":"20adacdf8a3b73d13bb7f3d7b1715d2923db70b228f7def9ec9a782636a785fc",
                        "Wide.cpp":"3f6628555a727ca5a2ed23e3ac99ae321b93b30834fbd310ae22bce00637e536",
                        "ShapePairs.cpp":"4b815282c25dcfbf29926142ea5b6644efb11f4e8a5e5d14c8ecb0a7eafd7c79",
-                       "ContactPair.cpp":"da3f166467d9e310266e51f0161f2699537a064cad80bfb54acdf4ed2f93d593"},
+                       "ContactPair.cpp":"da3f166467d9e310266e51f0161f2699537a064cad80bfb54acdf4ed2f93d593",
+                       "HullVsHullAlgorithm.cpp":"44ae81c14b3114f10f9841be06ea39aad4b52c113a512fc9e575499132b48555",
+                       "Continuous.cpp":"dcf8fc8c128702242c5c87f117ecc6cad37e7fdb11ea681a851a743b67e0baf5"},
                "box":{"contact_solver.c":NATIVE_SCALAR,"contact_solver_wide.inl":NATIVE_WIDE,
                       "convex_manifold.c":"f5246950ed876170dd8dd5c1314d6ae1cd19f843b38a2463c7003358e1ea5ba7",
                       "manifold.c":"e7fda02419fe48c194ef72effcc481e2dfb6953f95fa30eac67351f268bdb1a4",
                       "solver.c":"aa756b49d6ba1822f38c23fd0df97b3bc7c09d68993f796c298108a7984945ee",
                       "solver.h":"58488a69f0daa2acfc6ab1a62fc409fd1dcff830fb439750cf474fac25e1d551"}}
+# У обоих входов 769 частей `part hull ... radius 0`. BodyMaker не размечает их как призмы рельефа.
+HULL_SCENES = {"heap-64":"715c88111fa4734b5a1c200626bb1f37c99533fb7e88f10f7455a2aaa02b527b",
+               "heapb-64":"898946514b27c4e456b1987911b9f4484401ce20d3d11e5f204155d2a74efadf"}
 
 
 def symbol_intervals(exe, stack):
@@ -132,6 +137,8 @@ def run_series(root, states, source, scene, sequence, images):
             stem = root/f"sample-{r}-{scene}-{source}-{p}"
             target = base.meta["pose_sha"]
             launches.append(receipt(stem,scene,p,images,target))
+            if launches[-1]["identity"]["scene_sha256"].lower()!=HULL_SCENES[scene]:
+                raise ValueError(f"{stem}: unverified shape types for geometry call attribution")
             run = program(root,states,target,scene,source,p,r,prefix="sample-")
             if (run.meta["trace_sha"],run.meta["readback_sha"],run.count_digest) != (base.meta["trace_sha"],base.meta["readback_sha"],base.count_digest):
                 raise ValueError(f"{stem}: sampling changed trace, restored input or contact counts")
@@ -151,7 +158,7 @@ def verify_line_sources(build, engine):
     options = build[engine]["objects"][0]["commands"]
     tu = Path(options[options.index("-c")+1])
     root = Path(__file__).resolve().parents[2]
-    roots = (tu.parent,root/"src/dynamics/box_step",root/"src/collision") if engine=="ours" else (
+    roots = (tu.parent,root/"src/dynamics/box_step",root/"src/collision",root/"src/collision/narrowphase") if engine=="ours" else (
         tu.parent,root/"research/refs/box3d/src",root.parents[2]/"research/refs/box3d/src")
     for name, expected in LINUX_LINES[engine].items():
         path = next((d/name for d in roots if (d/name).is_file()), None)
