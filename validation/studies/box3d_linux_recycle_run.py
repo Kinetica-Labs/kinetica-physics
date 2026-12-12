@@ -61,6 +61,8 @@ def launch(args,scene,source):
     prefix=args.out/name
     files={k:Path(str(prefix)+s) for k,s in dict(events='.events.csv',totals='.totals.csv',log='.log',
                                                  readback='.readback',clock='.clock').items()}
+    if args.counterfactual:
+        files['whatif']=Path(str(prefix)+'.whatif.csv')
     identity=dict(exe_sha256=sha(args.exe),input_sha256=sha(tape),scene_sha256=sha(scene_file),
                   references={k:sha(p) for k,p in reference.items()})
     receipt=Path(str(prefix)+'.json')
@@ -81,6 +83,9 @@ def launch(args,scene,source):
     with files['log'].open('wb') as log:
         subprocess.run(command,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
     result=audit(files,reference)
+    if args.counterfactual:
+        from box3d_linux_recycle_whatif_results import details
+        result['counterfactual']=details(files['whatif'],result['totals'])
     save(receipt,dict(identity=identity,command=command,load_pct=samples,start_utc=start,audit=result,
                       outputs={k:sha(p) for k,p in files.items()}))
     print(name,result['totals'],flush=True)
@@ -109,6 +114,7 @@ if __name__=='__main__':
     for arg in ('search','replay'):
         cli.add_argument('--'+arg,type=lambda s:Path(s).resolve())
     cli.add_argument('--scenes',type=Path,default=Path.home()/'CODE/kp-scenes')
+    cli.add_argument('--counterfactual',action='store_true',help='audit counterfactual keys, geometry, feature sets and row counts')
     args=cli.parse_args()
     args.search=args.search or args.data
     args.replay=args.replay or args.data

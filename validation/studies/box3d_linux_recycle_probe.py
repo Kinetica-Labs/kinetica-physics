@@ -52,6 +52,22 @@ def harness(src):
     return one(src,'atoms.finish();','atoms.finish(); atomreuse::finish();')
 
 
+def counterfactual(src,name):
+    if name=='ShapePairs.cpp':
+        tag='        if (touching) atomreuse::found(pairs.back().manifold.count);'
+        return one(src,tag,'        atomwhatif::observe(recycled,cursor,key,touching ? pairs.back().manifold.count : 0);\n'+tag)
+    if name=='Prepare.cpp':
+        tag='        atomreuse::prepared(key,pair.manifold.count,c.count,pair.recycledIndex>=0);'
+        return one(src,tag,tag+'\n        if (pair.recycledIndex<0) atomwhatif::actual(key,entry,bodies[c.a].position);')
+    if name=='ours.cpp':
+        for old,new in [('atomreuse::open();','atomreuse::open(); atomwhatif::open();'),
+                        ('atomreuse::end(solved.solvedContacts(),solved.solvedPoints());',
+                         'atomreuse::end(solved.solvedContacts(),solved.solvedPoints()); atomwhatif::end();'),
+                        ('atomreuse::finish();','atomreuse::finish(); atomwhatif::finish();')]:
+            src=one(src,old,new)
+    return src
+
+
 def build(args):
     source = Path('src/dynamics/box_step').resolve()
     engines = Path('validation/engines').resolve()
@@ -59,11 +75,18 @@ def build(args):
     flags = flags_for(args.kin,'kinetica-physics','CXX')
     inc = ['-I'+str(engines),'-I'+str(source)]
     objects, sources = [], [args.kin,engines/'AtomRecycleCause.h']
+    header='AtomRecycleCause.h'
+    if args.counterfactual:
+        header='AtomRecycleWhatIf.h'
+        sources.append(engines/header)
     changes = [('ShapePairs.cpp',shape_pairs),('Recycle.cpp',recycle),('EmptyMemory.cpp',relative_pose),('Prepare.cpp',prepare)]
     for name, transform in changes+[('ours.cpp',harness)]:
         original = args.harness/'src'/name if name=='ours.cpp' else source/name
         private = args.out/name
-        private.write_text('#include "AtomRecycleCause.h"\n'+transform(original.read_text()))
+        code=transform(original.read_text())
+        if args.counterfactual:
+            code=counterfactual(code,name)
+        private.write_text(f'#include "{header}"\n'+code)
         sources.extend((original,private))
         if name!='ours.cpp':
             obj = private.with_suffix('.o')
@@ -81,4 +104,5 @@ if __name__=='__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     for arg in ('harness','kin','out'):
         cli.add_argument(arg,type=lambda s:Path(s).resolve())
+    cli.add_argument('--counterfactual',action='store_true',help='use a separate output directory for the passive copy of recover')
     build(cli.parse_args())
