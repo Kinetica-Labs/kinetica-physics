@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -15,6 +16,27 @@ from box3d_solver_atoms import NATIVE_SCALAR, NATIVE_WIDE, RANGES
 # Проверенные номера строк относятся к сравниваемым исходникам Linux.
 LINUX_LINES = {"ours":{"ContactKernel.h":"20adacdf8a3b73d13bb7f3d7b1715d2923db70b228f7def9ec9a782636a785fc"},
                "box":{"contact_solver.c":NATIVE_SCALAR,"contact_solver_wide.inl":NATIVE_WIDE}}
+
+
+def symbol_intervals(exe, stack):
+    missing = [pc for pc,chain in stack.items() if not any(name!="??" for _,_,name in chain)]
+    if not missing:
+        return
+    output = subprocess.check_output(["nm","-nS","-C","--defined-only",str(exe)],
+                                     env={**os.environ,"LC_ALL":"C"},text=True)
+    symbols = defaultdict(list)
+    for line in output.splitlines():
+        match = re.match(r"^([\da-fA-F]+)\s+([\da-fA-F]+)\s+[twTW]\s+(.+)$",line)
+        if match:
+            symbols[int(match[1],16)].append((int(match[2],16),match[3]))
+    starts = sorted(symbols)
+    for pc in missing:
+        index = bisect_right(starts,pc)-1
+        if index<0: continue
+        start = starts[index]
+        names = {name for size,name in symbols[start] if pc<start+size}
+        if len(names)==1:
+            stack[pc]=[("??",0,names.pop())]
 
 
 def symbols(exe, addresses):
@@ -30,10 +52,10 @@ def symbols(exe, addresses):
             continue
         location = next(it)
         match = re.match(r"^(.*?):(\d+)(?:\s|$)",location)
-        if match:
-            stack[pc].append((Path(match[1]).name,int(match[2]),entry))
+        stack[pc].append((Path(match[1]).name if match else "??",int(match[2]) if match else 0,entry))
     if list(stack) != offsets:
         raise ValueError(f"addresses from addr2line differ for {exe}")
+    symbol_intervals(exe,stack)
     return stack
 
 
@@ -53,7 +75,7 @@ def records(path):
     if [int(x["frame"]) for x in cpu] != list(range(FRAMES)) or any(int(x["step_thread_cpu_ns"])<=0 for x in cpu):
         raise ValueError(f"{cpu_path}: incomplete CPU time")
     total_ns = sum(int(x["step_thread_cpu_ns"]) for x in cpu)
-    sites, outside = Counter(), 0
+    by_phase = [Counter(),Counter()]
     with path.open(newline="") as f:
         reader = csv.DictReader(f)
         if reader.fieldnames != ["frame","pc","module","offset","relax"]:
@@ -62,15 +84,12 @@ def records(path):
             f,phase = int(row["frame"]),int(row["relax"])
             if not 0 <= f < FRAMES or phase not in (0,1):
                 raise ValueError(f"{path}: invalid PC gate")
-            if phase == 0:
-                outside += 1
-            else:
-                site = int(row["offset"],16) if row["module"]=="[exe]" else None
-                sites[site] += 1
-    if (outside+sites.total()!=meta["samples_in_step"] or meta["buffer_dropped"] or meta["foreign_signals"]
+            site = int(row["offset"],16) if row["module"]=="[exe]" else ("external",row["module"])
+            by_phase[phase][site] += 1
+    if (sum(part.total() for part in by_phase)!=meta["samples_in_step"] or meta["buffer_dropped"] or meta["foreign_signals"]
             or meta["clock"]!="CLOCK_THREAD_CPUTIME_ID" or meta["period_us"]!=1000):
         raise ValueError(f"{path}: incomplete sample series or wrong timer")
-    return dict(sites=sites, outside=outside, meta=meta, cpu_ns=total_ns)
+    return dict(sites=by_phase[1], phases=by_phase, meta=meta, cpu_ns=total_ns)
 
 
 def separate(s, symbol_map, engine, run, plain):
@@ -149,9 +168,12 @@ def pc_report(root, states, plain, out, exes):
             scans[scene,source] = data
             for p in ENGINES:
                 for s,_,_ in data[p]:
-                    seen[p].update(x for x in s["sites"] if x is not None)
+                    for phase in s["phases"]:
+                        seen[p].update(x for x in phase if isinstance(x,int))
     maps = {p:symbols(exes/p,seen[p]) for p in ENGINES}
-    return write_results(scans,maps,out,build)
+    from box3d_linux_pc_whole import whole_report
+    search_ok = all((root/f"search-{v}.done").is_file() for v in ("clock","count"))
+    return write_results(scans,maps,out,build) + whole_report(scans,maps,out,search_ok)
 
 
 def sample_coverage(stats):
