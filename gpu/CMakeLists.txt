@@ -33,6 +33,7 @@ endif()
 
 # Те же ядра для процессора (во float): хэш мягкого режима — как у карты бит в бит (docs/reports/cpu-mass-mode-2026-12-06.md).
 add_library(kinetica-kernels-host STATIC host/HostKernels.cpp)
+target_compile_features(kinetica-kernels-host PRIVATE cxx_std_17)
 target_compile_options(kinetica-kernels-host PRIVATE -O3 -ffp-contract=off -fno-math-errno -Wno-attributes -Wno-unknown-pragmas)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   # Без этих пределов g++ не встраивает ядро в цикл нитей и проходы острова в его шаг: кадр дождя 303 → 209 мс на одном потоке.

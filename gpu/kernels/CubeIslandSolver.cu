@@ -383,8 +383,8 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
 // Все подшаги и отскок малого острова — блок из одного варпа на остров, данные — в общей памяти.
 extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* colored, PairExtra* coloredExtra, IslandLists lists, IslandStep k,
                                              IslandMemory memory) {
-    __attribute__((shared)) alignas(16) unsigned char raw[sizeof(IslandShared)];
-    __attribute__((shared)) alignas(16) unsigned char rawRows[sizeof(SharedRows)];
+    alignas(16) __attribute__((shared)) unsigned char raw[sizeof(IslandShared)];
+    alignas(16) __attribute__((shared)) unsigned char rawRows[sizeof(SharedRows)];
     __attribute__((shared)) IslandColors colors;
     const int batch = int(blockIdx.x), start = memory.rowStart[batch];
     if (start < 0) {
