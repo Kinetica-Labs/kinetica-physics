@@ -6,6 +6,7 @@
 #include "../../../examples/scenes/StandardScenes.h"
 #include <math/WorkerPool.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include <array>
@@ -74,6 +75,37 @@ Outcome jerk(const StandardScene& scene, Mode mode, double speed, double push)
     }
     return worst;
 }
+// Тяга мышью, как в окне: привязь 8 Гц с критическим затуханием за центр ведра held, точка захвата уходит вбок на reach (м)
+// за 0,5 с и держится 1,5 с. Пересечения стенок считаются у пар вёдер 1–2 и 2–3.
+// Прогноз до прогона (2026-12-13): стенку продавливает примерно на (8/60)² ≈ 1,8 % растяжения привязи; стенка 1 см —
+// M проходит сквозь при reach от 0,6 м, точный — никогда. Замер (стенд, 1 поток): M, ведро 3 — сквозь при 0,3 и 2 м
+// (по 4 точки), не при 0,6 и 1 м: прогноз «глубина ∝ тяге» неверен; ведро 2 — 0; K и точный — 0.
+int tethered(const StandardScene& scene, Mode mode, int held, double reach)
+{
+    World world = scene.build();
+    configure(world, mode);
+    const Real dt = Real(1) / 60;
+    for (int frame = 0; frame < 120; ++frame) world.step(dt);
+    int hand = 0;
+    while (!world.bodies()[size_t(hand)].isStatic()) ++hand;
+    const Body& body = world.bodies()[size_t(held)];
+    const double mass = 1 / double(body.mass.inverseMass), omega = 2 * 3.14159265358979323846 * 8;
+    const Vector3 grip = body.position;
+    TetherJoint& tether = addTether(world, BodyId(hand), grip, BodyId(held), grip, Real(mass * omega * omega), Real(2 * mass * omega));
+    const auto sides = [&] { return std::make_pair(ringSides(world.bodies()[1], world.bodies()[2]), ringSides(world.bodies()[2], world.bodies()[3])); };
+    auto before = sides();
+    int crossings = 0;
+    for (int frame = 0; frame < 120; ++frame) {
+        const Vector3 target = grip + Vector3{Real(reach * std::min(1.0, (frame + 1) / 30.0)), 0, 0};
+        tether.anchorA = world.body(BodyId(hand)).pose().localPoint(target);
+        world.step(dt);
+        const auto now = sides();
+        for (size_t k = 0; k < 16; ++k)
+            crossings += (before.first[k] == 1 && now.first[k] == 2) + (before.second[k] == 1 && now.second[k] == 2);
+        before = now;
+    }
+    return crossings;
+}
 } // namespace
 
 int main()
@@ -82,6 +114,17 @@ int main()
     for (const auto& scene : standardScenes()) {
         if (std::strcmp(scene.key, "buckets") != 0) continue;
         const std::pair<Mode, const char*> modes[] = {{Mode::M, "M"}, {Mode::K, "K"}, {Mode::exact, "точный"}};
+        if (std::getenv("KP_TETHER")) {
+            for (const auto& [mode, name] : modes)
+                for (int held : {2, 3})
+                    for (double reach : {0.3, 0.6, 1.0, 2.0}) {
+                        const int crossings = tethered(scene, mode, held, reach);
+                        std::printf("мышь %-7s ведро %d  курсор вбок %.1f м  точек сквозь %2d  %s\n", name, held, reach, crossings,
+                                    crossings ? "СКВОЗЬ СТЕНКУ" : "не сквозь");
+                        std::fflush(stdout);
+                    }
+            return 0;
+        }
         for (const auto& [mode, name] : modes)
             for (const auto& [speed, push] : std::initializer_list<std::pair<double, double>>{
                      {0.5, 0}, {1, 0}, {2, 0}, {4, 0}, {6, 0}, {8, 0}, {0, 10}, {0, 30}, {0, 100}, {0, 300}}) {
