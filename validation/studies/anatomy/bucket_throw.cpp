@@ -1,0 +1,96 @@
+// Рывок вложенного ведра, как мышью в окне: вёдра «ведро в ведре в ведре» оседают 2 с, затем верхнему ведру задаётся
+// горизонтальная скорость v или постоянная сила вбок, и сцена идёт ещё 1 с. Ведро 3 вложено в ведро 2 и выйти может только через край.
+// Признак «сквозь стенку» — пересечение за кадр: 16 точек нижнего края ведра 3 (радиус 0,15 м) в осях ведра 2; точка,
+// которая в прошлом кадре была внутри его наружной поверхности r(y) = 0,15 + 0,05 y / 0,3 ниже края, а в этом — снаружи
+// ниже края, прошла сквозь стенку. Строка на шаг и скорость: v (м/с), наибольший уход центров (м), точек сквозь, итог.
+#include "../../../examples/scenes/StandardScenes.h"
+#include <math/WorkerPool.h>
+#include <cstdio>
+#include <cstring>
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+using namespace kp;
+
+namespace {
+enum class Mode { M, K, exact };
+
+void configure(World& world, Mode mode)
+{
+    world.realtime = mode != Mode::exact, world.box3d = mode == Mode::M, world.sleeping = false;
+    world.soft.substeps = 8, world.soft.contactUpdates = 4;
+    if (mode == Mode::M) world.soft.contactHertz = Real(60), world.soft.jointHertz = Real(120);
+}
+
+struct Outcome { double aside = 0; int crossings = 0; };
+
+// Низ дна ведра в его осях, м: центры частей дна — на половине толщины 1 см.
+double baseOf(const Body& bucket)
+{
+    double base = 1e9;
+    for (int i = 0; i < bucket.partCount(); ++i) base = std::min(base, double((*bucket.parts)[size_t(i)].placement.position.y));
+    return base - 0.005;
+}
+
+// Для каждой из 16 точек нижнего края upper: 1 — внутри lower ниже края, 2 — снаружи ниже края, 0 — выше края.
+std::array<int, 16> ringSides(const Body& lower, const Body& upper)
+{
+    std::array<int, 16> sides{};
+    const double lowerBase = baseOf(lower), upperBase = baseOf(upper);
+    for (int k = 0; k < 16; ++k) {
+        const double angle = 2 * 3.141592653589793 * k / 16;
+        const Vector3 ring{Real(0.15 * std::cos(angle)), Real(upperBase), Real(0.15 * std::sin(angle))};
+        const Vector3 world = upper.position + upper.orientation.rotate(ring);
+        const Vector3 local = lower.orientation.rotateInverse(world - lower.position);
+        const double height = double(local.y) - lowerBase, radius = std::sqrt(double(local.x * local.x + local.z * local.z));
+        if (height > 0.3 || height < -0.05) continue;
+        sides[size_t(k)] = radius > 0.15 + 0.05 * std::max(0.0, height) / 0.3 ? 2 : 1;
+    }
+    return sides;
+}
+
+// speed — рывок, м/с; push — постоянное ускорение силой вбок весь прогон, м/с² (мышь тянет пружиной каждый кадр).
+Outcome jerk(const StandardScene& scene, Mode mode, double speed, double push)
+{
+    World world = scene.build();
+    configure(world, mode);
+    const Real dt = Real(1) / 60;
+    for (int frame = 0; frame < 120; ++frame) world.step(dt);
+    Body& top = world.body(BodyId(3));
+    top.linearMomentum = (Real(speed) / top.mass.inverseMass) * Vector3{1, 0, 0};
+    Outcome worst;
+    std::array<int, 16> before = ringSides(world.bodies()[2], world.bodies()[3]);
+    for (int frame = 0; frame < 60; ++frame) {
+        Body& pulled = world.body(BodyId(3));
+        if (push > 0) pulled.force += (Real(push) / pulled.mass.inverseMass) * Vector3{1, 0, 0};
+        world.step(dt);
+        const Vector3 middle = world.bodies()[2].position, upper = world.bodies()[3].position;
+        const double dx = double(upper.x - middle.x), dz = double(upper.z - middle.z);
+        worst.aside = std::max(worst.aside, std::sqrt(dx * dx + dz * dz));
+        const std::array<int, 16> now = ringSides(world.bodies()[2], world.bodies()[3]);
+        for (size_t k = 0; k < 16; ++k) worst.crossings += before[k] == 1 && now[k] == 2;
+        before = now;
+    }
+    return worst;
+}
+} // namespace
+
+int main()
+{
+    WorkerPool::shared().resize(1);
+    for (const auto& scene : standardScenes()) {
+        if (std::strcmp(scene.key, "buckets") != 0) continue;
+        const std::pair<Mode, const char*> modes[] = {{Mode::M, "M"}, {Mode::K, "K"}, {Mode::exact, "точный"}};
+        for (const auto& [mode, name] : modes)
+            for (const auto& [speed, push] : std::initializer_list<std::pair<double, double>>{
+                     {0.5, 0}, {1, 0}, {2, 0}, {4, 0}, {6, 0}, {8, 0}, {0, 10}, {0, 30}, {0, 100}, {0, 300}}) {
+                const Outcome result = jerk(scene, mode, speed, push);
+                std::printf("%-7s рывок %4.1f м/с  сила %3.0f м/с²  уход %.3f м  точек сквозь %2d  %s\n", name, speed, push,
+                            result.aside, result.crossings, result.crossings ? "СКВОЗЬ СТЕНКУ" : "не сквозь");
+                std::fflush(stdout);
+            }
+        return 0;
+    }
+    return 1;
+}
