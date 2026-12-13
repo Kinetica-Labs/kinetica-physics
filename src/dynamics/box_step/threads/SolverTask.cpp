@@ -93,7 +93,7 @@ void SolverTask::wait(int worker) {
         const auto index=uint32_t(bits)&0x7fffffffu;
         // Поиск идёт в режиме вызывающего. Граница с решателем
         // проходится один раз, даже если участник пропустил несколько стадий.
-        if (!solving && index>=size_t(Work::properties)) {
+        if (!solving && index>=size_t(FrameStage::properties)) {
             FloatControl::read().flush().write();
             solving=true;
         }

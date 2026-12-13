@@ -40,7 +40,7 @@ struct Frame {
         : step(substepSettings(soft, h)), states(bodies.size()), data(bodies.size()), observer(watch), schedule(graph)
     {
         list.task = round.task;
-        round.run(Work::properties, bodies.size(), kParallelBodies, 32, [&](size_t begin, size_t end) {
+        round.run(FrameStage::properties, bodies.size(), kParallelBodies, 32, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
                 states[i].v = narrow(bodies[i].linearVelocity());
                 states[i].w = narrow(bodies[i].angularVelocity());
@@ -73,7 +73,7 @@ struct Frame {
     void advance(const std::vector<Body>& bodies, JointRows& joints, float maxSpin, int n, bool shared, ColorPass round)
     {
         if (!schedule.islands.empty())
-            round.jobs(Work::islands, schedule.islands.size(), [&](size_t k) { solveIslandGroup(k, bodies, maxSpin, n); });
+            round.jobs(FrameStage::islands, schedule.islands.size(), [&](size_t k) { solveIslandGroup(k, bodies, maxSpin, n); });
         // Наблюдатель по-прежнему видит пять стадий каждого подшага; время островов — в первой стадии «силы».
         if (!shared) {
             for (int i = 0; i < n; ++i)
@@ -159,7 +159,7 @@ struct Frame {
     // CCD читает позу своего тела и неизменяемые прокси соседей; фильтры, массы и заданные скорости publish не меняет.
     void finish(ShapePairSearch& geometry, std::vector<Body>& bodies, Vector3 gravity, Real dt)
     {
-        ColorPass{list.task}.run(Work::finalize, bodies.size(), kParallelBodies, 32, [&](size_t begin, size_t end) {
+        ColorPass{list.task}.run(FrameStage::finalize, bodies.size(), kParallelBodies, 32, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
                 if (!data[i].moving) continue;
                 BodyState& state = states[i];

@@ -83,16 +83,16 @@ void color(const PairList& list, const StepArray<BodySolverData>& bodies, std::v
     StepArray<int> uncolored;
     for (size_t i = 0; i < list.contacts.size(); ++i) {
         const ContactConstraint& contact = list.contacts[i];
-        int& color = memory[size_t(contact.cache)].color;
+        int& color = memory[size_t(contact.memorySlot)].color;
         if (hasGraphColor(color) && (occupancy.taken(contact) & (1u << color))) color = kNoColor;
         if (color == kNoColor) uncolored.push_back(int(i));
         else occupancy.occupy(contact, color);
     }
     sortScattered(uncolored.data(), uncolored.data() + uncolored.size(),
-                  [&](int i) { return memory[size_t(list.contacts[size_t(i)].cache)].key; });
+                  [&](int i) { return memory[size_t(list.contacts[size_t(i)].memorySlot)].key; });
     for (int i : uncolored) {
         const ContactConstraint& contact = list.contacts[size_t(i)];
-        int& color = memory[size_t(contact.cache)].color;
+        int& color = memory[size_t(contact.memorySlot)].color;
         color = occupancy.firstFree(contact);
         occupancy.occupy(contact, color);
     }

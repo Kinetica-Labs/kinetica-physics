@@ -127,7 +127,7 @@ void ShapeTree::selfPairs(StepArray<Pair>& newPairs,SolverTask* task) const {
         return;
     }
     StepArray<StepArray<Pair>> blocks((m_siblings.size()+grain-1)/grain);
-    ColorPass{task}.jobs(Work::pairs,blocks.size(),[&](size_t block) {
+    ColorPass{task}.jobs(FrameStage::pairs,blocks.size(),[&](size_t block) {
         const size_t end=std::min((block+1)*grain,m_siblings.size());
         for (size_t i=block*grain;i<end;++i) collide(m_siblings[i],m_siblings[i]+1,blocks[block]);
     });

@@ -25,7 +25,7 @@ void inspect(const Batch& batch,const PairList& list,const Memories& memory,Atom
         const auto& c=list.contacts[batch.contact[lane]];
         rows[lane]=c.count;
         atomSolverRequire(c.count>=1 && c.count<=4,"prepared Kinetica patch size");
-        const bool overflow=memory[c.cache].color==23;
+        const bool overflow=memory[c.memorySlot].color==23;
         out.overflowPatches+=overflow;
         out.overflowWide+=overflow && wide;
         if (!wide) atomSolverScalar(&out,c.count);

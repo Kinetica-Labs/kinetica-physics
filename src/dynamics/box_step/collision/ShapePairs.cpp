@@ -12,7 +12,7 @@
 namespace kp {
 namespace {
 using boxstep::kSpeculation;
-using boxstep::Work;
+using boxstep::FrameStage;
 using boxstep::ColorPass;
 using boxstep::SolverTask;
 using boxstep::shapeBounds;
@@ -73,7 +73,7 @@ ShapeChanges updateAllProxies(size_t bodies,size_t shapes,SolverTask* task,const
     std::array<ShapeChanges,32> changes{};
     const size_t grain=(bodies+changes.size()-1)/changes.size();
     const size_t count=(bodies+grain-1)/grain;
-    ColorPass{task}.jobs(Work::shapes,count,[&](size_t block) {
+    ColorPass{task}.jobs(FrameStage::shapes,count,[&](size_t block) {
         ShapeChanges result;
         for (size_t i=block*grain;i<std::min((block+1)*grain,bodies);++i) update(i,result);
         changes[block]=result;
@@ -220,7 +220,7 @@ void ShapePairSearch::updateCandidates(SolverTask* task) {
     };
     if (!boxstep::pooled(neighbors.size(),1024)) return fill(0,neighbors.size());
     const auto plan=ownerAlignedRanges(neighbors,m_proxyOwners);
-    ColorPass{task}.jobs(Work::candidates,plan.size()-1,[&](size_t j) { fill(plan[j],plan[j+1]); });
+    ColorPass{task}.jobs(FrameStage::candidates,plan.size()-1,[&](size_t j) { fill(plan[j],plan[j+1]); });
 }
 
 // Сравнения на одном участке читают старую память. Каждая ось и каждый
@@ -298,7 +298,7 @@ struct ShapePairSearch::Search {
             std::copy(block.pairs.begin(),block.pairs.end(),pairs.begin()+block.slot);
             block.pairs.clear();
         };
-        if (count>=boxstep::kParallelContacts) round.jobs(Work::merge,blocks.size(),publish);
+        if (count>=boxstep::kParallelContacts) round.jobs(FrameStage::merge,blocks.size(),publish);
         else for (size_t i=0;i<blocks.size();++i) publish(i);
         if (empty && (newPose || !empty->retainAll(pending))) mergeEmpty(blocks);
         if (!added && kept==geometry.m_separations.size()) return;
@@ -320,7 +320,7 @@ struct ShapePairSearch::Search {
         }
         empty->place(all.size(),recovered);
         constexpr size_t grain=256;
-        round.jobs(Work::empty,(all.size()+grain-1)/grain,[&](size_t job) {
+        round.jobs(FrameStage::empty,(all.size()+grain-1)/grain,[&](size_t job) {
             for (size_t at=job*grain;at<std::min(all.size(),(job+1)*grain);++at) {
                 const auto& key=geometry.m_candidates[all[at].first].key;
                 const int source=all[at].second;
@@ -351,7 +351,7 @@ struct ShapePairSearch::Search {
         blocks.reserve((count+grain-1)/grain);
         for (size_t i=0;i<count;i+=grain) blocks.emplace_back(std::min(grain,count-i));
         const bool rebuild=geometry.m_tree.stale();
-        round.jobs(Work::search,blocks.size()+rebuild,[&](size_t job) {
+        round.jobs(FrameStage::search,blocks.size()+rebuild,[&](size_t job) {
             if (rebuild && job==0) return geometry.m_tree.rebuild();
             const size_t index=job-rebuild;
             auto& block=blocks[index];

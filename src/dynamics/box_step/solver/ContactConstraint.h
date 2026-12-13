@@ -54,7 +54,7 @@ struct ContactConstraint {
     const std::array<Real,4>* gaps{};
     std::array<float,4> approach{};
     Rotation<float> turnA{{},1}, turnB{{},1}; // поворот тел с опорной позы площадки: плечи идут за телами
-    int a{}, b{}, count{}, cache{}, scalar{-1};
+    int a{}, b{}, count{}, memorySlot{}, scalar{-1};
     bool turned{};
 
     F3 armA(int i) const { return turned ? turnA.rotate(narrow(anchors->a[i])) : narrow(anchors->a[i]); }
@@ -79,11 +79,11 @@ struct PairList {
     bool bounce = false, sameTopology = true;
 };
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
-             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<ContactMemory>& cache, std::vector<ContactMemory>& next,
+             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<ContactMemory>& memories, std::vector<ContactMemory>& next,
              const Step& step, const RecycledContactGaps& gaps, float warmScale);
-void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<ContactMemory>& cache,
+void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<ContactMemory>& memories,
                     bool islands = false);
-void store(const PairList& pairs, std::vector<ContactMemory>& cache);
+void store(const PairList& pairs, std::vector<ContactMemory>& memories);
 BodySolverData properties(const Body& b, Vector3 gravity, float h);
 void integrateVelocity(BodyState& state, const BodySolverData& data, const Body& body, float h);
 void integratePosition(BodyState& state, float h, float maxSpin);

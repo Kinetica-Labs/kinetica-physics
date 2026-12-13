@@ -227,7 +227,7 @@ public:
         m_wideContacts = int(list.contacts.size() - graph.scalars);
         list.scalar.resize(graph.scalars);
         const auto minimum = list.contacts.size() < kParallelContacts ? graph.batches.size() + 1 : kParallelPackets;
-        ColorPass{list.task}.run(Work::pack, graph.batches.size(), minimum, 4, [&](size_t begin, size_t end) {
+        ColorPass{list.task}.run(FrameStage::pack, graph.batches.size(), minimum, 4, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
                 const Batch& batch = graph.batches[i];
                 if (batch.packet >= 0) m_packets.make(size_t(batch.packet)).prepare(batch, list);
@@ -269,7 +269,7 @@ public:
     void finish(PairList& list) override
     {
         const auto minimum = list.contacts.size() < kParallelContacts ? m_packets.size() + 1 : kParallelPackets;
-        ColorPass{list.task}.run(Work::unpack, m_packets.size(), minimum, 8, [&](size_t begin, size_t end) {
+        ColorPass{list.task}.run(FrameStage::unpack, m_packets.size(), minimum, 8, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) m_packets[i].store(list);
         });
     }

@@ -419,13 +419,13 @@ void colorStages(int hubEnd) {
     PairList list;
     const auto add=[&](int a,int b) {
         auto& c=list.contacts.emplace_back();
-        c.a=a, c.b=b, c.cache=int(list.contacts.size()-1);
+        c.a=a, c.b=b, c.memorySlot=int(list.contacts.size()-1);
     };
     for (int i=1;i<=323;++i) { add(0,i); add(i,i+323); }
     for (int i=2;i<hubEnd;++i) add(1,i);
     ContactSchedule graph;
-    std::vector<ContactMemory> cache(list.contacts.size());
-    updateSchedule(graph,list,bodies,cache);
+    std::vector<ContactMemory> memories(list.contacts.size());
+    updateSchedule(graph,list,bodies,memories);
     CHECK(!graph.scalarStages.empty(),"не образовались скалярные цвета");
     // Пачки режутся по цветам, как у Box3D: 323 пары с полом и 323 пары тел дают серии из 16 пачек
     // при любом числе рёбер ступицы, а переполнение ступицы идёт отдельным последовательным участком.
@@ -451,7 +451,7 @@ void colorStages(int hubEnd) {
                 const int count=wide ? graph.batches[i].count : 1;
                 for (int k=0;k<count;++k) {
                     const auto& c=list.contacts[wide ? graph.batches[i].contact[k] : graph.scalarOrder[i]];
-                    CHECK(cache[c.cache].color!=23,"переполнение попало в параллельный проход");
+                    CHECK(memories[c.memorySlot].color!=23,"переполнение попало в параллельный проход");
                     for (int b:{c.a,c.b}) if (b) ++writers[b];
                 }
             }
@@ -474,7 +474,7 @@ void islandGroups() {
     PairList list;
     const auto add=[&](int a,int b) {
         auto& c=list.contacts.emplace_back();
-        c.a=a, c.b=b, c.cache=int(list.contacts.size()-1);
+        c.a=a, c.b=b, c.memorySlot=int(list.contacts.size()-1);
     };
     for (int k=0;k<31;++k) {
         const int base=k<30 ? 1+3*k : 1+90+600;
@@ -483,8 +483,8 @@ void islandGroups() {
     add(driven,1+90+600+2);
     for (int i=0;i<599;++i) add(91+i,92+i);
     ContactSchedule graph;
-    std::vector<ContactMemory> cache(list.contacts.size());
-    updateSchedule(graph,list,bodies,cache,true);
+    std::vector<ContactMemory> memories(list.contacts.size());
+    updateSchedule(graph,list,bodies,memories,true);
     std::vector<int> seen(list.contacts.size()), owner(bodies.size(),-1);
     for (size_t g=0;g<graph.islands.size();++g)
         for (size_t i=g ? graph.islands[g-1].bodyEnd : 0;i<graph.islands[g].bodyEnd;++i) {
@@ -521,11 +521,11 @@ void colorThreshold(int count) {
         bodies[i+1].dynamic=true;
         bodies[i+1].invMass=1;
         auto& c=list.contacts.emplace_back();
-        c.a=0, c.b=i+1, c.cache=i;
+        c.a=0, c.b=i+1, c.memorySlot=i;
     }
     ContactSchedule graph;
-    std::vector<ContactMemory> cache(count);
-    updateSchedule(graph,list,bodies,cache);
+    std::vector<ContactMemory> memories(count);
+    updateSchedule(graph,list,bodies,memories);
     CHECK(graph.packetStages.size()==size_t(count>15*8),"порог 16 пачек, %d контактов",count);
 }
 

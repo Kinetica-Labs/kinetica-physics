@@ -21,7 +21,7 @@ void prepareScalar(PairList& list, int index, int slot) {
 
 void prepareAllScalar(PairList& list) {
     list.scalar.resize(list.contacts.size());
-    ColorPass{list.task}.run(Work::pack,list.contacts.size(),kParallelContacts,32,[&](size_t begin,size_t end) {
+    ColorPass{list.task}.run(FrameStage::pack,list.contacts.size(),kParallelContacts,32,[&](size_t begin,size_t end) {
         for (size_t i=begin;i<end;++i) prepareScalar(list,int(i),int(i));
     });
 }

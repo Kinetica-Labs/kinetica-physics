@@ -34,7 +34,7 @@ instrument(box+'ShapePairs.cpp', [
     before('search.run(pairs);', 'candidates'),
     before('scan(0,count,far,pairs,nullptr);', 'blocks'),
     after('scan(0,count,far,pairs,nullptr);', 'narrow'),
-    before('round.jobs(Work::search,blocks.size()+rebuild,[&]', 'blocks'),
+    before('round.jobs(FrameStage::search,blocks.size()+rebuild,[&]', 'blocks'),
     before('merge(blocks,pairs);', 'narrow'),
     before('if (empty && (newPose', 'publish'),
     after('search.run(pairs);', 'merge')])

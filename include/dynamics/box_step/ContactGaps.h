@@ -15,7 +15,7 @@ public:
     void begin(const std::vector<Body>& bodies, size_t slots);
     std::array<Real,4>& at(size_t slot) { return m_current[slot]; }
     const std::array<Real,4>& at(size_t slot) const { return m_current[slot]; }
-    void observe(const std::vector<ContactMemory>& cache, std::vector<ContactPair>& pairs) const;
+    void observe(const std::vector<ContactMemory>& memories, std::vector<ContactPair>& pairs) const;
 private:
     std::vector<std::array<Real,4>> m_current;
     std::vector<Transform> m_poses;

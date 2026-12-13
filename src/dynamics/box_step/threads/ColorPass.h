@@ -10,8 +10,9 @@ namespace kp::boxstep {
 
 enum class Pass;  // solver/ContactConstraint.h
 
-// Метка — одна стадия на кадр: разметка блоков берётся по первому вызову. Поиск — до properties.
-enum class Work { shapes, pairs, candidates, search, merge, empty, properties, prepare, pack, motion, unpack, store, finalize, islands, count };
+// Стадии кадра для планировщика потоков, как b3SolverStageType у Box3D: одна метка — одна стадия на кадр, разметка
+// блоков берётся по первому вызову; поиск пар — до properties.
+enum class FrameStage { shapes, pairs, candidates, search, merge, empty, properties, prepare, pack, motion, unpack, store, finalize, islands, count };
 
 class SolverTask {
 public:
@@ -19,7 +20,7 @@ public:
     void wait(int worker);
     void finish() { m_syncBits.store(UINT64_MAX, std::memory_order_release); }
 
-    template<class Range> void run(Work work, size_t count, size_t minimum, const Range& range)
+    template<class Range> void run(FrameStage work, size_t count, size_t minimum, const Range& range)
     {
         Stage& stage = m_stages[size_t(work)];
         if (!stage.blocks) initBlocks(stage, 0, count, minimum);
@@ -71,7 +72,7 @@ private:
     }
 
     int m_workers;
-    std::array<Stage, size_t(Work::count)> m_stages;
+    std::array<Stage, size_t(FrameStage::count)> m_stages;
     StepArray<Stage> m_colors;
     const void* m_context = nullptr;
     void (*m_executeBlock)(const void*, Block) = nullptr;
@@ -83,13 +84,13 @@ private:
 struct ColorPass {
     SolverTask* task = nullptr;
 
-    template<class Range> void run(Work work, size_t count, size_t minimum, size_t grain, const Range& range) const
+    template<class Range> void run(FrameStage work, size_t count, size_t minimum, size_t grain, const Range& range) const
     {
         if (!task || count < minimum) return range(0, count);
         task->run(work, count, grain, range);
     }
 
-    template<class Job> void jobs(Work work, size_t count, const Job& job) const
+    template<class Job> void jobs(FrameStage work, size_t count, const Job& job) const
     {
         if (!task) return dispatch(count, job);
         task->run(work, count, 1, [&](size_t begin, size_t end) {
@@ -97,7 +98,7 @@ struct ColorPass {
         });
     }
 
-    template<class Range> void move(size_t count, const Range& range) const { run(Work::motion, count, 1, 32, range); }
+    template<class Range> void move(size_t count, const Range& range) const { run(FrameStage::motion, count, 1, 32, range); }
 
     template<class Range> void contacts(Pass pass, const std::vector<ColorStage>& colors, size_t count, const Range& range) const
     {

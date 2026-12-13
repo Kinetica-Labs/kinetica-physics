@@ -183,7 +183,7 @@ struct Preparation {
     const std::vector<Body>& bodies;
     const StepArray<BodySolverData>& data;
     const StepArray<BodyState>& states;
-    const std::vector<ContactMemory>& cache;
+    const std::vector<ContactMemory>& memories;
     const Step& step;
     const RecycledContactGaps& gaps;
     float warm;
@@ -194,11 +194,11 @@ struct Preparation {
     {
         const auto before = [](const ContactMemory& memory, const EntryKey& k) { return memory.key < k; };
         if (slots.retained) cursor = slot;
-        else if (cursor == kNoPlace) seekEntry(cache, key, &cursor, before);
-        else while (cursor < cache.size() && cache[cursor].key < key) ++cursor;
-        const bool found = cursor < cache.size() && cache[cursor].key == key &&
-            (pair.recycledIndex >= 0 || RecycledContacts::sameShapes(cache[cursor].anchors, bodies[pair.a], bodies[pair.b], key));
-        return found ? &cache[cursor] : nullptr;
+        else if (cursor == kNoPlace) seekEntry(memories, key, &cursor, before);
+        else while (cursor < memories.size() && memories[cursor].key < key) ++cursor;
+        const bool found = cursor < memories.size() && memories[cursor].key == key &&
+            (pair.recycledIndex >= 0 || RecycledContacts::sameShapes(memories[cursor].anchors, bodies[pair.a], bodies[pair.b], key));
+        return found ? &memories[cursor] : nullptr;
     }
 
     template<bool parallel>
@@ -219,7 +219,7 @@ struct Preparation {
                 entry.color = last.color;
             }
             ContactConstraint& contact = parallel ? contacts.make(slot) : contacts.emplace_back();
-            contact.cache = int(slot);
+            contact.memorySlot = int(slot);
             setMaterial(contact, pair, bodies, data, step, softness);
             takePoints(contact, entry, last, pair, bodies, states, gaps, warm, step.anchorTurn);
             if (!contact.count) {
@@ -249,7 +249,7 @@ void compact(PairList& out, std::vector<ContactMemory>& entries)
             entries[to] = entries[from];
             ContactConstraint& contact = out.contacts[to];
             contact = out.contacts[from];
-            contact.cache = int(to);
+            contact.memorySlot = int(to);
             contact.anchors = &entries[to].anchors;
         }
         ++to;
@@ -262,30 +262,30 @@ void compact(PairList& out, std::vector<ContactMemory>& entries)
 } // namespace
 
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
-             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<ContactMemory>& cache,
+             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<ContactMemory>& memories,
              std::vector<ContactMemory>& next, const Step& step, const RecycledContactGaps& gaps, float warmScale)
 {
     const bool parallel = out.task && pairs.size() >= kParallelContacts;
-    const Slots slots(pairs, cache.size(), parallel);
+    const Slots slots(pairs, memories.size(), parallel);
     const size_t count = parallel ? slots.active.size() : pairs.size();
-    std::vector<ContactMemory>& destination = slots.retained ? cache : next;
+    std::vector<ContactMemory>& destination = slots.retained ? memories : next;
     if (!slots.retained) destination.resize(count);
     out.bodies = data.data();
-    const Preparation plan{slots, pairs, bodies, data, states, cache, step, gaps, warmScale,
+    const Preparation plan{slots, pairs, bodies, data, states, memories, step, gaps, warmScale,
                            {makeContactSoftness(step, false), makeContactSoftness(step, true)}};
     if (!parallel) {
         out.contacts.reserve(count);
         const Prepared result = plan.fill<false>(0, count, out.contacts, destination);
-        out.sameTopology = result.sameTopology && out.contacts.size() == cache.size();
+        out.sameTopology = result.sameTopology && out.contacts.size() == memories.size();
         out.bounce = result.bounce;
-        if (!slots.retained) next.resize(out.contacts.size()), cache.swap(next);
+        if (!slots.retained) next.resize(out.contacts.size()), memories.swap(next);
         return;
     }
     out.contacts.resize(count);
     constexpr size_t grain = 32;
     StepArray<Prepared> results((count + grain - 1) / grain);
     if (count) {
-        ColorPass{out.task}.run(Work::prepare, count, kParallelContacts, grain, [&](size_t begin, size_t end) {
+        ColorPass{out.task}.run(FrameStage::prepare, count, kParallelContacts, grain, [&](size_t begin, size_t end) {
             results[begin / grain] = plan.fill<true>(begin, end, out.contacts, destination);
         });
     }
@@ -296,17 +296,17 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         dropped |= result.dropped;
     }
     if (dropped) compact(out, destination);
-    out.sameTopology &= out.contacts.size() == cache.size();
-    if (!slots.retained) cache.swap(next);
+    out.sameTopology &= out.contacts.size() == memories.size();
+    if (!slots.retained) memories.swap(next);
 }
 
 // Импульсы кадра — в память касаний, как b3StoreImpulses у Box3D; касательный — вектором в мире.
-void store(const PairList& list, std::vector<ContactMemory>& cache)
+void store(const PairList& list, std::vector<ContactMemory>& memories)
 {
-    ColorPass{list.task}.run(Work::store, list.contacts.size(), kParallelContacts, 32, [&](size_t begin, size_t end) {
+    ColorPass{list.task}.run(FrameStage::store, list.contacts.size(), kParallelContacts, 32, [&](size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i) {
             const ContactConstraint& contact = list.contacts[i];
-            ContactMemory& entry = cache[size_t(contact.cache)];
+            ContactMemory& entry = memories[size_t(contact.memorySlot)];
             const WarmLoad<float>& load = contact.scalar < 0 ? contact.load
                                                              : static_cast<const WarmLoad<float>&>(list.scalar[size_t(contact.scalar)].load);
             entry.normal = load.normal;
