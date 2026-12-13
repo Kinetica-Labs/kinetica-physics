@@ -40,8 +40,8 @@ void SolverTask::initColorStages(const std::vector<ColorStage>& colors) {
     for (size_t i=0;i<colors.size();++i) {
         const size_t count=colors[i].end-first;
         initBlocks(m_colors[i],first,count,colors[i].grain ? colors[i].grain : count);
-        for (size_t p=1;p<4;++p) {
-            auto& stage=m_colors[p*colors.size()+i];
+        for (size_t pass=1;pass<4;++pass) {
+            auto& stage=m_colors[pass*colors.size()+i];
             stage.blocks=m_colors[i].blocks;
             stage.blockCount=m_colors[i].blockCount;
         }

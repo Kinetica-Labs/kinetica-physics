@@ -21,9 +21,9 @@ public:
         for (const size_t j : m_rest) m_members.push_back(joints[j].a), m_members.push_back(joints[j].b);
         std::sort(m_members.begin(), m_members.end());
         m_members.erase(std::unique(m_members.begin(), m_members.end()), m_members.end());
-        for (const int b : m_members) {
-            m_scratch[size_t(b)].inverseMass = bodies[size_t(b)].mass.inverseMass;
-            m_scratch[size_t(b)].inverseInertia = inverseInertiaInWorld(bodies[size_t(b)]);
+        for (const int member : m_members) {
+            m_scratch[size_t(member)].inverseMass = bodies[size_t(member)].mass.inverseMass;
+            m_scratch[size_t(member)].inverseInertia = inverseInertiaInWorld(bodies[size_t(member)]);
         }
         build();
     }
@@ -32,11 +32,11 @@ public:
     void follow(const std::vector<Body>& bodies, const StepArray<BodyState>& states)
     {
         if (m_members.empty()) return;
-        for (const int b : m_members) {
-            Body& body = m_posed[size_t(b)];
-            body = bodies[size_t(b)];
-            publish(body, states[size_t(b)]);
-            m_scratch[size_t(b)].inverseInertia = inverseInertiaInWorld(body);
+        for (const int member : m_members) {
+            Body& body = m_posed[size_t(member)];
+            body = bodies[size_t(member)];
+            publish(body, states[size_t(member)]);
+            m_scratch[size_t(member)].inverseInertia = inverseInertiaInWorld(body);
         }
         build();
     }
@@ -46,13 +46,13 @@ public:
         if (pass == Pass::warm) m_points.warmStart(states);
         else m_points.solve(states, step, pass == Pass::push);
         if (m_links.empty()) return;
-        for (const int b : m_members) m_scratch[size_t(b)].v = real(states[size_t(b)].v), m_scratch[size_t(b)].w = real(states[size_t(b)].w);
+        for (const int member : m_members) m_scratch[size_t(member)].v = real(states[size_t(member)].v), m_scratch[size_t(member)].w = real(states[size_t(member)].w);
         const auto softness = Softness::make(std::min(step.jointHz, 0.25f * step.invH), step.jointDamping, step.h);
         for (SoftJoint& link : m_links) {
             if (pass == Pass::warm) link.warmStart(m_scratch);
             else link.solve(m_scratch, pass == Pass::push, step.h, softness, step.pushSpeed);
         }
-        for (const int b : m_members) states[size_t(b)].v = narrow(m_scratch[size_t(b)].v), states[size_t(b)].w = narrow(m_scratch[size_t(b)].w);
+        for (const int member : m_members) states[size_t(member)].v = narrow(m_scratch[size_t(member)].v), states[size_t(member)].w = narrow(m_scratch[size_t(member)].w);
     }
 
     void store() const { m_points.store(m_memory); }

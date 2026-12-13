@@ -44,8 +44,8 @@ BodySolverData properties(const Body& body, Vector3 gravity, float h)
         return data;
     }
     data.invMass = float(body.mass.inverseMass);
-    const auto m = inverseInertiaInWorld(body);
-    data.inverseInertia = {float(m.rows[0].x), float(m.rows[0].y), float(m.rows[0].z), float(m.rows[1].y), float(m.rows[1].z), float(m.rows[2].z)};
+    const auto world = inverseInertiaInWorld(body);
+    data.inverseInertia = {float(world.rows[0].x), float(world.rows[0].y), float(world.rows[0].z), float(world.rows[1].y), float(world.rows[1].z), float(world.rows[2].z)};
     data.dv = (h * data.invMass) * narrow(body.force) + h * narrow(gravity);
     data.dw = h * data.inverseInertia.apply(narrow(body.torque));
     // Затухание v ← v / (1 + h c), как у Box3D и ReactPhysics3D.
@@ -83,8 +83,8 @@ void restrictMotion(BodyState& state, float fraction, F3 gravityDt)
 // Итог кадра — в Body: поза, импульс и момент импульса (L = I ω в главных осях).
 void publish(Body& body, const BodyState& state)
 {
-    const auto q = normalized(product(state.deltaRotation, narrow(body.orientation)));
-    body.orientation = {q.w, q.v.x, q.v.y, q.v.z};
+    const auto orientation = normalized(product(state.deltaRotation, narrow(body.orientation)));
+    body.orientation = {orientation.w, orientation.v.x, orientation.v.y, orientation.v.z};
     body.position += real(state.deltaPosition);
     if (body.isStatic()) return;
     body.linearMomentum = (1 / body.mass.inverseMass) * real(state.v);
