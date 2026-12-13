@@ -1,32 +1,58 @@
 #include "ContactData.h"
 #include "Parallel.h"
 #include "Islands.h"
+#include <algorithm>
+#include <cstdint>
 
 namespace kp::boxstep {
 namespace {
-// Старые цвета занимают места до добавления новых пар. У статической опоры запись скорости отсутствует.
+// Обход по ключу пары идёт по кругу стенок составного тела, и проход с одной итерацией копит перекос: вложенное
+// ведро проваливалось в 5 случаях из 20. Box3D обходит по номерам касаний, порядок вразброс; здесь вразброс — по ключу.
+std::uint64_t scatter(const PairFinder::Key& key) {
+    std::uint64_t h=0;
+    for (int k : key) {
+        h=(h^std::uint32_t(k))*0x9E3779B97F4A7C15ull;
+        h^=h>>29;
+    }
+    return h;
+}
+
+template<class KeyOf> void byScatter(int* begin, int* end, KeyOf keyOf) {
+    std::sort(begin,end,[&](int x, int y) {
+        const std::uint64_t hx=scatter(keyOf(x)), hy=scatter(keyOf(y));
+        return hx<hy || (hx==hy && x<y);
+    });
+}
+
+// Старые цвета занимают места до новых пар, новые берут цвет в порядке вразброс. У статической опоры записи скорости нет.
 void color(const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache) {
     StepArray<unsigned> used(bodies.size(),0);
-    for (int pass=0; pass<2; ++pass) {
-        for (size_t i=0; i<list.contacts.size(); ++i) {
-            const auto& c=list.contacts[i];
-            int& col=cache[c.cache].color;
-            if ((pass==0)!=(col>=0)) continue;
-            const bool a=bodies[c.a].dynamic, b=bodies[c.b].dynamic;
-            const unsigned taken=(a ? used[c.a] : 0u)|(b ? used[c.b] : 0u);
-            if (pass==0 && col<23 && (taken & (1u<<col))) { col=-1; continue; }
-            if (pass==1) {
-                col=23;
-                if (a && b) { for (int j=0; j<20; ++j) if (!(taken&(1u<<j))) {col=j; break;} }
-                else { for (int j=22; j>=1; --j) if (!(taken&(1u<<j))) {col=j; break;} }
-            }
-            if (a) used[c.a]|=1u<<col;
-            if (b) used[c.b]|=1u<<col;
-        }
+    StepArray<int> fresh;
+    for (size_t i=0; i<list.contacts.size(); ++i) {
+        const auto& c=list.contacts[i];
+        int& col=cache[size_t(c.cache)].color;
+        const bool a=bodies[c.a].dynamic, b=bodies[c.b].dynamic;
+        const unsigned taken=(a ? used[c.a] : 0u)|(b ? used[c.b] : 0u);
+        if (col<23 && col>=0 && (taken & (1u<<col))) col=-1;
+        if (col<0) { fresh.push_back(int(i)); continue; }
+        if (a) used[c.a]|=1u<<col;
+        if (b) used[c.b]|=1u<<col;
+    }
+    byScatter(fresh.data(),fresh.data()+fresh.size(),[&](int i) { return cache[size_t(list.contacts[size_t(i)].cache)].key; });
+    for (int i : fresh) {
+        const auto& c=list.contacts[size_t(i)];
+        const bool a=bodies[c.a].dynamic, b=bodies[c.b].dynamic;
+        const unsigned taken=(a ? used[c.a] : 0u)|(b ? used[c.b] : 0u);
+        int& col=cache[size_t(c.cache)].color;
+        col=23;
+        if (a && b) { for (int j=0; j<20; ++j) if (!(taken&(1u<<j))) {col=j; break;} }
+        else { for (int j=22; j>=1; --j) if (!(taken&(1u<<j))) {col=j; break;} }
+        if (a) used[c.a]|=1u<<col;
+        if (b) used[c.b]|=1u<<col;
     }
 }
 
-// В исходном решателе переполнение идёт до цветов 0–22, внутри цвета — по ключу пары.
+// В исходном решателе переполнение идёт до цветов 0–22; внутри цвета — по ключу пары, в переполнении — вразброс.
 void orderByColor(std::vector<int>& order, const std::vector<BoxContactMemory>& contacts) {
     std::array<size_t,24> cursor{};
     const auto bucket = [](int color) { return color == 23 ? 0 : color+1; };
@@ -39,6 +65,7 @@ void orderByColor(std::vector<int>& order, const std::vector<BoxContactMemory>& 
     }
     order.resize(contacts.size());
     for (size_t i=0; i<contacts.size(); ++i) order[cursor[bucket(contacts[i].color)]++] = int(i);
+    byScatter(order.data(),order.data()+cursor[0],[&](int i) { return contacts[size_t(i)].key; });
 }
 
 // Пачки — восьмёрки подряд из списка цвета, как широкие ограничения b3PrepareContacts_Convex у Box3D
