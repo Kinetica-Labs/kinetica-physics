@@ -15,12 +15,14 @@ void ShapeTree::gather(int index,StepArray<Leaf>& leaves) const {
     }
 }
 
+// Делит листья по середине самой длинной стороны рамки их центров, как b3PartitionMid; глубже 16 уровней —
+// пополам по числу, чтобы дерево не вытянулось на скученных телах.
 int ShapeTree::partitionMid(Leaf* leaves,int count,int depth) {
     if (count<=2 || depth>=16) return count/2;
     Bounds span{leaves[0].center,leaves[0].center};
     for (int i=1;i<count;++i) span=enclosing(span,{leaves[i].center,leaves[i].center});
-    const Vector3 d=span.upper-span.lower;
-    const auto axis=d.x>=d.y && d.x>=d.z ? &Vector3::x : d.y>=d.z ? &Vector3::y : &Vector3::z;
+    const Vector3 extent=span.upper-span.lower;
+    const auto axis=extent.x>=extent.y && extent.x>=extent.z ? &Vector3::x : extent.y>=extent.z ? &Vector3::y : &Vector3::z;
     const Real pivot=0.5*(span.lower.*axis+span.upper.*axis);
     int i=0,j=count;
     while (i<j) {

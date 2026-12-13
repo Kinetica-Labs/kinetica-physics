@@ -56,8 +56,8 @@ private:
     };
     struct Leaf { int node; Vector3 center; };
     void mark(int index);
-    void collide(int a,int b,StepArray<Pair>& fresh) const;
-    void selfPairs(StepArray<Pair>& fresh,SolverTask* task) const;
+    void collide(int a,int b,StepArray<Pair>& newPairs) const;
+    void selfPairs(StepArray<Pair>& newPairs,SolverTask* task) const;
     void gather(int index,StepArray<Leaf>& leaves) const;
     static int partitionMid(Leaf* leaves,int count,int depth);
     void copyBranch(int from,int to,int parent,int depth);

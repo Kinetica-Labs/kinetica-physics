@@ -85,11 +85,11 @@ void ShapeTree::reset(const std::vector<Body>& shapes,const std::vector<Pair>& o
     StepArray<Leaf> leaves;
     leaves.reserve(shapes.size());
     for (size_t i=0;i<shapes.size();++i) {
-        const auto& b=shapes[i];
-        if (!b.shape) continue;
-        m_proxies[i].origin={b.position,b.orientation};
-        m_proxies[i].margin=margin(b);
-        const auto box=shapeBounds(b,reach+m_proxies[i].margin);
+        const Body& proxy=shapes[i];
+        if (!proxy.shape) continue;
+        m_proxies[i].origin={proxy.position,proxy.orientation};
+        m_proxies[i].margin=margin(proxy);
+        const auto box=shapeBounds(proxy,reach+m_proxies[i].margin);
         leaves.push_back({int(m_nodes.size()),0.5*(box.lower+box.upper)});
         m_nodes.push_back({box,-1,-1,int(i),owners[i].first});
     }
@@ -100,30 +100,30 @@ void ShapeTree::reset(const std::vector<Body>& shapes,const std::vector<Pair>& o
 }
 
 // У двух листьев только одна пара соседних поддеревьев с разными путями к ним.
-void ShapeTree::collide(int a,int b,StepArray<Pair>& fresh) const {
-    const auto& x=m_nodes[a];
-    const auto& y=m_nodes[b];
-    if ((!x.moved && !y.moved) || !overlapping(x.box,y.box)) return;
-    if (x.shape>=0 && y.shape>=0) {
-        if (x.owner!=y.owner) fresh.emplace_back(std::min(x.shape,y.shape),std::max(x.shape,y.shape));
-    } else if (x.shape>=0) {
-        collide(a,y.left,fresh);
-        collide(a,y.left+1,fresh);
-    } else if (y.shape>=0) {
-        collide(x.left,b,fresh);
-        collide(x.left+1,b,fresh);
+void ShapeTree::collide(int a,int b,StepArray<Pair>& newPairs) const {
+    const Node& nodeA=m_nodes[a];
+    const Node& nodeB=m_nodes[b];
+    if ((!nodeA.moved && !nodeB.moved) || !overlapping(nodeA.box,nodeB.box)) return;
+    if (nodeA.shape>=0 && nodeB.shape>=0) {
+        if (nodeA.owner!=nodeB.owner) newPairs.emplace_back(std::min(nodeA.shape,nodeB.shape),std::max(nodeA.shape,nodeB.shape));
+    } else if (nodeA.shape>=0) {
+        collide(a,nodeB.left,newPairs);
+        collide(a,nodeB.left+1,newPairs);
+    } else if (nodeB.shape>=0) {
+        collide(nodeA.left,b,newPairs);
+        collide(nodeA.left+1,b,newPairs);
     } else {
-        collide(x.left,y.left,fresh);
-        collide(x.left,y.left+1,fresh);
-        collide(x.left+1,y.left,fresh);
-        collide(x.left+1,y.left+1,fresh);
+        collide(nodeA.left,nodeB.left,newPairs);
+        collide(nodeA.left,nodeB.left+1,newPairs);
+        collide(nodeA.left+1,nodeB.left,newPairs);
+        collide(nodeA.left+1,nodeB.left+1,newPairs);
     }
 }
 
-void ShapeTree::selfPairs(StepArray<Pair>& fresh,SolverTask* task) const {
+void ShapeTree::selfPairs(StepArray<Pair>& newPairs,SolverTask* task) const {
     constexpr size_t grain=64;
     if (m_marks.empty() || m_siblings.size()<=grain) {
-        for (int left:m_siblings) collide(left,left+1,fresh);
+        for (int left:m_siblings) collide(left,left+1,newPairs);
         return;
     }
     StepArray<StepArray<Pair>> blocks((m_siblings.size()+grain-1)/grain);
@@ -133,8 +133,8 @@ void ShapeTree::selfPairs(StepArray<Pair>& fresh,SolverTask* task) const {
     });
     size_t count=0;
     for (const auto& block:blocks) count+=block.size();
-    fresh.reserve(count);
-    for (const auto& block:blocks) fresh.insert(fresh.end(),block.begin(),block.end());
+    newPairs.reserve(count);
+    for (const auto& block:blocks) newPairs.insert(newPairs.end(),block.begin(),block.end());
 }
 
 bool ShapeTree::findPairs(SolverTask* task) {
@@ -151,21 +151,21 @@ bool ShapeTree::findPairs(SolverTask* task) {
             m_siblings.push_back(node.left);
         }
     }
-    StepArray<Pair> fresh;
-    selfPairs(fresh,task);
-    sortPairs(fresh,m_proxies.size());
+    StepArray<Pair> newPairs;
+    selfPairs(newPairs,task);
+    sortPairs(newPairs,m_proxies.size());
     m_kept.clear();
     size_t matched=0;
     for (auto pair:m_pairs) {
         if (!m_nodes[m_proxies[pair.first].leaf].moved && !m_nodes[m_proxies[pair.second].leaf].moved)
             m_kept.push_back(pair);
-        else if (matched<fresh.size() && pair==fresh[matched]) ++matched;
+        else if (matched<newPairs.size() && pair==newPairs[matched]) ++matched;
     }
     // При той же длине полное совпадение удалённых ключей с новыми
     // сохраняет места осей SAT. Перестройка брусков всё равно нужна.
-    if (matched==fresh.size() && matched+m_kept.size()==m_pairs.size()) return false;
-    m_pairs.resize(m_kept.size()+fresh.size());
-    std::merge(m_kept.begin(),m_kept.end(),fresh.begin(),fresh.end(),m_pairs.begin());
+    if (matched==newPairs.size() && matched+m_kept.size()==m_pairs.size()) return false;
+    m_pairs.resize(m_kept.size()+newPairs.size());
+    std::merge(m_kept.begin(),m_kept.end(),newPairs.begin(),newPairs.end(),m_pairs.begin());
     return true;
 }
 } // namespace kp::boxstep
