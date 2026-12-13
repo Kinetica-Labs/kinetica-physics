@@ -42,6 +42,7 @@ void Viewer::step() {
     world.soft.substeps = current.singleSubstep ? 1 : substeps;
     world.soft.directContactRows = directContactRows;
     world.box3d = box3d;
+    if (box3d) world.soft.substeps *= box3dSubstepScale;
     const int updates = updatesPerFrame > 0 ? updatesPerFrame : current.updatesPerFrame;
     // Жёсткость как у Box3D: 7,5 Гц на подшаг кадра в 1/60 с (при 4 подшагах — его 30 и 60 Гц). Считается по
     // подшагам всего кадра: у сцен с одним подшагом на шаг мира иначе выходило 7,5 Гц, и столбики оседали.

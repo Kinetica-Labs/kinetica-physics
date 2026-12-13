@@ -1,6 +1,6 @@
 // Окно просмотра: сцены движка в реальном времени на OpenGL.
 //
-//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--fast 1|0] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N]
+//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--fast 1|0] [--stiffer 2] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N]
 //
 // Управление — на панели в окне и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг,
 // R — сцена заново, T — состояние мира в консоль, левая кнопка мыши на теле — взять и тянуть его,
@@ -166,7 +166,7 @@ void stopPanel() {
 int main(int argc, char** argv) {
     if (const char* threads = std::getenv("KP_THREADS")) kp::WorkerPool::shared().resize(std::max(1, std::atoi(threads)));
     size_t firstScene = 0;
-    int frameLimit = 0, blastFrame = -1, directRows = -1, substeps = 0, updates = 0;
+    int frameLimit = 0, blastFrame = -1, directRows = -1, substeps = 0, updates = 0, stiffer = 0;
     bool exact = false, measured = false, throughGdi = false;
     int fast = -1; // -1 — как задала сборка (KP_FAST_STEP)
     bool fill = true;     // --fill 0 — тела только линиями, без закраски
@@ -187,6 +187,7 @@ int main(int argc, char** argv) {
         if (key == "--fill") fill = std::atoi(argv[i + 1]) != 0;
         if (key == "--overlays") overlays = std::atoi(argv[i + 1]) != 0;
         if (key == "--fast") fast = std::atoi(argv[i + 1]) != 0; // шаг как Box3D (World::box3d)
+        if (key == "--stiffer") stiffer = std::atoi(argv[i + 1]);       // во сколько раз больше подшагов шага как Box3D
         if (key == "--screenshot") screenshot = argv[i + 1];
         if (key == "--record") record = argv[i + 1];
         if (key == "--blast") blastFrame = std::atoi(argv[i + 1]);
@@ -211,6 +212,7 @@ int main(int argc, char** argv) {
     if (directRows >= 0) viewer.directContactRows = directRows;
     if (substeps > 0) viewer.substeps = substeps;
     if (updates > 0) viewer.updatesPerFrame = updates;
+    if (stiffer > 0) viewer.box3dSubstepScale = stiffer;
     viewer.load(firstScene);
     if (measured) viewer.measure();
     if (blastFrame >= 0) viewer.impulses.push_back({}), viewer.impulses.back().center = viewer.camera.target;

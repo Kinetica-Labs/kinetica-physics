@@ -53,6 +53,12 @@ void drawHeader(Viewer& viewer) {
     if (ImGui::RadioButton("как Box3D", viewer.realtime && viewer.box3d) && !(viewer.realtime && viewer.box3d))
         viewer.realtime = viewer.box3d = true, viewer.load(viewer.scene);
     hint("быстро: скорость Box3D и его точность — стопки падают, тела входят друг в друга.\nСмена режима начинает сцену заново");
+    if (viewer.box3d && viewer.realtime) {
+        bool stiffer = viewer.box3dSubstepScale > 1;
+        ImGui::SameLine();
+        if (ImGui::Checkbox("точнее", &stiffer)) viewer.box3dSubstepScale = stiffer ? 2 : 1, viewer.load(viewer.scene);
+        hint("вдвое больше подшагов, контакт вдвое жёстче: столбики стоят, домино падает.\nКадр дороже в 1,5–1,7 раза");
+    }
     ImGui::SameLine();
     if (ImGui::RadioButton("быстрый", viewer.realtime && !viewer.box3d) && !(viewer.realtime && !viewer.box3d))
         viewer.realtime = true, viewer.box3d = false, viewer.load(viewer.scene);
