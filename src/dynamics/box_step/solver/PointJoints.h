@@ -11,8 +11,8 @@ struct PointJoint {
     size_t index{};
     TurnLock turns{};
     bool writeA{}, writeB{};
-    float mA{}, mB{};
-    Symmetric<float> iA, iB, angularMass;
+    float invMassA{}, invMassB{};                          // 1/кг
+    Symmetric<float> inverseInertiaA, inverseInertiaB, angularMass; // в осях мира, 1/(кг·м²); angularMass = (IA⁻¹ + IB⁻¹)⁻¹
     Rotation<float> frameA, frameB;
     F3 armA, armB, deltaCenter, perpY, perpZ; // плечи от центров тел, м; оси запертых поворотов шарнира
     F3 linear, angular;                       // импульсы, Н·с и Н·м·с; у шарнира angular.x, .y — вдоль perpY, perpZ

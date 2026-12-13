@@ -1,8 +1,11 @@
+// Память пустых пар: пара частей, которая в прошлом кадре не дала точек, не проверяется заново, пока тела не сдвинулись
+// друг относительно друга дальше допуска. Перенос — как у Box3D: пустая пара не ищется вновь, пока не сработает её рамка.
 #include <dynamics/box_step/EmptyMemory.h>
 #include <algorithm>
 
 namespace kp {
 namespace {
+constexpr Real kPoseTolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
 Real dot(Quaternion a, Quaternion b) { return a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z; }
 }
 
@@ -10,19 +13,22 @@ RelativePose RelativePose::of(const Body& a, const Body& b) {
     return {a.orientation.rotateInverse(b.position-a.position),a.orientation,b.orientation};
 }
 
+// Поза годится, пока каждое тело повернулось меньше чем на 10° (cos² половины угла > 0,9924), сдвиг B в осях A меньше
+// tolerance, а точки частей ушли от поворота меньше остатка: дуга точки на плече r — не больше 2 |sin(θ/2) e × r|,
+// sin(θ/2) e — векторная часть относительного поворота.
 bool RelativePose::fits(const Body& a, const Body& b, Vector3 extentA, Vector3 extentB, Real tolerance) const {
     constexpr Real cosHalfAngleSquared=Real(0.99240388);
-    const Real ca=dot(a.orientation,turnA), cb=dot(b.orientation,turnB);
-    if (std::min(ca*ca,cb*cb)<=cosHalfAngleSquared) return false;
-    const Vector3 dc=b.position-a.position;
-    const Real d2=(a.orientation.rotateInverse(dc)-position).lengthSquare();
-    if (d2>=tolerance*tolerance) return false;
-    const Quaternion ref=turnA.conjugate()*turnB, now=a.orientation.conjugate()*b.orientation;
-    const Quaternion q=ref.conjugate()*now;
-    const Vector3 u{abs(q.x),abs(q.y),abs(q.z)};
+    const Real alignA=dot(a.orientation,turnA), alignB=dot(b.orientation,turnB);
+    if (std::min(alignA*alignA,alignB*alignB)<=cosHalfAngleSquared) return false;
+    const Vector3 offset=b.position-a.position;
+    const Real driftSquared=(a.orientation.rotateInverse(offset)-position).lengthSquare();
+    if (driftSquared>=tolerance*tolerance) return false;
+    const Quaternion pastTurn=turnA.conjugate()*turnB, currentTurn=a.orientation.conjugate()*b.orientation;
+    const Quaternion change=pastTurn.conjugate()*currentTurn;
+    const Vector3 halfSine{abs(change.x),abs(change.y),abs(change.z)};
     const Vector3 radius{std::max(extentA.x,extentB.x),std::max(extentA.y,extentB.y),std::max(extentA.z,extentB.z)};
-    const Vector3 arc{u.y*radius.z+u.z*radius.y,u.z*radius.x+u.x*radius.z,u.x*radius.y+u.y*radius.x};
-    const Real slack=tolerance-sqrt(d2);
+    const Vector3 arc{halfSine.y*radius.z+halfSine.z*radius.y,halfSine.z*radius.x+halfSine.x*radius.z,halfSine.x*radius.y+halfSine.y*radius.x};
+    const Real slack=tolerance-sqrt(driftSquared);
     return 4*arc.lengthSquare()<slack*slack;
 }
 
@@ -45,8 +51,7 @@ int EmptyPairMemory::add(const RelativePose& pose) {
 // Каждому участку принадлежит свой курсор. Поза пары тел может понадобиться
 // разным участкам, поэтому во время поиска старая память только читается.
 int EmptyPairMemory::match(Cursor& cursor, const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) const {
-    constexpr Real tolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
-    const auto before=[](const Entry& entry,const Key& k) { return entry.key<k; };
+    const auto before=[](const Entry& entry,const Key& other) { return entry.key<other; };
     if (cursor.at==kNoPlace) seekEntry(m_old,key,&cursor.at,before);
     else while (cursor.at<m_old.size() && m_old[cursor.at].key<key) ++cursor.at;
     const size_t at=cursor.at;
@@ -55,7 +60,7 @@ int EmptyPairMemory::match(Cursor& cursor, const Key& key, const std::vector<Bod
     if (cursor.sample!=m_old[at].sample) {
         const int a = key[0], b = key[1];
         cursor.sample=m_old[at].sample;
-        cursor.valid=m_oldPoses[cursor.sample].pose.fits(bodies[a],bodies[b],extents[a],extents[b],tolerance);
+        cursor.valid=m_oldPoses[cursor.sample].pose.fits(bodies[a],bodies[b],extents[a],extents[b],kPoseTolerance);
     }
     return cursor.valid ? cursor.sample : -1;
 }
@@ -82,13 +87,12 @@ bool EmptyPairMemory::retainAll(size_t matches) {
 }
 
 bool EmptyPairMemory::recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) {
-    constexpr Real tolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
     while (m_cursor < m_old.size() && m_old[m_cursor].key < key) ++m_cursor;
     if (m_cursor == m_old.size() || m_old[m_cursor].key != key) return false;
     Sample& sample = m_oldPoses[m_old[m_cursor++].sample];
     if (sample.next == -2) {
         const int a = key[0], b = key[1];
-        sample.next = sample.pose.fits(bodies[a],bodies[b],extents[a],extents[b],tolerance) ? add(sample.pose) : -1;
+        sample.next = sample.pose.fits(bodies[a],bodies[b],extents[a],extents[b],kPoseTolerance) ? add(sample.pose) : -1;
     }
     if (sample.next < 0) return false;
     m_current.push_back({key,sample.next});
