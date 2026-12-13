@@ -1037,6 +1037,29 @@ void triangleGround() {
     }
 }
 
+// Шаг как Box3D держит сочленения: маятник из шара на нити и цепь из пяти звеньев на шарнирах при настройках окна (кадр 1/60 с,
+// 8 подшагов, сочленения 120 Гц). Связи строились раз за кадр по позам его начала, и все подшаги правили одну и ту же ошибку
+// положения: разрыв маятника 230 мм, цепи — метры (окно, 2026-12-13). Допуск 5 мм — с запасом над мягкостью пружины 120 Гц.
+void boxStepJointsHold() {
+    World world;
+    world.realtime = world.box3d = true;
+    world.soft.substeps = 8, world.soft.contactHertz = 60, world.soft.jointHertz = 120;
+    const BodyId pivot = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, 2, 0}));
+    addBallJoint(world, pivot, world.addBody(Body::sphere(0.1, 1000, {1, 2, 0})), {0, 2, 0});
+    BodyId last = pivot;
+    for (int k = 0; k < 5; ++k) {
+        const BodyId link = world.addBody(Body::box({0.1, 0.02, 0.02}, 1000, {Real(-0.1 - 0.2 * k), 2, 0}));
+        addHinge(world, last, link, {Real(-0.2 * k), 2, 0}, {0, 0, 1});
+        last = link;
+    }
+    double worst = 0;
+    for (int frame = 0; frame < 120; ++frame) {
+        world.step(Real(1) / 60);
+        worst = std::fmax(worst, double(world.joints().largestError(world.bodies())));
+    }
+    CHECK(worst < 5e-3, "шаг как Box3D: разрыв сочленений за 2 с — %.1f мм", 1e3 * worst);
+}
+
 // Пара, которую решатель держит контактом, связывает остров, даже если её зазор в списке шага шире полосы касания: у шага
 // как Box3D зазор переиспользованной площадки — оценка по якорям (в куче 0,79 мм при свежем нуле), а её точки в списке не лежат
 // (recycledIndex). Без связи кубы засыпали двумя островами, и бодрствующий сосед будил уснувшего касанием — сон перебрасывался
@@ -1754,6 +1777,7 @@ void dynamicsTests() {
     limitsStopAndDrivesYield();
     compoundBodies();
     triangleGround();
+    boxStepJointsHold();
     contactsLinkIsland();
     islandsSleepAndWake();
     jointsResistMotion();
