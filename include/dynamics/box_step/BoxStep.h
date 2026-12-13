@@ -17,6 +17,7 @@ struct BoxAnchorFrame {
     const ConvexShape* shapeB = nullptr;
     Real radiusA = 0, radiusB = 0;
     Transform placementA, placementB;
+    bool pinnedA = false, pinnedB = false; // точка касания держится за материал тела, а не катится по нему
 };
 struct BoxContactMemory {
     BoxAnchorFrame anchors;

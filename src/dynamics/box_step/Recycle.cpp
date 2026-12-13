@@ -16,6 +16,12 @@ Transform placement(const Body& b, int part) {
 const ConvexShape* shapeOf(const Body& b, int part) {
     return b.parts ? (*b.parts)[size_t(part)].shape.get() : b.shape.get();
 }
+// Многогранник касается своей точкой; шар, капсула и бок цилиндра катятся, и точка касания по ним бежит.
+bool pinned(const ConvexShape& shape, Quaternion turn, Vector3 normal) {
+    const ShapeKind kind=shape.data().kind;
+    if (kind==ShapeKind::Hull) return true;
+    return kind==ShapeKind::Cylinder && std::abs(turn.rotate({0,1,0}).dot(normal))>Real(0.7);
+}
 } // namespace
 
 bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out, std::array<Real,4>* gaps) const {
@@ -58,5 +64,7 @@ void RecycledContacts::remember(BoxAnchorFrame& e,const Body& a,const Body& b,co
     e.shapeA=shapeOf(a,pair.partA),e.shapeB=shapeOf(b,pair.partB);
     e.radiusA=e.shapeA->radius,e.radiusB=e.shapeB->radius;
     e.placementA=placement(a,pair.partA),e.placementB=placement(b,pair.partB);
+    e.pinnedA=pinned(*e.shapeA,a.orientation*e.placementA.orientation,e.normal);
+    e.pinnedB=pinned(*e.shapeB,b.orientation*e.placementB.orientation,e.normal);
 }
 } // namespace kp::boxstep

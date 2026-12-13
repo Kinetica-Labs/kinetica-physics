@@ -2,7 +2,6 @@
 
 namespace kp::boxstep {
 namespace {
-Rotation<float> rotation(Quaternion q) { return {{float(q.x),float(q.y),float(q.z)},float(q.w)}; }
 F3 forward(Rotation<float> q,F3 v) {
     const auto t=q.v.cross(v);
     const auto d=q.w*t+q.v.cross(t);
@@ -40,7 +39,7 @@ BodyData properties(const Body& b, Vector3 gravity,float h) {
 void integrateVelocity(FState& s,const BodyData& d,const Body& b,float h) {
     s.v=d.dv+d.dampV*s.v, s.w=d.dw+d.dampW*s.w;
     if (d.gyro) {
-        const auto q=product(s.dq,rotation(b.orientation));
+        const auto q=product(s.dq,narrow(b.orientation));
         s.w=forward(q,gyro(q.inverse(s.w),d.principal,h));
     }
 }
@@ -56,7 +55,7 @@ void restrictMotion(FState& state, float fraction, F3 gravityDt) {
     state.v = state.v-(1.0f-fraction)*gravityDt;
 }
 void publish(Body& b,const FState& state) {
-    const auto q=normalized(product(state.dq,rotation(b.orientation)));
+    const auto q=normalized(product(state.dq,narrow(b.orientation)));
     b.orientation={q.w,q.v.x,q.v.y,q.v.z};
     b.position+=real(state.dp);
     if (!b.isStatic()) {

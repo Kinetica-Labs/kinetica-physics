@@ -32,7 +32,7 @@ void preparePoint(Constraint& c, int i, const BoxContactMemory& next, const BoxC
                   const StepArray<FState>& states, float warm) {
     if (c.patch.restitution>0) {
         const auto& a=states[c.a]; const auto& b=states[c.b];
-        const auto ra=narrow(next.anchors.a[i]), rb=narrow(next.anchors.b[i]);
+        const auto ra=c.armA(i), rb=c.armB(i);
         c.approach[i]=((b.v+b.w.cross(rb))-(a.v+a.w.cross(ra))).dot(c.patch.normal);
     }
     for (int j=0; j<last.count; ++j) if (next.features[i]==last.features[j]) {
@@ -41,12 +41,25 @@ void preparePoint(Constraint& c, int i, const BoxContactMemory& next, const BoxC
     }
 }
 
+// Поворот тела с опорной позы площадки; меньше angle — плечо остаётся, как у Box3D.
+Rotation<float> turnSince(Quaternion now, Quaternion reference, float angle) {
+    const Quaternion q=now*reference.conjugate();
+    const Real half=Real(0.5f*angle);
+    if (q.x*q.x+q.y*q.y+q.z*q.z<half*half) return {{},1};
+    return narrow(q);
+}
+
 void takePoints(Constraint& c, BoxContactMemory& next, const BoxContactMemory& last, const ContactPair& pair,
-                const std::vector<Body>& bodies, const StepArray<FState>& states, const BoxContactGaps& gaps, float warm) {
+                const std::vector<Body>& bodies, const StepArray<FState>& states, const BoxContactGaps& gaps, float warm, float turn) {
     c.anchors=&next.anchors;
+    c.turnA=c.turnB={{},1}, c.turned=false;
     if (pair.recycledIndex>=0) {
         c.count=next.count=last.count;
         if (&next!=&last) { next.anchors=last.anchors; next.features=last.features; }
+        const auto& e=next.anchors;
+        if (e.pinnedA) c.turnA=turnSince(bodies[c.a].orientation,e.reference.turnA,turn);
+        if (e.pinnedB) c.turnB=turnSince(bodies[c.b].orientation,e.reference.turnB,turn);
+        c.turned=c.turnA.w<1 || c.turnB.w<1;
         c.gaps=&gaps.at(size_t(pair.recycledIndex));
         for (int i=0; i<c.count; ++i) preparePoint(c,i,next,last,states,warm);
         return;
@@ -146,7 +159,7 @@ struct Preparation {
             auto& c=parallel ? contacts.make(slot) : contacts.emplace_back();
             c.cache=int(slot);
             materials(c,pair,bodies,data,step,coefficients);
-            takePoints(c,entry,last,pair,bodies,states,gaps,warm);
+            takePoints(c,entry,last,pair,bodies,states,gaps,warm,step.anchorTurn);
             if (!c.count) {
                 if (parallel) result.dropped=true;
                 else contacts.pop_back();

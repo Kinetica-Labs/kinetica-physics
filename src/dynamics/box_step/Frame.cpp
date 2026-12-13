@@ -80,7 +80,7 @@ struct Frame {
     const ContactSchedule& schedule;
     Frame(const std::vector<Body>& bodies,Vector3 gravity,const SoftStep& soft,float h,const StageObserver& watch,const ContactSchedule& graph,ColorPass round)
         : step{h,1.0f/h,float(soft.pushSpeed),float(soft.bounceSpeed),float(soft.rollingResistance),float(soft.contactHertz),
-               float(soft.contactDamping),float(soft.jointHertz),float(soft.jointDamping)}, states(bodies.size()),data(bodies.size()),observer(watch),schedule(graph) {
+               float(soft.contactDamping),float(soft.jointHertz),float(soft.jointDamping),float(soft.anchorTurn)}, states(bodies.size()),data(bodies.size()),observer(watch),schedule(graph) {
         list.task=round.task;
         round.run(Work::properties,bodies.size(),kParallelBodies,32,[&](size_t begin,size_t end) {
             for (size_t i=begin;i<end;++i) {

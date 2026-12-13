@@ -31,6 +31,7 @@ template<class T> struct Rotation {
         const auto d = v.cross(t) - w*t;
         return u + (d+d);
     }
+    Vec<T> rotate(Vec<T> u) const { return Rotation<T>{{-v.x,-v.y,-v.z},w}.inverse(u); }
 };
 template<class T> inline Vec<T> operator*(Vec<T> v, float s) { return {v.x*s, v.y*s, v.z*s}; }
 // Две загрузки AVX2 на тело. Его скорости и поза помещаются в одну 64-байтовую строку кеша.
@@ -41,6 +42,7 @@ template<class T> struct alignas(std::is_same_v<T,float> ? 64 : alignof(T)) Stat
 using F3 = Vec<float>;
 using FState = State<float>;
 inline F3 narrow(Vector3 v) { return {float(v.x), float(v.y), float(v.z)}; }
+inline Rotation<float> narrow(Quaternion q) { return {{float(q.x), float(q.y), float(q.z)}, float(q.w)}; }
 inline Vector3 real(F3 v) { return {v.x, v.y, v.z}; }
 inline float reciprocal(float x) { return x > 0 ? 1.0f/x : 0.0f; }
 inline float length(F3 v) { return rootOf(v.dot(v)); }
@@ -95,16 +97,20 @@ struct Constraint {
     const BoxAnchorFrame* anchors{};
     const std::array<Real,4>* gaps{};
     std::array<float,4> approach{};
+    Rotation<float> turnA{{},1}, turnB{{},1}; // поворот тел с опорной позы площадки: плечи идут за телами
     int a{}, b{}, count{}, cache{}, scalar{-1};
+    bool turned{};
 
+    F3 armA(int i) const { return turned ? turnA.rotate(narrow(anchors->a[i])) : narrow(anchors->a[i]); }
+    F3 armB(int i) const { return turned ? turnB.rotate(narrow(anchors->b[i])) : narrow(anchors->b[i]); }
     PointInput<float> point(int i) const {
         if (i >= count) return {};
-        return {narrow(anchors->a[i]), narrow(anchors->b[i]),
+        return {armA(i), armB(i),
                 gaps ? float((*gaps)[i]) : anchors->gap[i], approach[i]};
     }
 };
 struct Step {
-    float h, invH, pushSpeed, bounceSpeed, rolling, contactHz, damping, jointHz, jointDamping;
+    float h, invH, pushSpeed, bounceSpeed, rolling, contactHz, damping, jointHz, jointDamping, anchorTurn;
 };
 enum class Pass { warm, push, relax, bounce };
 

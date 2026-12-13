@@ -1060,6 +1060,29 @@ void boxStepJointsHold() {
     CHECK(worst < 5e-3, "шаг как Box3D: разрыв сочленений за 2 с — %.1f мм", 1e3 * worst);
 }
 
+// Ящик едет на поворотном столе. Площадка пары живёт, пока тела повернулись меньше 10°; её плечи обязаны идти за телами.
+double turntableDrift(Real anchorTurn) {
+    World world;
+    world.realtime = world.box3d = true;
+    world.soft.substeps = 8, world.soft.contactHertz = 60, world.soft.anchorTurn = anchorTurn;
+    world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
+    Body table = Body::box({0.8, 0.05, 0.8}, 0, {0, 0.05, 0});
+    table.drivenSpin = {0, 1, 0};
+    world.addBody(table);
+    Body rider = Body::box({0.1, 0.1, 0.1}, 1000, {0.5, Real(0.2), 0});
+    rider.linearMomentum = {0, 0, Real(-0.5) / rider.mass.inverseMass};
+    rider.angularMomentum = {0, 1 / rider.mass.inverseInertia.y, 0};
+    const BodyId id = world.addBody(rider);
+    for (int frame = 0; frame < 240; ++frame) world.step(Real(1) / 60);
+    const Vector3 at = world.body(id).position;
+    return std::sqrt(double(at.x * at.x + at.z * at.z)) - 0.5;
+}
+void boxStepTurntableCarries() {
+    const double followed = turntableDrift(Real(2e-3)), still = turntableDrift(std::numeric_limits<Real>::infinity());
+    CHECK(std::fabs(followed) < 0.03, "шаг как Box3D: ящик ушёл с поворотного стола на %.3f м", followed);
+    CHECK(still > 0.15, "шаг как Box3D без поворота плеч (как Box3D) ящик уходит наружу, а ушёл на %.3f м", still);
+}
+
 // Пара, которую решатель держит контактом, связывает остров, даже если её зазор в списке шага шире полосы касания: у шага
 // как Box3D зазор переиспользованной площадки — оценка по якорям (в куче 0,79 мм при свежем нуле), а её точки в списке не лежат
 // (recycledIndex). Без связи кубы засыпали двумя островами, и бодрствующий сосед будил уснувшего касанием — сон перебрасывался
@@ -1778,6 +1801,7 @@ void dynamicsTests() {
     compoundBodies();
     triangleGround();
     boxStepJointsHold();
+    boxStepTurntableCarries();
     contactsLinkIsland();
     islandsSleepAndWake();
     jointsResistMotion();
