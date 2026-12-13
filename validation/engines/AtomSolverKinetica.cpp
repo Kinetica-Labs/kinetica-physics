@@ -36,7 +36,7 @@ AtomSolverCounts countPlan(const PairList& list, size_t bodyCount) {
     StepArray<char> overflow(list.contacts.size(), 0);
     const auto insert = [&](int id) {
         const auto& c = list.contacts[id];
-        order.insert(id, c.patch.ma > 0 ? c.a : -1, c.patch.mb > 0 ? c.b : -1);
+        order.insert(id, c.patch.invMassA > 0 ? c.a : -1, c.patch.invMassB > 0 ? c.b : -1);
     };
     for (int id : list.colors.back()) {
         overflow[id] = 1;

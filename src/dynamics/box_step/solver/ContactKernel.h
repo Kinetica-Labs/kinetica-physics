@@ -1,4 +1,7 @@
 #pragma once
+// Формулы касания для одной площадки (T = float) и восьми сразу (T = FloatLane8), как contact_solver_wide.inl у Box3D:
+// тёплый старт, толчок с поправкой глубины, расслабление без неё, отскок. Импульсы λ — Н·с, скорости — м/с и рад/с.
+
 #include "ContactConstraint.h"
 #include "../lanes/ContactMath.h"
 
@@ -12,131 +15,164 @@
 #endif
 
 namespace kp::boxstep {
-template<class T> KP_CONTACT_INLINE void warm(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, int count) {
+
+// Импульсы прошлого кадра прикладываются сразу, как b3WarmStartContactsW: решатель начинает с них, а не с нуля.
+template<class T>
+KP_CONTACT_INLINE void warmStart(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, int count)
+{
     T sum{};
     Vec<T> armA{}, armB{};
-    for (int i=0;i<count;++i) {
-        sum+=l.normal[i];
-        armA=armA+l.normal[i]*p.points[i].a, armB=armB+l.normal[i]*p.points[i].b;
+    for (int i = 0; i < count; ++i) {
+        sum += load.normal[i];
+        armA = armA + load.normal[i] * patch.points[i].a, armB = armB + load.normal[i] * patch.points[i].b;
     }
-    const auto tangent=l.tangent1*p.t1+l.tangent2*p.t2;
-    const auto linear=tangent+sum*p.normal, torque=l.twist*p.normal+l.rolling;
-    a.v=a.v-p.ma*linear, b.v=b.v+p.mb*linear;
-    a.w=a.w-p.ia.apply(armA.cross(p.normal)+p.centerA.cross(tangent)+torque);
-    b.w=b.w+p.ib.apply(armB.cross(p.normal)+p.centerB.cross(tangent)+torque);
+    const auto tangent = load.tangent1 * patch.t1 + load.tangent2 * patch.t2;
+    const auto linear = tangent + sum * patch.normal, torque = load.twist * patch.normal + load.rolling;
+    a.v = a.v - patch.invMassA * linear, b.v = b.v + patch.invMassB * linear;
+    a.w = a.w - patch.inverseInertiaA.apply(armA.cross(patch.normal) + patch.centerA.cross(tangent) + torque);
+    b.w = b.w + patch.inverseInertiaB.apply(armB.cross(patch.normal) + patch.centerB.cross(tangent) + torque);
 }
 
-template<class T> struct Geometry {
+// Зазор точки сейчас: зазор начала кадра плюс сдвиг тел вдоль нормали с тех пор (плечи неподвижны, как у Box3D).
+template<class T> struct Placement {
     T distance;
-    Vec<T> na,nb;
-    T gap(const Point<T>& pt) const { return (distance+(nb.dot(pt.b)-na.dot(pt.a)))+pt.separation; }
+    Vec<T> normalInA, normalInB;
+    T gap(const Point<T>& point) const { return (distance + (normalInB.dot(point.b) - normalInA.dot(point.a))) + point.separation; }
 };
-template<class T> KP_CONTACT_INLINE Geometry<T> placed(const State<T>& a, const State<T>& b, Vec<T> n) {
-    return {n.dot(b.deltaPosition-a.deltaPosition),a.deltaRotation.inverse(n),b.deltaRotation.inverse(n)};
+
+template<class T>
+KP_CONTACT_INLINE Placement<T> placement(const State<T>& a, const State<T>& b, Vec<T> normal)
+{
+    return {normal.dot(b.deltaPosition - a.deltaPosition), a.deltaRotation.inverse(normal), b.deltaRotation.inverse(normal)};
 }
 
-template<class T> struct Reaction { T change{}, load{}, lever{}; };
+template<class T> struct Reaction {
+    T change{}, load{}, lever{};  // прибавка нормального импульса, сам импульс, его момент — для трения и кручения
+};
 
-// Δλ = max(−mₙ (kᵥ vₙ + bias) − kλ λ, −λ). Размерность λ — Н·с.
-template<bool biased,class T> KP_CONTACT_INLINE Reaction<T> normals(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b,
-                                                         const Step& step, int count) {
-    const auto g=placed(a,b,p.normal);
-    const T invH=splat<T>(step.invH), zero{}, one=splat<T>(1.0f), limit=splat<T>(-step.pushSpeed);
-    T forward=p.normal.dot(b.v-a.v);
-    Reaction<T> r;
-    for (int i=0;i<count;++i) {
-        const auto& pt=p.points[i];
-        const auto armA=pt.a.cross(p.normal), armB=pt.b.cross(p.normal);
-        const T s=g.gap(pt), vn=forward+(armB.dot(b.w)-armA.dot(a.w));
-        T force=pt.mass*(vn+larger(zero,s*invH));
+// Δλ = max(−mₙ (kᵥ vₙ + bias) − kλ λ, −λ), как b3PushContactsW (biased) и b3SolveContactsW. Над поверхностью (s > 0)
+// поправка — s/h: касание ещё не наступило; в глубине — мягкость b3MakeSoft, не быстрее pushSpeed.
+template<bool biased, class T>
+KP_CONTACT_INLINE Reaction<T> solveNormals(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, const Step& step, int count)
+{
+    const auto place = placement(a, b, patch.normal);
+    const T invH = splat<T>(step.invH), zero{}, one = splat<T>(1.0f), limit = splat<T>(-step.pushSpeed);
+    T forward = patch.normal.dot(b.v - a.v);
+    Reaction<T> reaction;
+    for (int i = 0; i < count; ++i) {
+        const Point<T>& point = patch.points[i];
+        const auto armA = point.a.cross(patch.normal), armB = point.b.cross(patch.normal);
+        const T gap = place.gap(point), normalSpeed = forward + (armB.dot(b.w) - armA.dot(a.w));
+        T force = point.mass * (normalSpeed + larger(zero, gap * invH));
         if constexpr (biased) {
-            const auto air=s>zero;
-            const T bias=choose(air,s*invH,larger(p.bias*s,limit));
-            force=pt.mass*(choose(air,one,p.massScale)*vn+bias)+choose(air,zero,p.impulseScale)*l.normal[i];
+            const auto apart = gap > zero;
+            const T bias = choose(apart, gap * invH, larger(patch.bias * gap, limit));
+            force = point.mass * (choose(apart, one, patch.massScale) * normalSpeed + bias) + choose(apart, zero, patch.impulseScale) * load.normal[i];
         }
-        const T delta=larger(-force,-l.normal[i]);
-        l.normal[i]+=delta, r.change+=delta;
-        forward+=(p.ma+p.mb)*delta;
-        a.w=a.w-delta*pt.responseA, b.w=b.w+delta*pt.responseB;
+        const T delta = larger(-force, -load.normal[i]);
+        load.normal[i] += delta, reaction.change += delta;
+        forward += (patch.invMassA + patch.invMassB) * delta;
+        a.w = a.w - delta * point.responseA, b.w = b.w + delta * point.responseB;
         if constexpr (!biased) {
-            l.total[i]+=l.normal[i], r.load+=l.normal[i], r.lever+=pt.lever*l.normal[i];
+            load.total[i] += load.normal[i], reaction.load += load.normal[i], reaction.lever += point.lever * load.normal[i];
         }
     }
-    return r;
+    return reaction;
 }
 
-template<class T> KP_CONTACT_INLINE void rolling(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T load) {
-    const auto next=l.rolling+p.rollingMass.apply(a.w-b.w);
-    const T limit=p.rolling*load, len2=next.dot(next), eps=splat<T>(std::numeric_limits<float>::epsilon());
-    const T scale=choose(len2>limit*limit+eps,limit/(squareRoot(len2)+eps),splat<T>(1.0f));
-    const auto change=scale*next-l.rolling;
-    l.rolling=scale*next;
-    a.w=a.w-p.ia.apply(change), b.w=b.w+p.ib.apply(change);
+// Сопротивление качению: момент не больше rolling · λ, как rollingResistance у Box3D.
+template<class T>
+KP_CONTACT_INLINE void solveRolling(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, T normalLoad)
+{
+    const auto next = load.rolling + patch.rollingMass.apply(a.w - b.w);
+    const T limit = patch.rolling * normalLoad, length2 = next.dot(next), eps = splat<T>(std::numeric_limits<float>::epsilon());
+    const T scale = choose(length2 > limit * limit + eps, limit / (squareRoot(length2) + eps), splat<T>(1.0f));
+    const auto change = scale * next - load.rolling;
+    load.rolling = scale * next;
+    a.w = a.w - patch.inverseInertiaA.apply(change), b.w = b.w + patch.inverseInertiaB.apply(change);
 }
 
-template<class T> KP_CONTACT_INLINE void twist(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T lever) {
-    const T limit=p.friction*lever, impulse=-p.twistMass*p.normal.dot(b.w-a.w);
-    const T delta=larger(-limit-l.twist,smaller(impulse,limit-l.twist));
-    l.twist+=delta;
-    a.w=a.w-delta*p.ia.apply(p.normal), b.w=b.w+delta*p.ib.apply(p.normal);
+// Трение кручения вокруг нормали: момент не больше μ · Σ λᵢ rᵢ (twistMass у Box3D).
+template<class T>
+KP_CONTACT_INLINE void solveTwist(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, T lever)
+{
+    const T limit = patch.friction * lever, impulse = -patch.twistMass * patch.normal.dot(b.w - a.w);
+    const T delta = larger(-limit - load.twist, smaller(impulse, limit - load.twist));
+    load.twist += delta;
+    a.w = a.w - delta * patch.inverseInertiaA.apply(patch.normal), b.w = b.w + delta * patch.inverseInertiaB.apply(patch.normal);
 }
 
-template<class T> KP_CONTACT_INLINE Vec<T> friction(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, T load) {
-    const auto linear=b.v-a.v, angular=b.w.cross(p.centerB)-a.w.cross(p.centerA);
-    const T v1=p.t1.dot(linear)+p.t1.dot(angular), v2=p.t2.dot(linear)+p.t2.dot(angular);
-    const T next1=l.tangent1-(p.tanXX*v1+p.tanXY*v2), next2=l.tangent2-(p.tanXY*v1+p.tanYY*v2);
-    const T limit=p.friction*load, length2=next1*next1+next2*next2;
-    const T scale=choose(length2>limit*limit,limit/(squareRoot(length2)+splat<T>(std::numeric_limits<float>::epsilon())),splat<T>(1.0f));
-    const auto impulse=(scale*next1-l.tangent1)*p.t1+(scale*next2-l.tangent2)*p.t2;
-    l.tangent1=scale*next1, l.tangent2=scale*next2;
-    a.w=a.w-p.ia.apply(p.centerA.cross(impulse)), b.w=b.w+p.ib.apply(p.centerB.cross(impulse));
+// Трение площадки целиком в её центре: касательный импульс в круге радиуса μ · λ. Ответ — импульс для скоростей.
+template<class T>
+KP_CONTACT_INLINE Vec<T> solveFriction(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, T normalLoad)
+{
+    const auto linear = b.v - a.v, angular = b.w.cross(patch.centerB) - a.w.cross(patch.centerA);
+    const T v1 = patch.t1.dot(linear) + patch.t1.dot(angular), v2 = patch.t2.dot(linear) + patch.t2.dot(angular);
+    const T next1 = load.tangent1 - (patch.tanXX * v1 + patch.tanXY * v2), next2 = load.tangent2 - (patch.tanXY * v1 + patch.tanYY * v2);
+    const T limit = patch.friction * normalLoad, length2 = next1 * next1 + next2 * next2;
+    const T scale = choose(length2 > limit * limit, limit / (squareRoot(length2) + splat<T>(std::numeric_limits<float>::epsilon())), splat<T>(1.0f));
+    const auto impulse = (scale * next1 - load.tangent1) * patch.t1 + (scale * next2 - load.tangent2) * patch.t2;
+    load.tangent1 = scale * next1, load.tangent2 = scale * next2;
+    a.w = a.w - patch.inverseInertiaA.apply(patch.centerA.cross(impulse)), b.w = b.w + patch.inverseInertiaB.apply(patch.centerB.cross(impulse));
     return impulse;
 }
 
-template<bool biased,class T> KP_CONTACT_INLINE void solve(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b,
-                                               const Step& step, int count) {
-    const auto r=normals<biased>(p,l,a,b,step,count);
-    auto impulse=r.change*p.normal;
+// Нормали, затем (без поправки глубины) качение, кручение и трение; линейные скорости — одним импульсом в конце.
+template<bool biased, class T>
+KP_CONTACT_INLINE void solveContact(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, const Step& step, int count)
+{
+    const auto reaction = solveNormals<biased>(patch, load, a, b, step, count);
+    auto impulse = reaction.change * patch.normal;
     if constexpr (!biased) {
-        if (step.rolling>0) rolling(p,l,a,b,r.load);
-        twist(p,l,a,b,r.lever);
-        impulse=friction(p,l,a,b,r.load)+impulse;
+        if (step.rolling > 0) solveRolling(patch, load, a, b, reaction.load);
+        solveTwist(patch, load, a, b, reaction.lever);
+        impulse = solveFriction(patch, load, a, b, reaction.load) + impulse;
     }
-    a.v=a.v-p.ma*impulse, b.v=b.v+p.mb*impulse;
+    a.v = a.v - patch.invMassA * impulse, b.v = b.v + patch.invMassB * impulse;
 }
 
-// Отскок ограничен импульсом сжатия. Покоящийся или расходящийся контакт не создаёт отскока.
-template<class T> KP_CONTACT_INLINE void bounce(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, const Step& step, int count) {
-    const T zero{}, invH=splat<T>(step.invH), threshold=splat<T>(-step.bounceSpeed);
-    const auto g=placed(a,b,p.normal);
-    for (int i=0;i<count;++i) {
-        const auto& pt=p.points[i];
-        const T compression=l.total[i]-l.bounced[i];
-        const auto armed=(p.restitution>zero) & (pt.approach<threshold) & (compression>zero);
-        const T bias=choose(armed,p.restitution*pt.approach,larger(zero,g.gap(pt)*invH));
-        const T vn=p.normal.dot((b.v+b.w.cross(pt.b))-(a.v+a.w.cross(pt.a)));
-        const T mass=choose(p.restitution>zero,pt.mass,zero);
-        T impulse=larger(l.normal[i]-mass*(vn+bias),zero)-l.normal[i];
-        const T approach=smaller(larger(-mass*vn,zero),larger(impulse,zero));
-        const T allowance=p.restitution*(compression+approach)-l.bounced[i];
-        impulse=choose(armed,smaller(impulse,approach+larger(allowance,zero)),impulse);
-        l.normal[i]+=impulse, l.bounced[i]+=impulse-approach, l.total[i]+=impulse;
-        const auto delta=impulse*p.normal;
-        a.w=a.w-impulse*pt.responseA, b.w=b.w+impulse*pt.responseB;
-        a.v=a.v-p.ma*delta, b.v=b.v+p.mb*delta;
+// Отскок, как b3ApplyRestitutionW: скорость расхождения e · vₙ до удара, импульс не больше e · сжатия.
+// Покоящийся или расходящийся контакт не создаёт отскока.
+template<class T>
+KP_CONTACT_INLINE void applyRestitution(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, const Step& step, int count)
+{
+    const T zero{}, invH = splat<T>(step.invH), threshold = splat<T>(-step.bounceSpeed);
+    const auto place = placement(a, b, patch.normal);
+    for (int i = 0; i < count; ++i) {
+        const Point<T>& point = patch.points[i];
+        const T compression = load.total[i] - load.bounced[i];
+        const auto armed = (patch.restitution > zero) & (point.approach < threshold) & (compression > zero);
+        const T bias = choose(armed, patch.restitution * point.approach, larger(zero, place.gap(point) * invH));
+        const T normalSpeed = patch.normal.dot((b.v + b.w.cross(point.b)) - (a.v + a.w.cross(point.a)));
+        const T mass = choose(patch.restitution > zero, point.mass, zero);
+        T impulse = larger(load.normal[i] - mass * (normalSpeed + bias), zero) - load.normal[i];
+        const T approach = smaller(larger(-mass * normalSpeed, zero), larger(impulse, zero));
+        const T allowance = patch.restitution * (compression + approach) - load.bounced[i];
+        impulse = choose(armed, smaller(impulse, approach + larger(allowance, zero)), impulse);
+        load.normal[i] += impulse, load.bounced[i] += impulse - approach, load.total[i] += impulse;
+        const auto delta = impulse * patch.normal;
+        a.w = a.w - impulse * point.responseA, b.w = b.w + impulse * point.responseB;
+        a.v = a.v - patch.invMassA * delta, b.v = b.v + patch.invMassB * delta;
     }
 }
 
-template<Pass pass,class T> KP_CONTACT_INLINE void kernel(const Patch<T>& p, Load<T>& l, State<T>& a, State<T>& b, const Step& s,int n) {
-    if constexpr (pass==Pass::warm) warm(p,l,a,b,n);
-    if constexpr (pass==Pass::push) solve<true>(p,l,a,b,s,n);
-    if constexpr (pass==Pass::relax) solve<false>(p,l,a,b,s,n);
-    if constexpr (pass==Pass::bounce) bounce(p,l,a,b,s,n);
+template<Pass pass, class T>
+KP_CONTACT_INLINE void kernel(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, const Step& step, int count)
+{
+    if constexpr (pass == Pass::warm) warmStart(patch, load, a, b, count);
+    if constexpr (pass == Pass::push) solveContact<true>(patch, load, a, b, step, count);
+    if constexpr (pass == Pass::relax) solveContact<false>(patch, load, a, b, step, count);
+    if constexpr (pass == Pass::bounce) applyRestitution(patch, load, a, b, step, count);
 }
-template<Pass phase> KP_CONTACT_INLINE void scalarKernel(ScalarContactConstraint& c, StepArray<BodyState>& states, const Step& step) {
-    auto a=states[c.a], b=states[c.b];
-    kernel<phase>(c.patch,c.load,a,b,step,c.count);
-    if (c.patch.ma>0) states[c.a].v=a.v, states[c.a].w=a.w;
-    if (c.patch.mb>0) states[c.b].v=b.v, states[c.b].w=b.w;
+
+// Одна площадка вне пачек; скорости обратно — только телам с массой.
+template<Pass pass>
+KP_CONTACT_INLINE void scalarKernel(ScalarContactConstraint& contact, StepArray<BodyState>& states, const Step& step)
+{
+    auto a = states[contact.a], b = states[contact.b];
+    kernel<pass>(contact.patch, contact.load, a, b, step, contact.count);
+    if (contact.patch.invMassA > 0) states[contact.a].v = a.v, states[contact.a].w = a.w;
+    if (contact.patch.invMassB > 0) states[contact.b].v = b.v, states[contact.b].w = b.w;
 }
+
 } // namespace kp::boxstep

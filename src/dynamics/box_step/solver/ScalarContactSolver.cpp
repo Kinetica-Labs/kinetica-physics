@@ -11,7 +11,7 @@ void prepareScalar(PairList& list, int index, int slot) {
     static_cast<PatchMaterial<float>&>(c.patch)=input.patch;
     static_cast<WarmLoad<float>&>(c.load)=input.load;
     const auto& a=list.bodies[c.a]; const auto& b=list.bodies[c.b];
-    c.patch.ia=a.inverseInertia, c.patch.ib=b.inverseInertia, c.patch.ma=a.invMass, c.patch.mb=b.invMass;
+    c.patch.inverseInertiaA=a.inverseInertia, c.patch.inverseInertiaB=b.inverseInertia, c.patch.invMassA=a.invMass, c.patch.invMassB=b.invMass;
     for (int i=0; i<c.count; ++i) static_cast<PointInput<float>&>(c.patch.points[i])=input.point(i);
     prepareMasses(c.patch,float(c.count),c.count);
 }

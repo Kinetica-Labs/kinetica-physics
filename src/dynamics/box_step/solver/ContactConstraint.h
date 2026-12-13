@@ -26,8 +26,8 @@ template<class T> struct PatchMaterial {
     T bias{}, massScale{}, impulseScale{};
 };
 template<class T> struct Patch : PatchMaterial<T> {
-    Symmetric<T> ia,ib;
-    T ma{},mb{};
+    Symmetric<T> inverseInertiaA, inverseInertiaB;  // в осях мира, 1/(кг·м²)
+    T invMassA{}, invMassB{};                       // 1/кг
     Vec<T> centerA,centerB;
     T tanXX{},tanXY{},tanYY{}, twistMass{};
     std::array<Point<T>,4> points{};

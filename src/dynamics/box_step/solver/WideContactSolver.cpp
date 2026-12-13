@@ -175,7 +175,7 @@ struct Packet {
             pointCount = std::max(pointCount, contact.count), counts[k] = float(contact.count);
             inputs[k] = &contact, materials[k] = &contact.patch, loads[k] = &contact.load;
         }
-        writeMaskA = packBodies(patch.ia, patch.ma, a, list.bodies), writeMaskB = packBodies(patch.ib, patch.mb, b, list.bodies);
+        writeMaskA = packBodies(patch.inverseInertiaA, patch.invMassA, a, list.bodies), writeMaskB = packBodies(patch.inverseInertiaB, patch.invMassB, b, list.bodies);
         const unsigned live = (1u << liveLanes) - 1;
         writeMaskA &= live, writeMaskB &= live;
         packLanes(static_cast<PatchMaterial<FloatLane8>&>(patch), materials);
