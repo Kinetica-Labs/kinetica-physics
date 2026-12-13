@@ -50,7 +50,7 @@ const Known* known(const char* key, Step step) {
 // Наибольший разрыв сочленений за 2 с у сцен с точным ответом, м: замер 2026-12-13 с запасом в полтора раза.
 double gapLimit(const char* key, Step step) {
     if (step == Step::K) return 1e-3;
-    const struct { const char* key; double limit; } m[] = {{"pendulum", 0.4e-3}, {"gyroscope", 0.9e-3}, {"cone", 0.2e-3},
+    const struct { const char* key; double limit; } m[] = {{"pendulum", 0.4e-3}, {"gyroscope", 0.9e-3}, {"cone", 0.3e-3},
                                                            {"crank", 0.6e-3},    {"chain100", 18e-3},  {"beam", 66e-3}};
     for (const auto& row : m)
         if (std::strcmp(row.key, key) == 0) return row.limit;

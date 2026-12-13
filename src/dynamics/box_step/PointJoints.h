@@ -1,0 +1,35 @@
+#pragma once
+#include "ContactData.h"
+#include <joints/JointSet.h>
+#include <math/StepMemory.h>
+
+namespace kp::boxstep {
+// Сочленение с запертой точкой — шаровое, шарнир, жёсткое — в подшаге шага как Box3D (revolute_joint.c, weld_joint.c):
+// оси и плечи готовятся раз за кадр, ошибка в подшаге — по сдвигу тел dp и dq, без пересборки связей.
+struct PointJoint {
+    int a{}, b{};
+    size_t index{};
+    TurnLock turns{};
+    bool writeA{}, writeB{};
+    float mA{}, mB{};
+    Symmetric<float> iA, iB, angularMass;
+    Rotation<float> frameA, frameB;
+    F3 armA, armB, deltaCenter, perpY, perpZ; // плечи от центров тел, м; оси запертых поворотов шарнира
+    F3 linear, angular;                       // импульсы, Н·с и Н·м·с; у шарнира angular.x, .y — вдоль perpY, perpZ
+};
+
+class PointJoints {
+public:
+    // Готовит сочленения с запертой точкой, номера прочих дописывает в rest.
+    PointJoints(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodyData>& data,
+                const std::vector<std::vector<Real>>& memory, std::vector<size_t>& rest);
+    void warmStart(StepArray<FState>& states) const;
+    void solve(StepArray<FState>& states, const Step& step, bool useBias);
+    // Импульсы — в память сочленений: тёплый старт следующего кадра.
+    void store(std::vector<std::vector<Real>>& memory) const;
+    bool empty() const { return joints_.empty(); }
+
+private:
+    StepArray<PointJoint> joints_;
+};
+} // namespace kp::boxstep

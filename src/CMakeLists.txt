@@ -9,6 +9,7 @@ add_library(kinetica-physics STATIC
   math/UpdatedCholesky.cpp
   math/WorkerPool.cpp
   dynamics/box_step/Frame.cpp
+  dynamics/box_step/PointJoints.cpp
   dynamics/box_step/SolverTask.cpp
   dynamics/box_step/Motion.cpp
   dynamics/box_step/Prepare.cpp

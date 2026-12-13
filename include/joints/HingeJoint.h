@@ -13,6 +13,7 @@ public:
     using SingleFreedomJoint::coordinate;
     Real coordinate(const Body& bodyA, const Body& bodyB) const override;
     bool angular() const override { return true; }
+    std::optional<TurnLock> pointLock() const override { return idle() ? std::optional(TurnLock::acrossAxis) : std::nullopt; }
     void applyDrive(std::vector<Body>& bodies, Real h) const override;
 
 protected:

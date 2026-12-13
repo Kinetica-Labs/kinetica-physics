@@ -56,6 +56,8 @@ public:
     virtual bool angular() const = 0;
 
     bool limited() const { return lower > -std::numeric_limits<Real>::infinity() || upper < std::numeric_limits<Real>::infinity(); }
+    // Свобода ничем не нагружена: ни привода, ни трения, ни пружины, ни пределов.
+    bool idle() const { return driveForce == 0 && !holdSpeed && friction == 0 && damping == 0 && stiffness == 0 && !limited(); }
     LimitGap limitGap(const Body& bodyA, const Body& bodyB) const;
 
     bool pushes() const override { return driveForce != 0 || (holdSpeed && driveSpeed != 0); }

@@ -31,11 +31,15 @@
 #include <joints/Bond.h>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace kp {
 
 class SingleFreedomJoint;
+
+// Повороты, запертые сочленением, у которого заперта точка: никакие, поперёк главной оси или все.
+enum class TurnLock { none, acrossAxis, all };
 
 class Joint {
 public:
@@ -60,6 +64,8 @@ public:
     virtual void applyDrive(std::vector<Body>&, Real) const {}
     // Сочленение с одной управляемой свободой — шарнир или ползун; у прочих nullptr.
     virtual const SingleFreedomJoint* singleFreedom() const { return nullptr; }
+    // Заперта точка и часть поворотов, и больше ничего: такие сочленения шаг как Box3D решает своим ядром.
+    virtual std::optional<TurnLock> pointLock() const { return std::nullopt; }
 
 protected:
     Joint() = default;

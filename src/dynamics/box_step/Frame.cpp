@@ -1,26 +1,27 @@
 #include "Recycle.h"
+#include "PointJoints.h"
 #include "ColorPass.h"
 #include <algorithm>
 
 namespace kp::boxstep {
 namespace {
-// Для сочленений используем строки Kinetica. Их импульс входит в те же скорости, что и контакт. Связи строятся по нынешним
-// позам и заново после каждого сдвига тел (follow), как у быстрого шага (SoftStep.cpp, JointRows): построенные раз за кадр, они
-// правили во всех подшагах одну и ту же ошибку положения начала кадра — разрыв маятника в окне 230 мм, цепи — метры.
+// Сочленения с запертой точкой — своим ядром, как у Box3D (PointJoints); прочие — строками Kinetica, которые строятся по
+// нынешним позам и заново после каждого сдвига тел (follow), как у быстрого шага.
 class JointRows {
 public:
-    JointRows(const JointSet& joints, const std::vector<Body>& bodies, std::vector<std::vector<Real>>& memory)
-        : joints_(joints), memory_(memory) {
-        if (joints.empty()) return;
+    JointRows(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodyData>& data, std::vector<std::vector<Real>>& memory)
+        : joints_(joints), memory_(memory), points_(joints, bodies, data, memory, rest_) {
+        memory.resize(joints.size());
+        if (rest_.empty()) return;
         posed_=bodies;
-        scratch_.resize(bodies.size()), memory.resize(joints.size());
-        for (size_t i=0;i<bodies.size();++i) {
-            scratch_[i].inverseMass=bodies[i].mass.inverseMass;
-            scratch_[i].inverseInertia=inverseInertiaInWorld(bodies[i]);
-        }
-        for (const Joint& joint:joints) members_.push_back(joint.a),members_.push_back(joint.b);
+        scratch_.resize(bodies.size());
+        for (const size_t j:rest_) members_.push_back(joints[j].a),members_.push_back(joints[j].b);
         std::sort(members_.begin(),members_.end());
         members_.erase(std::unique(members_.begin(),members_.end()),members_.end());
+        for (const int b:members_) {
+            scratch_[size_t(b)].inverseMass=bodies[size_t(b)].mass.inverseMass;
+            scratch_[size_t(b)].inverseInertia=inverseInertiaInWorld(bodies[size_t(b)]);
+        }
         build();
     }
     // Позы сочленённых тел — начало кадра плюс сдвиг решателя (publish), связи — заново по ним.
@@ -35,19 +36,22 @@ public:
         build();
     }
     void apply(StepArray<FState>& states,Pass pass,const Step& s) {
+        if (pass==Pass::warm) points_.warmStart(states);
+        else points_.solve(states,s,pass==Pass::push);
         if (links_.empty()) return;
-        for (size_t i=0;i<states.size();++i) scratch_[i].v=real(states[i].v),scratch_[i].w=real(states[i].w);
+        for (const int b:members_) scratch_[size_t(b)].v=real(states[size_t(b)].v),scratch_[size_t(b)].w=real(states[size_t(b)].w);
         const auto soft=Softness::make(std::min(s.jointHz,0.25f*s.invH),s.jointDamping,s.h);
         for (auto& link:links_) {
             if (pass==Pass::warm) link.warmStart(scratch_);
             else link.solve(scratch_,pass==Pass::push,s.h,soft,s.pushSpeed);
         }
-        for (size_t i=0;i<states.size();++i) states[i].v=narrow(scratch_[i].v),states[i].w=narrow(scratch_[i].w);
+        for (const int b:members_) states[size_t(b)].v=narrow(scratch_[size_t(b)].v),states[size_t(b)].w=narrow(scratch_[size_t(b)].w);
     }
+    void store() const { points_.store(memory_); }
 private:
     void build() {
         links_.clear();
-        for (size_t j=0;j<joints_.size();++j) {
+        for (const size_t j:rest_) {
             joints_[j].writeBonds(posed_,posed_,bonds_);
             if (memory_[j].size()!=bonds_.size()) memory_[j].assign(bonds_.size(),0);
             for (size_t k=0;k<bonds_.size();++k) if (!bonds_[k].idle) links_.emplace_back(&bonds_[k],1,scratch_,&memory_[j][k]);
@@ -55,6 +59,8 @@ private:
     }
     const JointSet& joints_;
     std::vector<std::vector<Real>>& memory_;
+    std::vector<size_t> rest_;
+    PointJoints points_;
     std::vector<Body> posed_;  // тела по позам решателя — только сочленённые (members_) обновляются после сдвига
     std::vector<int> members_;
     std::vector<Bond> bonds_;
@@ -200,7 +206,7 @@ void BoxStep::runFrame(std::vector<Body>& bodies,const JointSet& joints,Vector3 
         const ScopedFloatControl floatMode(FloatControl::read().flush());
         const StageObserver watch=floatMode.external(observer);
         Frame frame(bodies,gravity,soft,h,watch,schedule_,round);
-        JointRows jointRows(joints,bodies,jointImpulses_);
+        JointRows jointRows(joints,bodies,frame.data,jointImpulses_);
         prepare(frame.list,pairs,bodies,frame.data,frame.states,last_,next_,frame.step,gaps_,1);
         // Острова — только у широкого решателя и без сочленений: строки сочленений идут по всем телам сразу.
         updateSchedule(schedule_,frame.list,frame.data,last_,avx2() && joints.empty());
@@ -209,6 +215,7 @@ void BoxStep::runFrame(std::vector<Body>& bodies,const JointSet& joints,Vector3 
         notify(watch,StepStage::Contacts);
         const float maxSpin=0.25f*float(kPi)/float(dt);
         frame.advance(bodies,jointRows,maxSpin,n,shared,round);
+        jointRows.store();
         if (frame.wide) frame.wide->finish(frame.list);
         store(frame.list,last_);
         frame.finish(geometry_,bodies,gravity,dt);
