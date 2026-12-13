@@ -42,10 +42,10 @@ void Viewer::step() {
     world.soft.substeps = current.singleSubstep ? 1 : substeps;
     world.soft.directContactRows = directContactRows;
     world.box3d = box3d;
-    // Жёсткость как у Box3D: при 4 подшагах — его значения по умолчанию (b3DefaultWorldDef, 30 и 60 Гц), при 32 —
-    // 240 и 480 Гц, как в сравнении с ним; частота пружины растёт вместе с частотой подшагов.
-    if (box3d) world.soft.contactHertz = Real(7.5) * Real(world.soft.substeps), world.soft.jointHertz = 2 * world.soft.contactHertz;
     const int updates = updatesPerFrame > 0 ? updatesPerFrame : current.updatesPerFrame;
+    // Жёсткость как у Box3D: 7,5 Гц на подшаг кадра в 1/60 с (при 4 подшагах — его 30 и 60 Гц). Считается по
+    // подшагам всего кадра: у сцен с одним подшагом на шаг мира иначе выходило 7,5 Гц, и столбики оседали.
+    if (box3d) world.soft.contactHertz = Real(7.5) * Real(world.soft.substeps * updates), world.soft.jointHertz = 2 * world.soft.contactHertz;
     const Real dt = kFrame / updates;
     lastStep = 0;
     for (int update = 0; update < updates; ++update) {
