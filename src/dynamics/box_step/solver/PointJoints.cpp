@@ -82,7 +82,7 @@ PointJoint prepared(const Joint& j, size_t index, TurnLock turns, const std::vec
     p.a = j.a, p.b = j.b, p.index = index, p.turns = turns;
     p.writeA = data[size_t(j.a)].dynamic, p.writeB = data[size_t(j.b)].dynamic;
     p.mA = data[size_t(j.a)].invMass, p.mB = data[size_t(j.b)].invMass;
-    p.iA = data[size_t(j.a)].inertia, p.iB = data[size_t(j.b)].inertia;
+    p.iA = data[size_t(j.a)].inverseInertia, p.iB = data[size_t(j.b)].inverseInertia;
     p.angularMass = inverse(sum(p.iA, p.iB));
     p.frameA = narrow(bodyA.orientation * j.frameA), p.frameB = narrow(bodyB.orientation * j.frameB);
     p.armA = narrow(bodyA.orientation.rotate(j.anchorA)), p.armB = narrow(bodyB.orientation.rotate(j.anchorB));

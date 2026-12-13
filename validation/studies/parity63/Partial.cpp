@@ -14,7 +14,7 @@ struct Sample {
 
     void moving(int id) {
         data[id].invMass=0.07f*id;
-        data[id].inertia={0.6f,0,0,0.4f,0,0.5f};
+        data[id].inverseInertia={0.6f,0,0,0.4f,0,0.5f};
         BodyState s{};
         s.v={0.1f*id,0.5f-id*0.09f,0.07f};
         s.w={0.13f*id,-0.004f,-0.5f};

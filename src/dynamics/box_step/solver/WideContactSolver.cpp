@@ -105,7 +105,7 @@ template<class S,class W> void pack(W& dst, const std::array<const S*,8>& src) {
 static_assert(sizeof(PatchMaterial<float>)==21*sizeof(float) && sizeof(WarmLoad<float>)==10*sizeof(float));
 
 unsigned packBodies(Symmetric<FloatLane8>& inertia, FloatLane8& invMass, const Indices& ids, const BodySolverData* data) {
-    static_assert(offsetof(BodySolverData,inertia)==0 && offsetof(BodySolverData,invMass)==6*sizeof(float));
+    static_assert(offsetof(BodySolverData,inverseInertia)==0 && offsetof(BodySolverData,invMass)==6*sizeof(float));
     Row rows;
     for (int k=0; k<8; ++k) std::memcpy(&rows[k],&data[ids[k]],sizeof(FloatLane8));
     const Row columns=transpose(rows);

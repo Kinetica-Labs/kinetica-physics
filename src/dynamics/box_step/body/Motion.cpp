@@ -45,9 +45,9 @@ BodySolverData properties(const Body& body, Vector3 gravity, float h)
     }
     data.invMass = float(body.mass.inverseMass);
     const auto m = inverseInertiaInWorld(body);
-    data.inertia = {float(m.rows[0].x), float(m.rows[0].y), float(m.rows[0].z), float(m.rows[1].y), float(m.rows[1].z), float(m.rows[2].z)};
+    data.inverseInertia = {float(m.rows[0].x), float(m.rows[0].y), float(m.rows[0].z), float(m.rows[1].y), float(m.rows[1].z), float(m.rows[2].z)};
     data.dv = (h * data.invMass) * narrow(body.force) + h * narrow(gravity);
-    data.dw = h * data.inertia.apply(narrow(body.torque));
+    data.dw = h * data.inverseInertia.apply(narrow(body.torque));
     // Затухание v ← v / (1 + h c), как у Box3D и ReactPhysics3D.
     data.dampV = 1.0f / (1.0f + h * float(body.linearDamping));
     data.dampW = 1.0f / (1.0f + h * float(body.angularDamping));

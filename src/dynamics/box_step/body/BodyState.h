@@ -23,7 +23,7 @@ using BodyState = State<float>;
 
 // Всё, что за кадр не меняется: масса, инерция в осях мира, прибавка скорости от сил за подшаг, затухание.
 struct BodySolverData {
-    Symmetric<float> inertia;
+    Symmetric<float> inverseInertia;  // в осях мира, 1/(кг·м²)
     float invMass{}, dampV{};
     F3 dv, dw, principal;
     float dampW{};
