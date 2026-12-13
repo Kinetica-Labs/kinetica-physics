@@ -80,7 +80,37 @@ Outcome jerk(const StandardScene& scene, Mode mode, double speed, double push)
 // Прогноз до прогона (2026-12-13): стенку продавливает примерно на (8/60)² ≈ 1,8 % растяжения привязи; стенка 1 см —
 // M проходит сквозь при reach от 0,6 м, точный — никогда. Замер (стенд, 1 поток): M, ведро 3 — сквозь при 0,3 и 2 м
 // (по 4 точки), не при 0,6 и 1 м: прогноз «глубина ∝ тяге» неверен; ведро 2 — 0; K и точный — 0.
-int tethered(const StandardScene& scene, Mode mode, int held, double reach)
+// Через край и вниз (как на снимке пользователя 2026-12-13): M — застряли ведро 2 при 1 и 2 м (17 и 20 мм), ведро 3 при 0,6 м
+// (14 мм); K — чисто во всех 16 опытах.
+// Наибольшая глубина входа соседних вёдер друг в друга по контактам последнего шага, м.
+double bucketDepth(const World& world)
+{
+    double depth = 0;
+    for (const ContactPair& pair : StepObserver::contactPairs(world)) {
+        if (std::min(pair.a, pair.b) < 1 || std::abs(pair.a - pair.b) != 1) continue;
+        for (int i = 0; i < pair.manifold.count; ++i) depth = std::max(depth, -double(pair.manifold.points[size_t(i)].separation));
+    }
+    return depth;
+}
+
+struct Drag { int crossings = 0; double stuck = 0; };
+
+// После тяги привязь отпускается, сцена идёт ещё 2 с; stuck — глубина входа вёдер друг в друга в конце, м (застряли — сантиметр).
+// Точка захвата за кадр frame (кадр 1/60 с): смещение от начального места, м.
+using CursorPath = Vector3 (*)(int frame, double size);
+
+// Вбок на size за 0,5 с, дальше держать.
+Vector3 sideways(int frame, double size) { return {Real(size * std::min(1.0, (frame + 1) / 30.0)), 0, 0}; }
+
+// Как ведро 2 на снимке пользователя: вверх на 0,3 м, вбок на 0,15 м (за край ведра 1), затем вниз на size — по 0,5 с.
+Vector3 overRim(int frame, double size)
+{
+    const double t = (frame + 1) / 30.0;
+    const double up = 0.3 * std::min(1.0, t), aside = 0.15 * std::clamp(t - 1, 0.0, 1.0), down = size * std::clamp(t - 2, 0.0, 1.0);
+    return {Real(aside), Real(up - down), 0};
+}
+
+Drag tethered(const StandardScene& scene, Mode mode, int held, double size, CursorPath path)
 {
     World world = scene.build();
     configure(world, mode);
@@ -95,8 +125,8 @@ int tethered(const StandardScene& scene, Mode mode, int held, double reach)
     const auto sides = [&] { return std::make_pair(ringSides(world.bodies()[1], world.bodies()[2]), ringSides(world.bodies()[2], world.bodies()[3])); };
     auto before = sides();
     int crossings = 0;
-    for (int frame = 0; frame < 120; ++frame) {
-        const Vector3 target = grip + Vector3{Real(reach * std::min(1.0, (frame + 1) / 30.0)), 0, 0};
+    for (int frame = 0; frame < 150; ++frame) {
+        const Vector3 target = grip + path(frame, size);
         tether.anchorA = world.body(BodyId(hand)).pose().localPoint(target);
         world.step(dt);
         const auto now = sides();
@@ -104,7 +134,9 @@ int tethered(const StandardScene& scene, Mode mode, int held, double reach)
             crossings += (before.first[k] == 1 && now.first[k] == 2) + (before.second[k] == 1 && now.second[k] == 2);
         before = now;
     }
-    return crossings;
+    tether.stiffness = tether.damping = 0;
+    for (int frame = 0; frame < 120; ++frame) world.step(dt);
+    return {crossings, bucketDepth(world)};
 }
 } // namespace
 
@@ -117,12 +149,13 @@ int main()
         if (std::getenv("KP_TETHER")) {
             for (const auto& [mode, name] : modes)
                 for (int held : {2, 3})
-                    for (double reach : {0.3, 0.6, 1.0, 2.0}) {
-                        const int crossings = tethered(scene, mode, held, reach);
-                        std::printf("мышь %-7s ведро %d  курсор вбок %.1f м  точек сквозь %2d  %s\n", name, held, reach, crossings,
-                                    crossings ? "СКВОЗЬ СТЕНКУ" : "не сквозь");
-                        std::fflush(stdout);
-                    }
+                    for (const auto& [path, label] : {std::pair<CursorPath, const char*>{sideways, "вбок"}, {overRim, "через край и вниз"}})
+                        for (double size : {0.3, 0.6, 1.0, 2.0}) {
+                            const Drag drag = tethered(scene, mode, held, size, path);
+                            std::printf("мышь %-7s ведро %d  %-17s %.1f м  точек сквозь %2d  после отпускания вошли на %5.1f мм  %s\n", name, held, label,
+                                        size, drag.crossings, 1e3 * drag.stuck, drag.stuck > 0.005 ? "ЗАСТРЯЛИ" : drag.crossings ? "сквозь на миг" : "чисто");
+                            std::fflush(stdout);
+                        }
             return 0;
         }
         for (const auto& [mode, name] : modes)
