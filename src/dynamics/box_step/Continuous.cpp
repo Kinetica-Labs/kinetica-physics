@@ -77,7 +77,7 @@ Real firstHit(const Body& fixed, const Body& part, const Sweep& sweep, Real limi
 }
 } // namespace
 
-Real BoxShapePairs::sweepFraction(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn) const {
+Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn) const {
     if (fixedCount_ == 0) return 1;
     if (turn.w < 0) turn = {-turn.w,-turn.x,-turn.y,-turn.z};
     const Real chord = 2*Vector3{turn.x,turn.y,turn.z}.length();
@@ -110,7 +110,7 @@ Real BoxShapePairs::sweepFraction(int id, const std::vector<Body>& bodies, Vecto
 
 // На следующем дискретном поиске быстрое тело получает новую площадку. Импульс
 // контакта может погасить перемещение, поэтому эталон проверяет и скорость за dt.
-Real BoxShapePairs::finishMotion(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn,
+Real ShapePairSearch::finishMotion(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn,
                                  Vector3 velocity, Vector3 omega, Real dt) {
     const Quaternion q=bodies[id].orientation;
     const Vector3 e=recycleExtent_[id];

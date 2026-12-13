@@ -19,15 +19,15 @@ def scoped(s,symbol,tag,extra=''):
 
 
 def k_shape(s):
-    s=scoped(s,'BoxShapePairs::collect','csDiscrete')
-    s=scoped(s,'BoxShapePairs::updateCandidates','csBroad')
-    s=scoped(s,'BoxShapePairs::updateShapes','csProxyPoses')
+    s=scoped(s,'ShapePairSearch::collect','csDiscrete')
+    s=scoped(s,'ShapePairSearch::updateCandidates','csBroad')
+    s=scoped(s,'ShapePairSearch::updateShapes','csProxyPoses')
     return one(s,'    shapes_.resize(n);','    csUnits(n,bodies.size());\n    shapes_.resize(n);')
 
 
 def k_ccd(s):
-    s=scoped(s,'BoxShapePairs::finishMotion','csMotionGate')
-    return scoped(s,'BoxShapePairs::sweepFraction','csCcd')
+    s=scoped(s,'ShapePairSearch::finishMotion','csMotionGate')
+    return scoped(s,'ShapePairSearch::sweepFraction','csCcd')
 
 
 def k_distance(s):

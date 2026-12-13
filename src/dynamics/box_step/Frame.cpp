@@ -164,7 +164,7 @@ struct Frame {
         for (int i=0;i<n;++i) substep(bodies,joints,maxSpin,round);
         if (list.bounce) for (int i=0;i<2;++i) solve(Pass::bounce,round);
     }
-    void finish(BoxShapePairs& geometry,std::vector<Body>& bodies,Vector3 gravity,Real dt) {
+    void finish(ShapePairSearch& geometry,std::vector<Body>& bodies,Vector3 gravity,Real dt) {
         // CCD читает позу своего тела и неизменяемые прокси соседей. Соседние
         // фильтры, массы и заданные скорости в publish не меняются.
         ColorPass{list.task}.run(Work::finalize,bodies.size(),kParallelBodies,32,[&](size_t begin,size_t end) {

@@ -42,8 +42,8 @@ bool pinsContactPoint(const ConvexShape& shape, Quaternion orientation, Vector3 
 bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out, std::array<Real, 4>* gaps) const
 {
     if (index == cache_.size() || cache_[index].key != key) return false;
-    const BoxContactMemory& memory = cache_[index];
-    const BoxAnchorFrame& anchors = memory.anchors;
+    const ContactMemory& memory = cache_[index];
+    const ManifoldAnchors& anchors = memory.anchors;
     const Body& a = bodies_[key[0]];
     const Body& b = bodies_[key[1]];
     if (!sameShapes(anchors, a, b, key)) return false;
@@ -70,7 +70,7 @@ bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, Contact
     return true;
 }
 
-bool RecycledContacts::sameShapes(const BoxAnchorFrame& anchors, const Body& a, const Body& b, const PairFinder::Key& key)
+bool RecycledContacts::sameShapes(const ManifoldAnchors& anchors, const Body& a, const Body& b, const PairFinder::Key& key)
 {
     const auto* shapeA = shapeOf(a, key[2]);
     const auto* shapeB = shapeOf(b, key[3]);
@@ -79,10 +79,10 @@ bool RecycledContacts::sameShapes(const BoxAnchorFrame& anchors, const Body& a, 
            samePlacement(anchors.placementB, placementOf(b, key[3]));
 }
 
-void RecycledContacts::remember(BoxAnchorFrame& anchors, const Body& a, const Body& b, const ContactPair& pair)
+void RecycledContacts::remember(ManifoldAnchors& anchors, const Body& a, const Body& b, const ContactPair& pair)
 {
     anchors.normal = pair.manifold.normal;
-    anchors.reference = BoxRelativePose::of(a, b);
+    anchors.reference = RelativePose::of(a, b);
     anchors.shapeA = shapeOf(a, pair.partA);
     anchors.shapeB = shapeOf(b, pair.partB);
     anchors.radiusA = anchors.shapeA->radius;

@@ -67,7 +67,7 @@ bool sweep(int row) {
     moving.orientation=rotation();
     const auto delta=randomVector(1);
     const auto q=row%8 ? rotation() : Quaternion{0,0,0,1};
-    BoxShapePairs geometry;
+    ShapePairSearch geometry;
     std::vector<ContactPair> pairs;
     std::vector<Body> bodies{floor,moving};
     const auto fraction=[&]() {

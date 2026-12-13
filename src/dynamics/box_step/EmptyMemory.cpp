@@ -6,11 +6,11 @@ namespace {
 Real dot(Quaternion a, Quaternion b) { return a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z; }
 }
 
-BoxRelativePose BoxRelativePose::of(const Body& a, const Body& b) {
+RelativePose RelativePose::of(const Body& a, const Body& b) {
     return {a.orientation.rotateInverse(b.position-a.position),a.orientation,b.orientation};
 }
 
-bool BoxRelativePose::fits(const Body& a, const Body& b, Vector3 extentA, Vector3 extentB, Real tolerance) const {
+bool RelativePose::fits(const Body& a, const Body& b, Vector3 extentA, Vector3 extentB, Real tolerance) const {
     constexpr Real cosHalfAngleSquared=Real(0.99240388);
     const Real ca=dot(a.orientation,turnA), cb=dot(b.orientation,turnB);
     if (std::min(ca*ca,cb*cb)<=cosHalfAngleSquared) return false;
@@ -26,7 +26,7 @@ bool BoxRelativePose::fits(const Body& a, const Body& b, Vector3 extentA, Vector
     return 4*arc.lengthSquare()<slack*slack;
 }
 
-void BoxEmptyMemory::begin() {
+void EmptyPairMemory::begin() {
     old_.swap(current_);
     oldPoses_.swap(poses_);
     current_.clear();
@@ -36,7 +36,7 @@ void BoxEmptyMemory::begin() {
     recovered_ = 0;
 }
 
-int BoxEmptyMemory::add(const BoxRelativePose& pose) {
+int EmptyPairMemory::add(const RelativePose& pose) {
     const int id = int(poses_.size());
     poses_.push_back({pose});
     return id;
@@ -44,7 +44,7 @@ int BoxEmptyMemory::add(const BoxRelativePose& pose) {
 
 // Каждому участку принадлежит свой курсор. Поза пары тел может понадобиться
 // разным участкам, поэтому во время поиска старая память только читается.
-int BoxEmptyMemory::match(Cursor& cursor, const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) const {
+int EmptyPairMemory::match(Cursor& cursor, const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) const {
     constexpr Real tolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
     const auto before=[](const Entry& entry,const Key& k) { return entry.key<k; };
     if (cursor.at==kNoPlace) seekEntry(old_,key,&cursor.at,before);
@@ -60,20 +60,20 @@ int BoxEmptyMemory::match(Cursor& cursor, const Key& key, const std::vector<Body
     return cursor.valid ? cursor.sample : -1;
 }
 
-void BoxEmptyMemory::place(size_t count, int recovered) {
+void EmptyPairMemory::place(size_t count, int recovered) {
     current_.resize(count);
     poses_.resize(count);
     recovered_ = recovered;
 }
 
-void BoxEmptyMemory::put(size_t at, const Key& key, size_t first, int old, const Body& a, const Body& b) {
-    if (first == at) poses_[at] = {old >= 0 ? oldPoses_[size_t(old)].pose : BoxRelativePose::of(a,b)};
+void EmptyPairMemory::put(size_t at, const Key& key, size_t first, int old, const Body& a, const Body& b) {
+    if (first == at) poses_[at] = {old >= 0 ? oldPoses_[size_t(old)].pose : RelativePose::of(a,b)};
     current_[at] = {key, int(first)};
 }
 
 // Все найденные ключи различны и упорядочены. Если они целиком из старого
 // списка той же длины, нумерация поз уже готова и копировать её не нужно.
-bool BoxEmptyMemory::retainAll(size_t matches) {
+bool EmptyPairMemory::retainAll(size_t matches) {
     if (matches!=old_.size()) return false;
     current_.swap(old_);
     poses_.swap(oldPoses_);
@@ -81,7 +81,7 @@ bool BoxEmptyMemory::retainAll(size_t matches) {
     return true;
 }
 
-bool BoxEmptyMemory::recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) {
+bool EmptyPairMemory::recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) {
     constexpr Real tolerance = 0.02; // м, min(дистанция переноса, ширина полосы Box3D)
     while (cursor_ < old_.size() && old_[cursor_].key < key) ++cursor_;
     if (cursor_ == old_.size() || old_[cursor_].key != key) return false;
@@ -96,11 +96,11 @@ bool BoxEmptyMemory::recover(const Key& key, const std::vector<Body>& bodies, co
     return true;
 }
 
-void BoxEmptyMemory::remember(const Key& key, const Body& a, const Body& b) {
+void EmptyPairMemory::remember(const Key& key, const Body& a, const Body& b) {
     if (bodyA_ != key[0] || bodyB_ != key[1]) {
         bodyA_ = key[0];
         bodyB_ = key[1];
-        freshPose_ = add(BoxRelativePose::of(a,b));
+        freshPose_ = add(RelativePose::of(a,b));
     }
     current_.push_back({key,freshPose_});
 }

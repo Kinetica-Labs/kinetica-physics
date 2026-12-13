@@ -6,16 +6,16 @@
 #include <mutex>
 
 namespace kp {
-struct BoxContactMemory;
+struct ContactMemory;
 
 // Зазоры в метрах, по номеру площадки в памяти предыдущего кадра.
 // Позы начала кадра нужны прибору, запросившему мировые точки уже после сдвига.
-class BoxContactGaps {
+class RecycledContactGaps {
 public:
     void begin(const std::vector<Body>& bodies, size_t slots);
     std::array<Real,4>& at(size_t slot) { return current_[slot]; }
     const std::array<Real,4>& at(size_t slot) const { return current_[slot]; }
-    void observe(const std::vector<BoxContactMemory>& cache, std::vector<ContactPair>& pairs) const;
+    void observe(const std::vector<ContactMemory>& cache, std::vector<ContactPair>& pairs) const;
 private:
     std::vector<std::array<Real,4>> current_;
     std::vector<Transform> poses_;

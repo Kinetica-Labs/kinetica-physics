@@ -28,7 +28,7 @@ void prepareRolling(PatchMaterial<float>& p, const Symmetric<float>& ia, const S
     if (inertia.determinant()>0) p.rollingMass=sym(inertia.inverse());
 }
 
-void preparePoint(ContactConstraint& c, int i, const BoxContactMemory& next, const BoxContactMemory& last,
+void preparePoint(ContactConstraint& c, int i, const ContactMemory& next, const ContactMemory& last,
                   const StepArray<BodyState>& states, float warm) {
     if (c.patch.restitution>0) {
         const auto& a=states[c.a]; const auto& b=states[c.b];
@@ -49,8 +49,8 @@ Rotation<float> turnSince(Quaternion now, Quaternion reference, float angle) {
     return narrow(q);
 }
 
-void takePoints(ContactConstraint& c, BoxContactMemory& next, const BoxContactMemory& last, const ContactPair& pair,
-                const std::vector<Body>& bodies, const StepArray<BodyState>& states, const BoxContactGaps& gaps, float warm, float turn) {
+void takePoints(ContactConstraint& c, ContactMemory& next, const ContactMemory& last, const ContactPair& pair,
+                const std::vector<Body>& bodies, const StepArray<BodyState>& states, const RecycledContactGaps& gaps, float warm, float turn) {
     c.anchors=&next.anchors;
     c.turnA=c.turnB={{},1}, c.turned=false;
     if (pair.recycledIndex>=0) {
@@ -93,7 +93,7 @@ void materials(ContactConstraint& c, const ContactPair& pair, const std::vector<
     p.bias=response.bias, p.massScale=response.massScale, p.impulseScale=response.impulseScale;
 }
 
-void recoverFriction(ContactConstraint& c, const BoxContactMemory& last, float warmScale) {
+void recoverFriction(ContactConstraint& c, const ContactMemory& last, float warmScale) {
     c.load.tangent1=warmScale*c.patch.t1.dot(narrow(last.tangent));
     c.load.tangent2=warmScale*c.patch.t2.dot(narrow(last.tangent));
     c.load.twist=warmScale*last.twist, c.load.rolling=warmScale*narrow(last.rolling);
@@ -132,16 +132,16 @@ struct Preparation {
     const std::vector<Body>& bodies;
     const StepArray<BodySolverData>& data;
     const StepArray<BodyState>& states;
-    const std::vector<BoxContactMemory>& cache;
+    const std::vector<ContactMemory>& cache;
     const Step& step;
-    const BoxContactGaps& gaps;
+    const RecycledContactGaps& gaps;
     float warm;
     std::array<ContactSoftness,2> coefficients;
 
-    template<bool parallel> Prepared fill(size_t begin,size_t end,RawArray<ContactConstraint>& contacts,std::vector<BoxContactMemory>& destination) const {
+    template<bool parallel> Prepared fill(size_t begin,size_t end,RawArray<ContactConstraint>& contacts,std::vector<ContactMemory>& destination) const {
         Prepared result;
         size_t cursor=begin ? kNoPlace : 0;
-        const auto before=[](const BoxContactMemory& m,const EntryKey& k) { return m.key<k; };
+        const auto before=[](const ContactMemory& m,const EntryKey& k) { return m.key<k; };
         for (size_t i=begin;i<end;++i) {
             const auto& pair=parallel ? *slots.active[i] : pairs[i];
             if (!parallel && !pair.manifold.count && pair.recycledIndex<0) continue;
@@ -150,7 +150,7 @@ struct Preparation {
             if (slots.retained) cursor=slot;
             else if (cursor==kNoPlace) seekEntry(cache,key,&cursor,before);
             else while (cursor<cache.size() && cache[cursor].key<key) ++cursor;
-            static const BoxContactMemory empty{};
+            static const ContactMemory empty{};
             const bool cached=cursor<cache.size() && cache[cursor].key==key &&
                 (pair.recycledIndex>=0 || RecycledContacts::sameShapes(cache[cursor].anchors,bodies[pair.a],bodies[pair.b],key));
             const auto& last=cached ? cache[cursor] : empty;
@@ -178,7 +178,7 @@ struct Preparation {
 
 // После редукции многоугольника за полосой 20 мм может не остаться точек.
 // При уплотнении одновременно переносим запись памяти и указатель на плечи.
-void compact(PairList& out,std::vector<BoxContactMemory>& entries) {
+void compact(PairList& out,std::vector<ContactMemory>& entries) {
     size_t to=0;
     for (size_t from=0;from<out.contacts.size();++from) {
         if (!out.contacts[from].count) continue;
@@ -198,8 +198,8 @@ void compact(PairList& out,std::vector<BoxContactMemory>& entries) {
 } // namespace
 
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
-             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
-             const Step& step, const BoxContactGaps& gaps, float warmScale) {
+             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<ContactMemory>& cache, std::vector<ContactMemory>& next,
+             const Step& step, const RecycledContactGaps& gaps, float warmScale) {
     const bool parallel=out.task && pairs.size()>=kParallelContacts;
     const Slots slots(pairs,cache.size(),parallel);
     const size_t count=parallel ? slots.active.size() : pairs.size();
@@ -232,7 +232,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
     if (!slots.retained) cache.swap(next);
 }
 
-void store(const PairList& list, std::vector<BoxContactMemory>& cache) {
+void store(const PairList& list, std::vector<ContactMemory>& cache) {
     ColorPass{list.task}.run(Work::store,list.contacts.size(),kParallelContacts,32,[&](size_t begin,size_t end) {
         for (size_t i=begin;i<end;++i) {
             const auto& c=list.contacts[i];

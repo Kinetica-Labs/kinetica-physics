@@ -4,7 +4,7 @@
 
 namespace kp::boxstep {
 struct Sample {
-    std::array<BoxAnchorFrame,8> anchor{};
+    std::array<ManifoldAnchors,8> anchor{};
     std::array<BodySolverData,18> data{};
     Batch batch;
     PairList inputs;

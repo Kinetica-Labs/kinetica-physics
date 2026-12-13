@@ -5,17 +5,17 @@
 #include <joints/JointSet.h>
 
 namespace kp {
-struct BoxContactMemory;
-class BoxEmptyMemory;
-class BoxContactGaps;
+struct ContactMemory;
+class EmptyPairMemory;
+class RecycledContactGaps;
 
 // Дискретный поиск с одним листом дерева на выпуклую часть. Все номера в ответе
 // по-прежнему относятся к исходным телам и их частям.
-class BoxShapePairs {
+class ShapePairSearch {
 public:
     void collect(const std::vector<Body>& bodies, const JointSet& joints,
-                 const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
-                 BoxEmptyMemory* empty = nullptr, BoxContactGaps* gaps = nullptr, boxstep::SolverTask* task = nullptr);
+                 const std::vector<ContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
+                 EmptyPairMemory* empty = nullptr, RecycledContactGaps* gaps = nullptr, boxstep::SolverTask* task = nullptr);
     bool parallelSearch() const;
     void markMotion(int id,const Body& body);
     Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn) const;

@@ -423,7 +423,7 @@ void colorStages(int hubEnd) {
     for (int i=1;i<=323;++i) { add(0,i); add(i,i+323); }
     for (int i=2;i<hubEnd;++i) add(1,i);
     ContactSchedule graph;
-    std::vector<BoxContactMemory> cache(list.contacts.size());
+    std::vector<ContactMemory> cache(list.contacts.size());
     updateSchedule(graph,list,bodies,cache);
     CHECK(!graph.scalarStages.empty(),"не образовались скалярные цвета");
     // Пачки режутся по цветам, как у Box3D: 323 пары с полом и 323 пары тел дают серии из 16 пачек
@@ -482,7 +482,7 @@ void islandGroups() {
     add(driven,1+90+600+2);
     for (int i=0;i<599;++i) add(91+i,92+i);
     ContactSchedule graph;
-    std::vector<BoxContactMemory> cache(list.contacts.size());
+    std::vector<ContactMemory> cache(list.contacts.size());
     updateSchedule(graph,list,bodies,cache,true);
     std::vector<int> seen(list.contacts.size()), owner(bodies.size(),-1);
     for (size_t g=0;g<graph.islands.size();++g)
@@ -523,14 +523,14 @@ void colorThreshold(int count) {
         c.a=0, c.b=i+1, c.cache=i;
     }
     ContactSchedule graph;
-    std::vector<BoxContactMemory> cache(count);
+    std::vector<ContactMemory> cache(count);
     updateSchedule(graph,list,bodies,cache);
     CHECK(graph.packetStages.size()==size_t(count>15*8),"порог 16 пачек, %d контактов",count);
 }
 
 void observedGaps() {
     std::vector<Body> bodies{Body::box({1,1,1},1000,{}),Body::box({1,1,1},1000,{})};
-    BoxContactMemory c;
+    ContactMemory c;
     c.key={0,1,0,0}; c.count=2; c.features={19,13};
     ContactPair fresh; fresh.manifold.normal={0,1,0};
     boxstep::RecycledContacts::remember(c.anchors,bodies[0],bodies[1],fresh);
@@ -539,10 +539,10 @@ void observedGaps() {
     bodies[1].position.y=0x1p-44;
     bodies[0].orientation=Quaternion::fromRotationVector({0.001,0.003,0});
     bodies[1].orientation=Quaternion::fromRotationVector({0.002,-0.002,0});
-    const std::vector<BoxContactMemory> old{c};
+    const std::vector<ContactMemory> old{c};
     const std::vector<Vector3> extents(2,Vector3{1,1,1});
     boxstep::RecycledContacts reader(old,bodies,extents);
-    BoxContactGaps gaps;
+    RecycledContactGaps gaps;
     gaps.begin(bodies,1);
     std::vector<ContactPair> delayed(1);
     ContactPair eager;
@@ -551,8 +551,8 @@ void observedGaps() {
     bodies[1].position.y+=10;
     auto copy=gaps;
     auto copiedPairs=delayed;
-    BoxContactMemory added; added.key={0,0,0,0};
-    const std::vector<BoxContactMemory> reordered{added,c};
+    ContactMemory added; added.key={0,0,0,0};
+    const std::vector<ContactMemory> reordered{added,c};
     gaps.observe(reordered,delayed);
     copy.observe(old,copiedPairs);
     CHECK(samePoints(eager,delayed[0]) && samePoints(eager,copiedPairs[0]),"мировые точки после сдвига и перестановки слотов");
@@ -678,8 +678,8 @@ void finiteFeatures() {
 
 void emptyContactLifetime() {
     std::vector<Body> bodies{Body::box({0.1,0.1,0.1},0,{}),Body::box({0.1,0.1,0.1},1000,{0.23,0,0})};
-    BoxShapePairs search;
-    BoxEmptyMemory memory;
+    ShapePairSearch search;
+    EmptyPairMemory memory;
     std::vector<ContactPair> pairs;
     const auto rows = [&] {
         search.collect(bodies,{}, {},kOnBoundary,pairs,&memory);
@@ -708,7 +708,7 @@ void rotatingSweep() {
     std::vector<Body> bodies{Body::box({2,0.02,2},0,{0,0,0}),
         CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
                                        Body::sphere(0.08,1000,{0.6,0.36,0})})};
-    BoxShapePairs geometry;
+    ShapePairSearch geometry;
     std::vector<ContactPair> contacts;
     geometry.collect(bodies,{}, {},kOnBoundary,contacts);
     const Quaternion q = Quaternion::fromRotationVector({0,0,1.4});
@@ -724,7 +724,7 @@ void sweepMiddle() {
     std::vector<Body> bodies{Body::box({2,0.02,2},0,{}),
         CompoundBodyBuilder::compound({Body::sphere(0.08,1000,{-0.6,0.36,0}),
                                        Body::sphere(0.08,1000,{0.6,0.36,0})})};
-    BoxShapePairs geometry;
+    ShapePairSearch geometry;
     std::vector<ContactPair> pairs;
     const auto fraction = [&] {
         geometry.collect(bodies,{}, {},kOnBoundary,pairs);
@@ -833,7 +833,7 @@ void partOrder() {
                                               Body::sphere(0.1,500,{x, 0.11,0})});
     };
     std::vector<Body> bodies{pairOfSpheres(0),pairOfSpheres(0.15),pairOfSpheres(-0.15)};
-    BoxShapePairs search;
+    ShapePairSearch search;
     std::vector<ContactPair> pairs;
     for (int i=0; i<3; ++i) {
         search.collect(bodies,{}, {},kOnBoundary,pairs);
@@ -853,7 +853,7 @@ void shapeCandidates() {
                              Body::box({0.18,0.12,0.15},0,{0.58,0,0}), Body::sphere(0.08,500,{-0.41,0,0})};
     auto round = std::make_shared<Sphere>(0.08);
     bodies[2].shape = round;
-    BoxShapePairs search;
+    ShapePairSearch search;
     std::vector<ContactPair> seen;
     for (int frame=0; frame<20; ++frame) {
         bodies[0].orientation = Quaternion::fromRotationVector({0,0.035*frame,0.015*frame});

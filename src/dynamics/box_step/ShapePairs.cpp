@@ -127,7 +127,7 @@ bool examine(const SeparationMemory::Key& key, const Body& a, const Body& b, Rea
 }
 } // namespace
 
-void BoxShapePairs::resize(const std::vector<Body>& bodies) {
+void ShapePairSearch::resize(const std::vector<Body>& bodies) {
     size_t n = 0;
     first_.resize(bodies.size()+1);
     for (size_t i=0;i<bodies.size();++i) {
@@ -145,11 +145,11 @@ void BoxShapePairs::resize(const std::vector<Body>& bodies) {
     owners_.resize(n);
 }
 
-bool BoxShapePairs::parallelSearch() const {
+bool ShapePairSearch::parallelSearch() const {
     return boxstep::pooled(candidates_.size(),boxstep::kParallelPairs) || boxstep::pooled(shapes_.size(),boxstep::kParallelBodies);
 }
 
-bool BoxShapePairs::updateShapes(const std::vector<Body>& bodies,SolverTask* task) {
+bool ShapePairSearch::updateShapes(const std::vector<Body>& bodies,SolverTask* task) {
     resize(bodies);
     tree_.begin(boxstep::pooled(shapes_.size(),boxstep::kParallelBodies));
     const auto update=[&](size_t i,ShapeChanges& change) {
@@ -183,7 +183,7 @@ bool BoxShapePairs::updateShapes(const std::vector<Body>& bodies,SolverTask* tas
     return false;
 }
 
-void BoxShapePairs::updateCandidates(SolverTask* task) {
+void ShapePairSearch::updateCandidates(SolverTask* task) {
     if (fixedCount_ == 1) fixedBounds_ = shapeBounds(shapes_[fixedIndex_],0);
     if (!tree_.findPairs(task)) return;
     const auto& neighbors=tree_.pairs();
@@ -215,13 +215,13 @@ void BoxShapePairs::updateCandidates(SolverTask* task) {
 
 // Сравнения на одном участке читают старую память. Каждая ось и каждый
 // зазор принадлежат одному ключу. Новые записи присоединяются по номеру участка.
-struct BoxShapePairs::Search {
-    BoxShapePairs& geometry;
+struct ShapePairSearch::Search {
+    ShapePairSearch& geometry;
     const std::vector<Body>& bodies;
-    const std::vector<BoxContactMemory>& memory;
+    const std::vector<ContactMemory>& memory;
     Real boundary;
-    BoxEmptyMemory* empty;
-    BoxContactGaps* gaps;
+    EmptyPairMemory* empty;
+    RecycledContactGaps* gaps;
     bool newGeometry;
     boxstep::RecycledContacts recycled;
     ColorPass round;
@@ -237,8 +237,8 @@ struct BoxShapePairs::Search {
 
     template<class Pairs> void scan(size_t begin,size_t end,Distant& far,Pairs& pairs,Block* block) const {
         size_t cursor=begin ? kNoPlace : 0;
-        BoxEmptyMemory::Cursor lookup;
-        const auto before=[](const BoxContactMemory& m,const EntryKey& k) { return m.key<k; };
+        EmptyPairMemory::Cursor lookup;
+        const auto before=[](const ContactMemory& m,const EntryKey& k) { return m.key<k; };
         const ContactPair blank; // копия не пишет буфер восьми точек при отложенном восстановлении
         for (size_t i=begin;i<end;++i) {
             auto& candidate=geometry.candidates_[i];
@@ -351,14 +351,14 @@ struct BoxShapePairs::Search {
     }
 };
 
-void BoxShapePairs::markMotion(int id,const Body& body) {
+void ShapePairSearch::markMotion(int id,const Body& body) {
     for (int i=first_[id];i<first_[id+1];++i) if (shapes_[i].shape)
         tree_.markMotion(i,body.partPose(i-first_[id]),shapes_[i].boundingRadius());
 }
 
-void BoxShapePairs::collect(const std::vector<Body>& bodies, const JointSet& joints,
-                           const std::vector<BoxContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
-                           BoxEmptyMemory* empty, BoxContactGaps* gaps,SolverTask* task) {
+void ShapePairSearch::collect(const std::vector<Body>& bodies, const JointSet& joints,
+                           const std::vector<ContactMemory>& memory, Real boundary, std::vector<ContactPair>& pairs,
+                           EmptyPairMemory* empty, RecycledContactGaps* gaps,SolverTask* task) {
     const bool newGeometry = updateShapes(bodies,task);
     if (empty) {
         if (newGeometry) *empty = {};

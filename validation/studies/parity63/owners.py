@@ -35,12 +35,12 @@ def build():
         return obj
     OUT.mkdir(exist_ok=True)
     pairs=source('dynamics/box_step/ShapePairs.cpp',[
-        ('void BoxShapePairs::updateCandidates() {',
+        ('void ShapePairSearch::updateCandidates() {',
          '''Bounds PartBounds::operator()(int i,Real slack) const {
     return shapeBounds(shapes[i],kSpeculation + kContactDistance + slack);
 }
 
-void BoxShapePairs::updateCandidates() {'''),
+void ShapePairSearch::updateCandidates() {'''),
         ('    const auto bounds = [&](int i, Real slack) { return shapeBounds(shapes_[i],kSpeculation + kContactDistance + slack); };',
          '    const PartBounds bounds{shapes_,owners_};')])
     memory=source('collision/CandidateMemory.cpp',[

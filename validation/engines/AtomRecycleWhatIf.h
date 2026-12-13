@@ -57,7 +57,7 @@ inline void observe(const kp::boxstep::RecycledContacts& memory,size_t index,con
     current.push_back({key,saved,why,fit,actualPoints,actualPoints ? -1 : 0});
     if (fit) current.back().recovered=patchOf(privatePair.manifold);
 }
-inline void actual(const Key& key,const kp::BoxContactMemory& entry,Vector3 center) {
+inline void actual(const Key& key,const kp::ContactMemory& entry,Vector3 center) {
     const auto it=std::lower_bound(current.begin(),current.end(),key,[](const auto& r,const Key& k){return r.key<k;});
     if (it==current.end() || it->key!=key) return;
     atomreuse::require(it->raw>0 && it->prepared<0,"invalid actual comparison rows");

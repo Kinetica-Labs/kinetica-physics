@@ -17,7 +17,7 @@ Real innerRadius(const ConvexShape& shape, const ShapeData& data) {
 }
 } // namespace
 
-bool BoxShapePairs::Extent::update(const ConvexShape* next, const Transform& placement) {
+bool ShapePairSearch::Extent::update(const ConvexShape* next, const Transform& placement) {
     const ShapeData data = next ? next->data() : ShapeData{};
     const bool resized = shape != next || radius != data.radius || halfLength != data.halfLength || coreRadius != data.coreRadius;
     if (!resized && samePose(local,placement)) return false;

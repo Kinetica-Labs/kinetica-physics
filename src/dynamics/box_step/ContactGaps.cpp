@@ -9,7 +9,7 @@
 
 namespace kp {
 
-void BoxContactGaps::begin(const std::vector<Body>& bodies, size_t slots)
+void RecycledContactGaps::begin(const std::vector<Body>& bodies, size_t slots)
 {
     current_.resize(slots);
     observed_ = slots == 0;
@@ -23,7 +23,7 @@ void BoxContactGaps::begin(const std::vector<Body>& bodies, size_t slots)
 
 // Дописывает точки в перенесённые пары без точек. Память и пары отсортированы по ключу — проход один.
 // Режим чисел — тот, в котором шёл кадр, чтобы точки совпали с теми, что видел решатель.
-void BoxContactGaps::observe(const std::vector<BoxContactMemory>& cache, std::vector<ContactPair>& pairs) const
+void RecycledContactGaps::observe(const std::vector<ContactMemory>& cache, std::vector<ContactPair>& pairs) const
 {
     if (!readers_) return;
     const std::lock_guard<std::mutex> lock(*readers_);
@@ -36,8 +36,8 @@ void BoxContactGaps::observe(const std::vector<BoxContactMemory>& cache, std::ve
         while (slot < cache.size() && cache[slot].key < key) ++slot;
         if (slot == cache.size() || cache[slot].key != key) throw std::logic_error("missing recycled manifold");
 
-        const BoxContactMemory& memory = cache[slot];
-        const BoxAnchorFrame& anchors = memory.anchors;
+        const ContactMemory& memory = cache[slot];
+        const ManifoldAnchors& anchors = memory.anchors;
         const Transform& poseA = poses_[pair.a];
         const Transform& poseB = poses_[pair.b];
         const auto turnA = poseA.orientation * anchors.reference.turnA.conjugate();

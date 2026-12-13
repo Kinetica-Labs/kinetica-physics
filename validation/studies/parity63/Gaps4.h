@@ -24,7 +24,7 @@ inline FourPoints turned(Quaternion q,FourPoints v) {
 }
 
 // Мировая проекция изменения разности плеч, м.
-inline Real fourGaps(const BoxAnchorFrame& e,Quaternion qa,Quaternion qb,Vector3 dc,std::array<Real,4>& gaps) {
+inline Real fourGaps(const ManifoldAnchors& e,Quaternion qa,Quaternion qb,Vector3 dc,std::array<Real,4>& gaps) {
     const auto a=turned(qa,loadPoints(e.a)), b=turned(qb,loadPoints(e.b));
     const auto x=(_mm256_set1_pd(dc.x)+(b.x-a.x))*_mm256_set1_pd(e.normal.x);
     const auto y=(_mm256_set1_pd(dc.y)+(b.y-a.y))*_mm256_set1_pd(e.normal.y);

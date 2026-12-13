@@ -11,7 +11,7 @@ int main() {
     const auto q=[&](){ return Quaternion{sample(),sample(),sample(),sample()}.unit(); };
     int errors=0;
     for (int i=0;i<65536;++i) {
-        BoxAnchorFrame e{};
+        ManifoldAnchors e{};
         e.normal=v();
         const Real scale=i%2 ? 0.001 : 1000;
         const auto a=q(),b=q();

@@ -13,7 +13,7 @@ using posewitness::Key;
 
 struct KineticaGeometry {
     std::vector<kp::Body> local, world;
-    kp::BoxShapePairs search;
+    kp::ShapePairSearch search;
     std::vector<kp::ContactPair> pairs;
     posewitness::Candidates candidates;
 

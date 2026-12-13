@@ -77,7 +77,7 @@ private:
 };
 
 // Касание сохраняет прошлый цвет, пока тот свободен; новые и потерявшие цвет красятся после всех, вразброс.
-void color(const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<BoxContactMemory>& memory)
+void color(const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<ContactMemory>& memory)
 {
     ColorOccupancy occupancy(bodies);
     StepArray<int> uncolored;
@@ -100,7 +100,7 @@ void color(const PairList& list, const StepArray<BodySolverData>& bodies, std::v
 
 // Порядок обхода: переполнение первым, как в исходном решателе, затем цвета 0–22. Внутри цвета — по ключу пары,
 // в переполнении — вразброс.
-void orderByColor(std::vector<int>& order, const std::vector<BoxContactMemory>& contacts)
+void orderByColor(std::vector<int>& order, const std::vector<ContactMemory>& contacts)
 {
     const auto bucket = [](int color) { return color == kOverflowColor ? 0 : color + 1; };
     std::array<size_t, kGraphColorCount> start{};
@@ -119,7 +119,7 @@ void orderByColor(std::vector<int>& order, const std::vector<BoxContactMemory>& 
 
 // Пачки — восьмёрки подряд из списка цвета, как широкие ограничения b3PrepareContacts_Convex у Box3D
 // (solver.c, be8c73189, MIT): у последней пачки цвета пустые полосы, пачка цвета не смешивает.
-void packByColor(std::vector<Batch>& batches, const int* order, size_t count, const std::vector<BoxContactMemory>& memory)
+void packByColor(std::vector<Batch>& batches, const int* order, size_t count, const std::vector<ContactMemory>& memory)
 {
     const auto colorAt = [&](size_t i) { return memory[size_t(order[i])].color; };
     for (size_t i = 0; i < count;) {
@@ -132,7 +132,7 @@ void packByColor(std::vector<Batch>& batches, const int* order, size_t count, co
 // Сначала общие касания по цветам — их решают стадии цветов всеми потоками; затем группы островов, у каждой свои
 // пачки и свои тела — группу решает одно задание целиком.
 void packSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodySolverData>& bodies,
-                  const std::vector<BoxContactMemory>& memory, bool islands)
+                  const std::vector<ContactMemory>& memory, bool islands)
 {
     schedule.batches.clear(), schedule.islands.clear(), schedule.islandBodies.clear();
     const auto packAllShared = [&] {
@@ -200,7 +200,7 @@ void assignSolvers(ContactSchedule& schedule)
 } // namespace
 
 void updateSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodySolverData>& bodies,
-                    std::vector<BoxContactMemory>& memory, bool islands)
+                    std::vector<ContactMemory>& memory, bool islands)
 {
     schedule.reused = schedule.initialized && list.sameTopology && schedule.islandMode == islands;
     if (schedule.reused) return;

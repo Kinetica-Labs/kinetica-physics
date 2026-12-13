@@ -24,7 +24,7 @@ def rank(lab,both,engine,batch_n):
            "store.impulses":"patch","search.fresh_call":"fresh","search.hull_manifold":"hull_manifold",
            "search.sat_cache_support":"hull_manifold","geometry.rotate_hull":"hull_manifold","geometry.local_hull":"hull_manifold",
            "prepare.contacts":"patch","prepare.pack":"patch","search.gjk_discrete_only":"fresh"}
-    # physics_world.c:584–796 consumes the contact interval. BoxShapePairs::collect also updates every proxy before its loop.
+    # physics_world.c:584–796 consumes the contact interval. ShapePairSearch::collect also updates every proxy before its loop.
     if engine=="box" and lab=="search.candidate_dispatch": pairs[lab]="input_candidates"
     if lab in pairs and nonzero(pairs[lab]):
         return "procedure",pairs[lab]

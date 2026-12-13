@@ -101,7 +101,7 @@ struct ScalarContactConstraint {
 struct ContactConstraint {
     PatchMaterial<float> patch;
     WarmLoad<float> load;
-    const BoxAnchorFrame* anchors{};
+    const ManifoldAnchors* anchors{};
     const std::array<Real,4>* gaps{};
     std::array<float,4> approach{};
     Rotation<float> turnA{{},1}, turnB{{},1}; // поворот тел с опорной позы площадки: плечи идут за телами
@@ -130,11 +130,11 @@ struct PairList {
     bool bounce = false, sameTopology = true;
 };
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
-             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
-             const Step& step, const BoxContactGaps& gaps, float warmScale);
-void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<BoxContactMemory>& cache,
+             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<ContactMemory>& cache, std::vector<ContactMemory>& next,
+             const Step& step, const RecycledContactGaps& gaps, float warmScale);
+void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<ContactMemory>& cache,
                     bool islands = false);
-void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
+void store(const PairList& pairs, std::vector<ContactMemory>& cache);
 BodySolverData properties(const Body& b, Vector3 gravity, float h);
 void integrateVelocity(BodyState& state, const BodySolverData& data, const Body& body, float h);
 void integratePosition(BodyState& state, float h, float maxSpin);

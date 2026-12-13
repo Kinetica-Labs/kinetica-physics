@@ -8,19 +8,19 @@
 #include <dynamics/box_step/ContactGaps.h>
 
 namespace kp {
-struct BoxAnchorFrame {
+struct ManifoldAnchors {
     std::array<Vector3,4> a{}, b{};
     std::array<float,4> gap{};
     Vector3 normal;
-    BoxRelativePose reference;
+    RelativePose reference;
     const ConvexShape* shapeA = nullptr;
     const ConvexShape* shapeB = nullptr;
     Real radiusA = 0, radiusB = 0;
     Transform placementA, placementB;
     bool pinnedA = false, pinnedB = false; // точка касания держится за материал тела, а не катится по нему
 };
-struct BoxContactMemory {
-    BoxAnchorFrame anchors;
+struct ContactMemory {
+    ManifoldAnchors anchors;
     PairFinder::Key key{};
     std::array<std::uint32_t, 4> features{};
     std::array<float, 4> normal{};
@@ -51,11 +51,11 @@ private:
     void observe(std::vector<ContactPair>& pairs) const { gaps_.observe(last_,pairs); }
     void runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
                   const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
-    BoxShapePairs geometry_;
-    BoxEmptyMemory empty_;
+    ShapePairSearch geometry_;
+    EmptyPairMemory empty_;
     boxstep::ContactSchedule schedule_;
-    BoxContactGaps gaps_;
-    std::vector<BoxContactMemory> last_, next_;
+    RecycledContactGaps gaps_;
+    std::vector<ContactMemory> last_, next_;
     std::vector<std::vector<Real>> jointImpulses_;
     bool started_ = false;
     int wideContacts_ = 0;
