@@ -62,7 +62,7 @@ K_FUNCTIONS = (
     (r"kp::boxstep::publish\(","store.body"),(r"kp::boxstep::store\(","store.impulses"),
     (r"kp::boxstep::properties\(","prepare.body_properties"),
     (r"kp::boxstep::(?:prepareScalar|prepareAllScalar|prepare|prepareMasses|takePoints|makeWide|prepareRolling|recoverFriction)[(<]","prepare.contacts"),
-    (r"kp::boxstep::(?:Packet::prepare|PackedSolver::PackedSolver)\(","prepare.pack"),
+    (r"kp::boxstep::(?:Packet::prepare|Pack(?:ed|et)Solver::Pack(?:ed|et)Solver)\(","prepare.pack"),
     (r"kp::boxstep::Packet::store\(","store.impulses"),
     (r"kp::boxstep::(?:updateSchedule|color|orderByColor|PacketOrder::insert)\(","prepare.color"),
     (r"kp::boxstep::(?:RecycledContacts::(?:recover|sameShapes)|RelativePose::fits)\(|kp::(?:RelativePose::fits|EmptyPairMemory::recover)\(","search.recycle_probe"),
