@@ -45,9 +45,10 @@ void Viewer::step() {
     // Жёсткость как у Box3D: при 4 подшагах — его значения по умолчанию (b3DefaultWorldDef, 30 и 60 Гц), при 32 —
     // 240 и 480 Гц, как в сравнении с ним; частота пружины растёт вместе с частотой подшагов.
     if (box3d) world.soft.contactHertz = Real(7.5) * Real(world.soft.substeps), world.soft.jointHertz = 2 * world.soft.contactHertz;
-    const Real dt = kFrame / current.updatesPerFrame;
+    const int updates = updatesPerFrame > 0 ? updatesPerFrame : current.updatesPerFrame;
+    const Real dt = kFrame / updates;
     lastStep = 0;
-    for (int update = 0; update < current.updatesPerFrame; ++update) {
+    for (int update = 0; update < updates; ++update) {
         if (current.control) current.control(world, frame * double(kFrame) + update * double(dt));
         if (current.vehicle) current.vehicle->apply(world, drive);
         for (const ImpulseTool& tool : impulses)

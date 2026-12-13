@@ -10,6 +10,8 @@
 // --record — каждый (префикс-0001.ppm, …): из них собираются анимации для документации.
 // --blast ставит взрыв в точку, на которую смотрит камера, и пускает его на заданном кадре: проверка
 // источников импульсов без мыши. E — пуск всех источников импульсов с панели.
+// --substeps N и --updates N — подшагов на шаг мира и шагов мира за кадр (как Box3D: --updates 1 --substeps 32).
+// KP_THREADS=N — потоков общего пула, как у приборов; без ключа — по числу аппаратных потоков (с соседями по HT).
 
 #include "FrameRate.h"
 #include "GdiPresent.h"
@@ -23,6 +25,7 @@
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl2.h>
+#include <math/WorkerPool.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -161,8 +164,9 @@ void stopPanel() {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (const char* threads = std::getenv("KP_THREADS")) kp::WorkerPool::shared().resize(std::max(1, std::atoi(threads)));
     size_t firstScene = 0;
-    int frameLimit = 0, blastFrame = -1, directRows = -1;
+    int frameLimit = 0, blastFrame = -1, directRows = -1, substeps = 0, updates = 0;
     bool exact = false, measured = false, throughGdi = false;
     int fast = -1; // -1 — как задала сборка (KP_FAST_STEP)
     bool fill = true;     // --fill 0 — тела только линиями, без закраски
@@ -188,6 +192,8 @@ int main(int argc, char** argv) {
         if (key == "--blast") blastFrame = std::atoi(argv[i + 1]);
         if (key == "--present") throughGdi = std::string(argv[i + 1]) == "gdi"; // кадр в окно через GDI (GdiPresent.h)
         if (key == "--direct-rows") directRows = std::atoi(argv[i + 1]); // SoftStep::directContactRows
+        if (key == "--substeps") substeps = std::atoi(argv[i + 1]);       // подшагов на шаг мира
+        if (key == "--updates") updates = std::atoi(argv[i + 1]);         // шагов мира за кадр
         if (key == "--measured") measured = std::atoi(argv[i + 1]) != 0; // настройки прибора с замерами: кнопка «Считать как прибор»
     }
 
@@ -203,6 +209,8 @@ int main(int argc, char** argv) {
     viewer.fill = fill;
     if (!overlays) viewer.showBodyNumbers = viewer.show[2] = viewer.show[3] = viewer.show[4] = viewer.show[5] = false; // DebugKind::ContactPoint…TreeNode
     if (directRows >= 0) viewer.directContactRows = directRows;
+    if (substeps > 0) viewer.substeps = substeps;
+    if (updates > 0) viewer.updatesPerFrame = updates;
     viewer.load(firstScene);
     if (measured) viewer.measure();
     if (blastFrame >= 0) viewer.impulses.push_back({}), viewer.impulses.back().center = viewer.camera.target;
