@@ -85,24 +85,24 @@ Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vec
     const Sweep sweep{bodies[id].position,delta,turn,chord,2*chord/(1+turn.w)};
     Real limit = 1;
     const auto allowed = [&](int other) {
-        const int b = m_owners[other].first;
+        const int b = m_proxyOwners[other].first;
         if (!bodies[b].isStatic() || isDriven(bodies[b]) || !touches(bodies[b].filter,bodies[id].filter)) return false;
         const auto ordered = std::make_pair(std::min(id,b),std::max(id,b));
-        return !std::binary_search(m_blocked.begin(),m_blocked.end(),ordered);
+        return !std::binary_search(m_jointExcluded.begin(),m_jointExcluded.end(),ordered);
     };
     if (m_fixedCount == 1 && !allowed(m_fixedIndex)) return 1;
-    for (int k=m_first[id]; k<m_first[id+1]; ++k) {
-        const Body& part = m_shapes[k];
+    for (int k=m_firstProxy[id]; k<m_firstProxy[id+1]; ++k) {
+        const Body& part = m_proxies[k];
         if (!part.shape) continue;
         const auto end = sweep.pose(part,1);
         const Real travel = (end.position-part.position).length()+chord*part.boundingRadius();
         if (travel <= safety*m_extent[k].inner) continue;
         if (m_fixedCount == 1) {
-            if (!misses(m_fixedBounds,part,sweep,end)) limit = firstHit(m_shapes[m_fixedIndex],part,sweep,limit);
+            if (!misses(m_fixedBounds,part,sweep,end)) limit = firstHit(m_proxies[m_fixedIndex],part,sweep,limit);
             continue;
         }
         m_tree.query(sweep.bounds(part),[&](int other) {
-            if (allowed(other)) limit = firstHit(m_shapes[other],part,sweep,limit);
+            if (allowed(other)) limit = firstHit(m_proxies[other],part,sweep,limit);
         });
     }
     return limit;

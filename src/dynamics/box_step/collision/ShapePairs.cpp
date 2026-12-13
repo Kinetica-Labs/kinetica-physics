@@ -1,3 +1,10 @@
+// Поиск пар шага M, как b3UpdateBroadPhasePairs и b3Collide у Box3D. Ход кадра:
+// 1. updateShapes — по листу дерева на выпуклую часть тела (прокси), сдвиг листьев за кадр;
+// 2. updateCandidates — пары листьев с перекрытыми рамками, ось разделения прошлого кадра переносится (b3SATCache);
+// 3. Search::scan — для каждой пары: фильтр и сочленения, перенос площадки прошлого кадра (RecycledContacts),
+//    память пустых пар (EmptyPairMemory), память разделённых (SeparationMemory) и только потом точный расчёт касания.
+// Параллельно — участками по 64 пары; участки склеиваются по номерам, порядок пар от числа потоков не зависит.
+
 #include "../contact/Recycle.h"
 #include "../threads/ColorPass.h"
 #include <algorithm>
@@ -12,7 +19,7 @@ using boxstep::shapeBounds;
 
 // В прокси начало осей совпадает с началом формы. Изменение локального размещения
 // поэтому обновляет дерево наравне с движением самого тела.
-void setShape(Body& proxy, const Body& body, int i) {
+void setProxy(Body& proxy, const Body& body, int i) {
     const Transform pose=body.partPose(i);
     proxy.position=pose.position;
     proxy.orientation=pose.orientation;
@@ -20,7 +27,7 @@ void setShape(Body& proxy, const Body& body, int i) {
     proxy.mass.inverseMass = body.mass.inverseMass;
 }
 
-std::vector<std::pair<int,int>> excluded(const JointSet& joints) {
+std::vector<std::pair<int,int>> jointExcludedPairs(const JointSet& joints) {
     std::vector<std::pair<int,int>> result;
     for (const Joint& joint : joints)
         if (!joint.collides()) result.emplace_back(std::min(joint.a,joint.b), std::max(joint.a,joint.b));
@@ -52,12 +59,12 @@ void orderByBodies(std::vector<Pair>& pairs, size_t bodies, size_t begin, size_t
 }
 
 struct ShapeChanges {
-    int fixed=0, last=0;
-    bool layout=false, geometry=false;
+    int fixedShapes=0, lastFixed=0;   // неподвижных частей и номер последней — для CCD по одной опоре
+    bool layoutChanged=false, geometryChanged=false;
 };
 
 template<class Update>
-ShapeChanges updateParts(size_t bodies,size_t shapes,SolverTask* task,const Update& update) {
+ShapeChanges updateAllProxies(size_t bodies,size_t shapes,SolverTask* task,const Update& update) {
     ShapeChanges total;
     if (!boxstep::pooled(shapes,boxstep::kParallelBodies)) {
         for (size_t i=0;i<bodies;++i) update(i,total);
@@ -72,10 +79,10 @@ ShapeChanges updateParts(size_t bodies,size_t shapes,SolverTask* task,const Upda
         changes[block]=result;
     });
     for (size_t k=0;k<count;++k) {
-        total.layout|=changes[k].layout;
-        total.geometry|=changes[k].geometry;
-        total.fixed+=changes[k].fixed;
-        if (changes[k].fixed) total.last=changes[k].last;
+        total.layoutChanged|=changes[k].layoutChanged;
+        total.geometryChanged|=changes[k].geometryChanged;
+        total.fixedShapes+=changes[k].fixedShapes;
+        if (changes[k].fixedShapes) total.lastFixed=changes[k].lastFixed;
     }
     return total;
 }
@@ -83,7 +90,7 @@ ShapeChanges updateParts(size_t bodies,size_t shapes,SolverTask* task,const Upda
 // Все части одного первого владельца сортируются вместе. В простом
 // случае каждая часть принадлежит отдельному телу и границы уже готовы.
 template<class Owners>
-StepArray<size_t> groups(const std::vector<boxstep::ShapeTree::Pair>& neighbors,const Owners& owners) {
+StepArray<size_t> ownerAlignedRanges(const std::vector<boxstep::ShapeTree::Pair>& neighbors,const Owners& owners) {
     const size_t grain=std::max(size_t(128),neighbors.size()/32);
     StepArray<size_t> result{0};
     size_t end=grain;
@@ -97,20 +104,23 @@ StepArray<size_t> groups(const std::vector<boxstep::ShapeTree::Pair>& neighbors,
     return result;
 }
 
-struct Distant {
-    explicit Distant(size_t count) { fresh.reserve(count); kept.reserve(count); }
-    StepArray<SeparationMemory::Entry> fresh;
+// Разделённые пары участка: прежние записи, которые ещё держат, и новые.
+struct SeparatedPairs {
+    explicit SeparatedPairs(size_t count) { added.reserve(count); kept.reserve(count); }
+    StepArray<SeparationMemory::Entry> added;
     StepArray<const SeparationMemory::Entry*> kept;
     size_t cursor = kNoPlace;
 };
 
+// Точный расчёт касания пары частей. Ответ — есть ли точки; далёкая пара запоминается разделённой, пока зазор
+// не съеден движением (SeparationMemory).
 template<class Pairs>
-bool examine(const SeparationMemory::Key& key, const Body& a, const Body& b, Real boundary,
-             Real width, BoxAxisCache& axis, const SeparationMemory& apart, Distant& far, Pairs& pairs) {
+bool collideCandidate(const SeparationMemory::Key& key, const Body& a, const Body& b, Real boundary,
+             Real width, BoxAxisCache& axis, const SeparationMemory& separations, SeparatedPairs& separated, Pairs& pairs) {
     const Real limit = width + kContactDistance;
     if (spheresApart(a, b, width)) return false;
-    if (const auto* entry = apart.holding(key, a, b, limit, &far.cursor, far.fresh)) {
-        far.kept.push_back(entry);
+    if (const auto* entry = separations.holding(key, a, b, limit, &separated.cursor, separated.added)) {
+        separated.kept.push_back(entry);
         return false;
     }
     FarBound bound;
@@ -120,8 +130,8 @@ bool examine(const SeparationMemory::Key& key, const Body& a, const Body& b, Rea
         pair.a = key[0], pair.b = key[1], pair.partA = key[2], pair.partB = key[3];
         return pair.manifold.count != 0;
     } else if (bound.distance > 0) {
-        far.fresh.push_back(SeparationMemory::entryOf(key, a, b, bound));
-        far.kept.push_back(&far.fresh.back());
+        separated.added.push_back(SeparationMemory::entryOf(key, a, b, bound));
+        separated.kept.push_back(&separated.added.back());
     }
     return false;
 }
@@ -129,62 +139,62 @@ bool examine(const SeparationMemory::Key& key, const Body& a, const Body& b, Rea
 
 void ShapePairSearch::resize(const std::vector<Body>& bodies) {
     size_t n = 0;
-    m_first.resize(bodies.size()+1);
+    m_firstProxy.resize(bodies.size()+1);
     for (size_t i=0;i<bodies.size();++i) {
-        m_first[i]=int(n);
+        m_firstProxy[i]=int(n);
         if (bodies[i].shape) n+=size_t(bodies[i].partCount());
     }
-    m_first.back()=int(n);
-    m_shapes.resize(n);
+    m_firstProxy.back()=int(n);
+    m_proxies.resize(n);
     m_extent.resize(n);
     m_recycleExtent.assign(bodies.size(),{});
     m_firstExtent.assign(bodies.size(),std::numeric_limits<Real>::max());
     m_outer.assign(bodies.size(),0);
     m_fast.resize(bodies.size(),0);
-    m_layoutChanged = m_owners.size() != n;
-    m_owners.resize(n);
+    m_layoutChanged = m_proxyOwners.size() != n;
+    m_proxyOwners.resize(n);
 }
 
 bool ShapePairSearch::parallelSearch() const {
-    return boxstep::pooled(m_candidates.size(),boxstep::kParallelPairs) || boxstep::pooled(m_shapes.size(),boxstep::kParallelBodies);
+    return boxstep::pooled(m_candidates.size(),boxstep::kParallelPairs) || boxstep::pooled(m_proxies.size(),boxstep::kParallelBodies);
 }
 
 bool ShapePairSearch::updateShapes(const std::vector<Body>& bodies,SolverTask* task) {
     resize(bodies);
-    m_tree.begin(boxstep::pooled(m_shapes.size(),boxstep::kParallelBodies));
+    m_tree.begin(boxstep::pooled(m_proxies.size(),boxstep::kParallelBodies));
     const auto update=[&](size_t i,ShapeChanges& change) {
         const Body& b = bodies[i];
         if (b.isStatic()) m_fast[i]=0;
-        for (int k=m_first[i];k<m_first[i+1];++k) {
-            const int part=k-m_first[i];
+        for (int k=m_firstProxy[i];k<m_firstProxy[i+1];++k) {
+            const int part=k-m_firstProxy[i];
             const auto owner = std::make_pair(int(i),part);
-            change.layout |= m_owners[k] != owner;
-            m_owners[k] = owner;
-            setShape(m_shapes[k],b,part);
+            change.layoutChanged |= m_proxyOwners[k] != owner;
+            m_proxyOwners[k] = owner;
+            setProxy(m_proxies[k],b,part);
             const Transform local = b.parts ? (*b.parts)[part].placement : (b.placed ? b.placement : Transform{});
-            change.geometry |= m_extent[k].update(m_shapes[k].shape.get(),local);
-            if (!m_layoutChanged) m_tree.update(k,m_shapes[k]);
+            change.geometryChanged |= m_extent[k].update(m_proxies[k].shape.get(),local);
+            if (!m_layoutChanged) m_tree.update(k,m_proxies[k]);
             m_firstExtent[i] = std::min(m_firstExtent[i],m_extent[k].inner);
             m_outer[i] = std::max(m_outer[i],m_extent[k].outer);
             if (b.isStatic() && !isDriven(b)) {
-                ++change.fixed;
-                change.last=k;
+                ++change.fixedShapes;
+                change.lastFixed=k;
             } else {
                 auto& e = m_recycleExtent[i]; const auto p = m_extent[k].bounds;
                 e = {std::max(e.x,p.x),std::max(e.y,p.y),std::max(e.z,p.z)};
             }
         }
     };
-    const auto changes=updateParts(bodies.size(),m_shapes.size(),task,update);
-    m_fixedCount=changes.fixed;
-    m_fixedIndex=changes.last;
-    m_layoutChanged|=changes.layout;
-    if (changes.geometry || m_layoutChanged) { m_tree.reset(m_shapes,m_owners); m_apart = {}; m_candidates.clear(); return true; }
+    const auto changes=updateAllProxies(bodies.size(),m_proxies.size(),task,update);
+    m_fixedCount=changes.fixedShapes;
+    m_fixedIndex=changes.lastFixed;
+    m_layoutChanged|=changes.layoutChanged;
+    if (changes.geometryChanged || m_layoutChanged) { m_tree.reset(m_proxies,m_proxyOwners); m_separations = {}; m_candidates.clear(); return true; }
     return false;
 }
 
 void ShapePairSearch::updateCandidates(SolverTask* task) {
-    if (m_fixedCount == 1) m_fixedBounds = shapeBounds(m_shapes[m_fixedIndex],0);
+    if (m_fixedCount == 1) m_fixedBounds = shapeBounds(m_proxies[m_fixedIndex],0);
     if (!m_tree.findPairs(task)) return;
     const auto& neighbors=m_tree.pairs();
     m_previous.swap(m_candidates);
@@ -193,12 +203,12 @@ void ShapePairSearch::updateCandidates(SolverTask* task) {
         bool parts=false;
         for (size_t k=begin;k<end;++k) {
             const auto [a,b]=neighbors[k];
-            const auto [i,p]=m_owners[a];
-            const auto [j,q]=m_owners[b];
+            const auto [i,p]=m_proxyOwners[a];
+            const auto [j,q]=m_proxyOwners[b];
             parts|=p!=0;
             m_candidates[k]={{i,j,p,q},a,b};
         }
-        if (parts) orderByBodies(m_candidates,m_first.size()-1,begin,end);
+        if (parts) orderByBodies(m_candidates,m_firstProxy.size()-1,begin,end);
         // Как b3SATCache (Box3D contact.c:488–535), переносим только совпадающие ключи.
         size_t cursor=begin ? kNoPlace : 0;
         if (begin) seekEntry(m_previous,m_candidates[begin].key,&cursor,[](const Candidate& c,const EntryKey& key){ return c.key<key; });
@@ -209,7 +219,7 @@ void ShapePairSearch::updateCandidates(SolverTask* task) {
         }
     };
     if (!boxstep::pooled(neighbors.size(),1024)) return fill(0,neighbors.size());
-    const auto plan=groups(neighbors,m_owners);
+    const auto plan=ownerAlignedRanges(neighbors,m_proxyOwners);
     ColorPass{task}.jobs(Work::candidates,plan.size()-1,[&](size_t j) { fill(plan[j],plan[j+1]); });
 }
 
@@ -227,15 +237,15 @@ struct ShapePairSearch::Search {
     ColorPass round;
 
     struct Block {
-        explicit Block(size_t count) : far(count) { pairs.reserve(count); }
-        Distant far;
+        explicit Block(size_t count) : separated(count) { pairs.reserve(count); }
+        SeparatedPairs separated;
         StepArray<ContactPair> pairs;
         StepArray<std::pair<size_t,int>> pending; // кандидат и старая поза (-1 для новой)
         size_t slot=0;
         bool newPose=false;
     };
 
-    template<class Pairs> void scan(size_t begin,size_t end,Distant& far,Pairs& pairs,Block* block) const {
+    template<class Pairs> void scan(size_t begin,size_t end,SeparatedPairs& separated,Pairs& pairs,Block* block) const {
         size_t cursor=begin ? kNoPlace : 0;
         EmptyPairMemory::Cursor lookup;
         const auto before=[](const ContactMemory& m,const EntryKey& k) { return m.key<k; };
@@ -245,7 +255,7 @@ struct ShapePairSearch::Search {
             const auto& key=candidate.key;
             const Body& a=bodies[key[0]]; const Body& b=bodies[key[1]];
             if ((a.isStatic() && b.isStatic()) || !touches(a.filter,b.filter)) continue;
-            const auto& blocked=geometry.m_blocked;
+            const auto& blocked=geometry.m_jointExcluded;
             if (std::binary_search(blocked.begin(),blocked.end(),std::make_pair(key[0],key[1]))) continue;
             const bool reusable=!newGeometry && !geometry.m_fast[key[0]] && !geometry.m_fast[key[1]];
             if (cursor==kNoPlace) seekEntry(memory,key,&cursor,before);
@@ -263,8 +273,8 @@ struct ShapePairSearch::Search {
                     if (sample>=0) { block->pending.emplace_back(i,sample); continue; }
                 }
             }
-            const bool touching=examine(key,geometry.m_shapes[candidate.a],geometry.m_shapes[candidate.b],
-                                        boundary,kSpeculation,candidate.axis,geometry.m_apart,far,pairs);
+            const bool touching=collideCandidate(key,geometry.m_proxies[candidate.proxyA],geometry.m_proxies[candidate.proxyB],
+                                        boundary,kSpeculation,candidate.axis,geometry.m_separations,separated,pairs);
             if (touching || !empty) continue;
             if (block) block->pending.emplace_back(i,-1),block->newPose=true;
             else empty->remember(key,a,b);
@@ -273,12 +283,12 @@ struct ShapePairSearch::Search {
 
     void merge(StepArray<Block>& blocks,std::vector<ContactPair>& pairs) const {
         size_t count=0, kept=0, pending=0;
-        bool fresh=false, newPose=false;
+        bool added=false, newPose=false;
         for (auto& block:blocks) {
             block.slot=count;
             count+=block.pairs.size();
-            kept+=block.far.kept.size();
-            fresh |= !block.far.fresh.empty();
+            kept+=block.separated.kept.size();
+            added |= !block.separated.added.empty();
             pending+=block.pending.size();
             newPose|=block.newPose;
         }
@@ -291,11 +301,11 @@ struct ShapePairSearch::Search {
         if (count>=boxstep::kParallelContacts) round.jobs(Work::merge,blocks.size(),publish);
         else for (size_t i=0;i<blocks.size();++i) publish(i);
         if (empty && (newPose || !empty->retainAll(pending))) mergeEmpty(blocks);
-        if (!fresh && kept==geometry.m_apart.size()) return;
+        if (!added && kept==geometry.m_separations.size()) return;
         StepArray<const SeparationMemory::Entry*> entries;
         entries.reserve(kept);
-        for (const auto& block:blocks) entries.insert(entries.end(),block.far.kept.begin(),block.far.kept.end());
-        geometry.m_apart.replace(entries);
+        for (const auto& block:blocks) entries.insert(entries.end(),block.separated.kept.begin(),block.separated.kept.end());
+        geometry.m_separations.replace(entries);
     }
 
     // Пустые пары всех участков подряд, в порядке ключей. Части одной пары тел идут подряд, и поза
@@ -331,9 +341,9 @@ struct ShapePairSearch::Search {
             geometry.m_tree.rebuild();
             pairs.clear();
             pairs.reserve(memory.size());
-            Distant far(count);
-            scan(0,count,far,pairs,nullptr);
-            if (!far.fresh.empty() || far.kept.size()!=geometry.m_apart.size()) geometry.m_apart.replace(far.kept);
+            SeparatedPairs separated(count);
+            scan(0,count,separated,pairs,nullptr);
+            if (!separated.added.empty() || separated.kept.size()!=geometry.m_separations.size()) geometry.m_separations.replace(separated.kept);
             return;
         }
         constexpr size_t grain=64;
@@ -345,15 +355,15 @@ struct ShapePairSearch::Search {
             if (rebuild && job==0) return geometry.m_tree.rebuild();
             const size_t index=job-rebuild;
             auto& block=blocks[index];
-            scan(index*grain,std::min(count,(index+1)*grain),block.far,block.pairs,&block);
+            scan(index*grain,std::min(count,(index+1)*grain),block.separated,block.pairs,&block);
         });
         merge(blocks,pairs);
     }
 };
 
 void ShapePairSearch::markMotion(int id,const Body& body) {
-    for (int i=m_first[id];i<m_first[id+1];++i) if (m_shapes[i].shape)
-        m_tree.markMotion(i,body.partPose(i-m_first[id]),m_shapes[i].boundingRadius());
+    for (int i=m_firstProxy[id];i<m_firstProxy[id+1];++i) if (m_proxies[i].shape)
+        m_tree.markMotion(i,body.partPose(i-m_firstProxy[id]),m_proxies[i].boundingRadius());
 }
 
 void ShapePairSearch::collect(const std::vector<Body>& bodies, const JointSet& joints,
@@ -365,7 +375,7 @@ void ShapePairSearch::collect(const std::vector<Body>& bodies, const JointSet& j
         empty->begin();
     }
     updateCandidates(task);
-    m_blocked = excluded(joints);
+    m_jointExcluded = jointExcludedPairs(joints);
     Search search{*this,bodies,memory,boundary,empty,gaps,newGeometry,{memory,bodies,m_recycleExtent},{task}};
     search.run(pairs);
 }

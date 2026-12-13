@@ -34,12 +34,12 @@ private:
     std::vector<Vector3> m_recycleExtent;
     std::vector<Real> m_firstExtent, m_outer;
     std::vector<unsigned char> m_fast;
-    std::vector<int> m_first;
-    std::vector<std::pair<int,int>> m_blocked;
+    std::vector<int> m_firstProxy;
+    std::vector<std::pair<int,int>> m_jointExcluded;
     struct Candidate {
         SeparationMemory::Key key;
-        int a, b;
-        BoxAxisCache axis{};
+        int proxyA, proxyB;
+        BoxAxisCache axis{};  // ось разделения прошлого кадра, как b3SATCache
     };
     void resize(const std::vector<Body>& bodies);
     bool updateShapes(const std::vector<Body>& bodies,boxstep::SolverTask* task);
@@ -50,8 +50,8 @@ private:
     int m_fixedCount = 0, m_fixedIndex = 0;
     Bounds m_fixedBounds{};
     boxstep::ShapeTree m_tree;
-    SeparationMemory m_apart;
-    std::vector<Body> m_shapes;
-    std::vector<std::pair<int,int>> m_owners;
+    SeparationMemory m_separations;
+    std::vector<Body> m_proxies;
+    std::vector<std::pair<int,int>> m_proxyOwners;
 };
 } // namespace kp
