@@ -11,20 +11,28 @@ namespace kp::boxstep {
 
 constexpr int kShared = -1; // тело или площадка решаются общими стадиями цветов, а не островом
 
+// Площадка как ребро графа тел. Записи площадок по 184 Б читаются один раз; острова дальше ходят по 12 Б.
+struct ContactEdge {
+    int written; // сторона, в которую пишет решатель: остров площадки — её остров
+    int other;   // вторая сторона, если решатель пишет и в неё, иначе kShared
+    bool driven; // одна из сторон — ведомое тело: остров становится общим
+};
+StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodyData>& bodies);
+
 // Тела, связанные площадками, обе стороны которых получают импульс, — объединением множеств (Tarjan 1975).
 // Общими остаются острова с ведомым телом (движется без массы: его сдвиг идёт в общем подшаге, а площадки
 // острова читают его в каждом подшаге) и острова крупнее kMaxContacts: один поток на них — простой остальных.
 class BodyIslands {
 public:
     static constexpr size_t kMaxContacts = 512;
-    BodyIslands(const PairList& list, const StepArray<BodyData>& bodies);
+    BodyIslands(const StepArray<ContactEdge>& edges, const StepArray<BodyData>& bodies);
     // Номер острова — по порядку меньшего тела; у тела общих стадий — kShared.
     int of(int body) const { return number_[size_t(body)]; }
     size_t count() const { return count_; }
 
 private:
     int root(int body);
-    StepArray<size_t> contactsPerRoot(const PairList& list, const StepArray<BodyData>& bodies);
+    StepArray<size_t> contactsPerRoot(const StepArray<ContactEdge>& edges);
     StepArray<int> parent_, number_;
     size_t count_ = 0;
 };
@@ -38,15 +46,14 @@ public:
     static constexpr size_t kMinItems = 64;
     IslandGroups(const PairList& list, const StepArray<BodyData>& bodies);
     int ofBody(int body) const;
-    int ofContact(int contact) const { return ofBody(writtenSide(contact)); }
+    int ofContact(int contact) const { return contactGroup_[size_t(contact)]; }
     size_t count() const { return count_; }
 
 private:
-    int writtenSide(int contact) const;
-    const PairList& list_;
-    const StepArray<BodyData>& bodies_;
+    StepArray<ContactEdge> edges_;
     BodyIslands islands_;
-    StepArray<int> group_; // группа каждого острова
+    StepArray<int> group_;        // группа каждого острова
+    StepArray<int> contactGroup_; // группа каждой площадки
     size_t count_ = 0;
 };
 

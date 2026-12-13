@@ -64,10 +64,19 @@ void packSchedule(ContactSchedule& graph, const PairList& list, const StepArray<
         return;
     }
     const IslandGroups groups(list,bodies);
-    const Buckets shared(graph.scalarOrder,1,[&](int c) { return groups.ofContact(c)==kShared ? 0 : kShared; });
-    packByColor(graph.batches,shared.begin(0),shared.size(0),cache);
+    if (!groups.count()) {
+        packByColor(graph.batches,graph.scalarOrder.data(),graph.scalarOrder.size(),cache);
+        graph.sharedBatches=graph.batches.size();
+        return;
+    }
+    // Одна раскладка: корзины групп и последняя — общие площадки.
+    const size_t shared=groups.count();
+    const Buckets contacts(graph.scalarOrder,shared+1,[&](int c) {
+        const int g=groups.ofContact(c);
+        return g==kShared ? int(shared) : g;
+    });
+    packByColor(graph.batches,contacts.begin(shared),contacts.size(shared),cache);
     graph.sharedBatches=graph.batches.size();
-    const Buckets contacts(graph.scalarOrder,groups.count(),[&](int c) { return groups.ofContact(c); });
     std::vector<int> everyBody(bodies.size());
     std::iota(everyBody.begin(),everyBody.end(),0);
     Buckets members(everyBody,groups.count(),[&](int b) { return groups.ofBody(b); });

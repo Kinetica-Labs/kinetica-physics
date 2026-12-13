@@ -8,14 +8,22 @@ bool written(const BodyData& body) { return body.invMass>0; }
 bool driven(const BodyData& body) { return body.moving && !written(body); }
 } // namespace
 
-BodyIslands::BodyIslands(const PairList& list, const StepArray<BodyData>& bodies)
+StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodyData>& bodies) {
+    StepArray<ContactEdge> edges(list.contacts.size());
+    for (size_t i=0; i<edges.size(); ++i) {
+        const auto& c=list.contacts[i];
+        const auto& a=bodies[size_t(c.a)];
+        const auto& b=bodies[size_t(c.b)];
+        edges[i]={written(a) ? c.a : c.b, written(a) && written(b) ? c.b : kShared, driven(a) || driven(b)};
+    }
+    return edges;
+}
+
+BodyIslands::BodyIslands(const StepArray<ContactEdge>& edges, const StepArray<BodyData>& bodies)
     : parent_(bodies.size()), number_(bodies.size(),kShared) {
     std::iota(parent_.begin(),parent_.end(),0);
-    for (size_t i=0; i<list.contacts.size(); ++i) {
-        const auto& c=list.contacts[i];
-        if (written(bodies[size_t(c.a)]) && written(bodies[size_t(c.b)])) parent_[size_t(root(c.a))]=root(c.b);
-    }
-    const auto contacts=contactsPerRoot(list,bodies);
+    for (const auto& e:edges) if (e.other!=kShared) parent_[size_t(root(e.written))]=root(e.other);
+    const auto contacts=contactsPerRoot(edges);
     StepArray<int> numberOfRoot(bodies.size(),kShared);
     for (size_t i=0; i<bodies.size(); ++i) {
         const int r=root(int(i));
@@ -33,24 +41,19 @@ int BodyIslands::root(int body) {
 }
 
 // Площадок у каждого корня; площадка с ведомым телом делает остров общим (больше kMaxContacts).
-StepArray<size_t> BodyIslands::contactsPerRoot(const PairList& list, const StepArray<BodyData>& bodies) {
-    StepArray<size_t> count(bodies.size(),0);
-    for (size_t i=0; i<list.contacts.size(); ++i) {
-        const auto& c=list.contacts[i];
-        const auto& a=bodies[size_t(c.a)];
-        auto& n=count[size_t(root(written(a) ? c.a : c.b))];
-        n=driven(a) || driven(bodies[size_t(c.b)]) ? kMaxContacts+1 : n+1;
+StepArray<size_t> BodyIslands::contactsPerRoot(const StepArray<ContactEdge>& edges) {
+    StepArray<size_t> count(parent_.size(),0);
+    for (const auto& e:edges) {
+        auto& n=count[size_t(root(e.written))];
+        n=e.driven ? kMaxContacts+1 : n+1;
     }
     return count;
 }
 
 IslandGroups::IslandGroups(const PairList& list, const StepArray<BodyData>& bodies)
-    : list_(list), bodies_(bodies), islands_(list,bodies), group_(islands_.count()) {
+    : edges_(contactEdges(list,bodies)), islands_(edges_,bodies), group_(islands_.count()), contactGroup_(edges_.size()) {
     StepArray<size_t> items(islands_.count(),0);
-    for (size_t i=0; i<list.contacts.size(); ++i) {
-        const int island=islands_.of(writtenSide(int(i)));
-        if (island!=kShared) ++items[size_t(island)];
-    }
+    for (const auto& e:edges_) if (islands_.of(e.written)!=kShared) ++items[size_t(islands_.of(e.written))];
     for (size_t b=0; b<bodies.size(); ++b) if (islands_.of(int(b))!=kShared) ++items[size_t(islands_.of(int(b)))];
     size_t filled=0;
     for (size_t k=0; k<items.size(); ++k) {
@@ -58,16 +61,11 @@ IslandGroups::IslandGroups(const PairList& list, const StepArray<BodyData>& bodi
         group_[k]=int(count_), filled+=items[k];
     }
     if (!items.empty()) ++count_;
+    for (size_t i=0; i<edges_.size(); ++i) contactGroup_[i]=ofBody(edges_[i].written);
 }
 
 int IslandGroups::ofBody(int body) const {
     const int island=islands_.of(body);
     return island==kShared ? kShared : group_[size_t(island)];
-}
-
-// Сторона площадки, в которую пишет решатель: её остров — остров площадки.
-int IslandGroups::writtenSide(int contact) const {
-    const auto& c=list_.contacts[size_t(contact)];
-    return written(bodies_[size_t(c.a)]) ? c.a : c.b;
 }
 } // namespace kp::boxstep
