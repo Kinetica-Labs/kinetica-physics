@@ -125,8 +125,14 @@ Drag tethered(const StandardScene& scene, Mode mode, int held, double size, Curs
     const auto sides = [&] { return std::make_pair(ringSides(world.bodies()[1], world.bodies()[2]), ringSides(world.bodies()[2], world.bodies()[3])); };
     auto before = sides();
     int crossings = 0;
+    // KP_MOUSE_CAP=n — сила пружины не больше n весов тела, как maxSpringForce = 100 m g у примеров Box3D (samples/sample.cpp:1281):
+    // курсор не дальше n g / ω² от точки захвата.
+    const char* cap = std::getenv("KP_MOUSE_CAP");
+    const double reachLimit = cap ? std::atof(cap) * 9.81 / (omega * omega) : 1e9;
     for (int frame = 0; frame < 150; ++frame) {
-        const Vector3 target = grip + path(frame, size);
+        Vector3 target = grip + path(frame, size);
+        const Vector3 held3 = world.bodies()[size_t(held)].position, pull = target - held3;
+        if (double(pull.length()) > reachLimit) target = held3 + Real(reachLimit / double(pull.length())) * pull;
         tether.anchorA = world.body(BodyId(hand)).pose().localPoint(target);
         world.step(dt);
         const auto now = sides();
