@@ -1,33 +1,46 @@
 #pragma once
+// Сдвиг позы тела за подшаг. T — float для одного тела или Eight для восьми сразу.
+
 #include "ContactMath.h"
 
 namespace kp::boxstep {
-template<class T> inline Rotation<T> product(Rotation<T> a,Rotation<T> b) {
-    return {a.w*b.v+b.w*a.v+a.v.cross(b.v),a.w*b.w-a.v.dot(b.v)};
-}
-template<class T> inline Rotation<T> normalized(Rotation<T> q) {
-    const T inv=inversePositive(squareRoot(q.w*q.w+q.v.dot(q.v)));
-    return {inv*q.v,inv*q.w};
+
+constexpr float kMaxLinearSpeed = 400.0f; // м/с, как b3WorldDef::maximumLinearSpeed у Box3D
+
+template<class T> inline Rotation<T> product(Rotation<T> a, Rotation<T> b)
+{
+    return {a.w * b.v + b.w * a.v + a.v.cross(b.v), a.w * b.w - a.v.dot(b.v)};
 }
 
-template<class T> inline bool capSpeed(Vec<T>& v,float limit) {
-    const T squared=v.dot(v);
-    const auto over=squared>splat<T>(limit*limit);
+template<class T> inline Rotation<T> normalized(Rotation<T> q)
+{
+    const T inverseLength = inversePositive(squareRoot(q.w * q.w + q.v.dot(q.v)));
+    return {inverseLength * q.v, inverseLength * q.w};
+}
+
+// Скорость длиннее limit укорачивается до limit; возвращает, было ли так хоть у одной полосы.
+template<class T> inline bool capSpeed(Vec<T>& velocity, float limit)
+{
+    const T squared = velocity.dot(velocity);
+    const auto over = squared > splat<T>(limit * limit);
     if (!anyLane(over)) return false;
-    // Неподвижной полосе не нужен масштаб. Единица исключает деление на ноль.
-    const T scale=splat<T>(limit)/squareRoot(choose(over,squared,splat<T>(1)));
-    v={choose(over,scale*v.x,v.x),choose(over,scale*v.y,v.y),choose(over,scale*v.z,v.z)};
+    // Единица вместо длины у медленных полос — чтобы не делить на ноль; их скорость не меняется.
+    const T scale = splat<T>(limit) / squareRoot(choose(over, squared, splat<T>(1)));
+    velocity = {choose(over, scale * velocity.x, velocity.x), choose(over, scale * velocity.y, velocity.y),
+                choose(over, scale * velocity.z, velocity.z)};
     return true;
 }
 
-// За подшаг h [с] прибавляем h v [м] и нормируем q + h (0,ω) q / 2.
-// Возвращаем, менялись ли скорости из-за пределов в м/с и рад/с.
-template<class T> inline bool advancePose(State<T>& s,float h,float maxSpin) {
-    const bool linear=capSpeed(s.v,400.0f);
-    const bool angular=capSpeed(s.w,maxSpin);
-    s.dp=s.dp+splat<T>(h)*s.v;
-    const auto change=product<T>({splat<T>(0.5f*h)*s.w,T{}},s.dq);
-    s.dq=normalized<T>({s.dq.v+change.v,s.dq.w+change.w});
-    return linear || angular;
+// За подшаг h, с: позиция += h v, поворот q += h (0, ω) q / 2 с нормировкой.
+// Возвращает, ограничивались ли скорости пределами (м/с и рад/с).
+template<class T> inline bool advancePose(State<T>& state, float h, float maxSpin)
+{
+    const bool linearCapped = capSpeed(state.v, kMaxLinearSpeed);
+    const bool angularCapped = capSpeed(state.w, maxSpin);
+    state.dp = state.dp + splat<T>(h) * state.v;
+    const auto change = product<T>({splat<T>(0.5f * h) * state.w, T{}}, state.dq);
+    state.dq = normalized<T>({state.dq.v + change.v, state.dq.w + change.w});
+    return linearCapped || angularCapped;
 }
+
 } // namespace kp::boxstep
