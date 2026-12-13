@@ -54,23 +54,23 @@ public:
     void end();
 
 private:
-    CubeSystem::State& mirror(int body) { return states(), states_.at(size_t(body)); }
+    CubeSystem::State& mirror(int body) { return states(), m_states.at(size_t(body)); }
     void disturb(int body);
 
-    const Device& device_;
-    Arrays arrays_;
-    void* rigid_;
-    Function apply_, pin_, blast_;
-    std::vector<int> order_;                       // место тела сцены среди тел на карте
-    std::vector<Real> inverseMass_;                // по телам сцены; у ведомых и неподвижных — 0
-    std::vector<Vector3> inverseInertia_;          // диагональ в главных осях
-    int dynamic_;
-    std::vector<CubeSystem::State> states_;        // зеркало
-    bool fresh_ = false;                           // зеркало совпадает с картой
-    bool moved_ = false;                           // позы меняли после прошлого шага
-    std::vector<float> wrench_;                    // сила и момент каждого тела ряда подвижных, шесть чисел; пусто, пока сил не было
-    bool forced_ = false;                          // на ближайший шаг приложена сила
-    std::unique_ptr<DeviceArray<float>> onDevice_; // они же на карте
+    const Device& m_device;
+    Arrays m_arrays;
+    void* m_rigid;
+    Function m_apply, m_pin, m_blast;
+    std::vector<int> m_order;                       // место тела сцены среди тел на карте
+    std::vector<Real> m_inverseMass;                // по телам сцены; у ведомых и неподвижных — 0
+    std::vector<Vector3> m_inverseInertia;          // диагональ в главных осях
+    int m_dynamic;
+    std::vector<CubeSystem::State> m_states;        // зеркало
+    bool m_fresh = false;                           // зеркало совпадает с картой
+    bool m_moved = false;                           // позы меняли после прошлого шага
+    std::vector<float> m_wrench;                    // сила и момент каждого тела ряда подвижных, шесть чисел; пусто, пока сил не было
+    bool m_forced = false;                          // на ближайший шаг приложена сила
+    std::unique_ptr<DeviceArray<float>> m_onDevice; // они же на карте
 };
 
 } // namespace kp::gpu

@@ -13,23 +13,23 @@ template<class T> class RawArray {
         unsigned char bytes[sizeof(T)];
         Cell() {} // пустой конструктор: vector не обнуляет ячейку
     };
-    StepArray<Cell> cells_;
+    StepArray<Cell> m_cells;
 
 public:
     RawArray() = default;
-    explicit RawArray(size_t count) : cells_(count) {}
-    void resize(size_t count) { cells_.resize(count); }
-    void reserve(size_t count) { cells_.reserve(count); }
-    size_t size() const { return cells_.size(); }
-    bool empty() const { return cells_.empty(); }
+    explicit RawArray(size_t count) : m_cells(count) {}
+    void resize(size_t count) { m_cells.resize(count); }
+    void reserve(size_t count) { m_cells.reserve(count); }
+    size_t size() const { return m_cells.size(); }
+    bool empty() const { return m_cells.empty(); }
     // Создать элемент на месте: поля получают свои начальные значения.
-    T& make(size_t i) { return *::new (static_cast<void*>(cells_[i].bytes)) T{}; }
+    T& make(size_t i) { return *::new (static_cast<void*>(m_cells[i].bytes)) T{}; }
     T& emplace_back() {
-        cells_.emplace_back();
-        return make(cells_.size()-1);
+        m_cells.emplace_back();
+        return make(m_cells.size()-1);
     }
-    void pop_back() { cells_.pop_back(); }
-    T& operator[](size_t i) { return *std::launder(reinterpret_cast<T*>(cells_[i].bytes)); }
-    const T& operator[](size_t i) const { return *std::launder(reinterpret_cast<const T*>(cells_[i].bytes)); }
+    void pop_back() { m_cells.pop_back(); }
+    T& operator[](size_t i) { return *std::launder(reinterpret_cast<T*>(m_cells[i].bytes)); }
+    const T& operator[](size_t i) const { return *std::launder(reinterpret_cast<const T*>(m_cells[i].bytes)); }
 };
 } // namespace kp::boxstep

@@ -23,7 +23,7 @@ void CubeSystem::Buffers::Contacts::grow(size_t capacity) {
 
 // Площадки пар (cubeManifolds). Ядру — адреса прошлого кадра (PreviousFrame) и выходов этого (PairOutput), как в CubeManifolds.cu.
 void CubeSystem::findPatches(float dt, int previous) {
-    Buffers& b = *buffers_;
+    Buffers& b = *m_buffers;
     struct {
         Address patches, solved, solvedExtra, slotOf, first, count, color;
     } before{b.contacts.patches[previous].address(), b.colors.colored.address(), b.colors.coloredExtra.address(), b.colors.slotOf[previous].address(),
@@ -32,9 +32,9 @@ void CubeSystem::findPatches(float dt, int previous) {
         Address found, foundExtra, patches, active, slotOf, inherited, deepest;
     } out{b.contacts.found.address(), b.contacts.foundExtra.address(), b.contacts.patches[b.current].address(), b.contacts.active.address(),
           b.colors.slotOf[b.current].address(), b.contacts.inherited.address(), b.contacts.deepest.address()};
-    void* args[] = {&b.rigid, &b.hullArrays, &b.constants, b.broad.pairs.argument(), b.broad.pairStart.argument(), b.broad.pairsOf.argument(), &capacity_, &dt,
+    void* args[] = {&b.rigid, &b.hullArrays, &b.constants, b.broad.pairs.argument(), b.broad.pairStart.argument(), b.broad.pairsOf.argument(), &m_capacity, &dt,
                     &before, &out, b.contacts.reused.argument()};
-    device_.launch(kernels_->manifolds, capacity_, args);
+    m_device.launch(m_kernels->manifolds, m_capacity, args);
 }
 
 } // namespace kp::gpu

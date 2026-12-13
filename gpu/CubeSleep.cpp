@@ -10,13 +10,13 @@ namespace kp::gpu {
 constexpr float kNowhere = 1e18f;
 
 CubeSleep::CubeSleep(const Device& device, int dynamic, float speed, float time, int depth)
-    : device_(device), count_(device.function("cubeRest")), mark_(device.function("cubeSleepMark")), spread_(device.function("cubeWakeSpread")),
-      sleep_(device.function("cubeSleep")), rest_(device, size_t(dynamic)), fromPosition_(device, 3 * size_t(dynamic)), fromOrientation_(device, 4 * size_t(dynamic)),
-      calm_(device, size_t(dynamic)), asleep_(device, size_t(dynamic)), marks_(device, size_t(dynamic)), level_(device, size_t(dynamic)), loaded_(device, size_t(dynamic)), held_(device, size_t(dynamic)),
-      dynamic_(dynamic), depth_(depth), speed_(speed), time_(time) {
-    rest_.upload(std::vector<float>(size_t(dynamic), 0.0f)), calm_.upload(std::vector<float>(size_t(dynamic), 0.0f));
-    fromPosition_.upload(std::vector<float>(3 * size_t(dynamic), kNowhere)), fromOrientation_.upload(std::vector<float>(4 * size_t(dynamic), 0.0f));
-    for (DeviceArray<int>* zeros : {&asleep_, &marks_, &level_, &loaded_, &held_}) zeros->upload(std::vector<int>(size_t(dynamic), 0));
+    : m_device(device), m_count(device.function("cubeRest")), m_mark(device.function("cubeSleepMark")), m_spread(device.function("cubeWakeSpread")),
+      m_sleep(device.function("cubeSleep")), m_rest(device, size_t(dynamic)), m_fromPosition(device, 3 * size_t(dynamic)), m_fromOrientation(device, 4 * size_t(dynamic)),
+      m_calm(device, size_t(dynamic)), m_asleep(device, size_t(dynamic)), m_marks(device, size_t(dynamic)), m_level(device, size_t(dynamic)), m_loaded(device, size_t(dynamic)), m_held(device, size_t(dynamic)),
+      m_dynamic(dynamic), m_depth(depth), m_speed(speed), m_time(time) {
+    m_rest.upload(std::vector<float>(size_t(dynamic), 0.0f)), m_calm.upload(std::vector<float>(size_t(dynamic), 0.0f));
+    m_fromPosition.upload(std::vector<float>(3 * size_t(dynamic), kNowhere)), m_fromOrientation.upload(std::vector<float>(4 * size_t(dynamic), 0.0f));
+    for (DeviceArray<int>* zeros : {&m_asleep, &m_marks, &m_level, &m_loaded, &m_held}) zeros->upload(std::vector<int>(size_t(dynamic), 0));
 }
 
 namespace {
@@ -30,32 +30,32 @@ struct Rule {
 } // namespace
 
 void CubeSleep::decide(void* rigid, void* parent, void* touched, void* islandOf, void* colored, int active) {
-    Rule rule{speed_, time_, 0, depth_};
-    void* mark[] = {rigid, &rule, parent, marks_.argument(), level_.argument()};
-    device_.launch(mark_, dynamic_, mark);
-    for (int layer = 1; layer <= depth_; ++layer) {
-        void* spread[] = {colored, &active, &dynamic_, &layer, level_.argument()};
-        device_.launch(spread_, active, spread);
+    Rule rule{m_speed, m_time, 0, m_depth};
+    void* mark[] = {rigid, &rule, parent, m_marks.argument(), m_level.argument()};
+    m_device.launch(m_mark, m_dynamic, mark);
+    for (int layer = 1; layer <= m_depth; ++layer) {
+        void* spread[] = {colored, &active, &m_dynamic, &layer, m_level.argument()};
+        m_device.launch(m_spread, active, spread);
     }
-    void* sleep[] = {rigid, &rule, parent, touched, marks_.argument(), level_.argument(), calm_.argument(), loaded_.argument(), held_.argument(), islandOf};
-    device_.launch(sleep_, dynamic_, sleep), decided_ = true;
+    void* sleep[] = {rigid, &rule, parent, touched, m_marks.argument(), m_level.argument(), m_calm.argument(), m_loaded.argument(), m_held.argument(), islandOf};
+    m_device.launch(m_sleep, m_dynamic, sleep), m_decided = true;
 }
 
 void CubeSleep::count(void* rigid, float dt) {
-    Rule rule{speed_, time_, dt, depth_};
-    void* arguments[] = {rigid, &rule, fromPosition_.argument(), fromOrientation_.argument(), calm_.argument(), marks_.argument()};
-    device_.launch(count_, dynamic_, arguments);
+    Rule rule{m_speed, m_time, dt, m_depth};
+    void* arguments[] = {rigid, &rule, m_fromPosition.argument(), m_fromOrientation.argument(), m_calm.argument(), m_marks.argument()};
+    m_device.launch(m_count, m_dynamic, arguments);
 }
 
 bool CubeSleep::wakeAll() {
-    if (!std::exchange(decided_, false)) return false;
-    asleep_.upload(std::vector<int>(size_t(dynamic_), 0));
+    if (!std::exchange(m_decided, false)) return false;
+    m_asleep.upload(std::vector<int>(size_t(m_dynamic), 0));
     return true;
 }
 
 int CubeSleep::sleepers() const {
     std::vector<int> flags;
-    asleep_.download(flags);
+    m_asleep.download(flags);
     return int(std::count_if(flags.begin(), flags.end(), [](int flag) { return flag != 0; }));
 }
 

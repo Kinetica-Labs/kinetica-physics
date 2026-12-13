@@ -34,8 +34,8 @@ public:
     // Глубина каждой пары до сдвига — наибольшая по её контактам: forget перед сдвигом, затем note на
     // каждый контакт. Глубину контакт отдаёт в том же проходе, в котором идёт за телами (follow):
     // отдельный проход по всем точкам ради неё стоил восьмой части обращений шага в память.
-    void forget() { known_.assign(pairCount(), 0); }
-    void note(size_t contact, Real depth) { known_[owner_[contact]] = std::max(known_[owner_[contact]], depth); }
+    void forget() { m_known.assign(pairCount(), 0); }
+    void note(size_t contact, Real depth) { m_known[m_owner[contact]] = std::max(m_known[m_owner[contact]], depth); }
     // Отбирает пары, у которых глубина за подшаг h могла вырасти на допуск (первые два отсева, MissedContacts.cpp); states — после
     // сдвига. true — таких пар нет: перепроверять нечего, и глубины пар (forget, note) собирать незачем.
     bool calm(const StepArray<SolverBody>& states, Real h);
@@ -44,18 +44,18 @@ public:
     bool find(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const Maker& make);
 
 private:
-    size_t pairCount() const { return listed_.size() + adopted_.size(); }
-    const ContactPair& pair(size_t p) const { return p < listed_.size() ? listed_[p] : adopted_[p - listed_.size()]; }
+    size_t pairCount() const { return m_listed.size() + m_adopted.size(); }
+    const ContactPair& pair(size_t p) const { return p < m_listed.size() ? m_listed[p] : m_adopted[p - m_listed.size()]; }
     void measure(const ContactPair& pair, const std::vector<Body>& bodies);
 
-    const std::vector<ContactPair>& listed_; // пары шага
-    StepArray<ContactPair> adopted_;         // пары, найденные посреди шага: их номера идут следом
-    StepArray<size_t> owner_;
-    StepArray<int> bodyA_, bodyB_;      // тела пары: первый отсев идёт по плотным массивам, запись пары (624 байта) не читается
-    StepArray<Real> radiusA_, radiusB_; // охватывающие радиусы частей пары от центров масс тел
-    StepArray<Real> known_;             // глубина пары до сдвига
-    StepArray<size_t> suspects_;        // пары, отобранные последним calm
-    Real depth_, boundary_;
+    const std::vector<ContactPair>& m_listed; // пары шага
+    StepArray<ContactPair> m_adopted;         // пары, найденные посреди шага: их номера идут следом
+    StepArray<size_t> m_owner;
+    StepArray<int> m_bodyA, m_bodyB;      // тела пары: первый отсев идёт по плотным массивам, запись пары (624 байта) не читается
+    StepArray<Real> m_radiusA, m_radiusB; // охватывающие радиусы частей пары от центров масс тел
+    StepArray<Real> m_known;             // глубина пары до сдвига
+    StepArray<size_t> m_suspects;        // пары, отобранные последним calm
+    Real m_depth, m_boundary;
 };
 
 } // namespace kp

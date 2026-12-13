@@ -27,9 +27,9 @@ public:
     void solve(StepArray<BodyState>& states, const Step& step, bool useBias);
     // Импульсы — в память сочленений: тёплый старт следующего кадра.
     void store(std::vector<std::vector<Real>>& memory) const;
-    bool empty() const { return joints_.empty(); }
+    bool empty() const { return m_joints.empty(); }
 
 private:
-    StepArray<PointJoint> joints_;
+    StepArray<PointJoint> m_joints;
 };
 } // namespace kp::boxstep

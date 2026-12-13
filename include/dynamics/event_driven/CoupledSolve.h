@@ -10,7 +10,7 @@ namespace kp {
 
 class CoupledSolve {
 public:
-    CoupledSolve(ContactRows& state, PairFriction& friction) : state_(state), friction_(friction) {}
+    CoupledSolve(ContactRows& state, PairFriction& friction) : m_state(state), m_friction(friction) {}
 
     Real solveTogether(const ContactSystem& system, const StepArray<Real>& goal);
     Real residual(const ContactSystem& system, const StepArray<Real>& goal) const;
@@ -33,8 +33,8 @@ private:
     bool releaseDrives(const System& system, const StepArray<char>& unknown, StepArray<Real>& current, const StepArray<Real>& target, const StepArray<Real>& force);
     Real applyTogether(const System& system, const StepArray<Real>& force);
 
-    ContactRows& state_;
-    PairFriction& friction_;
+    ContactRows& m_state;
+    PairFriction& m_friction;
 };
 
 } // namespace kp

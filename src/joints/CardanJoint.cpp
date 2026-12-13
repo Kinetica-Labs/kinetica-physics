@@ -2,8 +2,8 @@
 
 namespace kp {
 
-CardanJoint::CardanJoint(int a_, const Body& bodyA, int b_, const Body& bodyB, Vector3 anchor, Vector3 axis, Vector3 crossAxis) {
-    a = a_, b = b_;
+CardanJoint::CardanJoint(int m_a, const Body& bodyA, int m_b, const Body& bodyB, Vector3 anchor, Vector3 axis, Vector3 crossAxis) {
+    a = m_a, b = m_b;
     anchorA = bodyA.pose().localPoint(anchor), anchorB = bodyB.pose().localPoint(anchor);
     // Оси сочленения в мире: x — вал, y — крестовина (её составляющая вдоль вала отброшена).
     const Vector3 x = (1 / axis.length()) * axis;

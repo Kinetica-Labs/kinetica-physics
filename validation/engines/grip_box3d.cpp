@@ -7,50 +7,50 @@
 namespace {
 class Rig {
 public:
-    Rig(grip::Load load, bool sharedClock, float contactHz = 0) : sharedClock_(sharedClock) {
+    Rig(grip::Load load, bool sharedClock, float contactHz = 0) : m_sharedClock(sharedClock) {
         auto wd = b3DefaultWorldDef();
         if (contactHz > 0) wd.contactHertz = contactHz;
         wd.gravity = {0, 0, 0};
         wd.enableSleep = false;
-        world_ = b3CreateWorld(&wd);
-        b3World_EnableWarmStarting(world_, true);
+        m_world = b3CreateWorld(&wd);
+        b3World_EnableWarmStarting(m_world, true);
         auto anchorDef = b3DefaultBodyDef();
-        auto anchor = b3CreateBody(world_, &anchorDef);
-        left_ = addBox(grip::jawPosition(grip::leftJaw, load.open), load.friction);
-        right_ = addBox(grip::jawPosition(grip::rightJaw, load.open), load.friction);
-        cube_ = addBox(grip::cube, load.friction);
-        for (auto jaw : {left_, right_}) {
+        auto anchor = b3CreateBody(m_world, &anchorDef);
+        m_left = addBox(grip::jawPosition(grip::leftJaw, load.open), load.friction);
+        m_right = addBox(grip::jawPosition(grip::rightJaw, load.open), load.friction);
+        m_cube = addBox(grip::cube, load.friction);
+        for (auto jaw : {m_left, m_right}) {
             auto slider = b3DefaultPrismaticJointDef();
             slider.base.bodyIdA = anchor;
             slider.base.bodyIdB = jaw;
             slider.base.localFrameA.p.x = float(b3Body_GetPosition(jaw).x);
-            b3CreatePrismaticJoint(world_, &slider);
+            b3CreatePrismaticJoint(m_world, &slider);
         }
     }
-    ~Rig() { b3DestroyWorld(world_); }
+    ~Rig() { b3DestroyWorld(m_world); }
     Rig(const Rig&) = delete;
     bool step(double dt, double squeeze, double down) {
-        const int updates = sharedClock_ ? 8 : 1;
+        const int updates = m_sharedClock ? 8 : 1;
         for (int i = 0; i < updates; ++i) {
-            b3Body_ApplyForceToCenter(left_, {float(squeeze), 0, 0}, true);
-            b3Body_ApplyForceToCenter(right_, {-float(squeeze), 0, 0}, true);
-            b3Body_ApplyForceToCenter(cube_, {0, -float(down), 0}, true);
-            b3World_Step(world_, float(dt / updates), 8 / updates);
+            b3Body_ApplyForceToCenter(m_left, {float(squeeze), 0, 0}, true);
+            b3Body_ApplyForceToCenter(m_right, {-float(squeeze), 0, 0}, true);
+            b3Body_ApplyForceToCenter(m_cube, {0, -float(down), 0}, true);
+            b3World_Step(m_world, float(dt / updates), 8 / updates);
         }
         return true;
     }
     grip::Reading read() const {
-        const double jawY = (double(b3Body_GetPosition(left_).y) + b3Body_GetPosition(right_).y) / 2;
-        return {b3Body_GetPosition(cube_).y - jawY,
-                double(b3Body_GetMass(left_)) * b3Body_GetLinearVelocity(left_).x,
-                double(b3Body_GetMass(right_)) * b3Body_GetLinearVelocity(right_).x};
+        const double jawY = (double(b3Body_GetPosition(m_left).y) + b3Body_GetPosition(m_right).y) / 2;
+        return {b3Body_GetPosition(m_cube).y - jawY,
+                double(b3Body_GetMass(m_left)) * b3Body_GetLinearVelocity(m_left).x,
+                double(b3Body_GetMass(m_right)) * b3Body_GetLinearVelocity(m_right).x};
     }
 private:
     b3BodyId addBox(grip::Box b, double mu) {
         auto body = b3DefaultBodyDef();
         body.type = b3_dynamicBody;
         body.position.x = float(b.x);
-        auto id = b3CreateBody(world_, &body);
+        auto id = b3CreateBody(m_world, &body);
         auto shape = b3DefaultShapeDef();
         shape.density = float(b.density);
         shape.baseMaterial.friction = float(mu);
@@ -59,9 +59,9 @@ private:
         b3CreateHullShape(id, &shape, &hull.base);
         return id;
     }
-    b3WorldId world_;
-    bool sharedClock_;
-    b3BodyId left_, right_, cube_;
+    b3WorldId m_world;
+    bool m_sharedClock;
+    b3BodyId m_left, m_right, m_cube;
 };
 }
 

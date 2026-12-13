@@ -6,24 +6,24 @@
 // Управляющие биты и накопленные флаги вызывающего восстанавливаются до печати результата.
 class FrameFpProbe {
 public:
-    explicit FrameFpProbe(bool flush = false) : flush_(flush) {}
+    explicit FrameFpProbe(bool flush = false) : m_flush(flush) {}
     void begin() {
-        saved_ = _mm_getcsr();
-        _mm_setcsr((saved_ & ~0x3Fu) | (flush_ ? 0x8040u : 0u));
-        start_ = Clock::now();
+        m_saved = _mm_getcsr();
+        _mm_setcsr((m_saved & ~0x3Fu) | (m_flush ? 0x8040u : 0u));
+        m_start = Clock::now();
     }
     unsigned finish() {
         const auto end = Clock::now();
         const unsigned status = _mm_getcsr();
-        _mm_setcsr(saved_);
-        ms_ = std::chrono::duration<double,std::milli>(end-start_).count();
+        _mm_setcsr(m_saved);
+        m_ms = std::chrono::duration<double,std::milli>(end-m_start).count();
         return status;
     }
-    double milliseconds() const { return ms_; }
+    double milliseconds() const { return m_ms; }
 private:
     using Clock = std::chrono::steady_clock;
-    Clock::time_point start_;
-    double ms_ = 0;
-    bool flush_;
-    unsigned saved_ = 0;
+    Clock::time_point m_start;
+    double m_ms = 0;
+    bool m_flush;
+    unsigned m_saved = 0;
 };

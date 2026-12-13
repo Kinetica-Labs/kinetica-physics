@@ -57,7 +57,7 @@ DynamicTree reachTree(const std::vector<Body>& bodies, const StepArray<Real>& fa
 
 } // namespace
 
-DynamicTree PairFinder::tree(Real h) const { return reachTree(bodies_, speedsOf(bodies_, h), gravity_, h, 0); }
+DynamicTree PairFinder::tree(Real h) const { return reachTree(m_bodies, speedsOf(m_bodies, h), m_gravity, h, 0); }
 
 // Кандидаты — пары тел, чьи бруски досягаемости за время h пересеклись и которых не исключил фильтр (Body::filter) и отбор involving;
 // отбирает их дерево брусков — постоянное (CandidateMemory), если оно есть, иначе построенное заново. Идут по
@@ -67,19 +67,19 @@ StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Re
     // Пара двух тел без массы контакта не даёт (examinePairWithin) — её не проверяют: стоящая пирамида из 385 спящих
     // кубов без этого тратила на такие пары 1,45 мс за кадр, у Box3D спящие стоят микросекунды.
     const auto keep = [&](int a, int b) {
-        const bool massless = bodies_[size_t(a)].isStatic() && bodies_[size_t(b)].isStatic();
+        const bool massless = m_bodies[size_t(a)].isStatic() && m_bodies[size_t(b)].isStatic();
         const bool wanted = !massless && (!involving || (*involving)[size_t(a)] || (*involving)[size_t(b)]);
-        if (wanted && touches(bodies_[size_t(a)].filter, bodies_[size_t(b)].filter)) candidates.emplace_back(std::min(a, b), std::max(a, b));
+        if (wanted && touches(m_bodies[size_t(a)].filter, m_bodies[size_t(b)].filter)) candidates.emplace_back(std::min(a, b), std::max(a, b));
     };
     if (remembered) {
-        StepArray<Real> path(bodies_.size());
-        const Real gravitySpeed = gravity_.length() * h;
+        StepArray<Real> path(m_bodies.size());
+        const Real gravitySpeed = m_gravity.length() * h;
         for (size_t i = 0; i < path.size(); ++i) path[i] = (fastest[i] + gravitySpeed) * h + kContactDistance;
-        const auto fat = [&](int i, Real slack) { return reachBounds(bodies_[size_t(i)], fastest[size_t(i)], gravity_, h, slack); };
-        for (const auto& [a, b] : remembered->update(bodies_, path, fat)) keep(a, b);
+        const auto fat = [&](int i, Real slack) { return reachBounds(m_bodies[size_t(i)], fastest[size_t(i)], m_gravity, h, slack); };
+        for (const auto& [a, b] : remembered->update(m_bodies, path, fat)) keep(a, b);
         return candidates;
     }
-    reachTree(bodies_, fastest, gravity_, h, 0).queryPairs(keep);
+    reachTree(m_bodies, fastest, m_gravity, h, 0).queryPairs(keep);
     std::sort(candidates.begin(), candidates.end());
     return candidates;
 }
@@ -92,18 +92,18 @@ namespace {
 // следующего at; у простого тела — оно само, без заготовки.
 class PartCursor {
 public:
-    explicit PartCursor(const Body& whole) : whole_(whole), part_(whole.parts ? whole.bare() : Body()) {}
+    explicit PartCursor(const Body& whole) : m_whole(whole), m_part(whole.parts ? whole.bare() : Body()) {}
     const Body& at(int index) {
-        if (!whole_.parts) return whole_;
-        const Body::Part& part = (*whole_.parts)[size_t(index)];
-        part_.shape = std::shared_ptr<const ConvexShape>(std::shared_ptr<const ConvexShape>(), part.shape.get());
-        part_.placement = part.placement, part_.placed = true;
-        return part_;
+        if (!m_whole.parts) return m_whole;
+        const Body::Part& part = (*m_whole.parts)[size_t(index)];
+        m_part.shape = std::shared_ptr<const ConvexShape>(std::shared_ptr<const ConvexShape>(), part.shape.get());
+        m_part.placement = part.placement, m_part.placed = true;
+        return m_part;
     }
 
 private:
-    const Body& whole_;
-    Body part_;
+    const Body& m_whole;
+    Body m_part;
 };
 
 // Пары частей двух тел, из которых хотя бы одно составное: каждая часть одного с каждой частью
@@ -181,7 +181,7 @@ void PairFinder::part(const Body& a, const Body& b, const Key& key, Real reach, 
 // Пары частей тел i и j — в порядке partPairs. reach — путь сближения простых тел (approachReach); у пары
 // частей он свой, по границам скорости точек этих частей.
 PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far, size_t& at) const {
-    const Body &a = bodies_[size_t(i)], &b = bodies_[size_t(j)];
+    const Body &a = m_bodies[size_t(i)], &b = m_bodies[size_t(j)];
     Found found;
     found.far = far, found.manifoldAt = at;
     if (!a.parts && !b.parts) {
@@ -195,7 +195,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far
     PartCursor cursorA(a), cursorB(b);
     Real speedA = 0;
     int taken = -1;
-    StepArray<QuietPairs::Part> together = partPairs(a, b, gravity_, h);
+    StepArray<QuietPairs::Part> together = partPairs(a, b, m_gravity, h);
     if (quietHolds(i, j, a, b, together, h, found)) return found;
     if (far) far->fresh.reserve(together.size()); // у пары частей не больше одной новой записи: указатели на них не сдвигаются
     for (const auto& [p, q] : together) {
@@ -203,7 +203,7 @@ PairFinder::Found PairFinder::between(int i, int j, Real h, Real reach, Far* far
         if (p != taken) speedA = maxPointSpeed(partA) + forcedSpeedGain(partA, h), taken = p;
         const Body& partB = cursorB.at(q);
         if (!partA.shape || !partB.shape || (partA.isStatic() && partB.isStatic())) continue;
-        part(partA, partB, {i, j, p, q}, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), gravity_, h), found);
+        part(partA, partB, {i, j, p, q}, approachReach(speedA, maxPointSpeed(partB) + forcedSpeedGain(partB, h), m_gravity, h), found);
     }
     quietRemember(i, j, a, b, together, found);
     at = found.manifoldAt;
@@ -228,7 +228,7 @@ bool PairFinder::quietHolds(int i, int j, const Body& a, const Body& b, const St
     if (!quiet) return false;
     const QuietPairs::Part* parts = memory->quiet.partsOf(*quiet);
     if (!std::includes(parts, parts + quiet->count, together.begin(), together.end())) return false;
-    if (!QuietPairs::holds(*quiet, a, b, approachReach(partSpeedBound(a, h), partSpeedBound(b, h), gravity_, h))) return false;
+    if (!QuietPairs::holds(*quiet, a, b, approachReach(partSpeedBound(a, h), partSpeedBound(b, h), m_gravity, h))) return false;
     Far& far = *found.far;
     far.quietHeld = quiet, far.quietParts = parts, far.quietCount = quiet->count;
     const auto [first, last] = memory->separation.range(i, j);
@@ -287,10 +287,10 @@ template <class Range> void inChunks(size_t count, size_t chunk, bool pooled, co
 void PairFinder::collect(Real h, std::vector<ContactPair>& pairs) const {
     constexpr int kParallelParts = 64;
     constexpr size_t kTasksPerThread = 8; // заданий пула на поток: пара составных тел бывает в сотни раз дороже соседней
-    const StepArray<Real> fastest = speedsOf(bodies_, h);
+    const StepArray<Real> fastest = speedsOf(m_bodies, h);
     int parts = 0;
     bool compound = false;
-    for (const Body& body : bodies_) parts += body.shape ? body.partCount() : 0, compound = compound || (body.shape && body.parts);
+    for (const Body& body : m_bodies) parts += body.shape ? body.partCount() : 0, compound = compound || (body.shape && body.parts);
     if (memory && !known) memory->trackFar(compound);
     const StepArray<std::pair<int, int>> candidates = this->candidates(h, fastest);
     StepArray<Found> found(candidates.size());
@@ -300,7 +300,7 @@ void PairFinder::collect(Real h, std::vector<ContactPair>& pairs) const {
         size_t at = kNoPlace; // место в памяти площадок переходит от кандидата к следующему: они идут по возрастанию, как записи
         for (size_t k = first; k < last; ++k) {
             const auto [i, j] = candidates[k];
-            found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], gravity_, h), far.empty() ? nullptr : &far[k], at);
+            found[k] = between(i, j, h, approachReach(fastest[size_t(i)], fastest[size_t(j)], m_gravity, h), far.empty() ? nullptr : &far[k], at);
         }
     });
     assemble(candidates, found, pairs);
@@ -328,7 +328,7 @@ void PairFinder::assemble(const StepArray<std::pair<int, int>>& candidates, cons
                 const Found::Pair& one = found[k].pairs[n];
                 ContactPair& out = pairs[first[k] + n];
                 if (!one.carried) out = found[k].examined[size_t(one.examined)];
-                else ManifoldMemory::carryInto(*one.carried, bodies_[size_t(i)].partPose(one.partA), bodies_[size_t(j)].partPose(one.partB), one.reach, out);
+                else ManifoldMemory::carryInto(*one.carried, m_bodies[size_t(i)].partPose(one.partA), m_bodies[size_t(j)].partPose(one.partB), one.reach, out);
                 out.a = i, out.b = j, out.partA = one.partA, out.partB = one.partB;
             }
         }

@@ -44,21 +44,21 @@ template<class KeyOf> void sortScattered(int* begin, int* end, KeyOf keyOf)
 // Цвета, занятые каждым подвижным телом. У статической опоры записи скорости нет, и цвет ей не мешает.
 class ColorOccupancy {
 public:
-    explicit ColorOccupancy(const StepArray<BodySolverData>& bodies) : bodies_(bodies), used_(bodies.size(), 0) {}
+    explicit ColorOccupancy(const StepArray<BodySolverData>& bodies) : m_bodies(bodies), m_used(bodies.size(), 0) {}
 
     unsigned taken(const ContactConstraint& contact) const { return usedBy(contact.a) | usedBy(contact.b); }
 
     void occupy(const ContactConstraint& contact, int color)
     {
-        if (bodies_[contact.a].dynamic) used_[contact.a] |= 1u << color;
-        if (bodies_[contact.b].dynamic) used_[contact.b] |= 1u << color;
+        if (m_bodies[contact.a].dynamic) m_used[contact.a] |= 1u << color;
+        if (m_bodies[contact.b].dynamic) m_used[contact.b] |= 1u << color;
     }
 
     // Первый свободный цвет; не нашлось — переполнение.
     int firstFree(const ContactConstraint& contact) const
     {
         const unsigned taken = this->taken(contact);
-        const bool bothDynamic = bodies_[contact.a].dynamic && bodies_[contact.b].dynamic;
+        const bool bothDynamic = m_bodies[contact.a].dynamic && m_bodies[contact.b].dynamic;
         if (bothDynamic) {
             for (int color = 0; color < kDynamicColorCount; ++color)
                 if (!(taken & (1u << color))) return color;
@@ -70,10 +70,10 @@ public:
     }
 
 private:
-    unsigned usedBy(int body) const { return bodies_[body].dynamic ? used_[body] : 0u; }
+    unsigned usedBy(int body) const { return m_bodies[body].dynamic ? m_used[body] : 0u; }
 
-    const StepArray<BodySolverData>& bodies_;
-    StepArray<unsigned> used_;
+    const StepArray<BodySolverData>& m_bodies;
+    StepArray<unsigned> m_used;
 };
 
 // Касание сохраняет прошлый цвет, пока тот свободен; новые и потерявшие цвет красятся после всех, вразброс.

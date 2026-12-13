@@ -16,28 +16,28 @@ bool CandidateMemory::inside(const Body& body, const Origin& was, Real reach) co
 
 // Брусок тела по нынешней позе — в дерево.
 void CandidateMemory::place(int body, const Body& state, Real reach, const FatBounds& fat) {
-    Origin& origin = origin_[size_t(body)];
+    Origin& origin = m_origin[size_t(body)];
     origin = {state.position, state.orientation, state.shape.get(), reach, slackFor(reach), {}, -1};
     origin.box = fat(body, origin.slack);
-    origin.leaf = tree_.insert(origin.box, body);
+    origin.leaf = m_tree.insert(origin.box, body);
 }
 
 void CandidateMemory::rebuild(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat) {
-    tree_ = DynamicTree();
-    tree_.reserve(int(bodies.size()));
-    origin_.assign(bodies.size(), {});
+    m_tree = DynamicTree();
+    m_tree.reserve(int(bodies.size()));
+    m_origin.assign(bodies.size(), {});
     for (size_t i = 0; i < bodies.size(); ++i)
         if (bodies[i].shape) place(int(i), bodies[i], reach[i], fat);
-    candidates_.clear();
-    tree_.queryPairs([&](int a, int b) { candidates_.emplace_back(std::min(a, b), std::max(a, b)); });
-    std::sort(candidates_.begin(), candidates_.end());
+    m_candidates.clear();
+    m_tree.queryPairs([&](int a, int b) { m_candidates.emplace_back(std::min(a, b), std::max(a, b)); });
+    std::sort(m_candidates.begin(), m_candidates.end());
 }
 
 // Если вышли оба, записывает меньший номер. До конца запросов дерево уже не меняется.
 void CandidateMemory::queryMoved(const StepArray<int>& moved, QueryJobs jobs, StepArray<Pair>& fresh) const {
     const auto query = [&](int i, StepArray<Pair>& pairs) {
-        tree_.query(origin_[size_t(i)].box, [&](int j) {
-            if (j != i && (!moved_[size_t(j)] || i < j)) pairs.emplace_back(std::min(i, j), std::max(i, j));
+        m_tree.query(m_origin[size_t(i)].box, [&](int j) {
+            if (j != i && (!m_moved[size_t(j)] || i < j)) pairs.emplace_back(std::min(i, j), std::max(i, j));
         });
     };
     constexpr size_t grain=16, minimum=128;
@@ -59,30 +59,30 @@ void CandidateMemory::queryMoved(const StepArray<int>& moved, QueryJobs jobs, St
 // Прежние и новые пары упорядочены и не пересекаются, поэтому сливаются без повторов.
 void CandidateMemory::repair(const std::vector<Body>& bodies, const StepArray<Real>& reach, const FatBounds& fat,
                              const StepArray<int>& moved, QueryJobs jobs) {
-    moved_.assign(bodies.size(), 0);
-    for (const int i : moved) moved_[size_t(i)] = 1, tree_.remove(origin_[size_t(i)].leaf), place(i, bodies[size_t(i)], reach[size_t(i)], fat);
+    m_moved.assign(bodies.size(), 0);
+    for (const int i : moved) m_moved[size_t(i)] = 1, m_tree.remove(m_origin[size_t(i)].leaf), place(i, bodies[size_t(i)], reach[size_t(i)], fat);
     StepArray<Pair> fresh;
     queryMoved(moved,jobs,fresh);
     std::sort(fresh.begin(), fresh.end());
-    kept_.clear();
-    for (const Pair& pair : candidates_)
-        if (!moved_[size_t(pair.first)] && !moved_[size_t(pair.second)]) kept_.push_back(pair);
-    candidates_.resize(kept_.size() + fresh.size());
-    std::merge(kept_.begin(), kept_.end(), fresh.begin(), fresh.end(), candidates_.begin());
+    m_kept.clear();
+    for (const Pair& pair : m_candidates)
+        if (!m_moved[size_t(pair.first)] && !m_moved[size_t(pair.second)]) m_kept.push_back(pair);
+    m_candidates.resize(m_kept.size() + fresh.size());
+    std::merge(m_kept.begin(), m_kept.end(), fresh.begin(), fresh.end(), m_candidates.begin());
 }
 
 const std::vector<CandidateMemory::Pair>& CandidateMemory::update(const std::vector<Body>& bodies, const StepArray<Real>& reach,
                                                                 const FatBounds& fat, bool* changed, QueryJobs jobs) {
     if (changed) *changed = true;
-    if (origin_.size() != bodies.size()) return rebuild(bodies, reach, fat), candidates_;
+    if (m_origin.size() != bodies.size()) return rebuild(bodies, reach, fat), m_candidates;
     StepArray<int> moved;
     for (size_t i = 0; i < bodies.size(); ++i) {
-        if (bodies[i].shape.get() != origin_[i].shape) return rebuild(bodies, reach, fat), candidates_;
-        if (bodies[i].shape && !inside(bodies[i], origin_[i], reach[i])) moved.push_back(int(i));
+        if (bodies[i].shape.get() != m_origin[i].shape) return rebuild(bodies, reach, fat), m_candidates;
+        if (bodies[i].shape && !inside(bodies[i], m_origin[i], reach[i])) moved.push_back(int(i));
     }
     if (!moved.empty()) repair(bodies, reach, fat, moved, jobs);
     if (changed) *changed = !moved.empty();
-    return candidates_;
+    return m_candidates;
 }
 
 } // namespace kp

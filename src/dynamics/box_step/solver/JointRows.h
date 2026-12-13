@@ -12,18 +12,18 @@ class JointRows {
 public:
     JointRows(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodySolverData>& data,
               std::vector<std::vector<Real>>& memory)
-        : joints_(joints), memory_(memory), points_(joints, bodies, data, memory, rest_)
+        : m_joints(joints), m_memory(memory), m_points(joints, bodies, data, memory, m_rest)
     {
         memory.resize(joints.size());
-        if (rest_.empty()) return;
-        posed_ = bodies;
-        scratch_.resize(bodies.size());
-        for (const size_t j : rest_) members_.push_back(joints[j].a), members_.push_back(joints[j].b);
-        std::sort(members_.begin(), members_.end());
-        members_.erase(std::unique(members_.begin(), members_.end()), members_.end());
-        for (const int b : members_) {
-            scratch_[size_t(b)].inverseMass = bodies[size_t(b)].mass.inverseMass;
-            scratch_[size_t(b)].inverseInertia = inverseInertiaInWorld(bodies[size_t(b)]);
+        if (m_rest.empty()) return;
+        m_posed = bodies;
+        m_scratch.resize(bodies.size());
+        for (const size_t j : m_rest) m_members.push_back(joints[j].a), m_members.push_back(joints[j].b);
+        std::sort(m_members.begin(), m_members.end());
+        m_members.erase(std::unique(m_members.begin(), m_members.end()), m_members.end());
+        for (const int b : m_members) {
+            m_scratch[size_t(b)].inverseMass = bodies[size_t(b)].mass.inverseMass;
+            m_scratch[size_t(b)].inverseInertia = inverseInertiaInWorld(bodies[size_t(b)]);
         }
         build();
     }
@@ -31,53 +31,53 @@ public:
     // Позы сочленённых тел — начало кадра плюс сдвиг решателя (publish), связи — заново по ним.
     void follow(const std::vector<Body>& bodies, const StepArray<BodyState>& states)
     {
-        if (members_.empty()) return;
-        for (const int b : members_) {
-            Body& body = posed_[size_t(b)];
+        if (m_members.empty()) return;
+        for (const int b : m_members) {
+            Body& body = m_posed[size_t(b)];
             body = bodies[size_t(b)];
             publish(body, states[size_t(b)]);
-            scratch_[size_t(b)].inverseInertia = inverseInertiaInWorld(body);
+            m_scratch[size_t(b)].inverseInertia = inverseInertiaInWorld(body);
         }
         build();
     }
 
     void apply(StepArray<BodyState>& states, Pass pass, const Step& step)
     {
-        if (pass == Pass::warm) points_.warmStart(states);
-        else points_.solve(states, step, pass == Pass::push);
-        if (links_.empty()) return;
-        for (const int b : members_) scratch_[size_t(b)].v = real(states[size_t(b)].v), scratch_[size_t(b)].w = real(states[size_t(b)].w);
+        if (pass == Pass::warm) m_points.warmStart(states);
+        else m_points.solve(states, step, pass == Pass::push);
+        if (m_links.empty()) return;
+        for (const int b : m_members) m_scratch[size_t(b)].v = real(states[size_t(b)].v), m_scratch[size_t(b)].w = real(states[size_t(b)].w);
         const auto softness = Softness::make(std::min(step.jointHz, 0.25f * step.invH), step.jointDamping, step.h);
-        for (SoftJoint& link : links_) {
-            if (pass == Pass::warm) link.warmStart(scratch_);
-            else link.solve(scratch_, pass == Pass::push, step.h, softness, step.pushSpeed);
+        for (SoftJoint& link : m_links) {
+            if (pass == Pass::warm) link.warmStart(m_scratch);
+            else link.solve(m_scratch, pass == Pass::push, step.h, softness, step.pushSpeed);
         }
-        for (const int b : members_) states[size_t(b)].v = narrow(scratch_[size_t(b)].v), states[size_t(b)].w = narrow(scratch_[size_t(b)].w);
+        for (const int b : m_members) states[size_t(b)].v = narrow(m_scratch[size_t(b)].v), states[size_t(b)].w = narrow(m_scratch[size_t(b)].w);
     }
 
-    void store() const { points_.store(memory_); }
+    void store() const { m_points.store(m_memory); }
 
 private:
     void build()
     {
-        links_.clear();
-        for (const size_t j : rest_) {
-            joints_[j].writeBonds(posed_, posed_, bonds_);
-            if (memory_[j].size() != bonds_.size()) memory_[j].assign(bonds_.size(), 0);
-            for (size_t k = 0; k < bonds_.size(); ++k)
-                if (!bonds_[k].idle) links_.emplace_back(&bonds_[k], 1, scratch_, &memory_[j][k]);
+        m_links.clear();
+        for (const size_t j : m_rest) {
+            m_joints[j].writeBonds(m_posed, m_posed, m_bonds);
+            if (m_memory[j].size() != m_bonds.size()) m_memory[j].assign(m_bonds.size(), 0);
+            for (size_t k = 0; k < m_bonds.size(); ++k)
+                if (!m_bonds[k].idle) m_links.emplace_back(&m_bonds[k], 1, m_scratch, &m_memory[j][k]);
         }
     }
 
-    const JointSet& joints_;
-    std::vector<std::vector<Real>>& memory_;
-    std::vector<size_t> rest_;           // сочленения не с запертой точкой — строками K
-    PointJoints points_;
-    std::vector<Body> posed_;            // тела по позам решателя — только сочленённые (members_) обновляются после сдвига
-    std::vector<int> members_;
-    std::vector<Bond> bonds_;
-    StepArray<SoftJoint> links_;
-    StepArray<SolverBody> scratch_;      // скорости и инерция сочленённых тел в типах K
+    const JointSet& m_joints;
+    std::vector<std::vector<Real>>& m_memory;
+    std::vector<size_t> m_rest;           // сочленения не с запертой точкой — строками K
+    PointJoints m_points;
+    std::vector<Body> m_posed;            // тела по позам решателя — только сочленённые (m_members) обновляются после сдвига
+    std::vector<int> m_members;
+    std::vector<Bond> m_bonds;
+    StepArray<SoftJoint> m_links;
+    StepArray<SolverBody> m_scratch;      // скорости и инерция сочленённых тел в типах K
 };
 
 } // namespace kp::boxstep

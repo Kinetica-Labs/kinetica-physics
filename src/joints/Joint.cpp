@@ -19,7 +19,7 @@ Quaternion Joint::turningXTo(Vector3 to) {
     return Quaternion{1 + c, 0, -to.z, to.y}.unit();   // вектор кватерниона — x × to
 }
 
-Joint::Joint(int a_, const Body& bodyA, int b_, const Body& bodyB, Vector3 anchor, Vector3 axis) : a(a_), b(b_) {
+Joint::Joint(int m_a, const Body& bodyA, int m_b, const Body& bodyB, Vector3 anchor, Vector3 axis) : a(m_a), b(m_b) {
     anchorA = bodyA.pose().localPoint(anchor), anchorB = bodyB.pose().localPoint(anchor);
     const Quaternion frame = turningXTo((1 / axis.length()) * axis);
     frameA = bodyA.orientation.conjugate() * frame, frameB = bodyB.orientation.conjugate() * frame;

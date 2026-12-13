@@ -104,20 +104,20 @@ public:
     // Стадии кадра — для наблюдателя снаружи шага (замер времени по стадиям: ему достаточно finish()).
     enum class Stage { Pairs, Manifolds, Coloring, Solve };
     void step(float dt, const std::function<void(Stage)>& after = nullptr);
-    void finish() const { device_.synchronize(); }
-    std::string deviceName() const { return device_.name(); } // кто исполняет ядра: имя видеокарты или «процессор»
+    void finish() const { m_device.synchronize(); }
+    std::string deviceName() const { return m_device.name(); } // кто исполняет ядра: имя видеокарты или «процессор»
     Report report();
     std::vector<State> states() const; // в порядке тел сцены
     // Для рисования — без данных решателя: позы всех кусков в порядке карты (сначала куски подвижных тел, их dynamicPieces()),
     // центр (3 числа) и поворот w, x, y, z (4 числа) на кусок; полуразмеры охвата кусков в том же порядке (у бруска — он сам).
     void poses(std::vector<float>& position, std::vector<float>& orientation) const;
     std::vector<float> halfExtents() const;
-    int dynamicPieces() const { return dynamicPieces_; }
+    int dynamicPieces() const { return m_dynamicPieces; }
     // Форма каждого куска в порядке карты (выпуклая оболочка в осях куска) — сетки для рисования.
-    const std::vector<std::shared_ptr<const ConvexShape>>& pieceShapes() const { return pieceShapes_; }
-    const std::vector<int>& pieceBodies() const { return bodyOf_; } // тело каждого куска на карте
+    const std::vector<std::shared_ptr<const ConvexShape>>& pieceShapes() const { return m_pieceShapes; }
+    const std::vector<int>& pieceBodies() const { return m_bodyOf; } // тело каждого куска на карте
     // Правки тел между шагами: скорость, поза, импульс, внешние силы, ведомые тела, взрыв (CubeBodies.h).
-    CubeBodies& bodies() { return *bodies_; }
+    CubeBodies& bodies() { return *m_bodies; }
     // Привод шарнира или ползуна joint (номер в наборе сочленений) на ходу: держать ли скорость driveSpeed, рад/с или м/с, тела b
     // относительно тела a, и с какой наибольшей силой driveStrength, Н·м или Н, — как поля SingleFreedomJoint.
     void setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength);
@@ -150,29 +150,29 @@ private:
     void solve(int phase, const void* step);
     void countRepeats(); // отчёт — CubeSystemReport.cpp
 
-    Device device_;
-    Settings settings_;
-    int dynamic_, massive_, count_, dynamicPieces_, pieces_, capacity_, cells_, touching_ = 0, pairWords_ = 0, extraWords_ = 0; // слов по четыре
+    Device m_device;
+    Settings m_settings;
+    int m_dynamic, m_massive, m_count, m_dynamicPieces, m_pieces, m_capacity, m_cells, m_touching = 0, m_pairWords = 0, m_extraWords = 0; // слов по четыре
                                                                                              // байта в горячей и холодной записях пары решателя
-    bool restitution_ = false;                 // есть ли в сцене отскок: без него его стадия не запускается
-    std::vector<int> bodyOf_;                  // тело каждого куска на карте
-    std::vector<std::shared_ptr<const ConvexShape>> pieceShapes_;
-    std::vector<int> colorCount_, colorStart_; // пары каждого цвета последнего кадра и их начало в списке по цветам
-    std::vector<int> groupCount_, groupStart_; // группы пар (пары одной пары тел) каждого цвета и их начало в groupSlots
-    std::vector<int> bigCount_;                // из них пар больших островов — их решают проходы по карте
-    int islands_ = 0, batches_ = 0;            // малых островов последнего кадра и их пачек на варп
-    int frame_ = 0, repeated_ = 0;             // номер кадра; кадров с прошлого отчёта, повторивших прошлый без пересчёта пар
-    bool still_ = false;                       // в прошлом кадре не было живых пар (cubePairCount)
-    int rigidMemory_ = 1;                      // пар, под которые отведена память больших жёстких островов
-    float smallestCell_ = 0;                   // наименьшая ячейка сетки, м, и ячеек вдоль осей при ней — память сетки отведена под них
-    int gridCells_[3] = {};
-    std::unique_ptr<Buffers> buffers_;
-    std::unique_ptr<Kernels> kernels_;
-    std::unique_ptr<CubeJoints> joints_; // сочленения сцены; без них — пусто
-    std::unique_ptr<CubeSleep> sleep_;   // сон островов; без него (sleepSpeed = 0) — пусто
-    std::unique_ptr<CubeBodies> bodies_; // правки тел между шагами
-    std::unique_ptr<CubeWide> wide_;     // большие острова пачками на широких числах — только у процессора, у карты пусто
-    std::unique_ptr<DeviceArray<CollisionFilter>> filters_; // фильтры столкновений тел на карте; без фильтров в сцене — пусто
+    bool m_restitution = false;                 // есть ли в сцене отскок: без него его стадия не запускается
+    std::vector<int> m_bodyOf;                  // тело каждого куска на карте
+    std::vector<std::shared_ptr<const ConvexShape>> m_pieceShapes;
+    std::vector<int> m_colorCount, m_colorStart; // пары каждого цвета последнего кадра и их начало в списке по цветам
+    std::vector<int> m_groupCount, m_groupStart; // группы пар (пары одной пары тел) каждого цвета и их начало в groupSlots
+    std::vector<int> m_bigCount;                // из них пар больших островов — их решают проходы по карте
+    int m_islands = 0, m_batches = 0;            // малых островов последнего кадра и их пачек на варп
+    int m_frame = 0, m_repeated = 0;             // номер кадра; кадров с прошлого отчёта, повторивших прошлый без пересчёта пар
+    bool m_still = false;                       // в прошлом кадре не было живых пар (cubePairCount)
+    int m_rigidMemory = 1;                      // пар, под которые отведена память больших жёстких островов
+    float m_smallestCell = 0;                   // наименьшая ячейка сетки, м, и ячеек вдоль осей при ней — память сетки отведена под них
+    int m_gridCells[3] = {};
+    std::unique_ptr<Buffers> m_buffers;
+    std::unique_ptr<Kernels> m_kernels;
+    std::unique_ptr<CubeJoints> m_joints; // сочленения сцены; без них — пусто
+    std::unique_ptr<CubeSleep> m_sleep;   // сон островов; без него (sleepSpeed = 0) — пусто
+    std::unique_ptr<CubeBodies> m_bodies; // правки тел между шагами
+    std::unique_ptr<CubeWide> m_wide;     // большие острова пачками на широких числах — только у процессора, у карты пусто
+    std::unique_ptr<DeviceArray<CollisionFilter>> m_filters; // фильтры столкновений тел на карте; без фильтров в сцене — пусто
 };
 
 } // namespace kp::gpu

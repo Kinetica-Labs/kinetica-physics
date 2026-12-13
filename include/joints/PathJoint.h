@@ -39,7 +39,7 @@ public:
 
     PathRotation rotation = PathRotation::Free;
     // Кривая в осях тела a.
-    const Path& path() const { return *path_; }
+    const Path& path() const { return *m_path; }
 
     using SingleFreedomJoint::coordinate;
     Real coordinate(const Body& bodyA, const Body& bodyB) const override;
@@ -57,8 +57,8 @@ private:
     Place placeOf(Vector3 local) const; // local — точка тела b в осях тела a
     Quaternion frameAt(Real u) const;   // тройка кривой в осях тела a
     void followPath(const Motion& motion, Real u, Real speed, const Bond& freedom, std::vector<Bond>& bonds) const;
-    std::shared_ptr<const Path> path_;  // общая у копий сочленения
-    Quaternion rider_;                  // тройка кривой в осях тела b: какой она была при создании
+    std::shared_ptr<const Path> m_path;  // общая у копий сочленения
+    Quaternion m_rider;                  // тройка кривой в осях тела b: какой она была при создании
 };
 
 } // namespace kp

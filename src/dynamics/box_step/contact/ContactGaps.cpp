@@ -11,24 +11,24 @@ namespace kp {
 
 void RecycledContactGaps::begin(const std::vector<Body>& bodies, size_t slots)
 {
-    current_.resize(slots);
-    observed_ = slots == 0;
-    if (observed_) return;
-    if (!readers_) readers_ = std::make_shared<std::mutex>();
+    m_current.resize(slots);
+    m_observed = slots == 0;
+    if (m_observed) return;
+    if (!m_readers) m_readers = std::make_shared<std::mutex>();
     const auto floatMode = boxstep::FloatControl::read();
-    control_ = {floatMode.control, floatMode.flags};
-    poses_.resize(bodies.size());
-    for (size_t i = 0; i < bodies.size(); ++i) poses_[i] = {bodies[i].position, bodies[i].orientation};
+    m_control = {floatMode.control, floatMode.flags};
+    m_poses.resize(bodies.size());
+    for (size_t i = 0; i < bodies.size(); ++i) m_poses[i] = {bodies[i].position, bodies[i].orientation};
 }
 
 // Дописывает точки в перенесённые пары без точек. Память и пары отсортированы по ключу — проход один.
 // Режим чисел — тот, в котором шёл кадр, чтобы точки совпали с теми, что видел решатель.
 void RecycledContactGaps::observe(const std::vector<ContactMemory>& cache, std::vector<ContactPair>& pairs) const
 {
-    if (!readers_) return;
-    const std::lock_guard<std::mutex> lock(*readers_);
-    if (observed_) return;
-    const boxstep::ScopedFloatControl frameMode({control_[0], control_[1]});
+    if (!m_readers) return;
+    const std::lock_guard<std::mutex> lock(*m_readers);
+    if (m_observed) return;
+    const boxstep::ScopedFloatControl frameMode({m_control[0], m_control[1]});
     size_t slot = 0;
     for (ContactPair& pair : pairs) {
         if (pair.recycledIndex < 0 || pair.manifold.count) continue;
@@ -38,8 +38,8 @@ void RecycledContactGaps::observe(const std::vector<ContactMemory>& cache, std::
 
         const ContactMemory& memory = cache[slot];
         const ManifoldAnchors& anchors = memory.anchors;
-        const Transform& poseA = poses_[pair.a];
-        const Transform& poseB = poses_[pair.b];
+        const Transform& poseA = m_poses[pair.a];
+        const Transform& poseB = m_poses[pair.b];
         const auto turnA = poseA.orientation * anchors.reference.turnA.conjugate();
         const auto turnB = poseB.orientation * anchors.reference.turnB.conjugate();
         for (int i = 0; i < memory.count; ++i) {
@@ -48,7 +48,7 @@ void RecycledContactGaps::observe(const std::vector<ContactMemory>& cache, std::
                                at(size_t(pair.recycledIndex))[i], memory.features[i]});
         }
     }
-    observed_ = true;
+    m_observed = true;
 }
 
 } // namespace kp

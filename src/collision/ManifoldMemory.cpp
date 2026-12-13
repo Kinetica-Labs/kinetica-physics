@@ -33,9 +33,9 @@ const ManifoldMemory::Entry* ManifoldMemory::valid(const std::array<int, 4>& key
         if (entry.b != wanted[1]) return entry.b < wanted[1];
         return entry.partA != wanted[2] ? entry.partA < wanted[2] : entry.partB < wanted[3];
     };
-    const size_t place = seekEntry(entries_, key, at, before);
-    if (place == entries_.size()) return nullptr;
-    const auto known = entries_.begin() + std::ptrdiff_t(place);
+    const size_t place = seekEntry(m_entries, key, at, before);
+    if (place == m_entries.size()) return nullptr;
+    const auto known = m_entries.begin() + std::ptrdiff_t(place);
     if (known->a != key[0] || known->b != key[1] || known->partA != key[2] || known->partB != key[3]) return nullptr;
     if (known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;
     const Transform now = apartOf(a, b);
@@ -48,8 +48,8 @@ const ManifoldMemory::Entry* ManifoldMemory::valid(const std::array<int, 4>& key
 
 bool ManifoldMemory::has(int a, int b, size_t* at) const {
     const auto before = [](const Entry& entry, const EntryKey& wanted) { return entry.a != wanted[0] ? entry.a < wanted[0] : entry.b < wanted[1]; };
-    const size_t place = seekEntry(entries_, {a, b, 0, 0}, at, before);
-    return place < entries_.size() && entries_[place].a == a && entries_[place].b == b;
+    const size_t place = seekEntry(m_entries, {a, b, 0, 0}, at, before);
+    return place < m_entries.size() && m_entries[place].a == a && m_entries[place].b == b;
 }
 
 // Точка лежащего тела идёт с ним; её зазор — расстояние до плоскости опорной грани вдоль нормали
@@ -75,11 +75,11 @@ void ManifoldMemory::carryInto(const Entry& entry, const Transform& poseA, const
 // новый состав собирается в стороне — указатели смотрят в нынешний — и занимает его место.
 void ManifoldMemory::replace(const StepArray<const Entry*>& entries) {
     size_t same = 0;
-    while (same < entries.size() && same < entries_.size() && entries[same] == &entries_[same]) ++same;
-    if (same == entries.size() && same == entries_.size()) return;
-    next_.clear(), next_.reserve(entries.size());
-    for (const Entry* entry : entries) next_.push_back(*entry);
-    entries_.swap(next_);
+    while (same < entries.size() && same < m_entries.size() && entries[same] == &m_entries[same]) ++same;
+    if (same == entries.size() && same == m_entries.size()) return;
+    m_next.clear(), m_next.reserve(entries.size());
+    for (const Entry* entry : entries) m_next.push_back(*entry);
+    m_entries.swap(m_next);
 }
 
 } // namespace kp

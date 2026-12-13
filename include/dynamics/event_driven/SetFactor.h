@@ -11,26 +11,26 @@ namespace kp {
 
 class SetFactor {
 public:
-    explicit SetFactor(size_t lines) : place_(lines, lines) {
-        factor_.reserve(lines), lines_.reserve(lines), leaving_.reserve(lines), entering_.reserve(lines), work_.reserve(lines);
+    explicit SetFactor(size_t lines) : m_place(lines, lines) {
+        m_factor.reserve(lines), m_lines.reserve(lines), m_leaving.reserve(lines), m_entering.reserve(lines), m_work.reserve(lines);
     }
     // Приводит разложение к набору member (по линиям system): вышедшие линии убираются, вошедшие добавляются.
     void follow(const ContactSystem& system, const StepArray<char>& member);
     // Силы линий набора при правой части −free; у остальных линий — ноль.
     void solve(const StepArray<Real>& free, StepArray<Real>& force);
-    bool holds(size_t line) const { return place_[line] != place_.size(); }
+    bool holds(size_t line) const { return m_place[line] != m_place.size(); }
 
 private:
     void compare(const ContactSystem& system, const StepArray<char>& member);
     void append(const ContactSystem& system, size_t line);
     void remove(size_t place);
 
-    UpdatedCholesky factor_;
-    StepArray<size_t> lines_;              // линии набора в порядке разложения
-    StepArray<size_t> place_;              // место линии в разложении; lines.size() — не в наборе
-    StepArray<size_t> leaving_, entering_; // места выходящих линий и номера входящих
-    StepArray<Real> work_;                 // строка матрицы и правая часть: массивы одного решения, без выделений в цикле
-    size_t fresh_ = 0;                     // сколько чисел хранило разложение сразу после сборки с нуля
+    UpdatedCholesky m_factor;
+    StepArray<size_t> m_lines;              // линии набора в порядке разложения
+    StepArray<size_t> m_place;              // место линии в разложении; lines.size() — не в наборе
+    StepArray<size_t> m_leaving, m_entering; // места выходящих линий и номера входящих
+    StepArray<Real> m_work;                 // строка матрицы и правая часть: массивы одного решения, без выделений в цикле
+    size_t m_fresh = 0;                     // сколько чисел хранило разложение сразу после сборки с нуля
 };
 
 } // namespace kp

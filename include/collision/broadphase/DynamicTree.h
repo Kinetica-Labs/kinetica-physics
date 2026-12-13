@@ -30,18 +30,18 @@ public:
     };
 
     // Место под items листьев сразу: дерево из n листьев — это 2n − 1 узел.
-    void reserve(int items) { nodes_.reserve(size_t(2 * items)); }
+    void reserve(int items) { m_nodes.reserve(size_t(2 * items)); }
     // Возвращает номер листа — по нему лист вынимается.
     int insert(const Bounds& bounds, int item);
     void remove(int leaf);
 
     // Вызывает visit(item) для каждого листа, брусок которого пересекается с bounds.
     template <class Visit> void query(const Bounds& bounds, Visit&& visit) const {
-        if (root_ < 0) return;
+        if (m_root < 0) return;
         int stack[kMaxHeight + 1], size = 0; // обход в глубину держит в стеке не больше высоты дерева плюс один узел
-        stack[size++] = root_;
+        stack[size++] = m_root;
         while (size > 0) {
-            const Node& node = nodes_[size_t(stack[--size])];
+            const Node& node = m_nodes[size_t(stack[--size])];
             if (!overlapping(node.bounds, bounds)) continue;
             if (node.leaf()) visit(node.item);
             else stack[size++] = node.left, stack[size++] = node.right;
@@ -50,19 +50,19 @@ public:
 
     // У пары листьев один ближайший общий предок. Его дети содержат по одному листу этой пары.
     template <class Visit> void queryPairs(Visit&& visit) const {
-        for (const Node& node : nodes_)
+        for (const Node& node : m_nodes)
             if (!node.leaf()) crossPairs(node.left, node.right, visit);
     }
 
-    int height() const { return root_ < 0 ? 0 : nodes_[size_t(root_)].height; }
-    int root() const { return root_; }
+    int height() const { return m_root < 0 ? 0 : m_nodes[size_t(m_root)].height; }
+    int root() const { return m_root; }
     // Все узлы, и освобождённые: у тех высота −1, и они выглядят как лист без бруска.
-    const std::vector<Node>& nodes() const { return nodes_; }
+    const std::vector<Node>& nodes() const { return m_nodes; }
 
 private:
     template <class Visit> void crossPairs(int first, int second, Visit& visit) const {
-        const Node& a = nodes_[size_t(first)];
-        const Node& b = nodes_[size_t(second)];
+        const Node& a = m_nodes[size_t(first)];
+        const Node& b = m_nodes[size_t(second)];
         if (!overlapping(a.bounds, b.bounds)) return;
         if (a.leaf() && b.leaf()) {
             visit(a.item, b.item);
@@ -84,9 +84,9 @@ private:
     int raised(int node, int tall, int other);
     void replaceChild(int parent, int from, int to);
 
-    std::vector<Node> nodes_;
-    std::vector<int> free_; // освобождённые узлы
-    int root_ = -1;
+    std::vector<Node> m_nodes;
+    std::vector<int> m_free; // освобождённые узлы
+    int m_root = -1;
 };
 
 } // namespace kp

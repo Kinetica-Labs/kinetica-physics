@@ -34,8 +34,8 @@ private:
     void build(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states);
     void together(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const std::function<void(size_t)>& job) const;
 
-    StepArray<size_t> order_; // контакты по уровням; внутри уровня — по возрастанию номеров
-    StepArray<size_t> first_; // начало каждого уровня в order_ и конец последнего
+    StepArray<size_t> m_order; // контакты по уровням; внутри уровня — по возрастанию номеров
+    StepArray<size_t> m_first; // начало каждого уровня в m_order и конец последнего
 };
 
 } // namespace kp

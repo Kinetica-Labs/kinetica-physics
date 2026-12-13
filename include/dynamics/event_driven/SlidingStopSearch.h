@@ -29,7 +29,7 @@ struct SlidingStop {
 
 class SlidingStopSearch {
 public:
-    SlidingStopSearch(ContactRows& state, PairFriction& friction) : state_(state), friction_(friction) {}
+    SlidingStopSearch(ContactRows& state, PairFriction& friction) : m_state(state), m_friction(friction) {}
 
     //
     // already — пары, у которых такое событие в этом шаге мира уже было: второй раз за шаг их
@@ -49,8 +49,8 @@ private:
     using Pair = ContactRows::Pair;
     using Slip = ContactRows::Slip;
 
-    ContactRows& state_;
-    PairFriction& friction_;
+    ContactRows& m_state;
+    PairFriction& m_friction;
 };
 
 } // namespace kp

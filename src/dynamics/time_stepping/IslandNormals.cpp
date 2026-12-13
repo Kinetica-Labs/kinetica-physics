@@ -71,31 +71,31 @@ void IslandNormals::choose(const StepArray<SoftContact>& contacts, const std::ve
     StepArray<size_t> freedoms(bodies.size(), 0);
     for (size_t i = 0; i < bodies.size(); ++i)
         if (!bodies[i].isStatic()) freedoms[size_t(find(int(i)))] += 6;
-    methods_.assign(contacts.size(), Method::Together), islands_.clear();
+    m_methods.assign(contacts.size(), Method::Together), m_islands.clear();
     SpringContacts::Islands groups;
-    hasLayers_ = false, springPairs_ = 0;
+    m_hasLayers = false, m_springPairs = 0;
     for (size_t c = 0; c < contacts.size(); ++c) {
         const SoftContact::NormalRow row = contacts[c].normalRow(0);
         const size_t leader = size_t(top(row));
-        if (count[leader] > rowLimit_) {
+        if (count[leader] > m_rowLimit) {
             // Обход по слоям нужен при большом числе степеней свободы самого острова.
-            const bool large = freedoms[leader] > size_t(std::max(0, rowLimit_));
-            methods_[c] = large ? Method::Layered : Method::Pairwise;
-            hasLayers_ |= large, ++springPairs_;
-            if (large && separateFriction_) appendSpring(groups, islandOf[leader], c);
+            const bool large = freedoms[leader] > size_t(std::max(0, m_rowLimit));
+            m_methods[c] = large ? Method::Layered : Method::Pairwise;
+            m_hasLayers |= large, ++m_springPairs;
+            if (large && m_separateFriction) appendSpring(groups, islandOf[leader], c);
             continue;
         }
-        if (islandOf[leader] < 0) islandOf[leader] = int(islands_.size()), islands_.emplace_back();
-        Island& island = islands_[size_t(islandOf[leader])];
+        if (islandOf[leader] < 0) islandOf[leader] = int(m_islands.size()), m_islands.emplace_back();
+        Island& island = m_islands[size_t(islandOf[leader])];
         const int a = island.localBody(row.a, bodies, place), b = island.localBody(row.b, bodies, place);
         for (size_t k = 0; k < contacts[c].pointCount(); ++k) island.rows.push_back({c, k, a, b});
     }
-    for (Island& island : islands_) island.working.assign(island.rows.size(), kOutside);
+    for (Island& island : m_islands) island.working.assign(island.rows.size(), kOutside);
     if (!groups.empty() || !springs.empty()) springs.build(contacts, bodies, groups);
 }
 
 void IslandNormals::warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states) {
-    if (methods_.size() != contacts.size()) choose(contacts, bodies);
+    if (m_methods.size() != contacts.size()) choose(contacts, bodies);
     if (!springs.empty()) springs.warmStart(contacts, states);
     if (springs.size() < contacts.size()) levels.each(contacts, states, [&](size_t c) {
         if (!springs.holds(c)) contacts[c].warmStart(states);
@@ -114,7 +114,7 @@ void IslandNormals::rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>&
 Real IslandNormals::excess(const SoftContact::NormalRow& row, const StepArray<SolverBody>& states, const Pass& pass) const {
     const SolverBody &a = states[size_t(row.a)], &b = states[size_t(row.b)];
     const Real speed = row.normal.dot(b.v + b.w.cross(row.rB) - a.v - a.w.cross(row.rA));
-    const Real goal = row.gap > 0 ? -row.gap / pass.h : pass.withBias ? std::min(-biasRate_ * row.gap, pass.pushSpeed) : Real(0);
+    const Real goal = row.gap > 0 ? -row.gap / pass.h : pass.withBias ? std::min(-m_biasRate * row.gap, pass.pushSpeed) : Real(0);
     return speed - goal;
 }
 
@@ -122,20 +122,20 @@ Real IslandNormals::excess(const SoftContact::NormalRow& row, const StepArray<So
 // заданиями пула потоков, и ответ от числа потоков не зависит.
 void IslandNormals::solve(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed,
                           const StepArray<char>* moving) {
-    if (methods_.size() != contacts.size()) choose(contacts, bodies);
+    if (m_methods.size() != contacts.size()) choose(contacts, bodies);
     const auto stirs = [&](int body) { return !moving || (*moving)[size_t(body)]; };
     if (!springs.empty()) springs.solveNormals(contacts, states, withBias, h, pushSpeed, moving);
-    if (springs.size() < springPairs_) levels.each(contacts, states, [&](size_t c) {
-        if (methods_[c] != Method::Together && !springs.holds(c) && (stirs(contacts[c].normalRow(0).a) || stirs(contacts[c].normalRow(0).b))) contacts[c].solveNormals(states, withBias, h, pushSpeed);
+    if (springs.size() < m_springPairs) levels.each(contacts, states, [&](size_t c) {
+        if (m_methods[c] != Method::Together && !springs.holds(c) && (stirs(contacts[c].normalRow(0).a) || stirs(contacts[c].normalRow(0).b))) contacts[c].solveNormals(states, withBias, h, pushSpeed);
     });
     const Pass pass{withBias, h, pushSpeed};
     size_t rows = 0;
-    for (const Island& island : islands_) rows += island.rows.size();
+    for (const Island& island : m_islands) rows += island.rows.size();
     const auto one = [&](size_t k) {
-        if (std::any_of(islands_[k].members.begin(), islands_[k].members.end(), stirs)) solveIsland(islands_[k], contacts, bodies, states, pass);
+        if (std::any_of(m_islands[k].members.begin(), m_islands[k].members.end(), stirs)) solveIsland(m_islands[k], contacts, bodies, states, pass);
     };
-    if (rows < kParallelRows) for (size_t k = 0; k < islands_.size(); ++k) one(k);
-    else WorkerPool::shared().run(islands_.size(), one);
+    if (rows < kParallelRows) for (size_t k = 0; k < m_islands.size(); ++k) one(k);
+    else WorkerPool::shared().run(m_islands.size(), one);
 }
 
 // Рабочий набор расширяется, пока вне его есть нарушенные точки. На выходе это решение полной
@@ -156,8 +156,8 @@ void IslandNormals::solveIsland(Island& island, StepArray<SoftContact>& contacts
     for (size_t r = 0; r < island.rows.size(); ++r) island.working[r] = contacts[island.rows[r].contact].normalRow(island.rows[r].point).impulse > 0 ? kWorking : kOutside;
     // Предел — на всё решение островка: каждому расширению набора достаётся его остаток.
     int spent = 0;
-    do spent += solveWorking(island, contacts, states, pass, std::max(0, iterations_ - spent));
-    while ((iterations_ == 0 || spent < iterations_) && extend(island, contacts, states, pass));
+    do spent += solveWorking(island, contacts, states, pass, std::max(0, m_iterations - spent));
+    while ((m_iterations == 0 || spent < m_iterations) && extend(island, contacts, states, pass));
 }
 
 // Неизвестные — полные импульсы точек набора: из скорости вычитается вклад уже накопленных, A λ_прежн.

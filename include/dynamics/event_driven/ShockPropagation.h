@@ -11,14 +11,14 @@ class PairFriction;
 
 class ShockPropagation {
 public:
-    explicit ShockPropagation(ContactRows& state) : state_(state) {}
+    explicit ShockPropagation(ContactRows& state) : m_state(state) {}
     ShockPropagation(ContactRows& state, PairFriction&) : ShockPropagation(state) {}
 
     void pass(const StepArray<Real>& goal);
 
 private:
     void project(size_t i, Real goal);
-    ContactRows& state_;
+    ContactRows& m_state;
 };
 
 } // namespace kp

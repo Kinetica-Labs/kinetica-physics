@@ -53,7 +53,7 @@ public:
         Scope& operator=(const Scope&) = delete;
 
     private:
-        size_t block_, used_;
+        size_t m_block, m_used;
     };
 };
 

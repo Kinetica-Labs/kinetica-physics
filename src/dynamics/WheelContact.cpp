@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 namespace kp {
-WheelContact::WheelContact(WheelSettings settings) : settings_(settings) {
+WheelContact::WheelContact(WheelSettings settings) : m_settings(settings) {
     for (Real value : {settings.stiffness, settings.damping, settings.longitudinalDrag, settings.lateralDrag,
                        settings.longitudinalFriction, settings.lateralFriction})
         if (!(value >= 0) || !std::isfinite(value))
@@ -15,7 +15,7 @@ WheelForces WheelContact::forces(Real compression, Real compressionRate, Real lo
     for (Real value : {compression, compressionRate, longitudinalSlip, lateralSlip})
         if (!std::isfinite(value)) throw std::invalid_argument("wheel contact state must be finite");
     if (compression <= 0) return {};
-    const auto& s = settings_;
+    const auto& s = m_settings;
     const Real load = std::max(Real(0), s.stiffness * compression + s.damping * compressionRate);
     if (load == 0) return {};
 

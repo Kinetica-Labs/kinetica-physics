@@ -222,49 +222,49 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings
 
 CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints,
                        const std::vector<int>& led)
-    : device_(kKernelsFloatPtx), settings_(settings), kernels_(std::make_unique<Kernels>(device_)) {
+    : m_device(kKernelsFloatPtx), m_settings(settings), m_kernels(std::make_unique<Kernels>(m_device)) {
     const std::vector<char> ledBodies = ledOf(bodies, motion, led);
     const HostScene scene = hostScene(bodies, motion, ledBodies);
     checkSettings(settings, scene, ledBodies);
-    const Layout layout = layoutOf(device_);
+    const Layout layout = layoutOf(m_device);
     const ConstantsF constants = constantsOf(scene, settings);
-    dynamic_ = scene.dynamic, massive_ = scene.massive, count_ = int(scene.inverseMass.size()), dynamicPieces_ = scene.dynamicPieces, pieces_ = int(scene.bodyOf.size());
-    capacity_ = settings.pairsPerBody * dynamicPieces_, bodyOf_ = scene.bodyOf;
-    for (const Body& part : scene.parts) pieceShapes_.push_back(part.shape);
-    cells_ = constants.nx * constants.ny * constants.nz, smallestCell_ = constants.cell, gridCells_[0] = constants.nx, gridCells_[1] = constants.ny, gridCells_[2] = constants.nz;
-    pairWords_ = layout.pairBytes / int(sizeof(unsigned)), extraWords_ = layout.extraBytes / int(sizeof(unsigned));
-    restitution_ = std::any_of(scene.restitution.begin(), scene.restitution.end(), [](float e) { return e > 0; });
-    rigidMemory_ = settings.rigidPairs > 0 ? 64 * settings.rigidPairs : 1; // не от capacity_: места пар растут по ходу
-    buffers_ = std::make_unique<Buffers>(device_, scene, constants, capacity_, layout.pairBytes, layout.patchBytes, layout.extraBytes, rigidMemory_);
-    if (Buffers& b = *buffers_; layout.packWidth > 0)
-        wide_ = std::make_unique<CubeWide>(device_, layout.packWidth, layout.packBytes,
+    m_dynamic = scene.dynamic, m_massive = scene.massive, m_count = int(scene.inverseMass.size()), m_dynamicPieces = scene.dynamicPieces, m_pieces = int(scene.bodyOf.size());
+    m_capacity = settings.pairsPerBody * m_dynamicPieces, m_bodyOf = scene.bodyOf;
+    for (const Body& part : scene.parts) m_pieceShapes.push_back(part.shape);
+    m_cells = constants.nx * constants.ny * constants.nz, m_smallestCell = constants.cell, m_gridCells[0] = constants.nx, m_gridCells[1] = constants.ny, m_gridCells[2] = constants.nz;
+    m_pairWords = layout.pairBytes / int(sizeof(unsigned)), m_extraWords = layout.extraBytes / int(sizeof(unsigned));
+    m_restitution = std::any_of(scene.restitution.begin(), scene.restitution.end(), [](float e) { return e > 0; });
+    m_rigidMemory = settings.rigidPairs > 0 ? 64 * settings.rigidPairs : 1; // не от m_capacity: места пар растут по ходу
+    m_buffers = std::make_unique<Buffers>(m_device, scene, constants, m_capacity, layout.pairBytes, layout.patchBytes, layout.extraBytes, m_rigidMemory);
+    if (Buffers& b = *m_buffers; layout.packWidth > 0)
+        m_wide = std::make_unique<CubeWide>(m_device, layout.packWidth, layout.packBytes,
                                            WideArrays{&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), b.islands.inIsland.argument(),
                                                       b.colors.chain.argument(), b.colors.change.argument(), b.colors.groupSlots.argument()});
     attach(bodies, scene.order, scene.filter, joints);
-    void* place[] = {&buffers_->rigid};
-    device_.launch(kernels_->placePieces, pieces_, place);
+    void* place[] = {&m_buffers->rigid};
+    m_device.launch(m_kernels->placePieces, m_pieces, place);
 }
 
 // Модули рядом с кадром — сочленения, фильтры столкновений, сон, правки тел: их массивы входят в аргумент ядер (RigidArrays).
 // order — места тел сцены на карте.
 void CubeSystem::attach(const std::vector<Body>& bodies, const std::vector<int>& order, const std::vector<CollisionFilter>& filter, const JointSet& joints) {
-    RigidArrays& rigid = buffers_->rigid;
+    RigidArrays& rigid = m_buffers->rigid;
     if (!joints.empty()) {
-        joints_ = std::make_unique<CubeJoints>(device_, joints, bodies, order, dynamic_);
-        rigid.joined = joints_->joined(), rigid.joinedCount = joints_->joinedCount();
+        m_joints = std::make_unique<CubeJoints>(m_device, joints, bodies, order, m_dynamic);
+        rigid.joined = m_joints->joined(), rigid.joinedCount = m_joints->joinedCount();
     }
     if (std::any_of(filter.begin(), filter.end(), [](const CollisionFilter& f) { return f.group > 0 || f.ignores != 0; })) {
-        filters_ = std::make_unique<DeviceArray<CollisionFilter>>(device_, filter.size());
-        filters_->upload(filter), rigid.filter = filters_->pointer();
+        m_filters = std::make_unique<DeviceArray<CollisionFilter>>(m_device, filter.size());
+        m_filters->upload(filter), rigid.filter = m_filters->pointer();
     }
-    if (settings_.sleepSpeed > 0) {
-        sleep_ = std::make_unique<CubeSleep>(device_, dynamic_, settings_.sleepSpeed, settings_.sleepTime, settings_.wakeDepth);
-        rigid.rest = sleep_->rest().pointer<Real>(), rigid.asleep = sleep_->asleep().pointer();
+    if (m_settings.sleepSpeed > 0) {
+        m_sleep = std::make_unique<CubeSleep>(m_device, m_dynamic, m_settings.sleepSpeed, m_settings.sleepTime, m_settings.wakeDepth);
+        rigid.rest = m_sleep->rest().pointer<Real>(), rigid.asleep = m_sleep->asleep().pointer();
     }
-    Buffers::Scene& scene = buffers_->scene;
-    bodies_ = std::make_unique<CubeBodies>(device_, CubeBodies::Arrays{scene.position, scene.orientation, scene.state, sleep_ ? &sleep_->rest() : nullptr,
-                                                                       sleep_ ? &sleep_->asleep() : nullptr},
-                                           &rigid, bodies, order, dynamic_);
+    Buffers::Scene& scene = m_buffers->scene;
+    m_bodies = std::make_unique<CubeBodies>(m_device, CubeBodies::Arrays{scene.position, scene.orientation, scene.state, m_sleep ? &m_sleep->rest() : nullptr,
+                                                                       m_sleep ? &m_sleep->asleep() : nullptr},
+                                           &rigid, bodies, order, m_dynamic);
 }
 
 CubeSystem::~CubeSystem() = default;
@@ -272,56 +272,56 @@ CubeSystem::~CubeSystem() = default;
 // Префиксная сумма n счётчиков counts в starts (ядра grid* — общие с шарами).
 void CubeSystem::scan(void* counts, void* starts, int n) {
     int blocks = (n + kScanBlock - 1) / kScanBlock;
-    void* inBlocks[] = {counts, starts, buffers_->blockSums.argument(), &n};
-    device_.launch(kernels_->scanBlocks, n, inBlocks, kScanBlock);
-    void* sums[] = {buffers_->blockSums.argument(), &blocks};
-    device_.launch(kernels_->scanSums, 1, sums, 1);
-    void* offsets[] = {starts, buffers_->blockSums.argument(), &n};
-    device_.launch(kernels_->addOffsets, n, offsets, 256);
+    void* inBlocks[] = {counts, starts, m_buffers->blockSums.argument(), &n};
+    m_device.launch(m_kernels->scanBlocks, n, inBlocks, kScanBlock);
+    void* sums[] = {m_buffers->blockSums.argument(), &blocks};
+    m_device.launch(m_kernels->scanSums, 1, sums, 1);
+    void* offsets[] = {starts, m_buffers->blockSums.argument(), &n};
+    m_device.launch(m_kernels->addOffsets, n, offsets, 256);
 }
 
 // Кадр: начало кадра тел и бруски кусков, ячейка сетки по ним, сетка, пары, площадки, раскраска, подшаги, поза конца кадра и позы кусков.
 // Перед ним — правки тел, сделанные снаружи: силы уходят на карту, а куски тел, чью позу меняли, встают на новые места.
 void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     const auto mark = [&](Stage stage) { if (after) after(stage); };
-    Buffers& b = *buffers_;
+    Buffers& b = *m_buffers;
     void* bodies[] = {&b.rigid};
     void* pieces[] = {&b.rigid, &b.constants, &dt, b.broad.reach.argument()};
-    if (bodies_->begin()) device_.launch(kernels_->placePieces, pieces_, bodies);
+    if (m_bodies->begin()) m_device.launch(m_kernels->placePieces, m_pieces, bodies);
     b.broad.reach.upload({0u, 0u});
-    device_.launch(kernels_->frameStart, count_, bodies), device_.launch(kernels_->pieceExtent, pieces_, pieces);
-    fitGrid(), sortByCell(), ++frame_;
+    m_device.launch(m_kernels->frameStart, m_count, bodies), m_device.launch(m_kernels->pieceExtent, m_pieces, pieces);
+    fitGrid(), sortByCell(), ++m_frame;
     // Кадр без живых пар после такого же повторяет его: пары, точки, цвета и острова — прежние, пересчёт дал бы те же числа.
-    const bool live = countPairs(), fresh = live || !still_;
+    const bool live = countPairs(), fresh = live || !m_still;
     if (fresh) b.current = 1 - b.current, writePairs();
     mark(Stage::Pairs);
     if (fresh) findPatches(dt, 1 - b.current);
     mark(Stage::Manifolds);
-    if (fresh) touching_ = compact(), color(touching_);
+    if (fresh) m_touching = compact(), color(m_touching);
     mark(Stage::Coloring);
-    still_ = !live, repeated_ += !fresh;
+    m_still = !live, m_repeated += !fresh;
     substeps(dt);
-    device_.launch(kernels_->frameEnd, dynamic_, bodies), device_.launch(kernels_->placePieces, pieces_, bodies);
-    if (sleep_) sleep_->count(&b.rigid, dt);
-    bodies_->end();
+    m_device.launch(m_kernels->frameEnd, m_dynamic, bodies), m_device.launch(m_kernels->placePieces, m_pieces, bodies);
+    if (m_sleep) m_sleep->count(&b.rigid, dt);
+    m_bodies->end();
     mark(Stage::Solve);
 }
 
 void CubeSystem::setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength) {
-    if (!joints_) throw std::runtime_error("CubeSystem: в сцене нет сочленений");
-    joints_->setDrive(joint, holdSpeed, driveSpeed, driveStrength);
+    if (!m_joints) throw std::runtime_error("CubeSystem: в сцене нет сочленений");
+    m_joints->setDrive(joint, holdSpeed, driveSpeed, driveStrength);
 }
 
 void CubeSystem::poses(std::vector<float>& position, std::vector<float>& orientation) const {
-    buffers_->scene.piecePosition.download(position), buffers_->scene.pieceOrientation.download(orientation);
+    m_buffers->scene.piecePosition.download(position), m_buffers->scene.pieceOrientation.download(orientation);
 }
 
 std::vector<float> CubeSystem::halfExtents() const {
     std::vector<float> half;
-    buffers_->scene.halfExtent.download(half);
+    m_buffers->scene.halfExtent.download(half);
     return half;
 }
 
-std::vector<CubeSystem::State> CubeSystem::states() const { return bodies_->states(); }
+std::vector<CubeSystem::State> CubeSystem::states() const { return m_bodies->states(); }
 
 } // namespace kp::gpu

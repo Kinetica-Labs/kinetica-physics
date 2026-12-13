@@ -21,8 +21,8 @@ class SoftJoint {
 public:
     // impulses — место накопленных импульсов этих связей; оно переживает кадр.
     SoftJoint(const Bond* bonds, int count, const StepArray<SolverBody>& states, Real* impulses);
-    const Bond& firstRow() const { return bonds_[0]; }
-    bool responds() const { return responds_; }
+    const Bond& firstRow() const { return m_bonds[0]; }
+    bool responds() const { return m_responds; }
     void warmStart(StepArray<SolverBody>& states) const;
     void solve(StepArray<SolverBody>& states, bool withBias, Real h, const Softness& soft, Real pushSpeed);
 
@@ -32,12 +32,12 @@ private:
     void solveTogether(StepArray<SolverBody>& states, const Softness& soft);
     void solveAlone(int row, StepArray<SolverBody>& states, bool withBias, Real h, const Softness& soft, Real pushSpeed);
 
-    Bond bonds_[3];
-    int count_;
-    Real mass_[3];      // 1 / отклик вдоль линии; ноль — линия ни на что не действует
-    Matrix3x3 inverse_; // K⁻¹ связей, решаемых вместе
-    bool together_ = false, responds_ = false;
-    Real* impulses_;
+    Bond m_bonds[3];
+    int m_count;
+    Real m_mass[3];      // 1 / отклик вдоль линии; ноль — линия ни на что не действует
+    Matrix3x3 m_inverse; // K⁻¹ связей, решаемых вместе
+    bool m_together = false, m_responds = false;
+    Real* m_impulses;
 };
 
 } // namespace kp

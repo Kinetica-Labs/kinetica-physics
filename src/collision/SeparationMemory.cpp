@@ -22,9 +22,9 @@ bool holdsAlong(const SeparationMemory::Entry& known, const Body& a, const Body&
 
 const SeparationMemory::Entry* SeparationMemory::holding(const Key& key, const Body& a, const Body& b, Real farther, size_t* at, StepArray<Entry>& fresh,
                                                          Real* margin) const {
-    const size_t place = seekEntry(entries_, key, at, [](const Entry& entry, const EntryKey& wanted) { return entry.key < wanted; });
-    if (place == entries_.size()) return nullptr;
-    const auto known = entries_.begin() + std::ptrdiff_t(place);
+    const size_t place = seekEntry(m_entries, key, at, [](const Entry& entry, const EntryKey& wanted) { return entry.key < wanted; });
+    if (place == m_entries.size()) return nullptr;
+    const auto known = m_entries.begin() + std::ptrdiff_t(place);
     if (known->key != key || known->shapeA != a.shape.get() || known->shapeB != b.shape.get()) return nullptr;
     const Real drift = ((a.position - known->positionA) - (b.position - known->positionB)).length() + rotationChord(a.orientation, known->orientationA) * known->radiusA +
                        rotationChord(b.orientation, known->orientationB) * known->radiusB;
@@ -39,15 +39,15 @@ std::pair<const SeparationMemory::Entry*, const SeparationMemory::Entry*> Separa
     const std::pair<int, int> wanted{a, b};
     const auto before = [](const Entry& entry, const std::pair<int, int>& pair) { return entry.key[0] != pair.first ? entry.key[0] < pair.first : entry.key[1] < pair.second; };
     const auto after = [](const std::pair<int, int>& pair, const Entry& entry) { return pair.first != entry.key[0] ? pair.first < entry.key[0] : pair.second < entry.key[1]; };
-    const auto first = std::lower_bound(entries_.begin(), entries_.end(), wanted, before);
-    const auto last = std::upper_bound(first, entries_.end(), wanted, after);
-    return {entries_.data() + (first - entries_.begin()), entries_.data() + (last - entries_.begin())};
+    const auto first = std::lower_bound(m_entries.begin(), m_entries.end(), wanted, before);
+    const auto last = std::upper_bound(first, m_entries.end(), wanted, after);
+    return {m_entries.data() + (first - m_entries.begin()), m_entries.data() + (last - m_entries.begin())};
 }
 
 void SeparationMemory::replace(const StepArray<const Entry*>& entries) {
-    next_.clear(), next_.reserve(entries.size());
-    for (const Entry* entry : entries) next_.push_back(*entry);
-    entries_.swap(next_);
+    m_next.clear(), m_next.reserve(entries.size());
+    for (const Entry* entry : entries) m_next.push_back(*entry);
+    m_entries.swap(m_next);
 }
 
 SeparationMemory::Entry SeparationMemory::entryOf(const Key& key, const Body& a, const Body& b, const FarBound& bound) {

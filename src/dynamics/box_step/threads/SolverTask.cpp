@@ -21,7 +21,7 @@ int workerStartIndex(int worker,int blocks,int workers) {
 } // namespace
 
 void SolverTask::initBlocks(Stage& stage,size_t first,size_t count,size_t minimum) {
-    const auto dim=computeBlockCount(count,minimum,4*size_t(workers_));
+    const auto dim=computeBlockCount(count,minimum,4*size_t(m_workers));
     // Блоки с атомиками нельзя перемещать по одному. Меняем буфер целиком.
     StepArray<SyncBlock>(dim.count).swap(stage.storage);
     stage.blocks=stage.storage.data();
@@ -35,15 +35,15 @@ void SolverTask::initBlocks(Stage& stage,size_t first,size_t count,size_t minimu
 // Номера блоков одного цвета общие у прогрева, решения, релаксации и отскока.
 // Смешанные пачки и переполнение имеют только один блок.
 void SolverTask::initColorStages(const std::vector<ColorStage>& colors) {
-    StepArray<Stage>(4*colors.size()).swap(colors_);
+    StepArray<Stage>(4*colors.size()).swap(m_colors);
     size_t first=0;
     for (size_t i=0;i<colors.size();++i) {
         const size_t count=colors[i].end-first;
-        initBlocks(colors_[i],first,count,colors[i].grain ? colors[i].grain : count);
+        initBlocks(m_colors[i],first,count,colors[i].grain ? colors[i].grain : count);
         for (size_t p=1;p<4;++p) {
-            auto& stage=colors_[p*colors.size()+i];
-            stage.blocks=colors_[i].blocks;
-            stage.blockCount=colors_[i].blockCount;
+            auto& stage=m_colors[p*colors.size()+i];
+            stage.blocks=m_colors[i].blocks;
+            stage.blockCount=m_colors[i].blockCount;
         }
         first=colors[i].end;
     }
@@ -51,14 +51,14 @@ void SolverTask::initColorStages(const std::vector<ColorStage>& colors) {
 
 void SolverTask::executeStage(Stage& stage,uint64_t syncIndex,int worker) {
     const int count=stage.blockCount;
-    int index=workerStartIndex(worker,count,workers_);
+    int index=workerStartIndex(worker,count,m_workers);
     if (index<0) return;
     int completed=0;
     for (int i=0;i<count;++i) {
         auto& block=stage.blocks[index];
         uint64_t previous=syncIndex-1;
         if (block.syncIndex.compare_exchange_strong(previous,syncIndex,std::memory_order_relaxed)) {
-            executeBlock_(context_,block.block);
+            m_executeBlock(m_context,block.block);
             ++completed;
         }
         if (++index==count) index=0;
@@ -69,7 +69,7 @@ void SolverTask::executeStage(Stage& stage,uint64_t syncIndex,int worker) {
 // 33 бита на 3·INT_MAX + 2 прохода по цветам, 31 бит на номер стадии.
 // Публикация открывает чтение данных. Счётчик закрывает все записи стадии.
 void SolverTask::publish(Stage& stage,size_t index,uint64_t syncIndex) {
-    syncBits_.store((syncIndex<<31)|index,std::memory_order_release);
+    m_syncBits.store((syncIndex<<31)|index,std::memory_order_release);
     executeStage(stage,syncIndex,0);
     for (long spins=0;stage.completionCount.load(std::memory_order_acquire)!=stage.blockCount;++spins)
         relax(spins);
@@ -82,7 +82,7 @@ void SolverTask::wait(int worker) {
     for (;;) {
         uint64_t bits;
         int spins=0;
-        while ((bits=syncBits_.load(std::memory_order_acquire))==last) {
+        while ((bits=m_syncBits.load(std::memory_order_acquire))==last) {
             // Box3D уступает ядро после 5 кругов по две паузы; с 64 кругами, сборка с блоком цвета в 8 пачек,
             // участник реже сидит в sched_yield, когда ведущий открывает стадию (замер — validation/attempts.jsonl).
             if (spins>64) { std::this_thread::yield(); spins=0; }
@@ -97,7 +97,7 @@ void SolverTask::wait(int worker) {
             FloatControl::read().flush().write();
             solving=true;
         }
-        auto& stage=index<stages_.size() ? stages_[index] : colors_[index-stages_.size()];
+        auto& stage=index<m_stages.size() ? m_stages[index] : m_colors[index-m_stages.size()];
         executeStage(stage,bits>>31,worker);
     }
 }

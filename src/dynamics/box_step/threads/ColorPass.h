@@ -15,23 +15,23 @@ enum class Work { shapes, pairs, candidates, search, merge, empty, properties, p
 
 class SolverTask {
 public:
-    explicit SolverTask(int workers) : workers_(workers) {}
+    explicit SolverTask(int workers) : m_workers(workers) {}
     void wait(int worker);
-    void finish() { syncBits_.store(UINT64_MAX, std::memory_order_release); }
+    void finish() { m_syncBits.store(UINT64_MAX, std::memory_order_release); }
 
     template<class Range> void run(Work work, size_t count, size_t minimum, const Range& range)
     {
-        Stage& stage = stages_[size_t(work)];
+        Stage& stage = m_stages[size_t(work)];
         if (!stage.blocks) initBlocks(stage, 0, count, minimum);
         executeMainStage(stage, size_t(work), ++stage.syncIndex, range);
     }
 
     template<class Range> void contacts(Pass pass, const std::vector<ColorStage>& colors, const Range& range)
     {
-        if (colors_.empty()) initColorStages(colors);
+        if (m_colors.empty()) initColorStages(colors);
         for (size_t i = 0; i < colors.size(); ++i) {
             const size_t index = size_t(pass) * colors.size() + i;
-            executeMainStage(colors_[index], stages_.size() + index, ++colors_[i].syncIndex, range);
+            executeMainStage(m_colors[index], m_stages.size() + index, ++m_colors[i].syncIndex, range);
         }
     }
 
@@ -65,17 +65,17 @@ private:
         }
         // Опоздавший участник вправе читать задание только после успешного CAS.
         // Последний завершённый блок освобождает ссылку на range ведущего.
-        context_ = &range;
-        executeBlock_ = [](const void* job, Block block) { (*static_cast<const Range*>(job))(block.first, block.end); };
+        m_context = &range;
+        m_executeBlock = [](const void* job, Block block) { (*static_cast<const Range*>(job))(block.first, block.end); };
         publish(stage, index, syncIndex);
     }
 
-    int workers_;
-    std::array<Stage, size_t(Work::count)> stages_;
-    StepArray<Stage> colors_;
-    const void* context_ = nullptr;
-    void (*executeBlock_)(const void*, Block) = nullptr;
-    alignas(64) std::atomic<uint64_t> syncBits_{0};
+    int m_workers;
+    std::array<Stage, size_t(Work::count)> m_stages;
+    StepArray<Stage> m_colors;
+    const void* m_context = nullptr;
+    void (*m_executeBlock)(const void*, Block) = nullptr;
+    alignas(64) std::atomic<uint64_t> m_syncBits{0};
 };
 
 // Проход по диапазону: потоками планировщика, если он есть и работы хватает, иначе в вызывающем потоке.

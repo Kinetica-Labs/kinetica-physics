@@ -13,15 +13,15 @@ namespace kp {
 
 class EventSearch {
 public:
-    EventSearch(const std::vector<Body>& bodies, const JointSet& joints) : bodies_(bodies), joints_(joints) {}
+    EventSearch(const std::vector<Body>& bodies, const JointSet& joints) : m_bodies(bodies), m_joints(joints) {}
     Real earliestImpact(const std::vector<ContactPair>& pairs, const StepArray<Rate>& rates, Real h) const;
     Real earliestLimit(const StepArray<Rate>& rates, Real h) const;
     Real contactTurn(const std::vector<ContactPair>& pairs, const StepArray<Rate>& rates, Real t) const;
 
 private:
     Real impactOf(const ContactPair& pair, const Rate& ra, const Rate& rb, Real h, Real earliest) const;
-    const std::vector<Body>& bodies_;
-    const JointSet& joints_;
+    const std::vector<Body>& m_bodies;
+    const JointSet& m_joints;
 };
 
 } // namespace kp

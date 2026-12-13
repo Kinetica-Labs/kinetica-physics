@@ -17,7 +17,7 @@ public:
     using Entry = ContactSystem::Entry;
     using System = ContactSystem;
 
-    explicit PairFriction(ContactRows& state) : state_(state) {}
+    explicit PairFriction(ContactRows& state) : m_state(state) {}
 
     // Трение пары: центр точек касания, матрица отклика и скольжение до действия сил.
     Pair frictionOf(const ContactPair& contact, size_t first, size_t last) const;
@@ -31,7 +31,7 @@ public:
     Real solveFriction(Pair& pair, const StepArray<Real>& goal);
 
 private:
-    ContactRows& state_;
+    ContactRows& m_state;
 };
 
 } // namespace kp

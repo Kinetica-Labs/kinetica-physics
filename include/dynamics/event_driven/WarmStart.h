@@ -10,7 +10,7 @@ namespace kp {
 
 class WarmStart {
 public:
-    WarmStart(ContactRows& state, PairFriction& friction) : state_(state), friction_(friction) {}
+    WarmStart(ContactRows& state, PairFriction& friction) : m_state(state), m_friction(friction) {}
 
     void apply(const StepArray<Real>& goal, const ContactForces& previous, Real h);
 
@@ -19,8 +19,8 @@ private:
     using Pair = ContactRows::Pair;
     using Slip = ContactRows::Slip;
 
-    ContactRows& state_;
-    PairFriction& friction_;
+    ContactRows& m_state;
+    PairFriction& m_friction;
 };
 
 } // namespace kp

@@ -54,8 +54,8 @@ public:
         Vector3 normal, rA, rB;
         Real gap, impulse;
     };
-    size_t pointCount() const { return points_.size(); }
-    NormalRow normalRow(size_t k) const { return {a_, b_, normal_, points_[k].rA, points_[k].rB, points_[k].gap, points_[k].impulse}; }
+    size_t pointCount() const { return m_points.size(); }
+    NormalRow normalRow(size_t k) const { return {m_a, m_b, m_normal, m_points[k].rA, m_points[k].rB, m_points[k].gap, m_points[k].impulse}; }
     void setNormalImpulse(StepArray<SolverBody>& states, size_t k, Real impulse);
     // Момент вокруг нормали в пределах μ Σ λ r, сила в пределах μ Σ λ; затем трение качения с
     // плечом rollingArm (RollingFriction).
@@ -101,23 +101,23 @@ private:
         Real approach;      // нормальная скорость до шага: по ней считается отскок
         Real impulse = 0;
     };
-    int a_, b_;
-    StepArray<Point> points_;
-    Vector3 normal_, tangent1_, tangent2_, centreA_, centreB_; // нынешние
-    Vector3 normal0_, tangent10_, tangent20_, centreCoreA_, centreCoreB_; // начала кадра
-    Vector3 apart_;  // от центра масс a к центру масс b в начале кадра
-    BodyMotion createdA_, createdB_; // смещения и повороты тел (SolverBody) в момент создания контакта
-    Real roundA_ = 0, roundB_ = 0;
+    int m_a, m_b;
+    StepArray<Point> m_points;
+    Vector3 m_normal, m_tangent1, m_tangent2, m_centreA, m_centreB; // нынешние
+    Vector3 m_normal0, m_tangent10, m_tangent20, m_centreCoreA, m_centreCoreB; // начала кадра
+    Vector3 m_apart;  // от центра масс a к центру масс b в начале кадра
+    BodyMotion m_createdA, m_createdB; // смещения и повороты тел (SolverBody) в момент создания контакта
+    Real m_roundA = 0, m_roundB = 0;
     // Слежение за формами: у двух круглых тел и у круглого тела с многогранником при одной точке.
-    TrackedShapes shapes_;
-    bool faceOnB_ = false, edges_ = false;
+    TrackedShapes m_shapes;
+    bool m_faceOnB = false, m_edges = false;
     Real freeSpeed(const Point& p, const SolverBody& a, const SolverBody& b, bool withBias, Real h, Real pushSpeed, Real& scale) const;
     // Ни нормальных импульсов, ни накопленного трения: тёплый старт и проход трения ничего бы не изменили.
-    bool idle() const { return friction_.idle() && std::all_of(points_.begin(), points_.end(), [](const Point& p) { return p.impulse == 0; }); }
-    CentreFriction::Frame frame() const { return {normal_, tangent1_, tangent2_, centreA_, centreB_}; }
-    Real restitution_ = 0;
-    Softness soft_;
-    CentreFriction friction_; // трение в центре точек — сила в касательной плоскости и момент вокруг нормали
+    bool idle() const { return m_friction.idle() && std::all_of(m_points.begin(), m_points.end(), [](const Point& p) { return p.impulse == 0; }); }
+    CentreFriction::Frame frame() const { return {m_normal, m_tangent1, m_tangent2, m_centreA, m_centreB}; }
+    Real m_restitution = 0;
+    Softness m_soft;
+    CentreFriction m_friction; // трение в центре точек — сила в касательной плоскости и момент вокруг нормали
 };
 
 } // namespace kp

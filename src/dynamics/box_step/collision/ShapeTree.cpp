@@ -40,69 +40,69 @@ Bounds shapeBounds(const Body& proxy,Real padding) {
 }
 
 void ShapeTree::begin(bool parallel) {
-    marks_.resize(parallel ? nodes_.size() : 0);
+    m_marks.resize(parallel ? m_nodes.size() : 0);
 }
 
 // b3DynamicTree_MarkProxyMoved. Лист принадлежит одной части, предки общие.
 // Содержимое бруска читается только после возврата всех заданий.
 void ShapeTree::mark(int index) {
-    if (marks_.empty()) {
-        while (index>=0 && !nodes_[index].moved) {
-            nodes_[index].moved=true;
-            index=nodes_[index].parent;
+    if (m_marks.empty()) {
+        while (index>=0 && !m_nodes[index].moved) {
+            m_nodes[index].moved=true;
+            index=m_nodes[index].parent;
         }
         return;
     }
     while (index>=0) {
-        auto& bit=marks_[index].bit;
+        auto& bit=m_marks[index].bit;
         if (bit.load(std::memory_order_relaxed) || bit.fetch_or(1,std::memory_order_relaxed)) break;
-        index=nodes_[index].parent;
+        index=m_nodes[index].parent;
     }
 }
 
 // Предварительная отметка после сдвига. Точную позу проверяем и на входе
 // следующего шага, поскольку снаружи разрешены телепортация и смена формы.
 void ShapeTree::markMotion(int shape,const Transform& pose,Real radius) {
-    const auto& proxy=proxies_[shape];
-    if (!marks_.empty() && proxy.leaf>=0 && outside(pose,proxy.origin,radius,proxy.margin)) mark(proxy.leaf);
+    const auto& proxy=m_proxies[shape];
+    if (!m_marks.empty() && proxy.leaf>=0 && outside(pose,proxy.origin,radius,proxy.margin)) mark(proxy.leaf);
 }
 
 void ShapeTree::update(int shape,const Body& body) {
-    auto& proxy=proxies_[shape];
+    auto& proxy=m_proxies[shape];
     if (proxy.leaf<0 || !body.shape) return;
     const Transform pose{body.position,body.orientation};
     if (!outside(pose,proxy.origin,body.boundingRadius(),proxy.margin)) return;
     proxy.origin=pose;
     proxy.margin=margin(body);
-    nodes_[proxy.leaf].box=shapeBounds(body,reach+proxy.margin);
+    m_nodes[proxy.leaf].box=shapeBounds(body,reach+proxy.margin);
     mark(proxy.leaf);
 }
 
 void ShapeTree::reset(const std::vector<Body>& shapes,const std::vector<Pair>& owners) {
-    nodes_.clear();
-    proxies_.assign(shapes.size(),{});
-    pairs_.clear();
+    m_nodes.clear();
+    m_proxies.assign(shapes.size(),{});
+    m_pairs.clear();
     StepArray<Leaf> leaves;
     leaves.reserve(shapes.size());
     for (size_t i=0;i<shapes.size();++i) {
         const auto& b=shapes[i];
         if (!b.shape) continue;
-        proxies_[i].origin={b.position,b.orientation};
-        proxies_[i].margin=margin(b);
-        const auto box=shapeBounds(b,reach+proxies_[i].margin);
-        leaves.push_back({int(nodes_.size()),0.5*(box.lower+box.upper)});
-        nodes_.push_back({box,-1,-1,int(i),owners[i].first});
+        m_proxies[i].origin={b.position,b.orientation};
+        m_proxies[i].margin=margin(b);
+        const auto box=shapeBounds(b,reach+m_proxies[i].margin);
+        leaves.push_back({int(m_nodes.size()),0.5*(box.lower+box.upper)});
+        m_nodes.push_back({box,-1,-1,int(i),owners[i].first});
     }
-    const bool parallel=!marks_.empty() || pooled(shapes.size(),kParallelBodies);
+    const bool parallel=!m_marks.empty() || pooled(shapes.size(),kParallelBodies);
     buildTree(leaves);
     begin(parallel);
-    for (auto& node:nodes_) node.moved=true;
+    for (auto& node:m_nodes) node.moved=true;
 }
 
 // У двух листьев только одна пара соседних поддеревьев с разными путями к ним.
 void ShapeTree::collide(int a,int b,StepArray<Pair>& fresh) const {
-    const auto& x=nodes_[a];
-    const auto& y=nodes_[b];
+    const auto& x=m_nodes[a];
+    const auto& y=m_nodes[b];
     if ((!x.moved && !y.moved) || !overlapping(x.box,y.box)) return;
     if (x.shape>=0 && y.shape>=0) {
         if (x.owner!=y.owner) fresh.emplace_back(std::min(x.shape,y.shape),std::max(x.shape,y.shape));
@@ -122,14 +122,14 @@ void ShapeTree::collide(int a,int b,StepArray<Pair>& fresh) const {
 
 void ShapeTree::selfPairs(StepArray<Pair>& fresh,SolverTask* task) const {
     constexpr size_t grain=64;
-    if (marks_.empty() || siblings_.size()<=grain) {
-        for (int left:siblings_) collide(left,left+1,fresh);
+    if (m_marks.empty() || m_siblings.size()<=grain) {
+        for (int left:m_siblings) collide(left,left+1,fresh);
         return;
     }
-    StepArray<StepArray<Pair>> blocks((siblings_.size()+grain-1)/grain);
+    StepArray<StepArray<Pair>> blocks((m_siblings.size()+grain-1)/grain);
     ColorPass{task}.jobs(Work::pairs,blocks.size(),[&](size_t block) {
-        const size_t end=std::min((block+1)*grain,siblings_.size());
-        for (size_t i=block*grain;i<end;++i) collide(siblings_[i],siblings_[i]+1,blocks[block]);
+        const size_t end=std::min((block+1)*grain,m_siblings.size());
+        for (size_t i=block*grain;i<end;++i) collide(m_siblings[i],m_siblings[i]+1,blocks[block]);
     });
     size_t count=0;
     for (const auto& block:blocks) count+=block.size();
@@ -138,34 +138,34 @@ void ShapeTree::selfPairs(StepArray<Pair>& fresh,SolverTask* task) const {
 }
 
 bool ShapeTree::findPairs(SolverTask* task) {
-    if (nodes_.size()<2) return false;
-    const bool marked=!marks_.empty() && marks_[0].bit.load(std::memory_order_relaxed);
-    if (!nodes_[0].moved && !marked) return false;
+    if (m_nodes.size()<2) return false;
+    const bool marked=!m_marks.empty() && m_marks[0].bit.load(std::memory_order_relaxed);
+    if (!m_nodes[0].moved && !marked) return false;
     // Родитель предшествует детям. К моменту объединения готовы оба бруска.
-    for (size_t i=nodes_.size();i-->0;) {
-        auto& node=nodes_[i];
+    for (size_t i=m_nodes.size();i-->0;) {
+        auto& node=m_nodes[i];
         // После reset помечены и неподвижные листья первого поиска.
-        if (marked) node.moved|=marks_[i].bit.load(std::memory_order_relaxed)!=0;
+        if (marked) node.moved|=m_marks[i].bit.load(std::memory_order_relaxed)!=0;
         if (node.moved && node.left>=0) {
-            node.box=enclosing(nodes_[node.left].box,nodes_[node.left+1].box);
-            siblings_.push_back(node.left);
+            node.box=enclosing(m_nodes[node.left].box,m_nodes[node.left+1].box);
+            m_siblings.push_back(node.left);
         }
     }
     StepArray<Pair> fresh;
     selfPairs(fresh,task);
-    sortPairs(fresh,proxies_.size());
-    kept_.clear();
+    sortPairs(fresh,m_proxies.size());
+    m_kept.clear();
     size_t matched=0;
-    for (auto pair:pairs_) {
-        if (!nodes_[proxies_[pair.first].leaf].moved && !nodes_[proxies_[pair.second].leaf].moved)
-            kept_.push_back(pair);
+    for (auto pair:m_pairs) {
+        if (!m_nodes[m_proxies[pair.first].leaf].moved && !m_nodes[m_proxies[pair.second].leaf].moved)
+            m_kept.push_back(pair);
         else if (matched<fresh.size() && pair==fresh[matched]) ++matched;
     }
     // При той же длине полное совпадение удалённых ключей с новыми
     // сохраняет места осей SAT. Перестройка брусков всё равно нужна.
-    if (matched==fresh.size() && matched+kept_.size()==pairs_.size()) return false;
-    pairs_.resize(kept_.size()+fresh.size());
-    std::merge(kept_.begin(),kept_.end(),fresh.begin(),fresh.end(),pairs_.begin());
+    if (matched==fresh.size() && matched+m_kept.size()==m_pairs.size()) return false;
+    m_pairs.resize(m_kept.size()+fresh.size());
+    std::merge(m_kept.begin(),m_kept.end(),fresh.begin(),fresh.end(),m_pairs.begin());
     return true;
 }
 } // namespace kp::boxstep

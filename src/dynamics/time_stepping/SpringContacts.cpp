@@ -48,23 +48,23 @@ SpringContacts::SpringContacts() = default;
 SpringContacts::~SpringContacts() = default;
 
 void SpringContacts::build(const StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const Islands& islands) {
-    ranges_.clear(), order_.clear(), single_.clear(), wide_.clear(), members_.clear();
-    count_ = 0;
+    m_ranges.clear(), m_order.clear(), m_single.clear(), m_wide.clear(), m_members.clear();
+    m_count = 0;
     if (islands.empty()) return;
     const spring::FlushDenormals flush;
     StepArray<size_t> after(bodies.size(), 0);
     for (const auto& pairs : islands) {
         if (pairs.size() < 8) continue;
-        const size_t first = members_.size();
+        const size_t first = m_members.size();
         append(contacts, bodies, pairs, after);
-        if (first == members_.size()) continue;
-        const auto support = std::find_if(members_.begin() + first, members_.end(), [&](size_t i) { return bodies[i].isStatic(); });
-        const size_t reference = support != members_.end() ? *support : members_[first];
-        ranges_.push_back({members_.size(), order_.size(), reference});
+        if (first == m_members.size()) continue;
+        const auto support = std::find_if(m_members.begin() + first, m_members.end(), [&](size_t i) { return bodies[i].isStatic(); });
+        const size_t reference = support != m_members.end() ? *support : m_members[first];
+        m_ranges.push_back({m_members.size(), m_order.size(), reference});
     }
     if (empty()) return;
-    velocity_.resize(bodies.size());
-    refresh_ = true;
+    m_velocity.resize(bodies.size());
+    m_refresh = true;
 }
 
 // Полосы считаем и без AVX2: выбор точности не должен зависеть от набора команд.
@@ -77,13 +77,13 @@ void SpringContacts::append(const StepArray<SoftContact>& contacts, const std::v
     size_t packs = 0;
     for (const auto& row : sizes) for (size_t n : row) packs += n / 8;
     if (packs * 16 < pairs.size()) return;
-    if (empty()) packed_.assign(contacts.size(), 0);
-    count_ += pairs.size();
+    if (empty()) m_packed.assign(contacts.size(), 0);
+    m_count += pairs.size();
     for (size_t c : pairs) {
-        packed_[c] = 1;
+        m_packed[c] = 1;
         const auto row = contacts[c].normalRow(0);
         for (size_t id : {size_t(row.a), size_t(row.b)}) if (after[id]) {
-            members_.push_back(id), after[id] = 0;
+            m_members.push_back(id), after[id] = 0;
         }
     }
 #ifndef __AVX2__
@@ -93,7 +93,7 @@ void SpringContacts::append(const StepArray<SoftContact>& contacts, const std::v
     static_assert(alignof(SpringPacket<8>) == 32); // память по выравниванию даёт StepAllocator
 #endif
     if (empty()) {
-        wide_.reserve(packs), single_.reserve(pairs.size()-8*packs), order_.reserve(pairs.size()-7*packs);
+        m_wide.reserve(packs), m_single.reserve(pairs.size()-8*packs), m_order.reserve(pairs.size()-7*packs);
     }
     size_t at = 0;
     for (const auto& row : sizes) for (size_t n : row) {
@@ -105,13 +105,13 @@ void SpringContacts::append(const StepArray<SoftContact>& contacts, const std::v
 void SpringContacts::addGroups(const StepArray<SoftContact>& contacts, const size_t* order, size_t n) {
 #ifdef __AVX2__
     for (; n >= 8; n -= 8, order += 8) {
-        order_.push_back({wide_.size(), true});
-        wide_.emplace_back().init(contacts, order);
+        m_order.push_back({m_wide.size(), true});
+        m_wide.emplace_back().init(contacts, order);
     }
 #endif
     for (; n > 0; --n, ++order) {
-        order_.push_back({single_.size(), false});
-        single_.emplace_back().init(contacts, order);
+        m_order.push_back({m_single.size(), false});
+        m_single.emplace_back().init(contacts, order);
     }
 }
 
@@ -121,31 +121,31 @@ void SpringContacts::addGroups(const StepArray<SoftContact>& contacts, const siz
 template<class Job> void SpringContacts::apply(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, const Job& job) {
     const spring::FlushDenormals flush;
     const auto run = [&](auto& packet) {
-        if (refresh_) packet.refresh(contacts, states);
-        packet.run(velocity_, job);
+        if (m_refresh) packet.refresh(contacts, states);
+        packet.run(m_velocity, job);
     };
     size_t first = 0, group = 0;
-    for (const Range& range : ranges_) {
+    for (const Range& range : m_ranges) {
         const Vector3 frame = states[range.reference].v;
         for (size_t k = first; k < range.bodyEnd; ++k) {
-            const size_t i = members_[k];
-            velocity_[i].v.set(0, states[i].v - frame), velocity_[i].w.set(0, states[i].w);
+            const size_t i = m_members[k];
+            m_velocity[i].v.set(0, states[i].v - frame), m_velocity[i].w.set(0, states[i].w);
         }
         for (; group < range.groupEnd; ++group) {
-            const Group& item = order_[group];
+            const Group& item = m_order[group];
 #ifdef __AVX2__
-            if (item.wide) run(wide_[item.offset]);
+            if (item.wide) run(m_wide[item.offset]);
             else
 #endif
-                run(single_[item.offset]);
+                run(m_single[item.offset]);
         }
         for (; first < range.bodyEnd; ++first) {
-            const size_t i = members_[first];
+            const size_t i = m_members[first];
             if (states[i].inverseMass == 0) continue;
-            update(states[i].v, velocity_[i].v, frame), update(states[i].w, velocity_[i].w);
+            update(states[i].v, m_velocity[i].v, frame), update(states[i].w, m_velocity[i].w);
         }
     }
-    refresh_ = false;
+    m_refresh = false;
 }
 
 void SpringContacts::warmStart(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states) {

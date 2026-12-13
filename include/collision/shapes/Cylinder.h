@@ -12,8 +12,8 @@ namespace kp {
 // пока она меньше rounding.
 class Cylinder final : public ConvexShape {
 public:
-    Cylinder(Real halfHeight, Real radius_, Real rounding = 0) {
-        const ShapeData core = cylinderData(halfHeight, radius_, rounding); // скругление не меньше kSharpestEdge (Support.h)
+    Cylinder(Real halfHeight, Real m_radius, Real rounding = 0) {
+        const ShapeData core = cylinderData(halfHeight, m_radius, rounding); // скругление не меньше kSharpestEdge (Support.h)
         radius = core.radius, coreHalfHeight = core.halfLength, coreRadius = core.coreRadius;
     }
     // Самая далёкая точка — на окружности торца, в сторону направления.

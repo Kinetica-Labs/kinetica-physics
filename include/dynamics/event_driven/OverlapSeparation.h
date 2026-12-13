@@ -13,7 +13,7 @@ namespace kp {
 class OverlapSeparation {
 public:
     // up — единичный вектор против силы тяжести.
-    OverlapSeparation(std::vector<Body>& bodies, const JointSet& joints, Vector3 up) : bodies_(bodies), joints_(joints), up_(up) {}
+    OverlapSeparation(std::vector<Body>& bodies, const JointSet& joints, Vector3 up) : m_bodies(bodies), m_joints(joints), m_up(up) {}
     // Возвращает, были ли перекрытия.
     bool separate(const std::vector<ContactPair>& touching);
 
@@ -32,9 +32,9 @@ private:
     // Глубина пар по истинной нормали там, где точки контакта её занижают; ложь — перекрытий нет.
     bool deepen(std::vector<ContactPair>& pushed) const;
 
-    std::vector<Body>& bodies_;
-    const JointSet& joints_;
-    Vector3 up_;
+    std::vector<Body>& m_bodies;
+    const JointSet& m_joints;
+    Vector3 m_up;
 };
 
 } // namespace kp

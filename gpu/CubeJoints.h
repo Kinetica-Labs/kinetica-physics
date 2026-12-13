@@ -31,23 +31,23 @@ public:
     // сочленениями не спят: rest — счёт покоя тел (CubeSleep), без сна — нулевой указатель.
     void pinIslands(void* parent, void* touched, void* pairsIn, int limit, void* rest);
     // Ключи соединённых пар тел по возрастанию (RigidArrays::joined) и их число: поиск пар такие тела пропускает.
-    const long long* joined() const { return joined_.pointer(); }
-    int joinedCount() const { return pairs_; }
+    const long long* joined() const { return m_joined.pointer(); }
+    int joinedCount() const { return m_pairs; }
 
 private:
-    const Device& device_;
-    Function solve_, solveDriven_, pin_;              // ядро сочленений: короткое и полное — для сцены с ползунами или приводами
-    DeviceArray<std::uint8_t> records_;
-    DeviceArray<int> jointed_;
-    DeviceArray<long long> joined_;
-    std::vector<int> colorStart_, colorCount_;
-    std::vector<int> place_;                      // место сочленения набора среди записей по цветам; −1 — свободы с приводом у него нет
-    std::vector<Drive> drives_;                   // приводы в порядке записей
-    std::unique_ptr<DeviceArray<Drive>> onDevice_; // они же на карте; пусто, пока в сцене нет ни привода, ни пределов
-    Address driveAddress_ = 0;                    // аргумент ядра: адрес приводов на карте или ноль
-    bool stale_ = false;                          // приводы изменились и на карту ещё не ушли
-    bool sliders_ = false;                        // в сцене есть ползуны
-    int bodies_ = 0, pairs_ = 0;
+    const Device& m_device;
+    Function m_solve, m_solveDriven, m_pin;              // ядро сочленений: короткое и полное — для сцены с ползунами или приводами
+    DeviceArray<std::uint8_t> m_records;
+    DeviceArray<int> m_jointed;
+    DeviceArray<long long> m_joined;
+    std::vector<int> m_colorStart, m_colorCount;
+    std::vector<int> m_place;                      // место сочленения набора среди записей по цветам; −1 — свободы с приводом у него нет
+    std::vector<Drive> m_drives;                   // приводы в порядке записей
+    std::unique_ptr<DeviceArray<Drive>> m_onDevice; // они же на карте; пусто, пока в сцене нет ни привода, ни пределов
+    Address m_driveAddress = 0;                    // аргумент ядра: адрес приводов на карте или ноль
+    bool m_stale = false;                          // приводы изменились и на карту ещё не ушли
+    bool m_sliders = false;                        // в сцене есть ползуны
+    int m_bodies = 0, m_pairs = 0;
 };
 
 } // namespace kp::gpu

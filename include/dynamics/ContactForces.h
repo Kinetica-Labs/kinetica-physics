@@ -36,20 +36,20 @@ struct ContactForce {
 class ContactForces {
 public:
     using Entry = std::pair<ContactId, ContactForce>;
-    void clear() { entries_.clear(); }
+    void clear() { m_entries.clear(); }
     // Сила точки key: новая запись встаёт на своё место по ключу, после записей с тем же ключом. Точки
     // приходят почти по порядку ключей, поэтому сдвигать приходится редко.
     ContactForce& operator[](const ContactId& key) {
-        size_t at = entries_.size();
-        entries_.push_back({key, {}});
-        for (; at > 0 && key < entries_[at - 1].first; --at) entries_[at] = entries_[at - 1];
-        entries_[at] = {key, {}};
-        return entries_[at].second;
+        size_t at = m_entries.size();
+        m_entries.push_back({key, {}});
+        for (; at > 0 && key < m_entries[at - 1].first; --at) m_entries[at] = m_entries[at - 1];
+        m_entries[at] = {key, {}};
+        return m_entries[at].second;
     }
     // Запись точки key — последняя из записанных с этим ключом — или end().
     const Entry* find(const ContactId& key) const {
-        const auto after = std::upper_bound(entries_.begin(), entries_.end(), key, [](const ContactId& k, const Entry& e) { return k < e.first; });
-        return after != entries_.begin() && !((after - 1)->first < key) ? &*(after - 1) : end();
+        const auto after = std::upper_bound(m_entries.begin(), m_entries.end(), key, [](const ContactId& k, const Entry& e) { return k < e.first; });
+        return after != m_entries.begin() && !((after - 1)->first < key) ? &*(after - 1) : end();
     }
     // Записи всех точек пары тел и частей pair (номер точки в pair не читается), по порядку ключей.
     // Пары спрашивают по порядку, поэтому поиск начинается с hint — конца отрезка прошлой пары (в первый
@@ -64,18 +64,18 @@ public:
     }
     // Принятый пробный шаг обновляет доли силы и момента трения всех точек одной площадки.
     void reviseFriction(const ContactId& pair, Vector3 tangent, Real twist) {
-        auto first = std::lower_bound(entries_.begin(), entries_.end(), pair,
+        auto first = std::lower_bound(m_entries.begin(), m_entries.end(), pair,
             [](const Entry& entry, const ContactId& key) { return entry.first.pairBefore(key); });
-        for (auto it = first; it != entries_.end() && it->first.samePair(pair); ++it) {
+        for (auto it = first; it != m_entries.end() && it->first.samePair(pair); ++it) {
             it->second.tangent = tangent;
             it->second.twist = twist;
         }
     }
-    const Entry* begin() const { return entries_.data(); }
-    const Entry* end() const { return entries_.data() + entries_.size(); }
+    const Entry* begin() const { return m_entries.data(); }
+    const Entry* end() const { return m_entries.data() + m_entries.size(); }
 
 private:
-    std::vector<Entry> entries_;
+    std::vector<Entry> m_entries;
 };
 
 } // namespace kp

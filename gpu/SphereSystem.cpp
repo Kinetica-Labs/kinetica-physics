@@ -17,77 +17,77 @@ struct Float3 {
 } // namespace
 
 SphereSystem::SphereSystem(const std::vector<float>& positions, const Settings& settings)
-    : device_(kKernelsFloatPtx), settings_(settings), count_(int(positions.size() / 3)), cell_(2 * settings.radius) {
-    nx_ = int(std::ceil((settings.boxHigh[0] - settings.boxLow[0]) / cell_)), ny_ = int(std::ceil((settings.boxHigh[1] - settings.boxLow[1]) / cell_));
-    nz_ = int(std::ceil((settings.boxHigh[2] - settings.boxLow[2]) / cell_)), cells_ = nx_ * ny_ * nz_, blocks_ = (cells_ + kScanBlock - 1) / kScanBlock;
-    const size_t floats = positions.size(), n = size_t(count_), cells = size_t(cells_);
-    x_ = make<float>(floats), previous_ = make<float>(floats), velocity_ = make<float>(floats);
-    x2_ = make<float>(floats), previous2_ = make<float>(floats), velocity2_ = make<float>(floats);
-    cellCount_ = make<int>(cells), fill_ = make<int>(cells), start_ = make<int>(cells), blockSums_ = make<int>(size_t(blocks_));
-    cellOf_ = make<int>(n), order_ = make<int>(n), deep_ = make<int>(1), broken_ = make<int>(1), deepest_ = make<unsigned>(1);
-    x_->upload(positions), velocity_->upload(std::vector<float>(floats, 0.0f));
+    : m_device(kKernelsFloatPtx), m_settings(settings), m_count(int(positions.size() / 3)), m_cell(2 * settings.radius) {
+    m_nx = int(std::ceil((settings.boxHigh[0] - settings.boxLow[0]) / m_cell)), m_ny = int(std::ceil((settings.boxHigh[1] - settings.boxLow[1]) / m_cell));
+    m_nz = int(std::ceil((settings.boxHigh[2] - settings.boxLow[2]) / m_cell)), m_cells = m_nx * m_ny * m_nz, m_blocks = (m_cells + kScanBlock - 1) / kScanBlock;
+    const size_t floats = positions.size(), n = size_t(m_count), cells = size_t(m_cells);
+    m_x = make<float>(floats), m_previous = make<float>(floats), m_velocity = make<float>(floats);
+    m_x2 = make<float>(floats), m_previous2 = make<float>(floats), m_velocity2 = make<float>(floats);
+    m_cellCount = make<int>(cells), m_fill = make<int>(cells), m_start = make<int>(cells), m_blockSums = make<int>(size_t(m_blocks));
+    m_cellOf = make<int>(n), m_order = make<int>(n), m_deep = make<int>(1), m_broken = make<int>(1), m_deepest = make<unsigned>(1);
+    m_x->upload(positions), m_velocity->upload(std::vector<float>(floats, 0.0f));
 }
 
 // Начало каждой ячейки в переставленном массиве — префиксная сумма её счёта.
 void SphereSystem::scan() {
-    void* blocks[] = {cellCount_->argument(), start_->argument(), blockSums_->argument(), &cells_};
-    device_.launch(device_.function("gridScanBlocks"), cells_, blocks, kScanBlock);
-    void* sums[] = {blockSums_->argument(), &blocks_};
-    device_.launch(device_.function("gridScanSums"), 1, sums, 1);
-    void* offsets[] = {start_->argument(), blockSums_->argument(), &cells_};
-    device_.launch(device_.function("gridAddOffsets"), cells_, offsets, 256);
+    void* blocks[] = {m_cellCount->argument(), m_start->argument(), m_blockSums->argument(), &m_cells};
+    m_device.launch(m_device.function("gridScanBlocks"), m_cells, blocks, kScanBlock);
+    void* sums[] = {m_blockSums->argument(), &m_blocks};
+    m_device.launch(m_device.function("gridScanSums"), 1, sums, 1);
+    void* offsets[] = {m_start->argument(), m_blockSums->argument(), &m_cells};
+    m_device.launch(m_device.function("gridAddOffsets"), m_cells, offsets, 256);
 }
 
 // Шары — в память по ячейкам: счёт, начала, раздача мест, порядок в ячейке, перестановка позиций и скоростей.
 void SphereSystem::sortByCell() {
-    Float3 lower{settings_.boxLow[0], settings_.boxLow[1], settings_.boxLow[2]};
-    void* clear[] = {cellCount_->argument(), fill_->argument(), &cells_};
-    device_.launch(device_.function("gridClear"), cells_, clear, 256);
-    void* count[] = {x_->argument(), &count_, &lower, &cell_, &nx_, &ny_, &nz_, cellCount_->argument(), cellOf_->argument()};
-    device_.launch(device_.function("gridCount"), count_, count, 256);
+    Float3 lower{m_settings.boxLow[0], m_settings.boxLow[1], m_settings.boxLow[2]};
+    void* clear[] = {m_cellCount->argument(), m_fill->argument(), &m_cells};
+    m_device.launch(m_device.function("gridClear"), m_cells, clear, 256);
+    void* count[] = {m_x->argument(), &m_count, &lower, &m_cell, &m_nx, &m_ny, &m_nz, m_cellCount->argument(), m_cellOf->argument()};
+    m_device.launch(m_device.function("gridCount"), m_count, count, 256);
     scan();
-    void* scatter[] = {cellOf_->argument(), start_->argument(), fill_->argument(), order_->argument(), &count_};
-    device_.launch(device_.function("gridScatter"), count_, scatter, 256);
-    void* sort[] = {start_->argument(), cellCount_->argument(), order_->argument(), &cells_};
-    device_.launch(device_.function("gridSortRanges"), cells_, sort, 256);
-    void* gather[] = {order_->argument(), x_->argument(), previous_->argument(), velocity_->argument(), x2_->argument(), previous2_->argument(),
-                      velocity2_->argument(), &count_};
-    device_.launch(device_.function("sphereGather"), count_, gather, 256);
-    std::swap(x_, x2_), std::swap(previous_, previous2_), std::swap(velocity_, velocity2_);
+    void* scatter[] = {m_cellOf->argument(), m_start->argument(), m_fill->argument(), m_order->argument(), &m_count};
+    m_device.launch(m_device.function("gridScatter"), m_count, scatter, 256);
+    void* sort[] = {m_start->argument(), m_cellCount->argument(), m_order->argument(), &m_cells};
+    m_device.launch(m_device.function("gridSortRanges"), m_cells, sort, 256);
+    void* gather[] = {m_order->argument(), m_x->argument(), m_previous->argument(), m_velocity->argument(), m_x2->argument(), m_previous2->argument(),
+                      m_velocity2->argument(), &m_count};
+    m_device.launch(m_device.function("sphereGather"), m_count, gather, 256);
+    std::swap(m_x, m_x2), std::swap(m_previous, m_previous2), std::swap(m_velocity, m_velocity2);
 }
 
 void SphereSystem::substep(float h) {
-    Float3 gravity{settings_.gravity[0], settings_.gravity[1], settings_.gravity[2]}, lower{settings_.boxLow[0], settings_.boxLow[1], settings_.boxLow[2]};
-    Float3 low = lower, high{settings_.boxHigh[0], settings_.boxHigh[1], settings_.boxHigh[2]};
-    void* predict[] = {x_->argument(), previous_->argument(), velocity_->argument(), &count_, &gravity, &h};
-    device_.launch(device_.function("spherePredict"), count_, predict, 256);
+    Float3 gravity{m_settings.gravity[0], m_settings.gravity[1], m_settings.gravity[2]}, lower{m_settings.boxLow[0], m_settings.boxLow[1], m_settings.boxLow[2]};
+    Float3 low = lower, high{m_settings.boxHigh[0], m_settings.boxHigh[1], m_settings.boxHigh[2]};
+    void* predict[] = {m_x->argument(), m_previous->argument(), m_velocity->argument(), &m_count, &gravity, &h};
+    m_device.launch(m_device.function("spherePredict"), m_count, predict, 256);
     sortByCell();
-    const Function solve = device_.function("sphereSolveCells");
-    const int threads = ((nx_ + 2) / 3) * ((ny_ + 2) / 3) * ((nz_ + 2) / 3);
-    for (int k = 0; k < settings_.iterations; ++k)
+    const Function solve = m_device.function("sphereSolveCells");
+    const int threads = ((m_nx + 2) / 3) * ((m_ny + 2) / 3) * ((m_nz + 2) / 3);
+    for (int k = 0; k < m_settings.iterations; ++k)
         for (int color = 0; color < 27; ++color) {
-            void* args[] = {x_->argument(), &lower, &cell_, &nx_, &ny_, &nz_, start_->argument(), cellCount_->argument(), &color, &settings_.radius, &low, &high,
-                            &settings_.omega, &settings_.stacking, &settings_.average};
-            device_.launch(solve, threads, args, 128);
+            void* args[] = {m_x->argument(), &lower, &m_cell, &m_nx, &m_ny, &m_nz, m_start->argument(), m_cellCount->argument(), &color, &m_settings.radius, &low, &high,
+                            &m_settings.omega, &m_settings.stacking, &m_settings.average};
+            m_device.launch(solve, threads, args, 128);
         }
-    void* update[] = {x_->argument(), previous_->argument(), velocity_->argument(), &count_, &h, &settings_.damping};
-    device_.launch(device_.function("sphereUpdate"), count_, update, 256);
+    void* update[] = {m_x->argument(), m_previous->argument(), m_velocity->argument(), &m_count, &h, &m_settings.damping};
+    m_device.launch(m_device.function("sphereUpdate"), m_count, update, 256);
 }
 
 void SphereSystem::step(float dt) {
-    for (int s = 0; s < settings_.substeps; ++s) substep(dt / float(settings_.substeps));
+    for (int s = 0; s < m_settings.substeps; ++s) substep(dt / float(m_settings.substeps));
 }
 
 float SphereSystem::deepestOverlap(float tolerance, int& deep, int& broken) {
     sortByCell();
-    Float3 lower{settings_.boxLow[0], settings_.boxLow[1], settings_.boxLow[2]};
-    deepest_->upload(std::vector<unsigned>{0}), deep_->upload(std::vector<int>{0}), broken_->upload(std::vector<int>{0});
-    void* args[] = {x_->argument(), &count_, &lower, &cell_, &nx_, &ny_, &nz_, start_->argument(), cellCount_->argument(), &settings_.radius, &tolerance,
-                    deepest_->argument(), deep_->argument(), broken_->argument()};
-    device_.launch(device_.function("sphereDeepest"), count_, args, 256);
+    Float3 lower{m_settings.boxLow[0], m_settings.boxLow[1], m_settings.boxLow[2]};
+    m_deepest->upload(std::vector<unsigned>{0}), m_deep->upload(std::vector<int>{0}), m_broken->upload(std::vector<int>{0});
+    void* args[] = {m_x->argument(), &m_count, &lower, &m_cell, &m_nx, &m_ny, &m_nz, m_start->argument(), m_cellCount->argument(), &m_settings.radius, &tolerance,
+                    m_deepest->argument(), m_deep->argument(), m_broken->argument()};
+    m_device.launch(m_device.function("sphereDeepest"), m_count, args, 256);
     std::vector<unsigned> bits;
     std::vector<int> value;
-    deepest_->download(bits), deep_->download(value), deep = value[0], broken_->download(value), broken = value[0];
+    m_deepest->download(bits), m_deep->download(value), deep = value[0], m_broken->download(value), broken = value[0];
     float depth;
     std::memcpy(&depth, bits.data(), sizeof(depth));
     return depth;

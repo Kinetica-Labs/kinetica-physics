@@ -205,15 +205,15 @@ inline std::vector<SceneSpec> scenes() {
 // splitmix64: одинаковая последовательность на любой платформе; uniform() — в [−1, 1).
 class Noise {
 public:
-    explicit Noise(std::uint64_t seed) : state_(seed * 0x9E3779B97F4A7C15ull) {}
+    explicit Noise(std::uint64_t seed) : m_state(seed * 0x9E3779B97F4A7C15ull) {}
     double uniform() {
-        std::uint64_t z = (state_ += 0x9E3779B97F4A7C15ull);
+        std::uint64_t z = (m_state += 0x9E3779B97F4A7C15ull);
         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull, z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
         return double((z ^ (z >> 31)) >> 11) / double(1ull << 52) - 1;
     }
 
 private:
-    std::uint64_t state_;
+    std::uint64_t m_state;
 };
 
 inline SceneSpec variant(SceneSpec s, int index) {

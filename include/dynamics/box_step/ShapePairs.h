@@ -30,12 +30,12 @@ private:
         Vector3 bounds;
         bool update(const ConvexShape* next, const Transform& placement);
     };
-    std::vector<Extent> extent_;
-    std::vector<Vector3> recycleExtent_;
-    std::vector<Real> firstExtent_, outer_;
-    std::vector<unsigned char> fast_;
-    std::vector<int> first_;
-    std::vector<std::pair<int,int>> blocked_;
+    std::vector<Extent> m_extent;
+    std::vector<Vector3> m_recycleExtent;
+    std::vector<Real> m_firstExtent, m_outer;
+    std::vector<unsigned char> m_fast;
+    std::vector<int> m_first;
+    std::vector<std::pair<int,int>> m_blocked;
     struct Candidate {
         SeparationMemory::Key key;
         int a, b;
@@ -44,14 +44,14 @@ private:
     void resize(const std::vector<Body>& bodies);
     bool updateShapes(const std::vector<Body>& bodies,boxstep::SolverTask* task);
     void updateCandidates(boxstep::SolverTask* task);
-    std::vector<Candidate> candidates_, previous_;
-    bool layoutChanged_ = true;
+    std::vector<Candidate> m_candidates, m_previous;
+    bool m_layoutChanged = true;
     // Если неподвижная часть одна, для CCD достаточно проверить её напрямую.
-    int fixedCount_ = 0, fixedIndex_ = 0;
-    Bounds fixedBounds_{};
-    boxstep::ShapeTree tree_;
-    SeparationMemory apart_;
-    std::vector<Body> shapes_;
-    std::vector<std::pair<int,int>> owners_;
+    int m_fixedCount = 0, m_fixedIndex = 0;
+    Bounds m_fixedBounds{};
+    boxstep::ShapeTree m_tree;
+    SeparationMemory m_apart;
+    std::vector<Body> m_shapes;
+    std::vector<std::pair<int,int>> m_owners;
 };
 } // namespace kp

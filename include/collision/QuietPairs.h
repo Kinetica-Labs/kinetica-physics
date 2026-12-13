@@ -33,7 +33,7 @@ public:
         Vector3 positionA, positionB;       // центры масс тел при записи
         Quaternion orientationA, orientationB;
         Real radiusA, radiusB;              // охватывающие радиусы тел целиком
-        size_t first, count;                // перечень пар частей записи — pool_[first, first + count)
+        size_t first, count;                // перечень пар частей записи — m_pool[first, first + count)
     };
     // Запись следующего состава: сама запись и перечень пар частей, на который она смотрит (в памяти или у вызывающего).
     struct Kept {
@@ -42,12 +42,12 @@ public:
         size_t count;
     };
     void track(bool compound) {
-        if (!compound) entries_.clear(), pool_.clear();
+        if (!compound) m_entries.clear(), m_pool.clear();
     }
-    size_t size() const { return entries_.size(); }
+    size_t size() const { return m_entries.size(); }
     // Запись пары тел i и j, если она есть и относится к этим же телам.
     const Entry* find(int i, int j, const Body& a, const Body& b) const;
-    const Part* partsOf(const Entry& entry) const { return pool_.data() + entry.first; }
+    const Part* partsOf(const Entry& entry) const { return m_pool.data() + entry.first; }
     // Держит ли запись пару тел при нынешних позах: reachUpper — верхняя граница пути сближения любой пары их частей.
     static bool holds(const Entry& entry, const Body& a, const Body& b, Real reachUpper);
     static Entry entryOf(int i, int j, const Body& a, const Body& b, Real slack, Real reach);
@@ -55,8 +55,8 @@ public:
     void replace(const StepArray<Kept>& kept);
 
 private:
-    std::vector<Entry> entries_, nextEntries_;
-    std::vector<Part> pool_, nextPool_;
+    std::vector<Entry> m_entries, m_nextEntries;
+    std::vector<Part> m_pool, m_nextPool;
 };
 
 } // namespace kp

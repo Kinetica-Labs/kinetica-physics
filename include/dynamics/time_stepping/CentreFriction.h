@@ -28,19 +28,19 @@ public:
     // load — сумма нормальных импульсов точек, leverLoad — сумма их произведений на плечо до центра.
     void solve(SolverBody& a, SolverBody& b, const Frame& at, Real load, Real leverLoad, Real rollingArm);
     // Ни силы трения, ни момента, ни качения не накоплено: тёплый старт и проход трения при нулевой нагрузке ничего не меняют.
-    bool idle() const { return rub_.x == 0 && rub_.y == 0 && twistImpulse_ == 0 && !rolling_.hasImpulse(); }
-    Carried carried(const Frame& at) const { return {rub_.x * at.tangent1 + rub_.y * at.tangent2, twistImpulse_}; }
+    bool idle() const { return m_rub.x == 0 && m_rub.y == 0 && m_twistImpulse == 0 && !m_rolling.hasImpulse(); }
+    Carried carried(const Frame& at) const { return {m_rub.x * at.tangent1 + m_rub.y * at.tangent2, m_twistImpulse}; }
 
 private:
     friend class CoupledFriction;
     template<int Width> friend struct SpringPacket;
     void solveTwist(SolverBody& a, SolverBody& b, const Frame& at, Real leverLoad);
     void setTangent(SolverBody& a, SolverBody& b, const Frame& at, Vector2 rub, Real load);
-    Matrix2x2 tangentMass_; // обратная матрица отклика трения в центре
-    Real twistMass_ = 0;
-    Vector2 rub_; // накопленный импульс трения вдоль двух касательных
-    Real twistImpulse_ = 0;
-    RollingFriction rolling_;
+    Matrix2x2 m_tangentMass; // обратная матрица отклика трения в центре
+    Real m_twistMass = 0;
+    Vector2 m_rub; // накопленный импульс трения вдоль двух касательных
+    Real m_twistImpulse = 0;
+    RollingFriction m_rolling;
 };
 
 } // namespace kp

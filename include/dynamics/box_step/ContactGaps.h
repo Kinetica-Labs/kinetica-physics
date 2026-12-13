@@ -13,14 +13,14 @@ struct ContactMemory;
 class RecycledContactGaps {
 public:
     void begin(const std::vector<Body>& bodies, size_t slots);
-    std::array<Real,4>& at(size_t slot) { return current_[slot]; }
-    const std::array<Real,4>& at(size_t slot) const { return current_[slot]; }
+    std::array<Real,4>& at(size_t slot) { return m_current[slot]; }
+    const std::array<Real,4>& at(size_t slot) const { return m_current[slot]; }
     void observe(const std::vector<ContactMemory>& cache, std::vector<ContactPair>& pairs) const;
 private:
-    std::vector<std::array<Real,4>> current_;
-    std::vector<Transform> poses_;
-    std::array<std::uint64_t,2> control_{};
-    std::shared_ptr<std::mutex> readers_; // Копии мира имеют независимые точки и общий замок для их чтения.
-    mutable bool observed_ = true;
+    std::vector<std::array<Real,4>> m_current;
+    std::vector<Transform> m_poses;
+    std::array<std::uint64_t,2> m_control{};
+    std::shared_ptr<std::mutex> m_readers; // Копии мира имеют независимые точки и общий замок для их чтения.
+    mutable bool m_observed = true;
 };
 } // namespace kp

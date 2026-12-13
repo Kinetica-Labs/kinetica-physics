@@ -26,13 +26,13 @@ template<int W> struct SpringPacket {
         count = int(contacts[ids[0]].pointCount());
         for (int i = 0; i < W; ++i) {
             const auto& c = contacts[ids[i]];
-            index[i] = ids[i], left[i] = size_t(c.a_), right[i] = size_t(c.b_);
-            put(rate, i, c.soft_.biasRate), put(massScale, i, c.soft_.massScale);
-            const auto& f = c.friction_;
-            put(friction, i, f.coefficient), put(twistMass, i, f.twistMass_);
-            put(m11, i, f.tangentMass_.m11), put(m12, i, f.tangentMass_.m12), put(m22, i, f.tangentMass_.m22);
-            put(rubX, i, f.rub_.x), put(rubY, i, f.rub_.y), put(twist, i, f.twistImpulse_);
-            for (int k = 0; k < count; ++k) put(points[k].lever, i, c.points_[k].lever);
+            index[i] = ids[i], left[i] = size_t(c.m_a), right[i] = size_t(c.m_b);
+            put(rate, i, c.m_soft.biasRate), put(massScale, i, c.m_soft.massScale);
+            const auto& f = c.m_friction;
+            put(friction, i, f.coefficient), put(twistMass, i, f.m_twistMass);
+            put(m11, i, f.m_tangentMass.m11), put(m12, i, f.m_tangentMass.m12), put(m22, i, f.m_tangentMass.m22);
+            put(rubX, i, f.m_rub.x), put(rubY, i, f.m_rub.y), put(twist, i, f.m_twistImpulse);
+            for (int k = 0; k < count; ++k) put(points[k].lever, i, c.m_points[k].lever);
         }
     }
 
@@ -45,10 +45,10 @@ template<int W> struct SpringPacket {
         for (int i = 0; i < W; ++i) {
             const auto& c = contacts[index[i]];
             inertia(a, i, states[left[i]]), inertia(b, i, states[right[i]]);
-            n.set(i, c.normal_), t1.set(i, c.tangent1_), t2.set(i, c.tangent2_);
-            centreA.set(i, c.centreA_), centreB.set(i, c.centreB_);
+            n.set(i, c.m_normal), t1.set(i, c.m_tangent1), t2.set(i, c.m_tangent2);
+            centreA.set(i, c.m_centreA), centreB.set(i, c.m_centreB);
             for (int k = 0; k < count; ++k) {
-                const auto& p = c.points_[k];
+                const auto& p = c.m_points[k];
                 points[k].rA.set(i, p.rA), points[k].rB.set(i, p.rB);
                 spring::put(points[k].gap, i, p.gap), spring::put(points[k].impulse, i, p.impulse);
             }
@@ -106,8 +106,8 @@ template<int W> struct SpringPacket {
         push(centreA, centreB, t1 * (u - rubX) + t2 * (v - rubY));
         rubX = u, rubY = v;
         for (int i = 0; i < W; ++i) {
-            auto& f = contacts[index[i]].friction_;
-            f.rub_ = {spring::get(u, i), spring::get(v, i)}, f.twistImpulse_ = spring::get(twist, i);
+            auto& f = contacts[index[i]].m_friction;
+            f.m_rub = {spring::get(u, i), spring::get(v, i)}, f.m_twistImpulse = spring::get(twist, i);
         }
         return true;
     }
@@ -144,7 +144,7 @@ template<int W> struct SpringPacket {
             a.v = a.v - n * (a.mass * change), a.w = a.w - block.spinA[k] * change;
             b.v = b.v + n * (b.mass * change), b.w = b.w + block.spinB[k] * change;
             points[k].impulse = next;
-            for (int i = 0; i < W; ++i) contacts[index[i]].points_[k].impulse = spring::get(next, i);
+            for (int i = 0; i < W; ++i) contacts[index[i]].m_points[k].impulse = spring::get(next, i);
         }
         return true;
     }

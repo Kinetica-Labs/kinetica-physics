@@ -25,41 +25,41 @@ public:
         settings.isSleepingEnabled = false;
         settings.defaultVelocitySolverNbIterations = 1;
         settings.defaultPositionSolverNbIterations = 1;
-        world_ = common_.createPhysicsWorld(settings);
-        auto* anchor = world_->createRigidBody(Transform::identity());
+        m_world = m_common.createPhysicsWorld(settings);
+        auto* anchor = m_world->createRigidBody(Transform::identity());
         anchor->setType(BodyType::STATIC);
-        auto* jawShape = common_.createBoxShape(Vector3(decimal(jawHalfX), decimal(jawHalfYZ), decimal(jawHalfYZ)));
+        auto* jawShape = m_common.createBoxShape(Vector3(decimal(jawHalfX), decimal(jawHalfYZ), decimal(jawHalfYZ)));
         for (int i : {0, 1}) {
-            jaws_[i] = bodyWithShape(jawPosition(i), jawShape, jawDensity, mu[i] * mu[i]);
-            SliderJointInfo guide(anchor, jaws_[i], jaws_[i]->getTransform().getPosition(), Vector3(1, 0, 0));
+            m_jaws[i] = bodyWithShape(jawPosition(i), jawShape, jawDensity, mu[i] * mu[i]);
+            SliderJointInfo guide(anchor, m_jaws[i], m_jaws[i]->getTransform().getPosition(), Vector3(1, 0, 0));
             guide.isCollisionEnabled = false;
-            world_->createJoint(guide);
+            m_world->createJoint(guide);
         }
-        sphere_ = bodyWithShape(0, common_.createSphereShape(decimal(radius)), sphereDensity, 1);
+        m_sphere = bodyWithShape(0, m_common.createSphereShape(decimal(radius)), sphereDensity, 1);
     }
-    ~Clamp() { common_.destroyPhysicsWorld(world_); }
+    ~Clamp() { m_common.destroyPhysicsWorld(m_world); }
     Clamp(const Clamp&) = delete;
     bool step() {
-        jaws_[0]->applyWorldForceAtCenterOfMass(Vector3(decimal(force), 0, 0));
-        jaws_[1]->applyWorldForceAtCenterOfMass(Vector3(decimal(-force), 0, 0));
-        world_->update(decimal(h));
+        m_jaws[0]->applyWorldForceAtCenterOfMass(Vector3(decimal(force), 0, 0));
+        m_jaws[1]->applyWorldForceAtCenterOfMass(Vector3(decimal(-force), 0, 0));
+        m_world->update(decimal(h));
         return true;
     }
     void launch(oblique::Pair u) {
         const auto motion = initialMotion(u);
-        sphere_->setLinearVelocity(Vector3(0, decimal(motion.centre.real()), decimal(motion.centre.imag())));
-        sphere_->setAngularVelocity(Vector3(0, decimal(motion.angular.real()), decimal(motion.angular.imag())));
+        m_sphere->setLinearVelocity(Vector3(0, decimal(motion.centre.real()), decimal(motion.centre.imag())));
+        m_sphere->setAngularVelocity(Vector3(0, decimal(motion.angular.real()), decimal(motion.angular.imag())));
     }
     oblique::Pair poleVelocities() const {
-        const auto v = sphere_->getLinearVelocity(), w = sphere_->getAngularVelocity();
+        const auto v = m_sphere->getLinearVelocity(), w = m_sphere->getAngularVelocity();
         return poleSpeeds({v.y, v.z}, {w.y, w.z});
     }
     oblique::Pair jawVelocities() const {
         oblique::Pair result;
         for (int i : {0, 1}) {
-            auto pole = sphere_->getTransform().getPosition();
+            auto pole = m_sphere->getTransform().getPosition();
             pole.x += decimal(i == 0 ? -radius : radius);
-            const auto& jaw = *jaws_[i]; // центры масс симметричных губок совпадают с началом тела
+            const auto& jaw = *m_jaws[i]; // центры масс симметричных губок совпадают с началом тела
             const auto arm = pole - jaw.getTransform().getPosition();
             const auto v = jaw.getLinearVelocity() + jaw.getAngularVelocity().cross(arm);
             result[i] = {v.y, v.z};
@@ -67,12 +67,12 @@ public:
         return result;
     }
     std::array<double, 2> jawMomentaX() const {
-        return {double(jaws_[0]->getMass()) * jaws_[0]->getLinearVelocity().x,
-                double(jaws_[1]->getMass()) * jaws_[1]->getLinearVelocity().x};
+        return {double(m_jaws[0]->getMass()) * m_jaws[0]->getLinearVelocity().x,
+                double(m_jaws[1]->getMass()) * m_jaws[1]->getLinearVelocity().x};
     }
 private:
     RigidBody* bodyWithShape(double x, CollisionShape* shape, double density, double friction) {
-        auto* body = world_->createRigidBody(Transform(Vector3(decimal(x), 0, 0), Quaternion::identity()));
+        auto* body = m_world->createRigidBody(Transform(Vector3(decimal(x), 0, 0), Quaternion::identity()));
         auto& surface = body->addCollider(shape, Transform::identity())->getMaterial();
         surface.setMassDensity(decimal(density));
         surface.setFrictionCoefficient(decimal(friction));
@@ -81,14 +81,14 @@ private:
         return body;
     }
 #ifdef _WIN32
-    AlignedAllocator allocator_;
-    PhysicsCommon common_{&allocator_};
+    AlignedAllocator m_allocator;
+    PhysicsCommon m_common{&m_allocator};
 #else
-    PhysicsCommon common_;
+    PhysicsCommon m_common;
 #endif
-    PhysicsWorld* world_;
-    RigidBody* sphere_;
-    std::array<RigidBody*, 2> jaws_;
+    PhysicsWorld* m_world;
+    RigidBody* m_sphere;
+    std::array<RigidBody*, 2> m_jaws;
 };
 }
 

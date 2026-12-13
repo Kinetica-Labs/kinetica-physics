@@ -24,24 +24,24 @@ public:
     // positions — по три числа на шар, м.
     SphereSystem(const std::vector<float>& positions, const Settings& settings);
     void step(float dt);
-    void finish() const { device_.synchronize(); }
+    void finish() const { m_device.synchronize(); }
     // Наибольшее перекрытие двух шаров, м; deep — шаров с перекрытием больше tolerance; broken — нечисел в позициях.
     float deepestOverlap(float tolerance, int& deep, int& broken);
-    int count() const { return count_; }
+    int count() const { return m_count; }
 
 private:
     void substep(float h);
     void sortByCell();
     void scan();
-    template <class T> std::unique_ptr<DeviceArray<T>> make(size_t count) { return std::make_unique<DeviceArray<T>>(device_, count); }
+    template <class T> std::unique_ptr<DeviceArray<T>> make(size_t count) { return std::make_unique<DeviceArray<T>>(m_device, count); }
 
-    Device device_;
-    Settings settings_;
-    int count_, nx_, ny_, nz_, cells_, blocks_;
-    float cell_;
-    std::unique_ptr<DeviceArray<float>> x_, previous_, velocity_, x2_, previous2_, velocity2_;
-    std::unique_ptr<DeviceArray<int>> cellCount_, fill_, start_, blockSums_, cellOf_, order_, deep_, broken_;
-    std::unique_ptr<DeviceArray<unsigned>> deepest_;
+    Device m_device;
+    Settings m_settings;
+    int m_count, m_nx, m_ny, m_nz, m_cells, m_blocks;
+    float m_cell;
+    std::unique_ptr<DeviceArray<float>> m_x, m_previous, m_velocity, m_x2, m_previous2, m_velocity2;
+    std::unique_ptr<DeviceArray<int>> m_cellCount, m_fill, m_start, m_blockSums, m_cellOf, m_order, m_deep, m_broken;
+    std::unique_ptr<DeviceArray<unsigned>> m_deepest;
 };
 
 } // namespace kp::gpu

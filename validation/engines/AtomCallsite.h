@@ -31,7 +31,7 @@ static inline void csRestore(sig_atomic_t* previous) {
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
     csCurrent=*previous;
 }
-#define CS_SCOPE(tag) sig_atomic_t csSaved_##tag __attribute__((cleanup(csRestore)))=csOpen(tag)
+#define CS_SCOPE(tag) sig_atomic_t m_csSaved##tag __attribute__((cleanup(csRestore)))=csOpen(tag)
 static inline void csUnits(uint64_t first,uint64_t second) {
     if (csInStep) { csFirst[csCurrent]+=first; csSecond[csCurrent]+=second; }
 }

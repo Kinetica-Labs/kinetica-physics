@@ -105,12 +105,12 @@ PointJoints::PointJoints(const JointSet& joints, const std::vector<Body>& bodies
         const auto lock = joints[j].pointLock();
         const bool still = data[size_t(joints[j].a)].invMass == 0 && data[size_t(joints[j].b)].invMass == 0;
         if (!lock || still) rest.push_back(j);
-        else joints_.push_back(prepared(joints[j], j, *lock, bodies, data, j < memory.size() ? memory[j] : std::vector<Real>{}));
+        else m_joints.push_back(prepared(joints[j], j, *lock, bodies, data, j < memory.size() ? memory[j] : std::vector<Real>{}));
     }
 }
 
 void PointJoints::warmStart(StepArray<BodyState>& states) const {
-    for (const PointJoint& p : joints_) {
+    for (const PointJoint& p : m_joints) {
         BodyState a = states[size_t(p.a)], b = states[size_t(p.b)];
         const F3 rA = a.deltaRotation.rotate(p.armA), rB = b.deltaRotation.rotate(p.armB);
         const F3 turn = p.turns == TurnLock::acrossAxis ? p.angular.x * p.perpY + p.angular.y * p.perpZ
@@ -124,7 +124,7 @@ void PointJoints::warmStart(StepArray<BodyState>& states) const {
 void PointJoints::solve(StepArray<BodyState>& states, const Step& step, bool useBias) {
     const auto made = Softness::make(std::min(step.jointHz, 0.25f * step.invH), step.jointDamping, step.h);
     const Soft s = useBias ? Soft{float(made.biasRate), float(made.massScale), float(made.impulseScale)} : Soft{0, 1, 0};
-    for (PointJoint& p : joints_) {
+    for (PointJoint& p : m_joints) {
         BodyState a = states[size_t(p.a)], b = states[size_t(p.b)];
         Quat qa = product(a.deltaRotation, p.frameA);
         const Quat rel = relative(qa, product(b.deltaRotation, p.frameB));
@@ -137,7 +137,7 @@ void PointJoints::solve(StepArray<BodyState>& states, const Step& step, bool use
 }
 
 void PointJoints::store(std::vector<std::vector<Real>>& memory) const {
-    for (const PointJoint& p : joints_) {
+    for (const PointJoint& p : m_joints) {
         const Vector3 linear = real(p.linear), angular = real(p.angular);
         memory[p.index] = {linear.x, linear.y, linear.z, angular.x, angular.y, angular.z};
     }

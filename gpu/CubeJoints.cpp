@@ -99,8 +99,8 @@ template <class T> std::vector<T> sortedUnique(std::vector<T> values) {
 } // namespace
 
 CubeJoints::CubeJoints(const Device& device, const JointSet& joints, const std::vector<Body>& bodies, const std::vector<int>& order, int dynamic)
-    : device_(device), solve_(device.function("cubeSolveJoints")), solveDriven_(device.function("cubeSolveDrivenJoints")), pin_(device.function("cubeIslandPin")),
-      records_(device, joints.size() * sizeof(JointF)), jointed_(device, 2 * joints.size()), joined_(device, joints.size()), place_(joints.size(), -1) {
+    : m_device(device), m_solve(device.function("cubeSolveJoints")), m_solveDriven(device.function("cubeSolveDrivenJoints")), m_pin(device.function("cubeIslandPin")),
+      m_records(device, joints.size() * sizeof(JointF)), m_jointed(device, 2 * joints.size()), m_joined(device, joints.size()), m_place(joints.size(), -1) {
     checkLayout(device);
     std::vector<JointF> records;
     for (const Joint& joint : joints) records.push_back(recordOf(joint, bodies, order));
@@ -114,44 +114,44 @@ CubeJoints::CubeJoints(const Device& device, const JointSet& joints, const std::
     for (size_t place = 0; place < byColor.size(); ++place) {
         const JointF& record = records[byColor[place]];
         std::memcpy(bytes.data() + place * sizeof(JointF), &record, sizeof(JointF));
-        drives_.push_back(driveOf(joints[byColor[place]])), stale_ |= drives_.back().hold || drives_.back().limited;
-        if (joints[byColor[place]].singleFreedom()) place_[byColor[place]] = int(place);
-        sliders_ |= record.kind == JointKind::Slider;
-        if (size_t(colors[byColor[place]]) == colorCount_.size()) colorStart_.push_back(int(place)), colorCount_.push_back(0);
-        ++colorCount_.back();
+        m_drives.push_back(driveOf(joints[byColor[place]])), m_stale |= m_drives.back().hold || m_drives.back().limited;
+        if (joints[byColor[place]].singleFreedom()) m_place[byColor[place]] = int(place);
+        m_sliders |= record.kind == JointKind::Slider;
+        if (size_t(colors[byColor[place]]) == m_colorCount.size()) m_colorStart.push_back(int(place)), m_colorCount.push_back(0);
+        ++m_colorCount.back();
         for (int body : {record.a, record.b})
             if (body < dynamic) jointed.push_back(body);
         joined.push_back((static_cast<long long>(std::min(record.a, record.b)) << 32) | std::max(record.a, record.b));
     }
     jointed = sortedUnique(jointed), joined = sortedUnique(joined);
-    bodies_ = int(jointed.size()), pairs_ = int(joined.size());
-    records_.upload(bytes), jointed_.upload(jointed, jointed.size()), joined_.upload(joined, joined.size());
+    m_bodies = int(jointed.size()), m_pairs = int(joined.size());
+    m_records.upload(bytes), m_jointed.upload(jointed, jointed.size()), m_joined.upload(joined, joined.size());
 }
 
 void CubeJoints::setDrive(int joint, bool holdSpeed, float driveSpeed, float driveStrength) {
-    if (place_[size_t(joint)] < 0) throw std::runtime_error("CubeJoints: привод есть только у шарнира и ползуна");
-    Drive& drive = drives_[size_t(place_[size_t(joint)])];
-    drive.hold = holdSpeed, drive.speed = driveSpeed, drive.strength = driveStrength, stale_ = true;
+    if (m_place[size_t(joint)] < 0) throw std::runtime_error("CubeJoints: привод есть только у шарнира и ползуна");
+    Drive& drive = m_drives[size_t(m_place[size_t(joint)])];
+    drive.hold = holdSpeed, drive.speed = driveSpeed, drive.strength = driveStrength, m_stale = true;
 }
 
 void CubeJoints::solve(void* rigid, int phase, const void* step, bool backward) {
-    if (stale_) {
-        if (!onDevice_) onDevice_ = std::make_unique<DeviceArray<Drive>>(device_, drives_.size());
-        onDevice_->upload(drives_), driveAddress_ = onDevice_->address(), stale_ = false;
+    if (m_stale) {
+        if (!m_onDevice) m_onDevice = std::make_unique<DeviceArray<Drive>>(m_device, m_drives.size());
+        m_onDevice->upload(m_drives), m_driveAddress = m_onDevice->address(), m_stale = false;
     }
-    for (size_t turn = 0; turn < colorCount_.size(); ++turn) {
-        const size_t c = backward ? colorCount_.size() - 1 - turn : turn;
-        int first = colorStart_[c], count = colorCount_[c];
-        void* plain[] = {rigid, records_.argument(), &first, &count, &phase, const_cast<void*>(step)};
-        void* driven[] = {rigid, records_.argument(), &driveAddress_, &first, &count, &phase, const_cast<void*>(step)};
-        if (sliders_ || driveAddress_ != 0) device_.launch(solveDriven_, count, driven); // полное ядро — только сцене с ползунами или приводами
-        else device_.launch(solve_, count, plain);
+    for (size_t turn = 0; turn < m_colorCount.size(); ++turn) {
+        const size_t c = backward ? m_colorCount.size() - 1 - turn : turn;
+        int first = m_colorStart[c], count = m_colorCount[c];
+        void* plain[] = {rigid, m_records.argument(), &first, &count, &phase, const_cast<void*>(step)};
+        void* driven[] = {rigid, m_records.argument(), &m_driveAddress, &first, &count, &phase, const_cast<void*>(step)};
+        if (m_sliders || m_driveAddress != 0) m_device.launch(m_solveDriven, count, driven); // полное ядро — только сцене с ползунами или приводами
+        else m_device.launch(m_solve, count, plain);
     }
 }
 
 void CubeJoints::pinIslands(void* parent, void* touched, void* pairsIn, int limit, void* rest) {
-    void* arguments[] = {jointed_.argument(), &bodies_, parent, touched, pairsIn, &limit, rest};
-    device_.launch(pin_, bodies_, arguments);
+    void* arguments[] = {m_jointed.argument(), &m_bodies, parent, touched, pairsIn, &limit, rest};
+    m_device.launch(m_pin, m_bodies, arguments);
 }
 
 } // namespace kp::gpu

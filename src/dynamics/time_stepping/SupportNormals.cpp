@@ -59,7 +59,7 @@ IslandNormals::Reach IslandNormals::Reach::of(const ContactPair& pair, Vector3 c
 
 void IslandNormals::solveSupports(StepArray<SoftContact>& contacts, const StepArray<Reach>& reach, const std::vector<Body>& bodies,
                                  StepArray<SolverBody>& states, Vector3 gravity, Real h) const {
-    if (!hasLayers_) return;
+    if (!m_hasLayers) return;
     const StepMemory::Scope scratch;
     StepArray<Drift> drift(states.size());
     for (size_t i = 0; i < states.size(); ++i) {
@@ -70,7 +70,7 @@ void IslandNormals::solveSupports(StepArray<SoftContact>& contacts, const StepAr
     // в стоящей пирамиде из 1 015 кубов это была седьмая часть кадра (С1, 2026-12-03). Точки контакта обходятся, только если
     // его тела движутся так, что отстать точка может (mayLag): обход точек всех контактов стоил 3–4 % кадра пирамиды из 385 кубов.
     const auto lagging = [&](size_t i) {
-        if (methods_[i] != Method::Layered || (i < reach.size() && !mayLag(reach[i], drift, h))) return false;
+        if (m_methods[i] != Method::Layered || (i < reach.size() && !mayLag(reach[i], drift, h))) return false;
         for (size_t k = 0; k < contacts[i].pointCount(); ++k)
             if (lags(supportExcess(contacts[i], k, states, h), h)) return true;
         return false;
@@ -80,7 +80,7 @@ void IslandNormals::solveSupports(StepArray<SoftContact>& contacts, const StepAr
     if (!needed) return;
     const auto collect = [&](SupportGraph& graph) {
         for (size_t i = 0; i < contacts.size(); ++i) {
-            if (methods_[i] != Method::Layered) continue;
+            if (m_methods[i] != Method::Layered) continue;
             const SoftContact& c = contacts[i];
             for (size_t k = 0; k < c.pointCount(); ++k) {
                 const auto row = c.normalRow(k);

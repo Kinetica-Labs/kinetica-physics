@@ -8,7 +8,7 @@ namespace kp {
 // Ядро капсулы: отрезок вдоль оси Y от −halfLength до +halfLength.
 class Capsule final : public ConvexShape {
 public:
-    Capsule(Real halfLength_, Real r) : halfLength(halfLength_) { radius = r; }
+    Capsule(Real m_halfLength, Real r) : halfLength(m_halfLength) { radius = r; }
     Vector3 support(Vector3 direction) const override { return segmentSupport(halfLength, direction); }
     Real boundingRadius() const override { return halfLength + radius; }
     ShapeData data() const override { return {ShapeKind::Segment, radius, halfLength, 0, boundingRadius(), 0, 0}; }

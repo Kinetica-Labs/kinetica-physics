@@ -36,7 +36,7 @@ public:
     // contactForces и stopped — память между шагами: силы в точках контакта с прошлого отрезка
     // (тёплый старт) и пара, остановкой скольжения которой он закончился.
     ExactStep(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, ContactForces& contactForces, ContactSolver::SlidingStop& stopped, Report& report)
-        : bodies_(bodies), joints_(joints), gravity_(gravity), contactForces_(contactForces), stopped_(stopped), report_(report), events_(bodies, joints) {}
+        : m_bodies(bodies), m_joints(joints), m_gravity(gravity), m_contactForces(contactForces), m_stopped(stopped), m_report(report), m_events(bodies, joints) {}
 
     bool shockPropagation = true; // ContactSolver::solveRestingContacts
     int maxSegments = 0;           // наибольшее число отрезков; ноль — без предела
@@ -78,15 +78,15 @@ private:
         if (observer) observer(stage);
     }
 
-    std::vector<Body>& bodies_;
-    const JointSet& joints_;
-    Vector3 gravity_;
-    ContactForces& contactForces_;
-    ContactSolver::SlidingStop& stopped_;
-    Report& report_;
-    EventSearch events_;
+    std::vector<Body>& m_bodies;
+    const JointSet& m_joints;
+    Vector3 m_gravity;
+    ContactForces& m_contactForces;
+    ContactSolver::SlidingStop& m_stopped;
+    Report& m_report;
+    EventSearch m_events;
     // Пары, у которых в этом шаге уже была остановка скольжения (ContactSolver::slidingStop).
-    StepArray<std::pair<int, int>> stoppedThisStep_;
+    StepArray<std::pair<int, int>> m_stoppedThisStep;
 };
 
 } // namespace kp

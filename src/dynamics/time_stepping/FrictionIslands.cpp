@@ -10,32 +10,32 @@ namespace {
 class Components {
 public:
     void build(const StepArray<SolverBody>& states, const std::vector<std::pair<int,int>>& edges) {
-        ids_.clear();
+        m_ids.clear();
         for (const auto& [a,b] : edges) for (int id : {a,b})
-            if (states[size_t(id)].inverseMass > 0) ids_.push_back(id);
-        std::sort(ids_.begin(), ids_.end());
-        ids_.erase(std::unique(ids_.begin(), ids_.end()), ids_.end());
-        parent_.resize(ids_.size());
-        std::iota(parent_.begin(), parent_.end(), 0);
+            if (states[size_t(id)].inverseMass > 0) m_ids.push_back(id);
+        std::sort(m_ids.begin(), m_ids.end());
+        m_ids.erase(std::unique(m_ids.begin(), m_ids.end()), m_ids.end());
+        m_parent.resize(m_ids.size());
+        std::iota(m_parent.begin(), m_parent.end(), 0);
         for (const auto& [a,b] : edges) {
             const int i = root(a), j = root(b);
-            if (i >= 0 && j >= 0) parent_[size_t(std::max(i,j))] = std::min(i,j);
+            if (i >= 0 && j >= 0) m_parent[size_t(std::max(i,j))] = std::min(i,j);
         }
     }
     int of(int a, int b) {
         const int i = root(a);
         return i >= 0 ? i : root(b);
     }
-    size_t size() const { return ids_.size(); }
+    size_t size() const { return m_ids.size(); }
 private:
     int root(int id) {
-        const auto p = std::lower_bound(ids_.begin(), ids_.end(), id);
-        if (p == ids_.end() || *p != id) return -1;
-        int i = int(p - ids_.begin());
-        while (parent_[size_t(i)] != i) i = parent_[size_t(i)] = parent_[size_t(parent_[size_t(i)])];
+        const auto p = std::lower_bound(m_ids.begin(), m_ids.end(), id);
+        if (p == m_ids.end() || *p != id) return -1;
+        int i = int(p - m_ids.begin());
+        while (m_parent[size_t(i)] != i) i = m_parent[size_t(i)] = m_parent[size_t(m_parent[size_t(i)])];
         return i;
     }
-    std::vector<int> ids_, parent_;
+    std::vector<int> m_ids, m_parent;
 };
 
 struct Island {
@@ -50,22 +50,22 @@ class Partition {
 public:
     void build(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states,
                const DirectJoints& locked, const StepArray<SoftJoint>& soft) {
-        edges_.clear();
-        present_.clear();
+        m_edges.clear();
+        m_present.clear();
         for (size_t i = 0; i < contacts.size(); ++i) {
             if (!CoupledFriction::participates(contacts[i])) continue;
-            present_.push_back(i);
+            m_present.push_back(i);
             const auto row = contacts[i].normalRow(0);
-            edges_.emplace_back(row.a, row.b);
+            m_edges.emplace_back(row.a, row.b);
         }
-        for (const auto& b : locked.rows()) edges_.emplace_back(b.a,b.b);
-        for (const auto& s : soft) edges_.emplace_back(s.firstRow().a,s.firstRow().b);
-        groups_.build(states, edges_);
-        slots_.assign(groups_.size(), -1);
-        used_ = 0;
-        for (size_t i : present_) {
+        for (const auto& b : locked.rows()) m_edges.emplace_back(b.a,b.b);
+        for (const auto& s : soft) m_edges.emplace_back(s.firstRow().a,s.firstRow().b);
+        m_groups.build(states, m_edges);
+        m_slots.assign(m_groups.size(), -1);
+        m_used = 0;
+        for (size_t i : m_present) {
             const auto row = contacts[i].normalRow(0);
-            const int root = groups_.of(row.a,row.b);
+            const int root = m_groups.of(row.a,row.b);
             if (root >= 0) ensure(size_t(root)).append(i);
         }
         for (const auto& link : soft)
@@ -73,32 +73,32 @@ public:
         for (size_t i = 0; i < locked.rows().size(); ++i)
             if (auto* group = find(locked.rows()[i]); group && group->coupled()) group->guides.push_back(i);
     }
-    auto begin() const { return islands_.begin(); }
-    auto end() const { return islands_.begin() + used_; }
+    auto begin() const { return m_islands.begin(); }
+    auto end() const { return m_islands.begin() + m_used; }
 
 private:
     Island& ensure(size_t root) {
-        int& slot = slots_[root];
-        if (slot >= 0) return islands_[size_t(slot)];
-        slot = int(used_++);
-        if (islands_.size() < used_) islands_.emplace_back();
-        Island& island = islands_[size_t(slot)];
+        int& slot = m_slots[root];
+        if (slot >= 0) return m_islands[size_t(slot)];
+        slot = int(m_used++);
+        if (m_islands.size() < m_used) m_islands.emplace_back();
+        Island& island = m_islands[size_t(slot)];
         island.count = 0;
         island.hasSoft = false;
         island.guides.clear();
         return island;
     }
     Island* find(const Bond& b) {
-        const int root = groups_.of(b.a,b.b);
-        if (root < 0 || slots_[size_t(root)] < 0) return nullptr;
-        return &islands_[size_t(slots_[size_t(root)])];
+        const int root = m_groups.of(b.a,b.b);
+        if (root < 0 || m_slots[size_t(root)] < 0) return nullptr;
+        return &m_islands[size_t(m_slots[size_t(root)])];
     }
-    Components groups_;
-    std::vector<std::pair<int,int>> edges_;
-    std::vector<int> slots_;
-    std::vector<size_t> present_;
-    std::vector<Island> islands_;
-    size_t used_ = 0;
+    Components m_groups;
+    std::vector<std::pair<int,int>> m_edges;
+    std::vector<int> m_slots;
+    std::vector<size_t> m_present;
+    std::vector<Island> m_islands;
+    size_t m_used = 0;
 };
 
 // Направляющие острова перечислены в порядке мировой матрицы. Если здесь все её строки,

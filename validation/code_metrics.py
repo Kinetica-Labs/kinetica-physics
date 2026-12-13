@@ -24,6 +24,7 @@ FUNCTION_LINES, CLASS_LINES, PUBLIC_METHODS = 40, 300, 12
 # стоят раздельно: формы и площадка контакта ниже тела, поиск пар и луч — выше тел и сочленений.
 LAYERS = ["math", "collision/broadphase", "collision/shapes", "collision/narrowphase", "body",
           "joints", "collision", "dynamics", "world", "debug"]
+VIOLATIONS = ("long_functions", "long_classes", "wide_classes", "upward_includes", "member_suffixes", "broken_links")
 # Каталоги шага M снизу вверх (src/dynamics/box_step/<каталог>/); Frame.cpp над всеми.
 BOX_STEP_LAYERS = ["lanes", "body", "threads", "contact", "collision", "solver", "graph"]
 
@@ -117,6 +118,16 @@ def upwardBoxStepIncludes():
     return found
 
 
+def memberSuffixes():
+    """Закрытое поле класса — m_имя, не имя_ (docs/DEVELOPMENT.md, «Имена»)."""
+    listed = subprocess.check_output(["git", "ls-files", "src", "include", "gpu"], cwd=ROOT, text=True).split()
+    found = []
+    for name in (n for n in listed if n.endswith((".h", ".cpp", ".cu"))):
+        for line, text in enumerate(strip((ROOT / name).read_text(encoding="utf-8")).split("\n"), 1):
+            found += [(f"{name}:{line}", hit) for hit in re.findall(r"\b[a-z][A-Za-z0-9]*_\b", text)]
+    return found
+
+
 def brokenLinks():
     """Локальная ссылка должна вести к файлу или каталогу, доступному читателю репозитория."""
     listed = subprocess.check_output(["git", "ls-files", "-z", "--cached"], cwd=ROOT)
@@ -159,6 +170,7 @@ def measure():
         "long_classes": sorted(((n, c) for c, n in classLines.items() if n > CLASS_LINES), reverse=True),
         "wide_classes": wide,
         "upward_includes": sorted(upwardIncludes(files)),
+        "member_suffixes": memberSuffixes(),
         "broken_links": brokenLinks(),
     }
 
@@ -170,11 +182,12 @@ def report(m, everything):
             (f"классов длиннее {CLASS_LINES} строк", len(m["long_classes"]), "0"),
             (f"классов с публичными методами > {PUBLIC_METHODS}", len(m["wide_classes"]), "0"),
             ("включений вверх по слоям", len(m["upward_includes"]), "0"),
+            ("полей имя_ вместо m_имя", len(m["member_suffixes"]), "0"),
             ("битых ссылок в *.md", len(m["broken_links"]), "0")]
     for title, value, goal in rows:
         print(f"{title:38s} {value:>8}   {goal}")
     limit = None if everything else 5
-    for key in ("long_functions", "long_classes", "wide_classes", "upward_includes", "broken_links"):
+    for key in VIOLATIONS:
         for item in m[key][:limit]:
             print(f"  {key:16s} " + "  ".join(str(x) for x in item))
 
@@ -186,7 +199,7 @@ if __name__ == "__main__":
     else:
         report(metrics, "--all" in sys.argv)
     # Храповик: достигнутое нельзя потерять. С --check нарушение стандарта — ошибка сборки.
-    broken = sum(len(metrics[key]) for key in ("long_functions", "long_classes", "wide_classes", "upward_includes", "broken_links"))
+    broken = sum(len(metrics[key]) for key in VIOLATIONS)
     if "--check" in sys.argv and broken:
         print(f"стандарт кода нарушен: {broken}")
         sys.exit(1)

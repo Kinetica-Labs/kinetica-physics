@@ -22,6 +22,6 @@ public:
     WheelForces forces(Real compression, Real compressionRate, Real longitudinalSlip, Real lateralSlip) const;
 
 private:
-    WheelSettings settings_;
+    WheelSettings m_settings;
 };
 } // namespace kp

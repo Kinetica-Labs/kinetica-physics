@@ -17,7 +17,7 @@ class ActiveSet {
 public:
     // pressing — набор по строкам решателя, bondPressing — по связям; оба уточняются на месте.
     ActiveSet(Span<Body> bodies, const ContactSystem& system, const std::vector<Bond>& bonds, StepArray<char>& pressing, StepArray<char>& bondPressing)
-        : bodies_(bodies), system_(system), bonds_(bonds), pressing_(pressing), bondPressing_(bondPressing) {}
+        : m_bodies(bodies), m_system(system), m_bonds(bonds), m_pressing(pressing), m_bondPressing(bondPressing) {}
     // unknown — какие линии участвуют; free — скорость вдоль линии без искомых сил; force — ответ.
     void solve(const StepArray<char>& unknown, const StepArray<Real>& free, StepArray<Real>& force);
     // Шаг с постоянной ценой кадра задаёт допустимую точку start (прежние силы, у односторонних линий
@@ -29,7 +29,7 @@ public:
     int iterations = 0;
     // Разложение спуска, которое нужно вызывающему после solve; nullptr — своё, на одно решение.
     SetFactor* kept = nullptr;
-    int spent() const { return spent_; } // решений системы в последнем solve
+    int spent() const { return m_spent; } // решений системы в последнем solve
 
 private:
     bool oneSided(size_t i) const;
@@ -37,7 +37,7 @@ private:
     void solveOn(StepArray<Real>& force);
     void solveKept(SetFactor& factor, StepArray<char>& member, StepArray<Real>& force);
     void measure(const StepArray<Real>& force);
-    int spent_ = 0; // решений системы в нынешнем solve
+    int m_spent = 0; // решений системы в нынешнем solve
     StepArray<Real> descentStart();
     bool permute(StepArray<Real>& force);
     void descend(StepArray<Real>& force);
@@ -51,16 +51,16 @@ private:
     bool settle(SetFactor& factor, StepArray<char>& member, StepArray<Real>& held, StepArray<Real>& force);
     bool admit(Entering& entering);
 
-    Span<Body> bodies_;
-    const ContactSystem& system_;
-    const std::vector<Bond>& bonds_;
-    StepArray<char>& pressing_;
-    StepArray<char>& bondPressing_;
+    Span<Body> m_bodies;
+    const ContactSystem& m_system;
+    const std::vector<Bond>& m_bonds;
+    StepArray<char>& m_pressing;
+    StepArray<char>& m_bondPressing;
     // Одно решение: неизвестные и свободные члены, односторонние неизвестные, запас скорости недавящих.
-    const StepArray<char>* unknown_ = nullptr;
-    const StepArray<Real>* free_ = nullptr;
-    StepArray<size_t> sided_;
-    StepArray<Real> margin_;
+    const StepArray<char>* m_unknown = nullptr;
+    const StepArray<Real>* m_free = nullptr;
+    StepArray<size_t> m_sided;
+    StepArray<Real> m_margin;
 };
 
 } // namespace kp

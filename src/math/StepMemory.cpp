@@ -129,9 +129,9 @@ void* StepMemory::take(size_t bytes) {
     return memory + kHeader;
 }
 
-StepMemory::Scope::Scope() : block_(reserve.block), used_(reserve.used) {}
+StepMemory::Scope::Scope() : m_block(reserve.block), m_used(reserve.used) {}
 
-StepMemory::Scope::~Scope() { reserve.release(block_, used_, registry().wipe); }
+StepMemory::Scope::~Scope() { reserve.release(m_block, m_used, registry().wipe); }
 
 size_t StepMemory::held() { return reserve.held(); }
 

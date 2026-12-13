@@ -41,7 +41,7 @@ public:
                                     const FatBounds& fat, bool* changed = nullptr, QueryJobs jobs = nullptr);
 
     // Запрос по тем же брускам между обновлениями дерева, например для траектории за кадр.
-    template<class Visit> void query(const Bounds& bounds, Visit&& visit) const { tree_.query(bounds, visit); }
+    template<class Visit> void query(const Bounds& bounds, Visit&& visit) const { m_tree.query(bounds, visit); }
 
 private:
     struct Origin {
@@ -60,10 +60,10 @@ private:
                 const StepArray<int>& moved, QueryJobs jobs);
     void queryMoved(const StepArray<int>& moved, QueryJobs jobs, StepArray<Pair>& fresh) const;
 
-    DynamicTree tree_;
-    std::vector<Origin> origin_; // всё ниже живёт между шагами
-    std::vector<Pair> candidates_, kept_;
-    std::vector<char> moved_;
+    DynamicTree m_tree;
+    std::vector<Origin> m_origin; // всё ниже живёт между шагами
+    std::vector<Pair> m_candidates, m_kept;
+    std::vector<char> m_moved;
 };
 
 } // namespace kp

@@ -16,15 +16,15 @@ namespace kp {
 
 class DirectJoints {
 public:
-    const std::vector<Bond>& rows() const { return bonds_; }
-    Real* accumulated(size_t i) const { return impulses_[i]; }
+    const std::vector<Bond>& rows() const { return m_bonds; }
+    Real* accumulated(size_t i) const { return m_impulses[i]; }
     void clear();
     // impulse — место накопленного импульса связи; оно переживает кадр.
     void add(const Bond& bond, Real* impulse);
     // Матрица отклика по нынешним скоростным свойствам тел; после неё связи не добавляются.
     void assemble(const StepArray<SolverBody>& states);
     template <class Vector> void solveResponse(Vector& rhs) const {
-        solveFactored(lower_, skipped_, rhs);
+        solveFactored(m_lower, m_skipped, rhs);
     }
     void warmStart(StepArray<SolverBody>& states) const;
     // correction — доля нарушения положения, которую связь убирает за время h: скорость вдоль связи
@@ -34,11 +34,11 @@ public:
 private:
     void push(size_t row, StepArray<SolverBody>& states, Real impulse) const;
 
-    std::vector<Bond> bonds_;
-    StepArray<Real*> impulses_;
-    ProfileMatrix lower_;
-    StepArray<char> skipped_;
-    StepArray<StepArray<int>> onBody_; // временные списки строк по номерам тел мира
+    std::vector<Bond> m_bonds;
+    StepArray<Real*> m_impulses;
+    ProfileMatrix m_lower;
+    StepArray<char> m_skipped;
+    StepArray<StepArray<int>> m_onBody; // временные списки строк по номерам тел мира
 };
 
 } // namespace kp

@@ -78,31 +78,31 @@ Real firstHit(const Body& fixed, const Body& part, const Sweep& sweep, Real limi
 } // namespace
 
 Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn) const {
-    if (fixedCount_ == 0) return 1;
+    if (m_fixedCount == 0) return 1;
     if (turn.w < 0) turn = {-turn.w,-turn.x,-turn.y,-turn.z};
     const Real chord = 2*Vector3{turn.x,turn.y,turn.z}.length();
-    if (delta.length()+chord*outer_[id] <= safety*firstExtent_[id]) return 1;
+    if (delta.length()+chord*m_outer[id] <= safety*m_firstExtent[id]) return 1;
     const Sweep sweep{bodies[id].position,delta,turn,chord,2*chord/(1+turn.w)};
     Real limit = 1;
     const auto allowed = [&](int other) {
-        const int b = owners_[other].first;
+        const int b = m_owners[other].first;
         if (!bodies[b].isStatic() || isDriven(bodies[b]) || !touches(bodies[b].filter,bodies[id].filter)) return false;
         const auto ordered = std::make_pair(std::min(id,b),std::max(id,b));
-        return !std::binary_search(blocked_.begin(),blocked_.end(),ordered);
+        return !std::binary_search(m_blocked.begin(),m_blocked.end(),ordered);
     };
-    if (fixedCount_ == 1 && !allowed(fixedIndex_)) return 1;
-    for (int k=first_[id]; k<first_[id+1]; ++k) {
-        const Body& part = shapes_[k];
+    if (m_fixedCount == 1 && !allowed(m_fixedIndex)) return 1;
+    for (int k=m_first[id]; k<m_first[id+1]; ++k) {
+        const Body& part = m_shapes[k];
         if (!part.shape) continue;
         const auto end = sweep.pose(part,1);
         const Real travel = (end.position-part.position).length()+chord*part.boundingRadius();
-        if (travel <= safety*extent_[k].inner) continue;
-        if (fixedCount_ == 1) {
-            if (!misses(fixedBounds_,part,sweep,end)) limit = firstHit(shapes_[fixedIndex_],part,sweep,limit);
+        if (travel <= safety*m_extent[k].inner) continue;
+        if (m_fixedCount == 1) {
+            if (!misses(m_fixedBounds,part,sweep,end)) limit = firstHit(m_shapes[m_fixedIndex],part,sweep,limit);
             continue;
         }
-        tree_.query(sweep.bounds(part),[&](int other) {
-            if (allowed(other)) limit = firstHit(shapes_[other],part,sweep,limit);
+        m_tree.query(sweep.bounds(part),[&](int other) {
+            if (allowed(other)) limit = firstHit(m_shapes[other],part,sweep,limit);
         });
     }
     return limit;
@@ -113,10 +113,10 @@ Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vec
 Real ShapePairSearch::finishMotion(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn,
                                  Vector3 velocity, Vector3 omega, Real dt) {
     const Quaternion q=bodies[id].orientation;
-    const Vector3 e=recycleExtent_[id];
+    const Vector3 e=m_recycleExtent[id];
     const Real motion=delta.length()+2*angularExtent(q.rotateInverse({turn.x,turn.y,turn.z}),e).length();
     const Real rate=velocity.length()+angularExtent(q.rotateInverse(omega),e).length();
-    fast_[id]=std::max(motion,dt*rate)>safety*firstExtent_[id];
-    return fast_[id] ? sweepFraction(id,bodies,delta,turn) : 1;
+    m_fast[id]=std::max(motion,dt*rate)>safety*m_firstExtent[id];
+    return m_fast[id] ? sweepFraction(id,bodies,delta,turn) : 1;
 }
 } // namespace kp

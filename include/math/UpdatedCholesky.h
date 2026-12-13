@@ -18,12 +18,12 @@ namespace kp {
 
 class UpdatedCholesky {
 public:
-    int size() const { return int(first_.size()); }
+    int size() const { return int(m_first.size()); }
     // Сколько чисел хранит L: мера цены одной правки и одного решения.
-    size_t stored() const { return values_.size(); }
-    void clear() { first_.clear(), start_.clear(), values_.clear(), skipped_.clear(); }
+    size_t stored() const { return m_values.size(); }
+    void clear() { m_first.clear(), m_start.clear(), m_values.clear(), m_skipped.clear(); }
     // Место под матрицу до lines строк заранее: рост вставкой по одной строке перевыделял массивы (ответ от этого не зависит).
-    void reserve(size_t lines) { first_.reserve(lines), start_.reserve(lines), skipped_.reserve(lines), values_.reserve(std::min(lines * (lines + 1) / 2, lines * 12)); }
+    void reserve(size_t lines) { m_first.reserve(lines), m_start.reserve(lines), m_skipped.reserve(lines), m_values.reserve(std::min(lines * (lines + 1) / 2, lines * 12)); }
     // Новая последняя строка матрицы: row[j − first] — её элемент в столбце j, first <= j < size(),
     // левее first — нули; diagonal — элемент на диагонали. Строка, линейно выражающаяся через прежние
     // (ведущий элемент не больше dependent · diagonal), пропускается, как в solveCholesky: её
@@ -35,10 +35,10 @@ public:
     void solve(StepArray<Real>& b) const;
 
 private:
-    StepArray<int> first_;    // первый хранимый столбец каждой строки L
-    StepArray<size_t> start_; // где в values_ начинается строка
-    StepArray<Real> values_;  // строка i — её элементы от столбца first_[i] до диагонали
-    StepArray<char> skipped_; // пропущенные строки
+    StepArray<int> m_first;    // первый хранимый столбец каждой строки L
+    StepArray<size_t> m_start; // где в m_values начинается строка
+    StepArray<Real> m_values;  // строка i — её элементы от столбца m_first[i] до диагонали
+    StepArray<char> m_skipped; // пропущенные строки
 };
 
 } // namespace kp

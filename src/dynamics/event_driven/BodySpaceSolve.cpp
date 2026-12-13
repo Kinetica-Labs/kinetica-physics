@@ -43,11 +43,11 @@ bool BodySpaceSolve::solve(const StepArray<size_t>& active, Real cost, StepArray
 // Тела линий в порядке появления и профиль K; false — в пространстве линий дешевле.
 bool BodySpaceSolve::lay(const StepArray<size_t>& active, Real cost, Layout& layout) const {
     StepArray<int>& place = layout.place;
-    place.assign(bodies_.size(), -1);
+    place.assign(m_bodies.size(), -1);
     for (size_t p = 0; p < active.size(); ++p) {
-        const ContactSystem::Line& line = system_.lines[active[p]];
+        const ContactSystem::Line& line = m_system.lines[active[p]];
         for (int body : {line.a, line.b}) {
-            if (bodies_[size_t(body)].isStatic() || place[size_t(body)] >= 0) continue;
+            if (m_bodies[size_t(body)].isStatic() || place[size_t(body)] >= 0) continue;
             place[size_t(body)] = int(layout.listed.size());
             layout.listed.push_back(body), layout.first.push_back(place[size_t(body)]);
         }
@@ -67,7 +67,7 @@ ProfileMatrix BodySpaceSolve::massMatrix(const Layout& layout) const {
     ProfileMatrix k;
     for (size_t q = 0; q < layout.listed.size(); ++q) {
         for (int d = 0; d < 6; ++d) k.addRow(6 * layout.first[q]);
-        const Body& body = bodies_[size_t(layout.listed[q])];
+        const Body& body = m_bodies[size_t(layout.listed[q])];
         const int base = 6 * int(q);
         for (int d = 0; d < 3; ++d) k.at(base + d, base + d) = 1 / body.mass.inverseMass;
         // Тензор инерции в мире: R diag(I) Rᵀ, по столбцам.
@@ -93,8 +93,8 @@ void BodySpaceSolve::solveFor(const StepArray<size_t>& active, const Layout& lay
     ProfileMatrix k = massMatrix(layout);
     StepArray<Real> y(6 * layout.listed.size(), 0);
     for (size_t p = 0; p < active.size(); ++p) {
-        const ContactSystem::Line& line = system_.lines[active[p]];
-        const Real stiffness = 1 / (kProximal * system_.diagonal[active[p]] + system_.soft[active[p]]);
+        const ContactSystem::Line& line = m_system.lines[active[p]];
+        const Real stiffness = 1 / (kProximal * m_system.diagonal[active[p]] + m_system.soft[active[p]]);
         for (int bodyX : {line.a, line.b}) {
             if (layout.place[size_t(bodyX)] < 0) continue;
             Real jx[6];
@@ -113,7 +113,7 @@ void BodySpaceSolve::solveFor(const StepArray<size_t>& active, const Layout& lay
     }
     solveCholesky(k, y);
     for (size_t p = 0; p < active.size(); ++p) {
-        const ContactSystem::Line& line = system_.lines[active[p]];
+        const ContactSystem::Line& line = m_system.lines[active[p]];
         Real along = 0;
         for (int body : {line.a, line.b}) {
             if (layout.place[size_t(body)] < 0) continue;
@@ -121,19 +121,19 @@ void BodySpaceSolve::solveFor(const StepArray<size_t>& active, const Layout& lay
             rowOf(line, body, j);
             for (int r = 0; r < 6; ++r) along += j[r] * y[size_t(6 * layout.place[size_t(body)] + r)];
         }
-        x[p] = (x[p] - along) / (kProximal * system_.diagonal[active[p]] + system_.soft[active[p]]);
+        x[p] = (x[p] - along) / (kProximal * m_system.diagonal[active[p]] + m_system.soft[active[p]]);
     }
 }
 
 // Невязка b − (A + P) x в пространстве линий, где она точна.
 StepArray<Real> BodySpaceSolve::residualOf(const StepArray<size_t>& active, const StepArray<Real>& b, const StepArray<Real>& x) const {
     const size_t m = active.size();
-    StepArray<size_t> position(system_.lines.size(), m);
+    StepArray<size_t> position(m_system.lines.size(), m);
     for (size_t p = 0; p < m; ++p) position[active[p]] = p;
     StepArray<Real> residual(m);
     for (size_t p = 0; p < m; ++p) {
-        residual[p] = b[p] - (kProximal * system_.diagonal[active[p]] + system_.soft[active[p]]) * x[p];
-        for (const ContactSystem::Entry& entry : system_.matrix[active[p]])
+        residual[p] = b[p] - (kProximal * m_system.diagonal[active[p]] + m_system.soft[active[p]]) * x[p];
+        for (const ContactSystem::Entry& entry : m_system.matrix[active[p]])
             if (position[entry.column] < m) residual[p] -= entry.value * x[position[entry.column]];
     }
     return residual;

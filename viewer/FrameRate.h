@@ -6,11 +6,11 @@ class FrameRate {
 public:
     // Вызывается раз в кадр; now — часы окна, с. Возвращает кадров в секунду.
     double add(double now) {
-        ++frames_;
-        if (now - since_ >= 0.5) value_ = frames_ / (now - since_), frames_ = 0, since_ = now;
-        return value_;
+        ++m_frames;
+        if (now - m_since >= 0.5) m_value = m_frames / (now - m_since), m_frames = 0, m_since = now;
+        return m_value;
     }
 private:
-    double since_ = 0, value_ = 0;
-    int frames_ = 0;
+    double m_since = 0, m_value = 0;
+    int m_frames = 0;
 };

@@ -15,25 +15,25 @@ constexpr Real kHalted = Real(0.05); // скольжение упало до э�
 
 void SlidingStopSearch::settle(SlidingStop stopped) {
     if (!stopped.halted) return;
-    for (Pair& pair : state_.pairs)
+    for (Pair& pair : m_state.pairs)
         if (pair.a == stopped.a && pair.b == stopped.b) pair.startSlip = {};
 }
 
 SlidingStop SlidingStopSearch::slidingStop(Real h, const StepArray<std::pair<int, int>>& already) const {
     SlidingStop earliest{h};
-    for (size_t p = 0; p < state_.pairs.size(); ++p) {
-        const Pair& pair = state_.pairs[p];
+    for (size_t p = 0; p < m_state.pairs.size(); ++p) {
+        const Pair& pair = m_state.pairs[p];
         // Прилипшая пара не скользит по определению (ContactAssembly::addFriction): её остаток скольжения
         // в начале отрезка — не скольжение, и разворота у него нет.
-        if (p < state_.stuck.size() && state_.stuck[p]) continue;
+        if (p < m_state.stuck.size() && m_state.stuck[p]) continue;
         if (std::find(already.begin(), already.end(), std::make_pair(pair.a, pair.b)) != already.end()) continue;
         bool touching = false;
-        for (size_t i = pair.first; i < pair.last; ++i) touching = touching || state_.rows[i].touching;
+        for (size_t i = pair.first; i < pair.last; ++i) touching = touching || m_state.rows[i].touching;
         if (!touching || pair.friction == 0) continue;
         // Скольжение s(τ) = s₀ + τ (s₁ − s₀), τ от 0 до 1; вращение вокруг нормали переведено в
         // скорость на расстоянии reach от центра. Оно развернулось, если s₀ · s₁ < 0; ближе всего
         // к нулю оно при τ = s₀ · (s₀ − s₁) / |s₀ − s₁|².
-        const Slip now = friction_.slip(pair);
+        const Slip now = m_friction.slip(pair);
         const Real start[3] = {pair.startSlip[0], pair.startSlip[1], pair.reach * pair.startSlip[2]};
         const Real end[3] = {now[0], now[1], pair.reach * now[2]};
         Real speed = 0, along = 0, changed = 0, projected = 0;

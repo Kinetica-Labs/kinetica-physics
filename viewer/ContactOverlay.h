@@ -8,30 +8,30 @@
 
 class ContactOverlay {
 public:
-    void clear() { world_ = nullptr; }
+    void clear() { m_world = nullptr; }
 
     const kp::DebugGeometry& sample(const kp::World& world, bool raw = false) {
-        if (world_ != &world || observed_.size() != world.bodies().size()) {
-            pairs_.clear();
-            observed_.clear();
-            markers_ = {};
-            world_ = &world;
+        if (m_world != &world || m_observed.size() != world.bodies().size()) {
+            m_pairs.clear();
+            m_observed.clear();
+            m_markers = {};
+            m_world = &world;
         }
         if (raw) {
-            raw_.points.clear();
-            raw_.lines.clear();
-            raw_.addContactMarkers(world);
-            return raw_;
+            m_raw.points.clear();
+            m_raw.lines.clear();
+            m_raw.addContactMarkers(world);
+            return m_raw;
         }
         const auto& bodies = world.bodies();
-        if (observed_.size() == bodies.size() &&
-            std::equal(observed_.begin(), observed_.end(), bodies.begin(),
+        if (m_observed.size() == bodies.size() &&
+            std::equal(m_observed.begin(), m_observed.end(), bodies.begin(),
                        [](const Pose& saved, const kp::Body& body) { return saved.identical(Pose(body)); }))
-            return markers_;
-        observed_.clear();
-        for (const auto& body : bodies) observed_.emplace_back(body);
+            return m_markers;
+        m_observed.clear();
+        for (const auto& body : bodies) m_observed.emplace_back(body);
         update(world);
-        return markers_;
+        return m_markers;
     }
 
 private:
@@ -68,13 +68,13 @@ private:
         bool present = false, redraw = false;
     };
     void update(const kp::World& world) {
-        for (auto& item : pairs_) item.second.present = false;
+        for (auto& item : m_pairs) item.second.present = false;
         for (const auto& contact : kp::PairFinder(world.bodies(), world.gravity).pairs(0)) {
             if (!contact.inContact() || contact.manifold.count == 0) continue;
-            auto& patch = pairs_[{contact.a, contact.b}];
+            auto& patch = m_pairs[{contact.a, contact.b}];
             if (!patch.present) {
-                const auto& a = observed_[size_t(contact.a)];
-                const auto& b = observed_[size_t(contact.b)];
+                const auto& a = m_observed[size_t(contact.a)];
+                const auto& b = m_observed[size_t(contact.b)];
                 patch.redraw = patch.markers.points.empty() || !patch.a.near(a) || !patch.b.near(b);
                 if (patch.redraw) {
                     patch.a = a;
@@ -86,21 +86,21 @@ private:
             }
             if (patch.redraw) patch.markers.add(contact.manifold);
         }
-        markers_.points.clear();
-        markers_.lines.clear();
-        for (auto it = pairs_.begin(); it != pairs_.end();) {
+        m_markers.points.clear();
+        m_markers.lines.clear();
+        for (auto it = m_pairs.begin(); it != m_pairs.end();) {
             if (!it->second.present) {
-                it = pairs_.erase(it);
+                it = m_pairs.erase(it);
                 continue;
             }
             const auto& patch = it->second.markers;
-            markers_.points.insert(markers_.points.end(), patch.points.begin(), patch.points.end());
-            markers_.lines.insert(markers_.lines.end(), patch.lines.begin(), patch.lines.end());
+            m_markers.points.insert(m_markers.points.end(), patch.points.begin(), patch.points.end());
+            m_markers.lines.insert(m_markers.lines.end(), patch.lines.begin(), patch.lines.end());
             ++it;
         }
     }
-    const kp::World* world_ = nullptr;
-    std::vector<Pose> observed_;
-    std::map<std::pair<int, int>, Patch> pairs_;
-    kp::DebugGeometry markers_, raw_;
+    const kp::World* m_world = nullptr;
+    std::vector<Pose> m_observed;
+    std::map<std::pair<int, int>, Patch> m_pairs;
+    kp::DebugGeometry m_markers, m_raw;
 };

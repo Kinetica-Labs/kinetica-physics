@@ -12,41 +12,41 @@ constexpr int kBlock = 16;
 } // namespace
 
 CubeWide::CubeWide(const Device& device, int width, int packBytes, WideArrays arrays)
-    : device_(device), prepare_(device.function("cubeWidePrepare")), place_(device.function("cubeWidePlace")), solve_(device.function("cubeWideSolve")),
-      solveColors_(device.function("cubeWideSolveColors")), keep_(device.function("cubeWideKeep")), width_(width), packBytes_(packBytes), arrays_(arrays) {}
+    : m_device(device), m_prepare(device.function("cubeWidePrepare")), m_place(device.function("cubeWidePlace")), m_solve(device.function("cubeWideSolve")),
+      m_solveColors(device.function("cubeWideSolveColors")), m_keep(device.function("cubeWideKeep")), m_width(width), m_packBytes(packBytes), m_arrays(arrays) {}
 
 void CubeWide::prepare(const std::vector<int>& starts, const std::vector<int>& counts, const std::vector<int>& groupStarts, const std::vector<int>& groupCounts,
                        const std::vector<int>& big, int overflow, const void* step) {
-    base_.assign(counts.size(), -1), total_ = 0;
+    m_base.assign(counts.size(), -1), m_total = 0;
     for (size_t c = 0; c < counts.size(); ++c)
-        if (big[c] > 0 && int(c) != overflow) base_[c] = total_, total_ += 2 * packsOf(counts[c]); // пачки пар, за ними пачки пар групп
-    if (size_t(total_) > capacity_) {
-        capacity_ = size_t(total_) + size_t(total_) / 2;
-        packs_ = std::make_unique<DeviceArray<std::uint8_t>>(device_, capacity_ * size_t(packBytes_) + kPackAlignment);
+        if (big[c] > 0 && int(c) != overflow) m_base[c] = m_total, m_total += 2 * packsOf(counts[c]); // пачки пар, за ними пачки пар групп
+    if (size_t(m_total) > m_capacity) {
+        m_capacity = size_t(m_total) + size_t(m_total) / 2;
+        m_packs = std::make_unique<DeviceArray<std::uint8_t>>(m_device, m_capacity * size_t(m_packBytes) + kPackAlignment);
     }
-    WideArrays& a = arrays_;
+    WideArrays& a = m_arrays;
     for (size_t c = 0; c < counts.size(); ++c) {
-        if (base_[c] < 0) continue;
-        int first = starts[c], count = counts[c], packBase = base_[c];
-        void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, &first, &count, packs_->argument(), &packBase, const_cast<void*>(step)};
-        device_.launch(prepare_, packsOf(count), args, kBlock);
+        if (m_base[c] < 0) continue;
+        int first = starts[c], count = counts[c], packBase = m_base[c];
+        void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, &first, &count, m_packs->argument(), &packBase, const_cast<void*>(step)};
+        m_device.launch(m_prepare, packsOf(count), args, kBlock);
     }
     uploadRuns(starts, counts, groupStarts, groupCounts), posesMoved();
 }
 
 void CubeWide::placeNow() {
-    if (!stale_) return;
-    void* args[] = {packs_->argument(), &total_};
-    device_.launch(place_, total_, args, kBlock), stale_ = false;
+    if (!m_stale) return;
+    void* args[] = {m_packs->argument(), &m_total};
+    m_device.launch(m_place, m_total, args, kBlock), m_stale = false;
 }
 
 bool CubeWide::solve(size_t color, int first, int count, int phase, const void* step) {
     if (!has(color)) return false;
     placeNow();
-    int packBase = base_[color];
-    WideArrays& a = arrays_;
-    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.change, &first, &count, packs_->argument(), &packBase, &phase, const_cast<void*>(step)};
-    device_.launch(solve_, packsOf(count), args, kBlock);
+    int packBase = m_base[color];
+    WideArrays& a = m_arrays;
+    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.change, &first, &count, m_packs->argument(), &packBase, &phase, const_cast<void*>(step)};
+    m_device.launch(m_solve, packsOf(count), args, kBlock);
     return true;
 }
 
@@ -54,32 +54,32 @@ bool CubeWide::solve(size_t color, int first, int count, int phase, const void* 
 // решают одни и те же цвета.
 void CubeWide::uploadRuns(const std::vector<int>& starts, const std::vector<int>& counts, const std::vector<int>& groupStarts, const std::vector<int>& groupCounts) {
     constexpr size_t kSpare = 32; // запас строк в массиве запуска
-    runs_.clear(), chunks_ = 0;
-    for (size_t c = 0; c < base_.size(); ++c)
-        if (base_[c] >= 0)
-            runs_.push_back({starts[c], counts[c], base_[c], chunks_, groupStarts[c], groupCounts[c]}), chunks_ += (packsOf(counts[c]) + kWideChunk - 1) / kWideChunk;
-    runs_.push_back({0, 0, 0, chunks_, 0, 0});
-    if (!runArray_ || runArray_->bytes() < runs_.size() * sizeof(WideRun)) runArray_ = std::make_unique<DeviceArray<WideRun>>(device_, runs_.size() + kSpare);
-    runArray_->upload(runs_, runs_.size());
-    if (const size_t counters = size_t(kCounterStride) * (runs_.size() + 1); zeros_.size() < counters)
-        zeros_.assign(counters + kCounterStride * kSpare, 0), claims_ = std::make_unique<DeviceArray<int>>(device_, zeros_.size());
+    m_runs.clear(), m_chunks = 0;
+    for (size_t c = 0; c < m_base.size(); ++c)
+        if (m_base[c] >= 0)
+            m_runs.push_back({starts[c], counts[c], m_base[c], m_chunks, groupStarts[c], groupCounts[c]}), m_chunks += (packsOf(counts[c]) + kWideChunk - 1) / kWideChunk;
+    m_runs.push_back({0, 0, 0, m_chunks, 0, 0});
+    if (!m_runArray || m_runArray->bytes() < m_runs.size() * sizeof(WideRun)) m_runArray = std::make_unique<DeviceArray<WideRun>>(m_device, m_runs.size() + kSpare);
+    m_runArray->upload(m_runs, m_runs.size());
+    if (const size_t counters = size_t(kCounterStride) * (m_runs.size() + 1); m_zeros.size() < counters)
+        m_zeros.assign(counters + kCounterStride * kSpare, 0), m_claims = std::make_unique<DeviceArray<int>>(m_device, m_zeros.size());
 }
 
 void CubeWide::solveColors(int phase, const void* step) {
-    if (total_ == 0) return;
-    claims_->upload(zeros_, size_t(kCounterStride) * (runs_.size() + 1)); // счётчик кусков и готовые куски цветов — с нуля
-    int runCount = int(runs_.size()) - 1, fresh = stale_;
-    stale_ = false;
-    WideArrays& a = arrays_;
-    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.change, a.groupSlots, packs_->argument(), runArray_->argument(), &runCount, claims_->argument(), &phase,
+    if (m_total == 0) return;
+    m_claims->upload(m_zeros, size_t(kCounterStride) * (m_runs.size() + 1)); // счётчик кусков и готовые куски цветов — с нуля
+    int runCount = int(m_runs.size()) - 1, fresh = m_stale;
+    m_stale = false;
+    WideArrays& a = m_arrays;
+    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.change, a.groupSlots, m_packs->argument(), m_runArray->argument(), &runCount, m_claims->argument(), &phase,
                     const_cast<void*>(step), &fresh};
-    device_.launch(solveColors_, std::min(chunks_, device_.multiprocessors()), args, 1);
+    m_device.launch(m_solveColors, std::min(m_chunks, m_device.multiprocessors()), args, 1);
 }
 
 void CubeWide::keep() {
-    if (total_ == 0) return;
-    void* args[] = {arrays_.colored, packs_->argument(), &total_};
-    device_.launch(keep_, total_, args, kBlock);
+    if (m_total == 0) return;
+    void* args[] = {m_arrays.colored, m_packs->argument(), &m_total};
+    m_device.launch(m_keep, m_total, args, kBlock);
 }
 
 } // namespace kp::gpu

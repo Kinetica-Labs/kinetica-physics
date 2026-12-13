@@ -11,13 +11,13 @@ public:
     ReferenceHulls(const ReferenceHulls&) = delete;
     ReferenceHulls& operator=(const ReferenceHulls&) = delete;
     ~ReferenceHulls() {
-        for (const auto& entry : hulls_) if (entry.second) b3DestroyHull(entry.second);
+        for (const auto& entry : m_hulls) if (entry.second) b3DestroyHull(entry.second);
     }
 
     const b3HullData* get(const std::vector<V3>& points) {
         std::vector<double> key;
         for (const V3& p : points) key.insert(key.end(), {p.x,p.y,p.z});
-        auto& hull=hulls_[key];
+        auto& hull=m_hulls[key];
         if (!hull && points.size()<=256) hull=build(points);
         for (int directions : {120,80,48,26})
             if (!hull && int(points.size())>directions) hull=build(extremePoints(points,directions));
@@ -41,5 +41,5 @@ private:
         for (const V3& p : points) vertices.push_back({float(p.x),float(p.y),float(p.z)});
         return b3CreateHull(vertices.data(),int(vertices.size()),B3_MAX_HULL_VERTICES);
     }
-    std::map<std::vector<double>,b3HullData*> hulls_;
+    std::map<std::vector<double>,b3HullData*> m_hulls;
 };

@@ -12,26 +12,26 @@
 namespace {
 class Rig {
 public:
-    Rig(int substeps, grip::Load load, bool sharedClock = false, bool rightFirst = false) : sharedClock_(sharedClock) {
-        world_.soft.coupledFriction = study::coupledFrictionRequested();
-        world_.realtime = substeps > 0;
-        if (world_.realtime) world_.soft.substeps = substeps;
-        if (sharedClock_) world_.soft.contactUpdates = 1;
-        world_.gravity = {};
-        base_ = world_.addBody(kp::Body{});
+    Rig(int substeps, grip::Load load, bool sharedClock = false, bool rightFirst = false) : m_sharedClock(sharedClock) {
+        m_world.soft.coupledFriction = study::coupledFrictionRequested();
+        m_world.realtime = substeps > 0;
+        if (m_world.realtime) m_world.soft.substeps = substeps;
+        if (m_sharedClock) m_world.soft.contactUpdates = 1;
+        m_world.gravity = {};
+        m_base = m_world.addBody(kp::Body{});
         for (bool right : {rightFirst, !rightFirst}) {
             const auto jaw = right ? grip::rightJaw : grip::leftJaw;
             const auto id = addBox(grip::jawPosition(jaw, load.open), load.friction);
-            if (right) right_ = id;
-            else left_ = id;
+            if (right) m_right = id;
+            else m_left = id;
         }
-        cube_ = addBox(grip::cube, load.friction);
-        for (auto jaw : {left_, right_})
-            kp::addSlider(world_, base_, jaw, world_.body(jaw).position, {1, 0, 0});
+        m_cube = addBox(grip::cube, load.friction);
+        for (auto jaw : {m_left, m_right})
+            kp::addSlider(m_world, m_base, jaw, m_world.body(jaw).position, {1, 0, 0});
     }
     bool step(double dt, double squeeze, double down) {
         // Прибор передаёт секунды и ньютоны в double. Состояние и шаг мира имеют тип kp::Real.
-        const int updates = sharedClock_ ? 8 : 1;
+        const int updates = m_sharedClock ? 8 : 1;
         const kp::Real h = kp::Real(dt / updates);
         const kp::Real jawForce = kp::Real(squeeze), cubeForceY = kp::Real(-down);
         for (int i = 0; i < updates; ++i)
@@ -39,33 +39,33 @@ public:
         return true;
     }
     bool advance(kp::Real h, kp::Real jawForce, kp::Real cubeForceY) {
-        world_.body(left_).force.x = jawForce;
-        world_.body(right_).force.x = -jawForce;
-        world_.body(cube_).force.y = cubeForceY;
-        world_.step(h);
-        return !world_.report().stalled && world_.report().unfinished == 0;
+        m_world.body(m_left).force.x = jawForce;
+        m_world.body(m_right).force.x = -jawForce;
+        m_world.body(m_cube).force.y = cubeForceY;
+        m_world.step(h);
+        return !m_world.report().stalled && m_world.report().unfinished == 0;
     }
-    kp::Real cubeMomentumY() const { return world_.body(cube_).linearMomentum.y; }
-    kp::World& world() { return world_; } // прибор независимости добавляет тела со своими внешними силами
-    kp::BodyId anchor() const { return base_; }
+    kp::Real cubeMomentumY() const { return m_world.body(m_cube).linearMomentum.y; }
+    kp::World& world() { return m_world; } // прибор независимости добавляет тела со своими внешними силами
+    kp::BodyId anchor() const { return m_base; }
     // Проекция импульса трения каждой губки на ось y куба в мировых осях, Н·с.
     // Для этого опыта один публичный шаг = один подшаг h, без отскока.
     struct JawImpulses { kp::Real left = 0, right = 0; };
     JawImpulses jawImpulses(kp::Real h) const {
         JawImpulses sum;
-        for (const auto& [pair, force] : kp::StepObserver::cachedContactForces(world_)) {
-            if (pair.a != int(cube_) && pair.b != int(cube_)) continue;
-            const bool onB = pair.b == int(cube_);
+        for (const auto& [pair, force] : kp::StepObserver::cachedContactForces(m_world)) {
+            if (pair.a != int(m_cube) && pair.b != int(m_cube)) continue;
+            const bool onB = pair.b == int(m_cube);
             const int jaw = onB ? pair.a : pair.b;
             const kp::Real impulse = (onB ? h : -h) * force.tangent.y;
-            if (jaw == int(left_)) sum.left += impulse;
-            if (jaw == int(right_)) sum.right += impulse;
+            if (jaw == int(m_left)) sum.left += impulse;
+            if (jaw == int(m_right)) sum.right += impulse;
         }
         return sum;
     }
     grip::Reading read() const {
-        const auto &left = world_.body(left_), &right = world_.body(right_);
-        return {world_.body(cube_).position.y - (left.position.y + right.position.y) / 2,
+        const auto &left = m_world.body(m_left), &right = m_world.body(m_right);
+        return {m_world.body(m_cube).position.y - (left.position.y + right.position.y) / 2,
                 left.linearMomentum.x, right.linearMomentum.x};
     }
 private:
@@ -73,11 +73,11 @@ private:
         const kp::Vector3 half{kp::Real(b.halfX), kp::Real(b.halfY), kp::Real(b.halfZ)};
         auto box = kp::Body::box(half, kp::Real(b.density), {kp::Real(b.x), 0, 0});
         box.friction = kp::Real(friction);
-        return world_.addBody(box);
+        return m_world.addBody(box);
     }
-    kp::World world_;
-    bool sharedClock_;
-    kp::BodyId base_, left_, right_, cube_;
+    kp::World m_world;
+    bool m_sharedClock;
+    kp::BodyId m_base, m_left, m_right, m_cube;
 };
 
 // Вверх положительно. Из Δp_y = J_конт − F h восстанавливаем импульс обеих губок.

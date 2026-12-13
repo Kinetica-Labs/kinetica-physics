@@ -27,34 +27,34 @@ namespace kp {
 // первой обнулившейся силы, и эта точка из набора выходит. Функция убывает на каждом шаге, поэтому
 // наборы не повторяются и перебор конечен.
 void ActiveSet::solve(const StepArray<char>& unknown, const StepArray<Real>& free, StepArray<Real>& force) {
-    unknown_ = &unknown, free_ = &free;
-    sided_.clear(), sided_.reserve(system_.lines.size());
-    for (size_t i = 0; i < system_.lines.size(); ++i)
-        if (unknown[i] && oneSided(i)) sided_.push_back(i);
-    margin_.assign(system_.lines.size(), 0), spent_ = 0;
+    m_unknown = &unknown, m_free = &free;
+    m_sided.clear(), m_sided.reserve(m_system.lines.size());
+    for (size_t i = 0; i < m_system.lines.size(); ++i)
+        if (unknown[i] && oneSided(i)) m_sided.push_back(i);
+    m_margin.assign(m_system.lines.size(), 0), m_spent = 0;
     if (start || !permute(force)) descend(force);
 }
 
 bool ActiveSet::oneSided(size_t i) const {
-    const size_t n = system_.rows.size(), firstBond = system_.lines.size() - bonds_.size();
-    return i < n || (i >= firstBond && bonds_[i - firstBond].oneSided);
+    const size_t n = m_system.rows.size(), firstBond = m_system.lines.size() - m_bonds.size();
+    return i < n || (i >= firstBond && m_bonds[i - firstBond].oneSided);
 }
 
 char& ActiveSet::pressing(size_t i) {
-    const size_t n = system_.rows.size(), firstBond = system_.lines.size() - bonds_.size();
-    return i < n ? pressing_[system_.rows[i]] : bondPressing_[i - firstBond];
+    const size_t n = m_system.rows.size(), firstBond = m_system.lines.size() - m_bonds.size();
+    return i < n ? m_pressing[m_system.rows[i]] : m_bondPressing[i - firstBond];
 }
 
 // Решение системы на нынешнем наборе: силы участвующих линий — в force, запас скорости недавящих
-// односторонних — в margin_. Сначала разложение в осях тел (BodySpaceSolve); если оно дороже
+// односторонних — в m_margin. Сначала разложение в осях тел (BodySpaceSolve); если оно дороже
 // профиля — Холецкий по профилю.
 void ActiveSet::solveOn(StepArray<Real>& force) {
-    ++spent_;
-    const StepMemory::Scope scope; // force и margin_ созданы раньше и здесь не растут
-    const StepArray<char>& unknown = *unknown_;
-    const size_t total = system_.lines.size();
+    ++m_spent;
+    const StepMemory::Scope scope; // force и m_margin созданы раньше и здесь не растут
+    const StepArray<char>& unknown = *m_unknown;
+    const size_t total = m_system.lines.size();
     StepArray<size_t> active;
-    for (size_t i : system_.order)
+    for (size_t i : m_system.order)
         if (unknown[i] && (!oneSided(i) || pressing(i))) active.push_back(i);
     const size_t m = active.size();
     StepArray<size_t> position(total, m); // место линии среди участвующих; m — не участвует
@@ -63,19 +63,19 @@ void ActiveSet::solveOn(StepArray<Real>& force) {
     Real cost = 0; // цена разложения: сумма квадратов ширины профиля
     for (size_t p = 0; p < m; ++p) {
         leftmost[p] = p;
-        for (const ContactSystem::Entry& entry : system_.matrix[active[p]]) leftmost[p] = std::min(leftmost[p], position[entry.column]);
+        for (const ContactSystem::Entry& entry : m_system.matrix[active[p]]) leftmost[p] = std::min(leftmost[p], position[entry.column]);
         cost += Real(p - leftmost[p] + 1) * Real(p - leftmost[p] + 1);
     }
     StepArray<Real> x(m);
-    for (size_t p = 0; p < m; ++p) x[p] = -(*free_)[active[p]];
-    if (!BodySpaceSolve(bodies_, system_).solve(active, cost, x)) {
+    for (size_t p = 0; p < m; ++p) x[p] = -(*m_free)[active[p]];
+    if (!BodySpaceSolve(m_bodies, m_system).solve(active, cost, x)) {
         ProfileMatrix a;
         for (size_t p = 0; p < m; ++p) {
             a.addRow(int(leftmost[p]));
-            for (const ContactSystem::Entry& entry : system_.matrix[active[p]])
+            for (const ContactSystem::Entry& entry : m_system.matrix[active[p]])
                 if (position[entry.column] <= p) a.at(int(p), int(position[entry.column])) = entry.value;
             a.at(int(p), int(p)) *= 1 + kProximal;
-            a.at(int(p), int(p)) += system_.soft[active[p]]; // у жёсткой линии ноль: биты прежние
+            a.at(int(p), int(p)) += m_system.soft[active[p]]; // у жёсткой линии ноль: биты прежние
         }
         solveCholesky(a, x);
     }
@@ -86,35 +86,35 @@ void ActiveSet::solveOn(StepArray<Real>& force) {
 
 // Запас скорости недавящих односторонних линий при силах force (у линий вне набора они нулевые).
 void ActiveSet::measure(const StepArray<Real>& force) {
-    for (size_t i : sided_) {
+    for (size_t i : m_sided) {
         if (pressing(i)) continue;
-        margin_[i] = (*free_)[i];
-        for (const ContactSystem::Entry& entry : system_.matrix[i]) margin_[i] += entry.value * force[entry.column];
+        m_margin[i] = (*m_free)[i];
+        for (const ContactSystem::Entry& entry : m_system.matrix[i]) m_margin[i] += entry.value * force[entry.column];
     }
 }
 
 // То же решение на нынешнем наборе, но разложением, идущим за набором (SetFactor): в спуске набор между
 // соседними решениями отличается на одну-две линии, и правка стоит m² действий, а не разложения заново.
 void ActiveSet::solveKept(SetFactor& factor, StepArray<char>& member, StepArray<Real>& force) {
-    ++spent_;
-    for (size_t i = 0; i < member.size(); ++i) member[i] = (*unknown_)[i] && (!oneSided(i) || pressing(i));
-    factor.follow(system_, member), factor.solve(*free_, force);
+    ++m_spent;
+    for (size_t i = 0; i < member.size(); ++i) member[i] = (*m_unknown)[i] && (!oneSided(i) || pressing(i));
+    factor.follow(m_system, member), factor.solve(*m_free, force);
     measure(force);
 }
 
 // Быстрый путь: все нарушения переставляются разом, пока их число убывает (не дольше десяти
 // решений без убыли). true — набор найден.
 bool ActiveSet::permute(StepArray<Real>& force) {
-    int fewest = int(sided_.size()) + 1, patience = 10;
+    int fewest = int(m_sided.size()) + 1, patience = 10;
     for (;;) {
         const StepMemory::Scope scope;
         solveOn(force);
         StepArray<size_t> violated;
-        for (size_t i : sided_) {
+        for (size_t i : m_sided) {
             // Допуск на силу — тот же допуск на скорость, переведённый в импульс: иначе точка с
             // силой −10⁻¹⁵ считалась бы нарушением, а после перестановки нарушением считалось бы
             // её сближение, и она переставлялась бы туда и обратно.
-            if (pressing(i) ? force[i] < -kSolved / system_.diagonal[i] : margin_[i] < -kSolved) violated.push_back(i);
+            if (pressing(i) ? force[i] < -kSolved / m_system.diagonal[i] : m_margin[i] < -kSolved) violated.push_back(i);
         }
         if (violated.empty()) return true;
         if (int(violated.size()) < fewest) fewest = int(violated.size()), patience = 10;
@@ -126,10 +126,10 @@ bool ActiveSet::permute(StepArray<Real>& force) {
 // Точка, с которой начинается спуск: ноль или заданная допустимая точка start; набор — её давящие линии
 // (набор, на котором остановились перестановки, к ней отношения не имеет).
 StepArray<Real> ActiveSet::descentStart() {
-    StepArray<Real> held(system_.lines.size(), 0);
+    StepArray<Real> held(m_system.lines.size(), 0);
     if (!start) return held;
     held = *start;
-    for (size_t i : sided_) pressing(i) = held[i] > 0;
+    for (size_t i : m_sided) pressing(i) = held[i] > 0;
     return held;
 }
 
@@ -138,13 +138,13 @@ StepArray<Real> ActiveSet::descentStart() {
 // от нуля выбрасывает из набора все точки с отрицательной силой.
 void ActiveSet::descend(StepArray<Real>& force) {
     StepArray<Real> held = descentStart();
-    StepArray<char> member(system_.lines.size());
+    StepArray<char> member(m_system.lines.size());
     std::optional<SetFactor> own;
-    if (!kept) own.emplace(system_.lines.size());
+    if (!kept) own.emplace(m_system.lines.size());
     SetFactor& factor = kept ? *kept : *own;
-    Entering entering{{}, StepArray<char>(system_.lines.size(), 0), true};
-    entering.lines.reserve(sided_.size());
-    for (size_t round = 0; round < 3 * sided_.size() + 50; ++round) {
+    Entering entering{{}, StepArray<char>(m_system.lines.size(), 0), true};
+    entering.lines.reserve(m_sided.size());
+    for (size_t round = 0; round < 3 * m_sided.size() + 50; ++round) {
         if (!settle(factor, member, held, force)) return void(force = held); // предел работы: допустимая точка
         held = force;
         if (!admit(entering)) break;
@@ -156,20 +156,20 @@ void ActiveSet::descend(StepArray<Real>& force) {
 // исчерпан; held при этом допустима.
 bool ActiveSet::settle(SetFactor& factor, StepArray<char>& member, StepArray<Real>& held, StepArray<Real>& force) {
     for (;;) {
-        if (iterations > 0 && spent_ >= iterations) return false;
+        if (iterations > 0 && m_spent >= iterations) return false;
         solveKept(factor, member, force);
         Real step = 1;
         bool blocked = false;
-        for (size_t i : sided_) {
+        for (size_t i : m_sided) {
             if (!pressing(i) || force[i] > 0) continue;
             blocked = true;
             step = std::min(step, held[i] > 0 ? held[i] / (held[i] - force[i]) : Real(0));
         }
         if (!blocked) return true;
         for (size_t i = 0; i < held.size(); ++i)
-            if ((*unknown_)[i]) held[i] += step * (force[i] - held[i]);
-        for (size_t i : sided_)
-            if (pressing(i) && force[i] <= 0 && held[i] <= kSolved / system_.diagonal[i] * Real(1e-6)) pressing(i) = 0, held[i] = 0;
+            if ((*m_unknown)[i]) held[i] += step * (force[i] - held[i]);
+        for (size_t i : m_sided)
+            if (pressing(i) && force[i] <= 0 && held[i] <= kSolved / m_system.diagonal[i] * Real(1e-6)) pressing(i) = 0, held[i] = 0;
     }
 }
 
@@ -185,14 +185,14 @@ bool ActiveSet::admit(Entering& entering) {
     else if (entering.lines.size() == 1) entering.refused[entering.lines[0]] = 1;
     entering.together = stayed || entering.lines.empty() || (entering.together && entering.lines.size() == 1);
     entering.lines.clear();
-    size_t worst = system_.lines.size();
+    size_t worst = m_system.lines.size();
     Real most = -kSolved;
-    for (size_t i : sided_) {
-        if (pressing(i) || entering.refused[i] || !(margin_[i] < -kSolved)) continue;
+    for (size_t i : m_sided) {
+        if (pressing(i) || entering.refused[i] || !(m_margin[i] < -kSolved)) continue;
         if (entering.together) entering.lines.push_back(i);
-        if (margin_[i] < most) most = margin_[i], worst = i;
+        if (m_margin[i] < most) most = m_margin[i], worst = i;
     }
-    if (worst == system_.lines.size()) return false;
+    if (worst == m_system.lines.size()) return false;
     if (!entering.together) entering.lines.push_back(worst);
     for (size_t i : entering.lines) pressing(i) = 1;
     return true;

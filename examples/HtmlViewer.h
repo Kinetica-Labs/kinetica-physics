@@ -13,27 +13,27 @@
 class HtmlViewer {
 public:
     // centre — точка сцены в середине экрана; width — сколько метров сцены помещается по ширине.
-    HtmlViewer(kp::Vector3 centre, double width) : centre_(centre), scale_(kWidth / width) {}
+    HtmlViewer(kp::Vector3 centre, double width) : m_centre(centre), m_scale(kWidth / width) {}
 
     void frame(const kp::DebugGeometry& geometry) {
-        frames_ += "{l:[";
+        m_frames += "{l:[";
         for (const kp::DebugLine& line : geometry.lines) {
             const Pixel a = project(line.from), b = project(line.to);
-            frames_ += text("[%.1f,%.1f,%.1f,%.1f,%d],", a.x, a.y, b.x, b.y, int(line.kind));
+            m_frames += text("[%.1f,%.1f,%.1f,%.1f,%d],", a.x, a.y, b.x, b.y, int(line.kind));
         }
-        frames_ += "],p:[";
+        m_frames += "],p:[";
         for (const kp::DebugPoint& point : geometry.points) {
             const Pixel p = project(point.position);
-            frames_ += text("[%.1f,%.1f,%d],", p.x, p.y, int(point.kind));
+            m_frames += text("[%.1f,%.1f,%d],", p.x, p.y, int(point.kind));
         }
-        frames_ += "]},\n";
+        m_frames += "]},\n";
     }
 
     // Записывает страницу: ползунок листает кадры, щелчок по картинке — пуск и пауза.
     void save(const std::string& path) const {
         std::FILE* file = std::fopen(path.c_str(), "w");
         if (!file) return;
-        std::fprintf(file, kPage, kWidth, kHeight, frames_.c_str(), kWidth, kHeight);
+        std::fprintf(file, kPage, kWidth, kHeight, m_frames.c_str(), kWidth, kHeight);
         std::fclose(file);
         std::printf("картинка: %s\n", path.c_str());
     }
@@ -46,9 +46,9 @@ private:
 
     // Камера смотрит сбоку и немного сверху; ось Y мира направлена вверх экрана.
     Pixel project(kp::Vector3 point) const {
-        const kp::Vector3 d = point - centre_;
+        const kp::Vector3 d = point - m_centre;
         const double right = 0.8 * d.x - 0.6 * d.z, depth = 0.6 * d.x + 0.8 * d.z;
-        return {kWidth / 2 + scale_ * right, kHeight / 2 - scale_ * (d.y - 0.3 * depth)};
+        return {kWidth / 2 + m_scale * right, kHeight / 2 - m_scale * (d.y - 0.3 * depth)};
     }
 
     template <class... Values> static std::string text(const char* format, Values... values) {
@@ -77,7 +77,7 @@ c.canvas.onclick=()=>{if(timer){clearInterval(timer);timer=0;}else timer=setInte
 s.oninput=draw;draw();
 </script>)";
 
-    kp::Vector3 centre_;
-    double scale_;
-    std::string frames_;
+    kp::Vector3 m_centre;
+    double m_scale;
+    std::string m_frames;
 };

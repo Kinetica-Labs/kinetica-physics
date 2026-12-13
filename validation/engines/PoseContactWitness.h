@@ -35,9 +35,9 @@ class Candidates {
 public:
     void update(const std::vector<kp::Body>& bodies) {
         std::vector<kp::Body> proxies;
-        first_.clear();
+        m_first.clear();
         for (const auto& b : bodies) {
-            first_.push_back(int(proxies.size()));
+            m_first.push_back(int(proxies.size()));
             if (b.shape) for (int p=0; p<b.partCount(); ++p) proxies.push_back(proxy(b,p));
         }
         const kp::Real reach = bandMetres + kp::kContactDistance;
@@ -47,15 +47,15 @@ public:
             const auto support=[&](kp::Vector3 d) { return b.shape->support(d); };
             return kp::reachBoundsOf(b.position,b.orientation,b.shape->radius,support,0,{},0,reach,slack);
         };
-        pairs_ = &tree_.update(proxies,reaches,bounds);
+        m_pairs = &m_tree.update(proxies,reaches,bounds);
     }
     bool contains(const Key& k) const {
-        return std::binary_search(pairs_->begin(),pairs_->end(),std::make_pair(first_.at(k[0])+k[2],first_.at(k[1])+k[3]));
+        return std::binary_search(m_pairs->begin(),m_pairs->end(),std::make_pair(m_first.at(k[0])+k[2],m_first.at(k[1])+k[3]));
     }
 private:
-    kp::CandidateMemory tree_;
-    std::vector<int> first_;
-    const std::vector<kp::CandidateMemory::Pair>* pairs_ = nullptr;
+    kp::CandidateMemory m_tree;
+    std::vector<int> m_first;
+    const std::vector<kp::CandidateMemory::Pair>* m_pairs = nullptr;
 };
 
 inline void vector(std::ostream& out,kp::Vector3 v) { out << '[' << v.x << ',' << v.y << ',' << v.z << ']'; }

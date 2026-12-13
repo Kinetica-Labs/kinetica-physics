@@ -74,40 +74,40 @@ struct BlockWork {
 
 SoftContact::SoftContact(const ContactPair& pair, const std::vector<Body>& bodies, const StepArray<SolverBody>& states, const Softness& soft, Span<ContactForces::Entry> known, Real h, bool fourPoints,
                          bool tracked)
-    : a_(pair.a), b_(pair.b), normal_(pair.manifold.normal), roundA_(pair.manifold.roundA), roundB_(pair.manifold.roundB), faceOnB_(pair.manifold.faceOnB), soft_(soft) {
+    : m_a(pair.a), m_b(pair.b), m_normal(pair.manifold.normal), m_roundA(pair.manifold.roundA), m_roundB(pair.manifold.roundB), m_faceOnB(pair.manifold.faceOnB), m_soft(soft) {
     const Body &bodyA = bodies[size_t(pair.a)], &bodyB = bodies[size_t(pair.b)];
     const SolverBody &a = states[size_t(pair.a)], &b = states[size_t(pair.b)];
-    if (tracked && ((roundA_ > 0 && roundB_ > 0) || (roundA_ + roundB_ > 0 && pair.manifold.count == 1))) shapes_.track(bodyA.part(pair.partA), bodyB.part(pair.partB));
-    const Vector3 aside = abs(normal_.x) < Real(0.57) ? Vector3{1, 0, 0} : Vector3{0, 1, 0};
-    tangent1_ = normal_.cross(aside), tangent1_ = (1 / tangent1_.length()) * tangent1_, tangent2_ = normal_.cross(tangent1_);
-    friction_.coefficient = sqrt(bodyA.friction * bodyB.friction), restitution_ = std::max(bodyA.restitution, bodyB.restitution);
+    if (tracked && ((m_roundA > 0 && m_roundB > 0) || (m_roundA + m_roundB > 0 && pair.manifold.count == 1))) m_shapes.track(bodyA.part(pair.partA), bodyB.part(pair.partB));
+    const Vector3 aside = abs(m_normal.x) < Real(0.57) ? Vector3{1, 0, 0} : Vector3{0, 1, 0};
+    m_tangent1 = m_normal.cross(aside), m_tangent1 = (1 / m_tangent1.length()) * m_tangent1, m_tangent2 = m_normal.cross(m_tangent1);
+    m_friction.coefficient = sqrt(bodyA.friction * bodyB.friction), m_restitution = std::max(bodyA.restitution, bodyB.restitution);
     const CentreFriction::Carried rubbed = takePoints(pair, bodyA.position, bodyB.position, a, b, known, h, fourPoints);
-    normal0_ = normal_, tangent10_ = tangent1_, tangent20_ = tangent2_, apart_ = bodyB.position - bodyA.position;
-    createdA_ = {a.moved, a.turned}, createdB_ = {b.moved, b.turned};
-    edges_ = points_.size() == 1 && roundA_ == 0 && roundB_ == 0 && (points_[0].key.id & kEdgePair) == kEdgePair;
-    friction_.prepare(a, b, frame(), rubbed);
+    m_normal0 = m_normal, m_tangent10 = m_tangent1, m_tangent20 = m_tangent2, m_apart = bodyB.position - bodyA.position;
+    m_createdA = {a.moved, a.turned}, m_createdB = {b.moved, b.turned};
+    m_edges = m_points.size() == 1 && m_roundA == 0 && m_roundB == 0 && (m_points[0].key.id & kEdgePair) == kEdgePair;
+    m_friction.prepare(a, b, frame(), rubbed);
 }
 
 // Точки площадки с плечами от центров масс xA и xB, их массы и накопленные импульсы из known (берётся
 // последняя запись с номером точки); центр трения — среднее точек с весом по зазору. Возвращает
 // накопленный импульс трения пары, мир.
 CentreFriction::Carried SoftContact::takePoints(const ContactPair& pair, Vector3 xA, Vector3 xB, const SolverBody& a, const SolverBody& b, Span<ContactForces::Entry> known, Real h, bool fourPoints) {
-    const Vector3 n = normal_;
+    const Vector3 n = m_normal;
     Real weights = 0;
     CentreFriction::Carried rubbed;
     StepArray<int> kept(size_t(pair.manifold.count));
     if (fourPoints && pair.manifold.count > 4) kept = fourOf(pair.manifold);
     else std::iota(kept.begin(), kept.end(), 0);
-    points_.reserve(kept.size());
+    m_points.reserve(kept.size());
     for (int k : kept) {
         const ContactPoint& contact = pair.manifold.points[size_t(k)];
-        Point& p = points_.emplace_back(); // место под точки взято выше: копия точки (176 байт) не нужна
+        Point& p = m_points.emplace_back(); // место под точки взято выше: копия точки (176 байт) не нужна
         p.key = {pair.a, pair.b, contact.id, pair.partA, pair.partB};
         const Vector3 at = Real(0.5) * (contact.onA + contact.onB);
         p.rA = at - xA, p.rB = at - xB;
-        p.coreA = p.rA - roundA_ * n, p.coreB = p.rB + roundB_ * n;
+        p.coreA = p.rA - m_roundA * n, p.coreB = p.rB + m_roundB * n;
         p.base = p.gap = p.found = contact.separation;
-        if (restitution_ != 0) {
+        if (m_restitution != 0) {
             const Real response = SolverBody::inverseMassAlong(a, b, p.rA, p.rB, n);
             p.normalMass = response > 0 ? 1 / response : 0;
             p.approach = n.dot(b.v + b.w.cross(p.rB) - a.v - a.w.cross(p.rA));
@@ -116,34 +116,34 @@ CentreFriction::Carried SoftContact::takePoints(const ContactPair& pair, Vector3
         while (last > 0 && known[last - 1].first.id != contact.id) --last;
         if (last > 0) p.impulse = h * known[last - 1].second.normal, rubbed.rubbed += h * known[last - 1].second.tangent, rubbed.twist += h * known[last - 1].second.twist;
         const Real weight = std::max(kLeastWeight, std::min(Real(1), 2 - contact.separation / kSpeculative));
-        centreA_ += weight * p.rA, centreB_ += weight * p.rB, weights += weight;
+        m_centreA += weight * p.rA, m_centreB += weight * p.rB, weights += weight;
     }
-    centreA_ = (1 / weights) * centreA_, centreB_ = (1 / weights) * centreB_;
-    centreCoreA_ = centreA_ - roundA_ * n, centreCoreB_ = centreB_ + roundB_ * n;
-    for (Point& p : points_) p.lever = (p.rA - centreA_).length();
+    m_centreA = (1 / weights) * m_centreA, m_centreB = (1 / weights) * m_centreB;
+    m_centreCoreA = m_centreA - m_roundA * n, m_centreCoreB = m_centreB + m_roundB * n;
+    for (Point& p : m_points) p.lever = (p.rA - m_centreA).length();
     return rubbed;
 }
 
 
 [[gnu::always_inline]] inline void SoftContact::aim(const BodyMotion& a, const BodyMotion& b, Vector3 apart, const ClosestPoints* found) {
-    if (roundA_ > 0 && roundB_ > 0) {
-        Vector3 between = apart + b.turned.rotate(points_[0].coreB) - a.turned.rotate(points_[0].coreA);
+    if (m_roundA > 0 && m_roundB > 0) {
+        Vector3 between = apart + b.turned.rotate(m_points[0].coreB) - a.turned.rotate(m_points[0].coreA);
         if (found) between = found->normal;
-        if (between.length() > 0) normal_ = (1 / between.length()) * between;
-        tangent1_ = tangent10_;
+        if (between.length() > 0) m_normal = (1 / between.length()) * between;
+        m_tangent1 = m_tangent10;
     } else {
-        const Quaternion turn = edges_ ? meanTurn(a.turned, b.turned) : faceOnB_ ? b.turned : a.turned;
-        normal_ = turn.rotate(normal0_), tangent1_ = turn.rotate(tangent10_), tangent2_ = turn.rotate(tangent20_);
+        const Quaternion turn = m_edges ? meanTurn(a.turned, b.turned) : m_faceOnB ? b.turned : a.turned;
+        m_normal = turn.rotate(m_normal0), m_tangent1 = turn.rotate(m_tangent10), m_tangent2 = turn.rotate(m_tangent20);
         if (!found) return;
-        normal_ = found->normal;
+        m_normal = found->normal;
     }
-    tangent1_ = tangent1_ - tangent1_.dot(normal_) * normal_, tangent1_ = (1 / tangent1_.length()) * tangent1_, tangent2_ = normal_.cross(tangent1_);
+    m_tangent1 = m_tangent1 - m_tangent1.dot(m_normal) * m_normal, m_tangent1 = (1 / m_tangent1.length()) * m_tangent1, m_tangent2 = m_normal.cross(m_tangent1);
 }
 
 void SoftContact::follow(const StepArray<SolverBody>& states) {
-    const SolverBody &stateA = states[size_t(a_)], &stateB = states[size_t(b_)];
-    const BodyMotion a{stateA.moved - createdA_.moved, stateA.turned * createdA_.turned.conjugate()}, b{stateB.moved - createdB_.moved, stateB.turned * createdB_.turned.conjugate()};
-    const Vector3 apart = apart_ + b.moved - a.moved;
+    const SolverBody &stateA = states[size_t(m_a)], &stateB = states[size_t(m_b)];
+    const BodyMotion a{stateA.moved - m_createdA.moved, stateA.turned * m_createdA.turned.conjugate()}, b{stateB.moved - m_createdB.moved, stateB.turned * m_createdB.turned.conjugate()};
+    const Vector3 apart = m_apart + b.moved - a.moved;
     // Нормаль круглого тела — по ближайшим точкам ядер. У шаров это линия центров. У капсулы и
     // цилиндра ближайшая точка ядра уходит вдоль него вместе с соседом: по точкам, закреплённым в
     // телах, нормаль наклонялась, а плечо отставало — шар, скользящий по торцу вращающегося цилиндра
@@ -151,26 +151,26 @@ void SoftContact::follow(const StepArray<SolverBody>& states) {
     // многогранника, который вращается: нормаль, повёрнутая вместе с ним, уходит на 6–18° за
     // обновление. Поэтому ближайшие точки ищутся заново (GJK, TrackedShapes); у площадки из одной точки
     // по ним ставится и сама точка с её зазором.
-    const ClosestPoints closest = shapes_.tracking() ? shapes_.closest(a, b, apart_) : ClosestPoints{};
-    const bool found = shapes_.tracking() && !closest.coresOverlap;
+    const ClosestPoints closest = m_shapes.tracking() ? m_shapes.closest(a, b, m_apart) : ClosestPoints{};
+    const bool found = m_shapes.tracking() && !closest.coresOverlap;
     aim(a, b, apart, found ? &closest : nullptr);
-    if (found && points_.size() == 1) {
+    if (found && m_points.size() == 1) {
         const Vector3 middle = Real(0.5) * (closest.onA + closest.onB);
-        points_[0].rA = centreA_ = middle - a.moved, points_[0].rB = centreB_ = middle - (apart_ + b.moved);
-        points_[0].gap = closest.distance;
+        m_points[0].rA = m_centreA = middle - a.moved, m_points[0].rB = m_centreB = middle - (m_apart + b.moved);
+        m_points[0].gap = closest.distance;
         return;
     }
     // Плечи точек двух тел и расхождение этих точек d. Общая точка приложения — точка тела, которое
     // лежит на грани другого (она и есть место касания); у пары рёбер и у двух круглых тел — посередине.
-    const Real toB = edges_ || (roundA_ > 0 && roundB_ > 0) ? Real(0.5) : faceOnB_ ? Real(0) : Real(1);
+    const Real toB = m_edges || (m_roundA > 0 && m_roundB > 0) ? Real(0.5) : m_faceOnB ? Real(0) : Real(1);
     const auto meet = [&](Vector3 coreA, Vector3 coreB, Vector3& rA, Vector3& rB) __attribute__((always_inline)) { // без вызова на каждую точку
-        rA = a.turned.rotate(coreA) + roundA_ * normal_, rB = b.turned.rotate(coreB) - roundB_ * normal_;
+        rA = a.turned.rotate(coreA) + m_roundA * m_normal, rB = b.turned.rotate(coreB) - m_roundB * m_normal;
         const Vector3 d = apart + rB - rA;
         rA += toB * d, rB -= (1 - toB) * d;
         return d;
     };
-    meet(centreCoreA_, centreCoreB_, centreA_, centreB_);
-    for (Point& p : points_) p.gap = meet(p.coreA, p.coreB, p.rA, p.rB).dot(normal_) + p.base;
+    meet(m_centreCoreA, m_centreCoreB, m_centreA, m_centreB);
+    for (Point& p : m_points) p.gap = meet(p.coreA, p.coreB, p.rA, p.rB).dot(m_normal) + p.base;
 }
 
 // Пока контактов меньше kPrefetchFrom, их данные лежат во втором уровне кэша (куча из 64 составных тел — 283 контакта, ~0,5 МБ):
@@ -184,24 +184,24 @@ void SoftContact::fetchAhead(const StepArray<SoftContact>& contacts, const StepA
     if (far < contacts.size()) fetch(&contacts[far], sizeof(SoftContact));
     if (near >= contacts.size()) return;
     const SoftContact& next = contacts[near];
-    fetch(next.points_.data(), next.points_.size() * sizeof(Point));
-    fetch(&states[size_t(next.a_)], sizeof(SolverBody)), fetch(&states[size_t(next.b_)], sizeof(SolverBody));
+    fetch(next.m_points.data(), next.m_points.size() * sizeof(Point));
+    fetch(&states[size_t(next.m_a)], sizeof(SolverBody)), fetch(&states[size_t(next.m_b)], sizeof(SolverBody));
 }
 
 void SoftContact::warmStart(StepArray<SolverBody>& states) const {
     if (idle()) return;
-    SolverBody &a = states[size_t(a_)], &b = states[size_t(b_)];
-    for (const Point& p : points_) SolverBody::push(a, b, p.rA, p.rB, p.impulse * normal_);
-    friction_.warmStart(a, b, frame());
+    SolverBody &a = states[size_t(m_a)], &b = states[size_t(m_b)];
+    for (const Point& p : m_points) SolverBody::push(a, b, p.rA, p.rB, p.impulse * m_normal);
+    m_friction.warmStart(a, b, frame());
 }
 
 // K — отклик нынешних тел: у вытянутого тела тензор инерции в мире меняется за кадр, и точное
 // решение по K начала кадра раскачивало цепь брусков до 10⁵ м/с.
 void SoftContact::respond(const SolverBody& a, const SolverBody& b, const BlockWork& w) const {
-    const size_t count = points_.size();
+    const size_t count = m_points.size();
     std::fill(w.scale, w.scale + count, Real(1));
     for (size_t i = 0; i < count; ++i) {
-        w.armA[i] = points_[i].rA.cross(normal_), w.armB[i] = points_[i].rB.cross(normal_);
+        w.armA[i] = m_points[i].rA.cross(m_normal), w.armB[i] = m_points[i].rB.cross(m_normal);
         w.spinA[i] = a.spinFrom(w.armA[i]), w.spinB[i] = b.spinFrom(w.armB[i]);
     }
     for (size_t i = 0; i < count; ++i)
@@ -214,24 +214,24 @@ void SoftContact::respond(const SolverBody& a, const SolverBody& b, const BlockW
 Real SoftContact::freeSpeed(const Point& p, const SolverBody& a, const SolverBody& b, bool withBias, Real h, Real pushSpeed, Real& scale) const {
     Real bias = 0;
     if (p.gap > 0) bias = p.gap / h; // до касания ещё далеко: сближаться можно не быстрее gap / h
-    else if (withBias) scale = soft_.massScale, bias = std::max(soft_.massScale * soft_.biasRate * p.gap, -pushSpeed) / soft_.massScale;
-    return normal_.dot(b.v - a.v) + b.w.dot(p.rB.cross(normal_)) - a.w.dot(p.rA.cross(normal_)) + bias;
+    else if (withBias) scale = m_soft.massScale, bias = std::max(m_soft.massScale * m_soft.biasRate * p.gap, -pushSpeed) / m_soft.massScale;
+    return m_normal.dot(b.v - a.v) + b.w.dot(p.rB.cross(m_normal)) - a.w.dot(p.rA.cross(m_normal)) + bias;
 }
 
 void SoftContact::solveNormals(StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed) {
-    SolverBody &a = states[size_t(a_)], &b = states[size_t(b_)];
+    SolverBody &a = states[size_t(m_a)], &b = states[size_t(m_b)];
     // Площадка без импульсов, чьи точки не сближаются быстрее, чем позволяет зазор: решение — нули, матрицу отклика строить незачем.
     Real unchanged = 1;
-    if (std::all_of(points_.begin(), points_.end(), [&](const Point& p) { return p.impulse == 0 && freeSpeed(p, a, b, withBias, h, pushSpeed, unchanged) >= 0; })) return;
-    const Vector3 n = normal_;
-    const size_t count = points_.size();
+    if (std::all_of(m_points.begin(), m_points.end(), [&](const Point& p) { return p.impulse == 0 && freeSpeed(p, a, b, withBias, h, pushSpeed, unchanged) >= 0; })) return;
+    const Vector3 n = m_normal;
+    const size_t count = m_points.size();
     SmallBlock small;
     if (count > kSmallBlock) large.vectors.resize(4 * count), large.numbers.resize(count * count + 3 * count);
     const BlockWork w = count > kSmallBlock ? BlockWork(large.vectors.data(), large.numbers.data(), count) : BlockWork(small.vectors, small.numbers, count);
     respond(a, b, w);
     for (size_t i = 0; i < count; ++i) {
-        w.q[i] = freeSpeed(points_[i], a, b, withBias, h, pushSpeed, w.scale[i]);
-        for (size_t j = 0; j < count; ++j) w.q[i] -= w.matrix[i * count + j] * points_[j].impulse;
+        w.q[i] = freeSpeed(m_points[i], a, b, withBias, h, pushSpeed, w.scale[i]);
+        for (size_t j = 0; j < count; ++j) w.q[i] -= w.matrix[i * count + j] * m_points[j].impulse;
     }
     // Проксимальная поправка: у площадки с лишними опорами одно равновесие держат многие наборы сил,
     // и точное решение выбирало набор заново каждый проход — пирамида дрожала, цепь взрывалась.
@@ -244,12 +244,12 @@ void SoftContact::solveNormals(StepArray<SolverBody>& states, bool withBias, Rea
     const Real proximal = count > 1 ? kProximal : 0;
     for (size_t i = 0; i < count; ++i) {
         const Real pull = proximal * w.matrix[i * count + i];
-        w.unscaled[i] = points_[i].impulse / w.scale[i]; // прошлый ответ — тёплый старт набора давящих точек
+        w.unscaled[i] = m_points[i].impulse / w.scale[i]; // прошлый ответ — тёплый старт набора давящих точек
         w.matrix[i * count + i] += pull, w.q[i] -= pull * w.unscaled[i];
     }
     solveComplementarity(w.matrix, w.q, w.unscaled, count);
     for (size_t i = 0; i < count; ++i) {
-        Point& p = points_[i];
+        Point& p = m_points[i];
         const Real next = w.scale[i] * w.unscaled[i], change = next - p.impulse;
         if (a.inverseMass != 0) a.v -= (a.inverseMass * change) * n, a.w -= change * w.spinA[i]; // в неподвижное тело не пишут:
         if (b.inverseMass != 0) b.v += (b.inverseMass * change) * n, b.w += change * w.spinB[i]; // оно общее у контактов разных потоков
@@ -258,15 +258,15 @@ void SoftContact::solveNormals(StepArray<SolverBody>& states, bool withBias, Rea
 }
 
 void SoftContact::setNormalImpulse(StepArray<SolverBody>& states, size_t k, Real impulse) {
-    Point& p = points_[k];
-    SolverBody::push(states[size_t(a_)], states[size_t(b_)], p.rA, p.rB, (impulse - p.impulse) * normal_);
+    Point& p = m_points[k];
+    SolverBody::push(states[size_t(m_a)], states[size_t(m_b)], p.rA, p.rB, (impulse - p.impulse) * m_normal);
     p.impulse = impulse;
 }
 
 void SoftContact::matchTrial(const StepArray<SolverBody>& states, Real h) {
-    const SolverBody &a = states[size_t(a_)], &b = states[size_t(b_)];
-    for (Point& p : points_) {
-        const Real curved = p.found - (p.gap + h * normal_.dot(b.v + b.w.cross(p.rB) - a.v - a.w.cross(p.rA)));
+    const SolverBody &a = states[size_t(m_a)], &b = states[size_t(m_b)];
+    for (Point& p : m_points) {
+        const Real curved = p.found - (p.gap + h * m_normal.dot(b.v + b.w.cross(p.rB) - a.v - a.w.cross(p.rA)));
         p.base += curved, p.gap += curved;
     }
 }
@@ -274,29 +274,29 @@ void SoftContact::matchTrial(const StepArray<SolverBody>& states, Real h) {
 void SoftContact::solveFriction(StepArray<SolverBody>& states, Real rollingArm) {
     if (idle()) return;
     Real load = 0, leverLoad = 0;
-    for (const Point& p : points_) load += p.impulse, leverLoad += p.lever * p.impulse;
-    friction_.solve(states[size_t(a_)], states[size_t(b_)], frame(), load, leverLoad, rollingArm);
+    for (const Point& p : m_points) load += p.impulse, leverLoad += p.lever * p.impulse;
+    m_friction.solve(states[size_t(m_a)], states[size_t(m_b)], frame(), load, leverLoad, rollingArm);
 }
 
 // Удар становится свершившимся изменением скоростей: накопленный импульс точки обнуляется, иначе
 // следующее решение нормалей (оно ищет полный импульс точки) сняло бы отскок как лишний.
 void SoftContact::bounce(StepArray<SolverBody>& states, Real bounceSpeed) {
-    if (restitution_ == 0) return;
+    if (m_restitution == 0) return;
     constexpr Real kTouching = Real(1e-3); // м: ближе этого упреждающая точка считается коснувшейся
-    SolverBody &a = states[size_t(a_)], &b = states[size_t(b_)];
-    for (Point& p : points_) {
+    SolverBody &a = states[size_t(m_a)], &b = states[size_t(m_b)];
+    for (Point& p : m_points) {
         if (p.approach > -bounceSpeed || p.impulse <= 0 || p.gap > kTouching) continue;
-        const Real speed = normal_.dot(b.v + b.w.cross(p.rB) - a.v - a.w.cross(p.rA));
-        const Real next = std::max(p.impulse - p.normalMass * (speed + restitution_ * p.approach), Real(0));
-        SolverBody::push(a, b, p.rA, p.rB, (next - p.impulse) * normal_);
+        const Real speed = m_normal.dot(b.v + b.w.cross(p.rB) - a.v - a.w.cross(p.rA));
+        const Real next = std::max(p.impulse - p.normalMass * (speed + m_restitution * p.approach), Real(0));
+        SolverBody::push(a, b, p.rA, p.rB, (next - p.impulse) * m_normal);
         p.impulse = 0, p.approach = 0;
     }
 }
 
 void SoftContact::remember(ContactForces& memory, Real h) const {
-    const Real share = 1 / (h * Real(points_.size()));
-    const CentreFriction::Carried kept = friction_.carried(frame());
-    for (const Point& p : points_) memory[p.key] = {p.impulse / h, share * kept.rubbed, share * kept.twist};
+    const Real share = 1 / (h * Real(m_points.size()));
+    const CentreFriction::Carried kept = m_friction.carried(frame());
+    for (const Point& p : m_points) memory[p.key] = {p.impulse / h, share * kept.rubbed, share * kept.twist};
 }
 
 } // namespace kp

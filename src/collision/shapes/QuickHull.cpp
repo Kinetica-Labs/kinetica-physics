@@ -31,27 +31,27 @@ struct Triangle {
 
 class Builder {
 public:
-    Builder(const std::vector<Vector3>& points, Real tolerance) : points_(points), tolerance_(tolerance) {}
+    Builder(const std::vector<Vector3>& points, Real tolerance) : m_points(points), m_tolerance(tolerance) {}
 
     void build() {
         startTetrahedron();
-        for (size_t f = 0; f < faces_.size(); ++f) // новые грани дописываются в конец и тоже обходятся
-            while (faces_[f].alive && !faces_[f].outside.empty()) addVertex(int(f), farthest(faces_[f]));
+        for (size_t f = 0; f < m_faces.size(); ++f) // новые грани дописываются в конец и тоже обходятся
+            while (m_faces[f].alive && !m_faces[f].outside.empty()) addVertex(int(f), farthest(m_faces[f]));
     }
 
     ConvexHull hull() const;
 
 private:
-    Real distance(const Triangle& face, int point) const { return face.normal.dot(points_[size_t(point)]) - face.offset; }
+    Real distance(const Triangle& face, int point) const { return face.normal.dot(m_points[size_t(point)]) - face.offset; }
     std::vector<int> coplanarGroups() const;
 
     int addFace(int a, int b, int c) {
-        const Vector3 pa = points_[size_t(a)];
-        const Vector3 area = (points_[size_t(b)] - pa).cross(points_[size_t(c)] - pa);
+        const Vector3 pa = m_points[size_t(a)];
+        const Vector3 area = (m_points[size_t(b)] - pa).cross(m_points[size_t(c)] - pa);
         const Vector3 normal = (1 / area.length()) * area;
-        faces_.push_back({{a, b, c}, normal, normal.dot(pa), {}, true});
-        const int face = int(faces_.size()) - 1;
-        for (int k = 0; k < 3; ++k) faceOfEdge_[{faces_.back().v[k], faces_.back().v[(k + 1) % 3]}] = face;
+        m_faces.push_back({{a, b, c}, normal, normal.dot(pa), {}, true});
+        const int face = int(m_faces.size()) - 1;
+        for (int k = 0; k < 3; ++k) m_faceOfEdge[{m_faces.back().v[k], m_faces.back().v[(k + 1) % 3]}] = face;
         return face;
     }
 
@@ -59,8 +59,8 @@ private:
     // не достаётся никому.
     void assign(int point, const std::vector<int>& candidates) {
         for (int face : candidates) {
-            if (distance(faces_[size_t(face)], point) <= tolerance_) continue;
-            faces_[size_t(face)].outside.push_back(point);
+            if (distance(m_faces[size_t(face)], point) <= m_tolerance) continue;
+            m_faces[size_t(face)].outside.push_back(point);
             return;
         }
     }
@@ -76,32 +76,32 @@ private:
     std::vector<int> visibleFrom(int seed, int point);
     void addVertex(int seed, int point);
 
-    const std::vector<Vector3>& points_;
-    Real tolerance_;
-    std::vector<Triangle> faces_;
-    std::map<std::pair<int, int>, int> faceOfEdge_; // направленное ребро -> грань, в обходе которой оно встречается
+    const std::vector<Vector3>& m_points;
+    Real m_tolerance;
+    std::vector<Triangle> m_faces;
+    std::map<std::pair<int, int>, int> m_faceOfEdge; // направленное ребро -> грань, в обходе которой оно встречается
 };
 
 // Начальный тетраэдр: две крайние точки по оси X, самая далёкая от прямой через них и самая
 // далёкая от плоскости трёх.
 void Builder::startTetrahedron() {
-    const int n = int(points_.size());
+    const int n = int(m_points.size());
     int a = 0, b = 0;
     for (int i = 1; i < n; ++i) {
-        if (points_[size_t(i)].x < points_[size_t(a)].x) a = i;
-        if (points_[size_t(i)].x > points_[size_t(b)].x) b = i;
+        if (m_points[size_t(i)].x < m_points[size_t(a)].x) a = i;
+        if (m_points[size_t(i)].x > m_points[size_t(b)].x) b = i;
     }
-    const Vector3 pa = points_[size_t(a)], axis = points_[size_t(b)] - pa;
+    const Vector3 pa = m_points[size_t(a)], axis = m_points[size_t(b)] - pa;
     int c = a;
     for (int i = 0; i < n; ++i)
-        if (axis.cross(points_[size_t(i)] - pa).length() > axis.cross(points_[size_t(c)] - pa).length()) c = i;
-    const Vector3 plane = axis.cross(points_[size_t(c)] - pa);
+        if (axis.cross(m_points[size_t(i)] - pa).length() > axis.cross(m_points[size_t(c)] - pa).length()) c = i;
+    const Vector3 plane = axis.cross(m_points[size_t(c)] - pa);
     int d = a;
     for (int i = 0; i < n; ++i)
-        if (abs(plane.dot(points_[size_t(i)] - pa)) > abs(plane.dot(points_[size_t(d)] - pa))) d = i;
-    if (!(abs(plane.dot(points_[size_t(d)] - pa)) > tolerance_ * plane.length()))
+        if (abs(plane.dot(m_points[size_t(i)] - pa)) > abs(plane.dot(m_points[size_t(d)] - pa))) d = i;
+    if (!(abs(plane.dot(m_points[size_t(d)] - pa)) > m_tolerance * plane.length()))
         throw std::invalid_argument("выпуклая оболочка: точки лежат в одной плоскости");
-    if (plane.dot(points_[size_t(d)] - pa) > 0) std::swap(b, c); // четвёртая вершина — позади грани abc
+    if (plane.dot(m_points[size_t(d)] - pa) > 0) std::swap(b, c); // четвёртая вершина — позади грани abc
 
     const std::vector<int> faces = {addFace(a, b, c), addFace(a, d, b), addFace(b, d, c), addFace(c, d, a)};
     for (int i = 0; i < n; ++i)
@@ -114,12 +114,12 @@ void Builder::startTetrahedron() {
 // возрастанию номеров, как у прежнего перебора всех граней: при связной области оболочка та же.
 std::vector<int> Builder::visibleFrom(int seed, int point) {
     std::vector<int> visible{seed};
-    faces_[size_t(seed)].alive = false;
+    m_faces[size_t(seed)].alive = false;
     for (size_t k = 0; k < visible.size(); ++k)
         for (int e = 0; e < 3; ++e) {
-            const Triangle& face = faces_[size_t(visible[k])];
-            const int next = faceOfEdge_.at({face.v[(e + 1) % 3], face.v[e]});
-            if (faces_[size_t(next)].alive && distance(faces_[size_t(next)], point) > tolerance_) faces_[size_t(next)].alive = false, visible.push_back(next);
+            const Triangle& face = m_faces[size_t(visible[k])];
+            const int next = m_faceOfEdge.at({face.v[(e + 1) % 3], face.v[e]});
+            if (m_faces[size_t(next)].alive && distance(m_faces[size_t(next)], point) > m_tolerance) m_faces[size_t(next)].alive = false, visible.push_back(next);
         }
     std::sort(visible.begin(), visible.end());
     return visible;
@@ -132,10 +132,10 @@ void Builder::addVertex(int seed, int point) {
     // Горизонт: рёбра видимых граней, за которыми лежит невидимая грань.
     std::vector<std::pair<int, int>> horizon;
     for (int f : visible) {
-        Triangle& face = faces_[size_t(f)];
+        Triangle& face = m_faces[size_t(f)];
         for (int k = 0; k < 3; ++k) {
             const int from = face.v[k], to = face.v[(k + 1) % 3];
-            if (faces_[size_t(faceOfEdge_.at({to, from}))].alive) horizon.push_back({from, to});
+            if (m_faces[size_t(m_faceOfEdge.at({to, from}))].alive) horizon.push_back({from, to});
         }
         for (int orphan : face.outside)
             if (orphan != point) orphans.push_back(orphan);
@@ -149,7 +149,7 @@ void Builder::addVertex(int seed, int point) {
 // Группы копланарных треугольников: два соседа сливаются, если противолежащая вершина каждого лежит
 // в плоскости другого. Возвращает для каждого треугольника младший треугольник его группы.
 std::vector<int> Builder::coplanarGroups() const {
-    std::vector<int> group(faces_.size());
+    std::vector<int> group(m_faces.size());
     for (size_t f = 0; f < group.size(); ++f) group[f] = int(f);
     const auto root = [&](int f) {
         while (group[size_t(f)] != f) f = group[size_t(f)] = group[size_t(group[size_t(f)])];
@@ -160,13 +160,13 @@ std::vector<int> Builder::coplanarGroups() const {
             if (v != from && v != to) return v;
         return face.v[0];
     };
-    for (const auto& [edge, f] : faceOfEdge_) {
-        const Triangle& face = faces_[size_t(f)];
+    for (const auto& [edge, f] : m_faceOfEdge) {
+        const Triangle& face = m_faces[size_t(f)];
         if (!face.alive || edge.first > edge.second) continue;
-        const int g = faceOfEdge_.at({edge.second, edge.first});
-        const Triangle& other = faces_[size_t(g)];
-        if (abs(distance(face, apex(other, edge.first, edge.second))) <= tolerance_ &&
-            abs(distance(other, apex(face, edge.first, edge.second))) <= tolerance_)
+        const int g = m_faceOfEdge.at({edge.second, edge.first});
+        const Triangle& other = m_faces[size_t(g)];
+        if (abs(distance(face, apex(other, edge.first, edge.second))) <= m_tolerance &&
+            abs(distance(other, apex(face, edge.first, edge.second))) <= m_tolerance)
             group[size_t(std::max(root(f), root(g)))] = std::min(root(f), root(g));
     }
     for (size_t f = 0; f < group.size(); ++f) group[f] = root(int(f));
@@ -181,13 +181,13 @@ ConvexHull Builder::hull() const {
     // Край группы: рёбра, за которыми лежит другая группа. next — следующая вершина обхода,
     // across — группа за ребром, выходящим из вершины.
     std::map<int, std::map<int, std::pair<int, int>>> border; // группа -> вершина -> (следующая, группа за ребром)
-    for (const auto& [edge, f] : faceOfEdge_) {
-        if (!faces_[size_t(f)].alive) continue;
-        const int here = root(f), there = root(faceOfEdge_.at({edge.second, edge.first}));
+    for (const auto& [edge, f] : m_faceOfEdge) {
+        if (!m_faces[size_t(f)].alive) continue;
+        const int here = root(f), there = root(m_faceOfEdge.at({edge.second, edge.first}));
         if (here != there) border[here][edge.first] = {edge.second, there};
     }
 
-    std::vector<int> index(points_.size(), -1); // новый номер вершины
+    std::vector<int> index(m_points.size(), -1); // новый номер вершины
     std::vector<Vector3> vertices;
     std::vector<std::vector<int>> loops;
     for (const auto& [face, next] : border) {
@@ -203,7 +203,7 @@ ConvexHull Builder::hull() const {
             if (next.at(v).first == next.begin()->first) break;
         }
         for (int& v : loop) {
-            if (index[size_t(v)] < 0) index[size_t(v)] = int(vertices.size()), vertices.push_back(points_[size_t(v)]);
+            if (index[size_t(v)] < 0) index[size_t(v)] = int(vertices.size()), vertices.push_back(m_points[size_t(v)]);
             v = index[size_t(v)];
         }
         loops.push_back(loop);

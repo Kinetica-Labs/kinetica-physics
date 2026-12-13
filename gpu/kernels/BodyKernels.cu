@@ -5,7 +5,7 @@
 
 namespace {
 
-// Сила и момент относительно центра масс, мировые оси: шесть чисел на тело подряд (CubeBodies::wrench_).
+// Сила и момент относительно центра масс, мировые оси: шесть чисел на тело подряд (CubeBodies::m_wrench).
 struct BodyWrench {
     kp::Vector3 force, torque;
     __device__ bool acts() const { return force.x != 0 || force.y != 0 || force.z != 0 || torque.x != 0 || torque.y != 0 || torque.z != 0; }

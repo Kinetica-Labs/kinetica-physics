@@ -17,11 +17,11 @@ public:
 
     using Islands = StepArray<StepArray<size_t>>;
     void build(const StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const Islands& islands);
-    bool empty() const { return order_.empty(); }
-    size_t size() const { return count_; }
-    bool holds(size_t c) const { return !empty() && packed_[c]; }
+    bool empty() const { return m_order.empty(); }
+    size_t size() const { return m_count; }
+    bool holds(size_t c) const { return !empty() && m_packed[c]; }
     // Новые плечи, зазоры и мировые тензоры инерции нужны с первого прохода после сдвига.
-    void moved() { refresh_ = true; }
+    void moved() { m_refresh = true; }
     void warmStart(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states);
     void solveNormals(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, bool bias, Real h, Real pushSpeed, const StepArray<char>* moving);
     void solveFriction(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states);
@@ -39,14 +39,14 @@ private:
     template<class Job> void apply(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, const Job& job);
     void append(const StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, const StepArray<size_t>& pairs, StepArray<size_t>& after);
     void addGroups(const StepArray<SoftContact>& contacts, const size_t* order, size_t n);
-    StepArray<Range> ranges_;
-    StepArray<Group> order_;
-    StepArray<char> packed_;
-    size_t count_ = 0;
-    StepArray<SpringPacket<1>> single_;
-    StepArray<SpringPacket<8>> wide_;
-    StepArray<size_t> members_;
-    StepArray<SpringVelocity> velocity_;
-    bool refresh_ = true;
+    StepArray<Range> m_ranges;
+    StepArray<Group> m_order;
+    StepArray<char> m_packed;
+    size_t m_count = 0;
+    StepArray<SpringPacket<1>> m_single;
+    StepArray<SpringPacket<8>> m_wide;
+    StepArray<size_t> m_members;
+    StepArray<SpringVelocity> m_velocity;
+    bool m_refresh = true;
 };
 } // namespace kp

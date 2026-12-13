@@ -41,13 +41,13 @@ bool pinsContactPoint(const ConvexShape& shape, Quaternion orientation, Vector3 
 // gaps задан — нужны только зазоры, точки не строятся.
 bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out, std::array<Real, 4>* gaps) const
 {
-    if (index == cache_.size() || cache_[index].key != key) return false;
-    const ContactMemory& memory = cache_[index];
+    if (index == m_cache.size() || m_cache[index].key != key) return false;
+    const ContactMemory& memory = m_cache[index];
     const ManifoldAnchors& anchors = memory.anchors;
-    const Body& a = bodies_[key[0]];
-    const Body& b = bodies_[key[1]];
+    const Body& a = m_bodies[key[0]];
+    const Body& b = m_bodies[key[1]];
     if (!sameShapes(anchors, a, b, key)) return false;
-    if (!anchors.reference.fits(a, b, extents_[key[0]], extents_[key[1]], kRecycleDistance)) return false;
+    if (!anchors.reference.fits(a, b, m_extents[key[0]], m_extents[key[1]], kRecycleDistance)) return false;
 
     const auto turnA = a.orientation * anchors.reference.turnA.conjugate();
     const auto turnB = b.orientation * anchors.reference.turnB.conjugate();

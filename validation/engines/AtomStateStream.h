@@ -52,46 +52,46 @@ inline State unpack(const Wire& a,std::uint32_t frame,size_t body) {
 }
 
 class Stream {
-    File file_{nullptr,&std::fclose};
-    std::uint32_t count_, frames_, frame_=0;
-    std::vector<Wire> rows_;
-    bool writing_;
+    File m_file{nullptr,&std::fclose};
+    std::uint32_t m_count, m_frames, m_frame=0;
+    std::vector<Wire> m_rows;
+    bool m_writing;
     void transfer(void* p,size_t bytes) {
-        const size_t done=writing_ ? std::fwrite(p,1,bytes,file_.get()) : std::fread(p,1,bytes,file_.get());
+        const size_t done=m_writing ? std::fwrite(p,1,bytes,m_file.get()) : std::fread(p,1,bytes,m_file.get());
         if (done!=bytes) throw std::runtime_error("incomplete KPSTATE1 record");
     }
 public:
     Stream(size_t count,int frames,const char* capture,const char* replay) :
-        count_(std::uint32_t(count)),frames_(std::uint32_t(frames)),rows_(count) {
+        m_count(std::uint32_t(count)),m_frames(std::uint32_t(frames)),m_rows(count) {
         static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559 && sizeof(Wire)==52);
         const std::uint32_t endian=1;
-        if (*reinterpret_cast<const unsigned char*>(&endian)!=1 || !count || count!=count_ || frames<=0)
+        if (*reinterpret_cast<const unsigned char*>(&endian)!=1 || !count || count!=m_count || frames<=0)
             throw std::runtime_error("invalid KPSTATE1 dimensions or endianness");
         if (bool(capture)==bool(replay)) throw std::runtime_error("specify exactly one KP_ATOM_CAPTURE or KP_ATOM_REPLAY");
-        writing_=capture!=nullptr;
-        file_=open(writing_ ? capture : replay,writing_ ? "wb" : "rb");
+        m_writing=capture!=nullptr;
+        m_file=open(m_writing ? capture : replay,m_writing ? "wb" : "rb");
         char magic[]="KPSTATE1";
-        std::array<std::uint32_t,2> shape{count_,frames_};
+        std::array<std::uint32_t,2> shape{m_count,m_frames};
         transfer(magic,8); transfer(shape.data(),sizeof(shape));
-        if (std::memcmp(magic,"KPSTATE1",8) || shape[0]!=count_ || shape[1]!=frames_)
+        if (std::memcmp(magic,"KPSTATE1",8) || shape[0]!=m_count || shape[1]!=m_frames)
             throw std::runtime_error("incompatible KPSTATE1 header");
     }
-    bool writing() const { return writing_; }
-    std::uint32_t index() const { return frame_; }
-    const std::vector<Wire>& rows() const { return rows_; }
+    bool writing() const { return m_writing; }
+    std::uint32_t index() const { return m_frame; }
+    const std::vector<Wire>& rows() const { return m_rows; }
     template<class ReadWire> void next(ReadWire read) {
-        if (frame_>=frames_) throw std::runtime_error("too many states");
-        auto marker=frame_;
+        if (m_frame>=m_frames) throw std::runtime_error("too many states");
+        auto marker=m_frame;
         transfer(&marker,sizeof(marker));
-        if (marker!=frame_) throw std::runtime_error("frame order changed");
-        if (writing_) for (size_t i=0;i<rows_.size();++i) rows_[i]=read(i);
-        transfer(rows_.data(),rows_.size()*sizeof(Wire));
-        ++frame_;
+        if (marker!=m_frame) throw std::runtime_error("frame order changed");
+        if (m_writing) for (size_t i=0;i<m_rows.size();++i) m_rows[i]=read(i);
+        transfer(m_rows.data(),m_rows.size()*sizeof(Wire));
+        ++m_frame;
     }
     void finish() {
-        if (frame_!=frames_) throw std::runtime_error("missing KPSTATE1 frames");
-        if (!writing_ && (std::fgetc(file_.get())!=EOF || std::ferror(file_.get()))) throw std::runtime_error("invalid KPSTATE1 tail");
-        if (std::fclose(file_.release())!=0) throw std::runtime_error("failed to close KPSTATE1");
+        if (m_frame!=m_frames) throw std::runtime_error("missing KPSTATE1 frames");
+        if (!m_writing && (std::fgetc(m_file.get())!=EOF || std::ferror(m_file.get()))) throw std::runtime_error("invalid KPSTATE1 tail");
+        if (std::fclose(m_file.release())!=0) throw std::runtime_error("failed to close KPSTATE1");
     }
 };
 
@@ -109,55 +109,55 @@ struct Errors {
     }
 };
 class Ledger {
-    Stream states_;
-    std::unique_ptr<Stream> readback_;
-    File clock_{nullptr,&std::fclose};
-    std::vector<State> decoded_;
-    Clock::time_point start_;
-    Errors errors_;
-    double restore_=0;
+    Stream m_states;
+    std::unique_ptr<Stream> m_readback;
+    File m_clock{nullptr,&std::fclose};
+    std::vector<State> m_decoded;
+    Clock::time_point m_start;
+    Errors m_errors;
+    double m_restore=0;
 public:
     Ledger(size_t n,int frames) :
-        states_(n,frames,std::getenv("KP_ATOM_CAPTURE"),std::getenv("KP_ATOM_REPLAY")),decoded_(n) {
+        m_states(n,frames,std::getenv("KP_ATOM_CAPTURE"),std::getenv("KP_ATOM_REPLAY")),m_decoded(n) {
         if (const char* p=std::getenv("KP_ATOM_READBACK")) {
-            if (states_.writing()) throw std::runtime_error("readback requires replay");
-            readback_=std::make_unique<Stream>(n,frames,p,nullptr);
+            if (m_states.writing()) throw std::runtime_error("readback requires replay");
+            m_readback=std::make_unique<Stream>(n,frames,p,nullptr);
         }
         const char* path=std::getenv("KP_ATOM_CLOCK");
         if (!path) throw std::runtime_error("missing KP_ATOM_CLOCK");
-        clock_=open(path,"w");
-        std::fputs("frame,restore_ms,step_ms,position_error_m,rotation_error,velocity_error_m_s,spin_error_rad_s\n",clock_.get());
+        m_clock=open(path,"w");
+        std::fputs("frame,restore_ms,step_ms,position_error_m,rotation_error,velocity_error_m_s,spin_error_rad_s\n",m_clock.get());
     }
     template<class ReadBody,class SetBody> void before(ReadBody read,SetBody set) {
-        const auto frame=states_.index();
-        states_.next([&](size_t i){return pack(read(i),frame,i);});
-        errors_={};
-        if (states_.writing()) return;
-        const auto& rows=states_.rows();
-        for (size_t i=0; i<rows.size(); ++i) decoded_[i]=unpack(rows[i],frame,i);
+        const auto frame=m_states.index();
+        m_states.next([&](size_t i){return pack(read(i),frame,i);});
+        m_errors={};
+        if (m_states.writing()) return;
+        const auto& rows=m_states.rows();
+        for (size_t i=0; i<rows.size(); ++i) m_decoded[i]=unpack(rows[i],frame,i);
         const auto start=Clock::now();
-        for (size_t i=0; i<rows.size(); ++i) set(i,decoded_[i]);
-        restore_=milliseconds(start);
+        for (size_t i=0; i<rows.size(); ++i) set(i,m_decoded[i]);
+        m_restore=milliseconds(start);
         const auto inspect=[&](size_t i) {
             const auto actual=read(i);
             const auto wire=pack(actual,frame,i);
-            errors_.observe(actual,decoded_[i]);
+            m_errors.observe(actual,m_decoded[i]);
             return wire;
         };
-        if (readback_) readback_->next(inspect);
+        if (m_readback) m_readback->next(inspect);
         else for (size_t i=0;i<rows.size();++i) inspect(i);
     }
-    Clock::time_point start() { return start_=Clock::now(); }
+    Clock::time_point start() { return m_start=Clock::now(); }
     void stop() {
-        const double step=milliseconds(start_);
-        if (std::fprintf(clock_.get(),"%u,%.9f,%.9f,%.12g,%.12g,%.12g,%.12g\n",unsigned(states_.index()-1),
-                         restore_,step,errors_.position,errors_.rotation,errors_.velocity,errors_.spin)<0)
+        const double step=milliseconds(m_start);
+        if (std::fprintf(m_clock.get(),"%u,%.9f,%.9f,%.12g,%.12g,%.12g,%.12g\n",unsigned(m_states.index()-1),
+                         m_restore,step,m_errors.position,m_errors.rotation,m_errors.velocity,m_errors.spin)<0)
             throw std::runtime_error("failed writing step timer");
     }
     void finish() {
-        states_.finish();
-        if (readback_) readback_->finish();
-        if (std::fclose(clock_.release())!=0) throw std::runtime_error("failed to close step timer");
+        m_states.finish();
+        if (m_readback) m_readback->finish();
+        if (std::fclose(m_clock.release())!=0) throw std::runtime_error("failed to close step timer");
     }
 };
 } // namespace atomstudy

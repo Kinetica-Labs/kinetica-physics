@@ -27,16 +27,16 @@ struct VehicleWheel {
 class VehicleConstraint {
 public:
     VehicleConstraint(BodyId chassis, std::vector<WheelMount> mounts, Real radius, Real restLength, WheelSettings tire);
-    BodyId chassis() const { return chassis_; }
-    size_t wheelCount() const { return mounts_.size(); }
-    Real radius() const { return radius_; }
+    BodyId chassis() const { return m_chassis; }
+    size_t wheelCount() const { return m_mounts.size(); }
+    Real radius() const { return m_radius; }
     VehicleWheel wheel(const World& world, size_t index, VehicleInput input) const;
     void apply(World& world, VehicleInput input) const;
 
 private:
-    BodyId chassis_;
-    std::vector<WheelMount> mounts_;
-    Real radius_, restLength_; // м, радиус и длина ненагруженной подвески
-    WheelContact tire_;
+    BodyId m_chassis;
+    std::vector<WheelMount> m_mounts;
+    Real m_radius, m_restLength; // м, радиус и длина ненагруженной подвески
+    WheelContact m_tire;
 };
 } // namespace kp

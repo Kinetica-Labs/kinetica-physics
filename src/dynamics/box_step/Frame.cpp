@@ -206,34 +206,34 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
     const auto solveFrame = [&](ColorPass round) {
         const ScopedFloatControl floatMode(FloatControl::read().flush());
         const StageObserver watch = floatMode.external(observer);
-        Frame frame(bodies, gravity, soft, h, watch, schedule_, round);
-        JointRows jointRows(joints, bodies, frame.data, jointImpulses_);
-        prepare(frame.list, pairs, bodies, frame.data, frame.states, last_, next_, frame.step, gaps_, 1);
+        Frame frame(bodies, gravity, soft, h, watch, m_schedule, round);
+        JointRows jointRows(joints, bodies, frame.data, m_jointImpulses);
+        prepare(frame.list, pairs, bodies, frame.data, frame.states, m_last, m_next, frame.step, m_gaps, 1);
         // Острова — только у широкого решателя и без сочленений: строки сочленений идут по всем телам сразу.
-        updateSchedule(schedule_, frame.list, frame.data, last_, cpuHasAvx2() && joints.empty());
+        updateSchedule(m_schedule, frame.list, frame.data, m_last, cpuHasAvx2() && joints.empty());
         const bool shared = frame.buildSolver(cpuHasAvx2());
-        wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
+        m_wideContacts = frame.wide ? frame.wide->wideContacts() : 0;
         notify(watch, StepStage::Contacts);
         const float maxSpin = 0.25f * float(kPi) / float(dt);
         frame.advance(bodies, jointRows, maxSpin, n, shared, round);
         jointRows.store();
         if (frame.wide) frame.wide->finish(frame.list);
-        store(frame.list, last_);
-        frame.finish(geometry_, bodies, gravity, dt);
+        store(frame.list, m_last);
+        frame.finish(m_geometry, bodies, gravity, dt);
     };
 
     // Пул создаём до FTZ. При первом поиске число площадок ещё неизвестно.
-    const bool parallel = pooled(bodies.size(), kParallelBodies) || geometry_.parallelSearch();
+    const bool parallel = pooled(bodies.size(), kParallelBodies) || m_geometry.parallelSearch();
     const auto searchThenSolve = [&](ColorPass round) {
-        gaps_.begin(bodies, last_.size());
-        geometry_.collect(bodies, joints, last_, soft.edgeSlop, pairs, &empty_, &gaps_, round.task);
+        m_gaps.begin(bodies, m_last.size());
+        m_geometry.collect(bodies, joints, m_last, soft.edgeSlop, pairs, &m_empty, &m_gaps, round.task);
         notify(observer, StepStage::Pairs);
         if (!parallel && pooled(pairs.size(), kFirstColorContacts)) runSolver(solveFrame);
         else solveFrame(round);
     };
     if (parallel) runSolver(searchThenSolve);
     else searchThenSolve({});
-    started_ = true;
+    m_started = true;
     notify(observer, StepStage::Memory);
 }
 

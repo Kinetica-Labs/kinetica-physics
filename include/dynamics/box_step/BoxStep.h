@@ -34,30 +34,30 @@ class BoxStep {
 public:
     void run(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
              const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
-    bool started() const { return started_; }
-    int wideContacts() const { return wideContacts_; }
-    bool reusedSchedule() const { return schedule_.reused; }
-    int recycledEmpty() const { return empty_.recovered(); }
-    int solvedContacts() const { return int(last_.size()); }
+    bool started() const { return m_started; }
+    int wideContacts() const { return m_wideContacts; }
+    bool reusedSchedule() const { return m_schedule.reused; }
+    int recycledEmpty() const { return m_empty.recovered(); }
+    int solvedContacts() const { return int(m_last.size()); }
     int solvedPoints() const {
         int rows = 0;
-        for (const auto& patch : last_) rows += patch.count;
+        for (const auto& patch : m_last) rows += patch.count;
         return rows;
     }
     void clear();
 private:
     friend class World;
     friend class StepObserver;
-    void observe(std::vector<ContactPair>& pairs) const { gaps_.observe(last_,pairs); }
+    void observe(std::vector<ContactPair>& pairs) const { m_gaps.observe(m_last,pairs); }
     void runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
                   const SoftStep& settings, std::vector<ContactPair>& pairs, const StageObserver& observer);
-    ShapePairSearch geometry_;
-    EmptyPairMemory empty_;
-    boxstep::ContactSchedule schedule_;
-    RecycledContactGaps gaps_;
-    std::vector<ContactMemory> last_, next_;
-    std::vector<std::vector<Real>> jointImpulses_;
-    bool started_ = false;
-    int wideContacts_ = 0;
+    ShapePairSearch m_geometry;
+    EmptyPairMemory m_empty;
+    boxstep::ContactSchedule m_schedule;
+    RecycledContactGaps m_gaps;
+    std::vector<ContactMemory> m_last, m_next;
+    std::vector<std::vector<Real>> m_jointImpulses;
+    bool m_started = false;
+    int m_wideContacts = 0;
 };
 } // namespace kp

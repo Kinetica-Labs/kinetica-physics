@@ -76,21 +76,21 @@ public:
     // Поправки к целям связей на отрезке опоры: на сколько скорость вдоль каждой связи в конце
     // отрезка должна отличаться от найденной по касательной оценке. Ими World доводит связи до
     // точного выполнения в конце отрезка (ExactStep::computeForces).
-    void biasBonds(const StepArray<Real>& bias) { state_.bondBias = bias; }
+    void biasBonds(const StepArray<Real>& bias) { m_state.bondBias = bias; }
 
     // Доля связей сочленений в найденных импульсах: что они дали каждому телу. Приводы, трение,
     // пружины и демпферы не считаются: это силы, а не связи, и толкают тело весь отрезок (World,
     // advanced).
     void bondImpulses(StepArray<Vector3>& linear, StepArray<Vector3>& angular) const;
 
-    int iterations() const { return state_.iterations; }
+    int iterations() const { return m_state.iterations; }
 
     // Нормальные импульсы в касающихся точках после решения — как давление для следующего прохода.
     ContactForces pressures() const;
 
     // Пересчитывает ускорения точек касания без сил по скоростям тел moving; возвращает наибольшее
     // из них, м/с².
-    Real setDrift(const std::vector<Body>& moving) { return state_.setDrift(moving); }
+    Real setDrift(const std::vector<Body>& moving) { return m_state.setDrift(moving); }
 
     // Раздвигание тел, вошедших друг в друга. Решатель вызывается для «теней» тел — копий с
     // нулевыми импульсами — и находит импульсы, после которых каждая перекрывшаяся точка за
@@ -103,8 +103,8 @@ public:
 
     // Когда скольжение какой-нибудь точки остановится и что считать остановкой — SlidingStopSearch.h.
     using SlidingStop = kp::SlidingStop;
-    SlidingStop slidingStop(Real h, const StepArray<std::pair<int, int>>& already = {}) const { return slides_.slidingStop(h, already); }
-    void settle(SlidingStop stopped) { slides_.settle(stopped); }
+    SlidingStop slidingStop(Real h, const StepArray<std::pair<int, int>>& already = {}) const { return m_slides.slidingStop(h, already); }
+    void settle(SlidingStop stopped) { m_slides.settle(stopped); }
 
 private:
     using Row = ContactRows::Row;
@@ -112,17 +112,17 @@ private:
     using System = ContactSystem;
 
     // goal[i] — наименьшая допустимая нормальная скорость в точке i; минус бесконечность — точка
-    // в этой фазе не участвует. Накопленные импульсы — в state_.sum.
+    // в этой фазе не участвует. Накопленные импульсы — в m_state.sum.
     void solve(const StepArray<Real>& goal);
     void reset();
 
-    ContactRows state_;
-    PairFriction friction_;
-    ContactAssembly assembly_;
-    CoupledSolve coupled_;
-    SlidingStopSearch slides_;
-    WarmStart warm_;
-    ShockPropagation shock_;
+    ContactRows m_state;
+    PairFriction m_friction;
+    ContactAssembly m_assembly;
+    CoupledSolve m_coupled;
+    SlidingStopSearch m_slides;
+    WarmStart m_warm;
+    ShockPropagation m_shock;
 };
 
 } // namespace kp

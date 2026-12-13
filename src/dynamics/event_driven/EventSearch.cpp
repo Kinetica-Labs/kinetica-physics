@@ -270,14 +270,14 @@ Real crossingStart(const Body& a, const Body& b, BodiesAt&& bodiesAt, const Moti
 Real EventSearch::contactTurn(const std::vector<ContactPair>& pairs, const StepArray<Rate>& rates, Real t) const {
     Real turn = 0;
     const auto consider = [&](int id) {
-        Body later = bodies_[size_t(id)];
+        Body later = m_bodies[size_t(id)];
         integrateVelocity(later, rates[size_t(id)].force, rates[size_t(id)].torque, t);
-        turn = std::max(turn, t * std::max(bodies_[size_t(id)].angularVelocity().length(), later.angularVelocity().length()));
+        turn = std::max(turn, t * std::max(m_bodies[size_t(id)].angularVelocity().length(), later.angularVelocity().length()));
     };
     for (const ContactPair& pair : pairs)
         if (pair.inContact()) consider(pair.a), consider(pair.b);
     // Силы сочленения на отрезке тоже постоянны, и для провернувшегося тела тоже теряют смысл.
-    for (const Joint& joint : joints_) consider(joint.a), consider(joint.b);
+    for (const Joint& joint : m_joints) consider(joint.a), consider(joint.b);
     return turn;
 }
 
@@ -291,8 +291,8 @@ Real EventSearch::earliestImpact(const std::vector<ContactPair>& pairs, const St
 
 // Время удара одной пары, если оно раньше earliest; иначе earliest.
 Real EventSearch::impactOf(const ContactPair& pair, const Rate& ra, const Rate& rb, Real h, Real earliest) const {
-    const Body a = bodies_[size_t(pair.a)].part(pair.partA);
-    const Body b = bodies_[size_t(pair.b)].part(pair.partB);
+    const Body a = m_bodies[size_t(pair.a)].part(pair.partA);
+    const Body b = m_bodies[size_t(pair.b)].part(pair.partB);
     // Импульс на отрезке линеен по времени, поэтому скорость тела не больше, чем в начале
     // отрезка или в его конце.
     const auto fastest = [&](const Body& body, const Rate& rate) {
@@ -356,11 +356,11 @@ GapBounds limitBounds(const SingleFreedomJoint& joint, const Body& a, const Body
 Real EventSearch::earliestLimit(const StepArray<Rate>& rates, Real h) const {
     constexpr Real level = kLimitBand / 2, allowance = kLimitBand / 4;
     Real earliest = h;
-    for (const Joint& any : joints_) {
+    for (const Joint& any : m_joints) {
         const SingleFreedomJoint* single = any.singleFreedom();
         if (!single || !single->limited()) continue;
         const SingleFreedomJoint& joint = *single;
-        const Body &a = bodies_[size_t(joint.a)], &b = bodies_[size_t(joint.b)];
+        const Body &a = m_bodies[size_t(joint.a)], &b = m_bodies[size_t(joint.b)];
         if (joint.limitGap(a, b).gap <= kLimitBand) continue;
         const Rate &ra = rates[size_t(joint.a)], &rb = rates[size_t(joint.b)];
         const MotionBounds ma = motionBounds(a, ra.force, ra.torque, h), mb = motionBounds(b, rb.force, rb.torque, h);

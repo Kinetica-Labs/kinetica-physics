@@ -70,8 +70,8 @@ public:
     void replace(const StepArray<const Entry*>& entries);
 
 private:
-    std::vector<Entry> entries_;
-    std::vector<Entry> next_; // место под новый состав: между шагами не освобождается
+    std::vector<Entry> m_entries;
+    std::vector<Entry> m_next; // место под новый состав: между шагами не освобождается
 };
 
 } // namespace kp

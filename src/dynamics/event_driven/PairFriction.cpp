@@ -37,23 +37,23 @@ PairFriction::Pair PairFriction::frictionOf(const ContactPair& contact, size_t f
     pair.first = first, pair.last = last, pair.a = contact.a, pair.b = contact.b;
     pair.normal = contact.manifold.normal;
     tangents(pair.normal, pair.tangent1, pair.tangent2);
-    pair.friction = sqrt(state_.bodies[size_t(pair.a)].friction * state_.bodies[size_t(pair.b)].friction);
+    pair.friction = sqrt(m_state.bodies[size_t(pair.a)].friction * m_state.bodies[size_t(pair.b)].friction);
     pair.roundA = contact.manifold.roundA, pair.roundB = contact.manifold.roundB;
     // Центр — центр давления касающихся точек; если давление неизвестно — их среднее; если
     // касающихся точек нет — среднее всех точек пары.
     bool anyTouching = false;
-    for (size_t i = first; i < last; ++i) anyTouching = anyTouching || state_.rows[i].touching;
+    for (size_t i = first; i < last; ++i) anyTouching = anyTouching || m_state.rows[i].touching;
     StepArray<Real> weight(last - first, 0);
     Real total = 0;
     for (size_t i = first; i < last; ++i) {
-        if (!state_.rows[i].touching || !state_.pressure) continue;
-        const auto known = state_.pressure->find(state_.rows[i].key);
-        if (known != state_.pressure->end()) total += weight[i - first] = std::max(Real(0), known->second.normal);
+        if (!m_state.rows[i].touching || !m_state.pressure) continue;
+        const auto known = m_state.pressure->find(m_state.rows[i].key);
+        if (known != m_state.pressure->end()) total += weight[i - first] = std::max(Real(0), known->second.normal);
     }
     if (total == 0)
-        for (size_t i = first; i < last; ++i) total += weight[i - first] = state_.rows[i].touching == anyTouching;
-    for (size_t i = first; i < last; ++i) pair.centre += (weight[i - first] / total) * state_.rows[i].point;
-    for (size_t i = first; i < last; ++i) pair.reach += (weight[i - first] / total) * (state_.rows[i].point - pair.centre).length();
+        for (size_t i = first; i < last; ++i) total += weight[i - first] = m_state.rows[i].touching == anyTouching;
+    for (size_t i = first; i < last; ++i) pair.centre += (weight[i - first] / total) * m_state.rows[i].point;
+    for (size_t i = first; i < last; ++i) pair.reach += (weight[i - first] / total) * (m_state.rows[i].point - pair.centre).length();
 
     const Response response = frictionResponse(pair, true, true);
     for (int k = 0; k < 3; ++k) pair.response[size_t(k)] = response[size_t(k)][size_t(k)];
@@ -75,7 +75,7 @@ PairFriction::Response PairFriction::frictionResponse(const Pair& pair, bool wit
         bool moving;
     } sides[2] = {{pair.a, -1, withA}, {pair.b, 1, withB}};
     for (const auto& side : sides) {
-        const Body& body = state_.bodies[size_t(side.index)];
+        const Body& body = m_state.bodies[size_t(side.index)];
         if (!side.moving || body.isStatic()) continue;
         const Vector3 r = pair.centre - body.position;
         for (size_t j = 0; j < 3; ++j) {
@@ -95,8 +95,8 @@ PairFriction::Response PairFriction::frictionResponse(const Pair& pair, bool wit
 
 // Скольжение тела b по телу a в центре пары: вдоль двух касательных и вокруг нормали.
 PairFriction::Slip PairFriction::slip(const Pair& pair) const {
-    const Body& a = state_.bodies[size_t(pair.a)];
-    const Body& b = state_.bodies[size_t(pair.b)];
+    const Body& a = m_state.bodies[size_t(pair.a)];
+    const Body& b = m_state.bodies[size_t(pair.b)];
     const Vector3 relative = pointVelocity(b, pair.centre) - pointVelocity(a, pair.centre);
     return {pair.tangent1.dot(relative), pair.tangent2.dot(relative),
             pair.reach > 0 ? pair.normal.dot(b.angularVelocity() - a.angularVelocity()) : Real(0)};
@@ -105,8 +105,8 @@ PairFriction::Slip PairFriction::slip(const Pair& pair) const {
 // Импульс трения пары: сила в центре и момент вокруг нормали, с противоположным знаком на два тела.
 void PairFriction::applyFriction(const Pair& pair, const Slip& impulse, bool toA, bool toB) {
     const Vector3 force = impulse[0] * pair.tangent1 + impulse[1] * pair.tangent2;
-    Body& a = state_.bodies[size_t(pair.a)];
-    Body& b = state_.bodies[size_t(pair.b)];
+    Body& a = m_state.bodies[size_t(pair.a)];
+    Body& b = m_state.bodies[size_t(pair.b)];
     if (toB && !b.isStatic()) applyImpulse(b, force, pair.centre), b.angularMomentum += impulse[2] * pair.normal;
     if (toA && !a.isStatic()) applyImpulse(a, -force, pair.centre), a.angularMomentum += (-impulse[2]) * pair.normal;
 }
@@ -118,8 +118,8 @@ PairFriction::Slip PairFriction::frictionImpulse(const Pair& pair, const StepArr
     Real load = 0, leverLoad = 0;
     for (size_t i = pair.first; i < pair.last; ++i) {
         if (goal[i] == kIdle) continue;
-        load += state_.sum[i];
-        leverLoad += state_.sum[i] * (state_.rows[i].point - pair.centre).length();
+        load += m_state.sum[i];
+        leverLoad += m_state.sum[i] * (m_state.rows[i].point - pair.centre).length();
     }
     const Slip now = slip(pair);
     Slip x = pair.impulse;
@@ -132,7 +132,7 @@ PairFriction::Slip PairFriction::frictionImpulse(const Pair& pair, const StepArr
     const Slip& start = pair.startSlip;
     const Real speed = start[0] * start[0] + start[1] * start[1] + pair.reach * pair.reach * start[2] * start[2];
     const Real power = x[0] * start[0] + x[1] * start[1] + x[2] * start[2];
-    if (state_.holding && speed >= kSliding * kSliding && power > 0) {
+    if (m_state.holding && speed >= kSliding * kSliding && power > 0) {
         x[0] -= power * start[0] / speed;
         x[1] -= power * start[1] / speed;
         x[2] -= power * pair.reach * pair.reach * start[2] / speed;

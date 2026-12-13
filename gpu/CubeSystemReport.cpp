@@ -58,18 +58,18 @@ int busiestOf(const std::vector<int>& pieces, const std::vector<int>& bodyOf, co
 
 // Кадры, повторившие прошлый (step), — в счёт отчёта, как если бы их пересчитали.
 void CubeSystem::countRepeats() {
-    Buffers& b = *buffers_;
-    void* repeats[] = {b.colors.colored.argument(), &touching_, &repeated_, b.contacts.deepest.argument(), b.contacts.reused.argument()};
-    if (repeated_ > 0) device_.launch(kernels_->repeatDepths, touching_, repeats);
-    repeated_ = 0;
+    Buffers& b = *m_buffers;
+    void* repeats[] = {b.colors.colored.argument(), &m_touching, &m_repeated, b.contacts.deepest.argument(), b.contacts.reused.argument()};
+    if (m_repeated > 0) m_device.launch(m_kernels->repeatDepths, m_touching, repeats);
+    m_repeated = 0;
 }
 
 CubeSystem::Report CubeSystem::report() {
-    Buffers& b = *buffers_;
+    Buffers& b = *m_buffers;
     countRepeats();
     b.broken.upload({0});
     void* args[] = {&b.rigid, b.broken.argument()};
-    device_.launch(kernels_->broken, dynamic_, args);
+    m_device.launch(m_kernels->broken, m_dynamic, args);
     std::vector<unsigned> bits;
     std::vector<int> broken, starts, counts, reused;
     std::vector<float> state;
@@ -79,28 +79,28 @@ CubeSystem::Report CubeSystem::report() {
     Report report{};
     std::memcpy(&report.deepest, bits.data(), sizeof(float));
     report.deepPoints = int(bits[1]);
-    report.pairs = starts.back() + counts.back(), report.touching = touching_, report.colors = std::min(int(colorCount_.size()), kMaxColors), report.capacity = capacity_;
-    report.overflowPairs = colorCount_.size() > size_t(kOverflow) ? colorCount_[size_t(kOverflow)] : 0;
-    report.broken = broken[0], report.reused = reusedOf(reused), report.colorSizes = colorCount_;
+    report.pairs = starts.back() + counts.back(), report.touching = m_touching, report.colors = std::min(int(m_colorCount.size()), kMaxColors), report.capacity = m_capacity;
+    report.overflowPairs = m_colorCount.size() > size_t(kOverflow) ? m_colorCount[size_t(kOverflow)] : 0;
+    report.broken = broken[0], report.reused = reusedOf(reused), report.colorSizes = m_colorCount;
     std::vector<int> pairs, active;
     b.broad.pairs.download(pairs), b.contacts.active.download(active);
-    report.islandPairs = islandsOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_), report.smallIslands = islands_;
-    report.asleep = sleep_ ? sleep_->sleepers() : 0;
-    report.busiest = busiestOf(pairs, bodyOf_, active, std::min(report.pairs, capacity_), dynamic_);
+    report.islandPairs = islandsOf(pairs, m_bodyOf, active, std::min(report.pairs, m_capacity), m_dynamic), report.smallIslands = m_islands;
+    report.asleep = m_sleep ? m_sleep->sleepers() : 0;
+    report.busiest = busiestOf(pairs, m_bodyOf, active, std::min(report.pairs, m_capacity), m_dynamic);
     std::vector<int> slots; // начало и число пар каждой группы, по цветам; пары переполнения — одна цепочка
-    const size_t colors = colorCount_.size();
-    if (colors > 0) b.colors.groupSlots.download(slots, 2 * size_t(groupStart_[colors - 1] + groupCount_[colors - 1]));
+    const size_t colors = m_colorCount.size();
+    if (colors > 0) b.colors.groupSlots.download(slots, 2 * size_t(m_groupStart[colors - 1] + m_groupCount[colors - 1]));
     for (size_t c = 0; c < colors; ++c) {
-        int longest = c == size_t(kOverflow) ? colorCount_[c] : 0;
-        for (int g = groupStart_[c]; c != size_t(kOverflow) && g < groupStart_[c] + groupCount_[c]; ++g) longest = std::max(longest, slots[size_t(2 * g + 1)]);
+        int longest = c == size_t(kOverflow) ? m_colorCount[c] : 0;
+        for (int g = m_groupStart[c]; c != size_t(kOverflow) && g < m_groupStart[c] + m_groupCount[c]; ++g) longest = std::max(longest, slots[size_t(2 * g + 1)]);
         report.chain += longest;
     }
     double speed = 0;
-    for (int i = 0; i < dynamic_; ++i) {
+    for (int i = 0; i < m_dynamic; ++i) {
         const float* v = &state[size_t(kStateFloats * i)]; // скорость — первые три числа записи
         speed += std::sqrt(double(v[0]) * v[0] + double(v[1]) * v[1] + double(v[2]) * v[2]);
     }
-    report.meanSpeed = float(speed / dynamic_);
+    report.meanSpeed = float(speed / m_dynamic);
     return report;
 }
 

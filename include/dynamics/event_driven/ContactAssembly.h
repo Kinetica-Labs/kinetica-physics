@@ -9,7 +9,7 @@ namespace kp {
 
 class ContactAssembly {
 public:
-    explicit ContactAssembly(ContactRows& state) : state_(state) {}
+    explicit ContactAssembly(ContactRows& state) : m_state(state) {}
 
     // goal[i] — наименьшая допустимая нормальная скорость в точке i; минус бесконечность — точка
     // в этой фазе не участвует.
@@ -28,7 +28,7 @@ private:
     void addBonds(System& system);
     StepArray<size_t> eliminationOrder(const System& system) const;
 
-    ContactRows& state_;
+    ContactRows& m_state;
 };
 
 } // namespace kp

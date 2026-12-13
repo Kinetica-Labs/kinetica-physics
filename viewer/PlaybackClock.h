@@ -4,21 +4,21 @@
 // Шаг мира фиксирован. Частота экрана определяет только число перерисовок.
 class PlaybackClock {
 public:
-    PlaybackClock(double now, double step) : previous_(now), step_(step) {}
+    PlaybackClock(double now, double step) : m_previous(now), m_step(step) {}
 
     int steps(double now, bool paused, bool singleStep, bool recording) {
-        const double elapsed = now - previous_;
-        previous_ = now;
+        const double elapsed = now - m_previous;
+        m_previous = now;
         if (paused || recording) {
-            pending_ = 0;
+            m_pending = 0;
             return paused ? int(singleStep) : 1;
         }
         // После остановки отладчиком или сворачивания окно остаётся отзывчивым.
-        pending_ = std::min(pending_ + elapsed, 4 * step_);
-        const int count = int(pending_ / step_);
-        pending_ -= count * step_;
+        m_pending = std::min(m_pending + elapsed, 4 * m_step);
+        const int count = int(m_pending / m_step);
+        m_pending -= count * m_step;
         return count;
     }
 private:
-    double previous_, step_, pending_ = 0;
+    double m_previous, m_step, m_pending = 0;
 };

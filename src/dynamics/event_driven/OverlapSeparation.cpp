@@ -21,7 +21,7 @@ bool OverlapSeparation::deepen(std::vector<ContactPair>& pushed) const {
         for (int i = 0; i < pair.manifold.count; ++i)
             if (deepest < 0 || pair.manifold.points[i].separation < pair.manifold.points[size_t(deepest)].separation) deepest = i;
         if (deepest >= 0 && pair.inContact()) {
-            const Separation separation = separationOf(bodies_[size_t(pair.a)].part(pair.partA), bodies_[size_t(pair.b)].part(pair.partB));
+            const Separation separation = separationOf(m_bodies[size_t(pair.a)].part(pair.partA), m_bodies[size_t(pair.b)].part(pair.partB));
             if (separation.distance < pair.manifold.points[size_t(deepest)].separation - kOverlap / 4) {
                 ContactPoint point = pair.manifold.points[size_t(deepest)];
                 point.separation = separation.distance;
@@ -38,25 +38,25 @@ bool OverlapSeparation::deepen(std::vector<ContactPair>& pushed) const {
 bool OverlapSeparation::separate(const std::vector<ContactPair>& touching) {
     std::vector<ContactPair> pushed = touching;
     // Разошедшееся сочленение возвращается на место тем же способом: сдвигом поз без скорости.
-    const bool overlapping = deepen(pushed) || joints_.largestError(bodies_) > kOverlap / 2;
+    const bool overlapping = deepen(pushed) || m_joints.largestError(m_bodies) > kOverlap / 2;
     if (!overlapping) return false;
 
-    std::vector<Body> shadows = bodies_;
+    std::vector<Body> shadows = m_bodies;
     for (Body& shadow : shadows) shadow.linearMomentum = shadow.angularMomentum = {};
-    ContactSolver(shadows, pushed, up_, 0, nullptr, &joints_).solveOverlap();
-    StepArray<Vector3> shifts(bodies_.size());
-    for (size_t i = 0; i < bodies_.size(); ++i) {
+    ContactSolver(shadows, pushed, m_up, 0, nullptr, &m_joints).solveOverlap();
+    StepArray<Vector3> shifts(m_bodies.size());
+    for (size_t i = 0; i < m_bodies.size(); ++i) {
         integratePosition(shadows[i], 1);
-        shifts[i] = shadows[i].position - bodies_[i].position;
-        bodies_[i].position = shadows[i].position;
-        bodies_[i].orientation = shadows[i].orientation;
+        shifts[i] = shadows[i].position - m_bodies[i].position;
+        m_bodies[i].position = shadows[i].position;
+        m_bodies[i].orientation = shadows[i].orientation;
     }
     keepMomenta(pushed, shifts);
     return true;
 }
 
 StepArray<int> OverlapSeparation::freeGroups(const std::vector<ContactPair>& pairs) const {
-    StepArray<int> group(bodies_.size());
+    StepArray<int> group(m_bodies.size());
     for (size_t i = 0; i < group.size(); ++i) group[i] = int(i);
     const auto root = [&](int i) {
         while (group[size_t(i)] != i) i = group[size_t(i)] = group[size_t(group[size_t(i)])];
@@ -65,11 +65,11 @@ StepArray<int> OverlapSeparation::freeGroups(const std::vector<ContactPair>& pai
     const auto link = [&](int a, int b) { group[size_t(std::max(root(a), root(b)))] = std::min(root(a), root(b)); };
     for (const ContactPair& pair : pairs)
         if (pair.manifold.count > 0) link(pair.a, pair.b);
-    for (const Joint& joint : joints_) link(joint.a, joint.b);
-    StepArray<char> grounded(bodies_.size(), 0);
-    for (size_t i = 0; i < bodies_.size(); ++i)
-        if (bodies_[i].isStatic()) grounded[size_t(root(int(i)))] = 1;
-    StepArray<int> roots(bodies_.size());
+    for (const Joint& joint : m_joints) link(joint.a, joint.b);
+    StepArray<char> grounded(m_bodies.size(), 0);
+    for (size_t i = 0; i < m_bodies.size(); ++i)
+        if (m_bodies[i].isStatic()) grounded[size_t(root(int(i)))] = 1;
+    StepArray<int> roots(m_bodies.size());
     for (size_t i = 0; i < roots.size(); ++i) roots[i] = grounded[size_t(root(int(i)))] ? -1 : root(int(i));
     return roots;
 }
@@ -77,33 +77,33 @@ StepArray<int> OverlapSeparation::freeGroups(const std::vector<ContactPair>& pai
 void OverlapSeparation::keepMomenta(const std::vector<ContactPair>& pairs, const StepArray<Vector3>& shifts) {
     const StepArray<int> group = freeGroups(pairs);
     const auto root = [&](int i) { return group[size_t(i)]; };
-    for (int g = 0; g < int(bodies_.size()); ++g) {
+    for (int g = 0; g < int(m_bodies.size()); ++g) {
         if (root(g) != g) continue;
         Real mass = 0;
         Vector3 centre, lost;
-        for (size_t i = 0; i < bodies_.size(); ++i)
-            if (root(int(i)) == g) mass += 1 / bodies_[i].mass.inverseMass, centre += (1 / bodies_[i].mass.inverseMass) * bodies_[i].position, lost += shifts[i].cross(bodies_[i].linearMomentum);
+        for (size_t i = 0; i < m_bodies.size(); ++i)
+            if (root(int(i)) == g) mass += 1 / m_bodies[i].mass.inverseMass, centre += (1 / m_bodies[i].mass.inverseMass) * m_bodies[i].position, lost += shifts[i].cross(m_bodies[i].linearMomentum);
         if (lost.dot(lost) == 0) continue;
         centre = (1 / mass) * centre;
         PairFriction::Response inertia{};
         const auto momentsOf = [](const Body& body) { return Vector3{1 / body.mass.inverseInertia.x, 1 / body.mass.inverseInertia.y, 1 / body.mass.inverseInertia.z}; };
         const auto spun = [&](const Body& body, Vector3 w) { return body.orientation.rotate(momentsOf(body).scaled(body.orientation.rotateInverse(w))); };
         const Vector3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-        for (size_t i = 0; i < bodies_.size(); ++i) {
+        for (size_t i = 0; i < m_bodies.size(); ++i) {
             if (root(int(i)) != g) continue;
-            const Vector3 d = bodies_[i].position - centre;
+            const Vector3 d = m_bodies[i].position - centre;
             for (int c = 0; c < 3; ++c) {
-                const Vector3 column = (1 / bodies_[i].mass.inverseMass) * d.cross(axes[c].cross(d)) + spun(bodies_[i], axes[c]);
+                const Vector3 column = (1 / m_bodies[i].mass.inverseMass) * d.cross(axes[c].cross(d)) + spun(m_bodies[i], axes[c]);
                 inertia[0][size_t(c)] += column.x, inertia[1][size_t(c)] += column.y, inertia[2][size_t(c)] += column.z;
             }
         }
         const PairFriction::Response inverse = PairFriction::inverted(inertia);
         const Vector3 turn{-(inverse[0][0] * lost.x + inverse[0][1] * lost.y + inverse[0][2] * lost.z), -(inverse[1][0] * lost.x + inverse[1][1] * lost.y + inverse[1][2] * lost.z),
                            -(inverse[2][0] * lost.x + inverse[2][1] * lost.y + inverse[2][2] * lost.z)};
-        for (size_t i = 0; i < bodies_.size(); ++i) {
+        for (size_t i = 0; i < m_bodies.size(); ++i) {
             if (root(int(i)) != g) continue;
-            bodies_[i].linearMomentum += (1 / bodies_[i].mass.inverseMass) * turn.cross(bodies_[i].position - centre);
-            bodies_[i].angularMomentum += spun(bodies_[i], turn);
+            m_bodies[i].linearMomentum += (1 / m_bodies[i].mass.inverseMass) * turn.cross(m_bodies[i].position - centre);
+            m_bodies[i].angularMomentum += spun(m_bodies[i], turn);
         }
     }
 }

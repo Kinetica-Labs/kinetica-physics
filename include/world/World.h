@@ -81,28 +81,28 @@ public:
     bool sleeping = false;
     Real sleepSpeed = Real(1e-4); // м/с
     Real sleepTime = Real(0.5);   // с
-    bool asleep(BodyId id) const { return sleep_.asleep(size_t(id)); }
-    void wake(BodyId id) { sleep_.wake(bodies_, size_t(id)); }
+    bool asleep(BodyId id) const { return m_sleep.asleep(size_t(id)); }
+    void wake(BodyId id) { m_sleep.wake(m_bodies, size_t(id)); }
     // Масса тела; у спящего — та, что вернётся к нему при пробуждении.
-    const MassProperties& mass(BodyId id) const { return asleep(id) ? sleep_.mass(size_t(id)) : bodies_[size_t(id)].mass; }
+    const MassProperties& mass(BodyId id) const { return asleep(id) ? m_sleep.mass(size_t(id)) : m_bodies[size_t(id)].mass; }
 
     BodyId addBody(const Body& body) {
-        bodies_.push_back(body);
-        return BodyId(int(bodies_.size()) - 1);
+        m_bodies.push_back(body);
+        return BodyId(int(m_bodies.size()) - 1);
     }
     // Сочленение двух тел (joints/): вид — класс-наследник Joint, прочие аргументы — как у его
     // конструктора после тел. Сочленённые тела друг с другом не сталкиваются: у них общая точка,
     // и их формы там обычно перекрыты. Возвращённая ссылка живёт, пока жив мир.
     template <class Kind, class... Rest> Kind& addJoint(BodyId a, BodyId b, Rest&&... rest) {
-        return joints_.add(Kind(int(a), body(a), int(b), body(b), std::forward<Rest>(rest)...));
+        return m_joints.add(Kind(int(a), body(a), int(b), body(b), std::forward<Rest>(rest)...));
     }
-    const JointSet& joints() const { return joints_; }
+    const JointSet& joints() const { return m_joints; }
     // Сочленение по порядку добавления, как его вид: world.joint<SliderJoint>(0).
-    template <class Kind> Kind& joint(size_t index) { return dynamic_cast<Kind&>(joints_[index]); }
+    template <class Kind> Kind& joint(size_t index) { return dynamic_cast<Kind&>(m_joints[index]); }
 
-    Body& body(BodyId id) { return bodies_[size_t(id)]; }
-    const Body& body(BodyId id) const { return bodies_[size_t(id)]; }
-    const std::vector<Body>& bodies() const { return bodies_; }
+    Body& body(BodyId id) { return m_bodies[size_t(id)]; }
+    const Body& body(BodyId id) const { return m_bodies[size_t(id)]; }
+    const std::vector<Body>& bodies() const { return m_bodies; }
 
     // Продвигает мир на dt: шагом с постоянной ценой кадра (realtime) или точным (ExactStep).
     void step(Real dt);
@@ -111,33 +111,33 @@ public:
     struct Report : ExactStep::Report {
         int asleep = 0; // сколько тел спит после шага
     };
-    const Report& report() const { return report_; }
+    const Report& report() const { return m_report; }
 private:
     friend const ContactForces& StepObserver::cachedContactForces(const World&);
     friend const std::vector<ContactPair>& StepObserver::contactPairs(const World&);
     friend const BoxStep& StepObserver::boxStep(const World&);
     bool quiet(Real dt) const;
     void selectStepMemory();
-    std::vector<Body> bodies_;
-    JointSet joints_;
-    BoxStep boxStep_;
-    ContactForces contactForces_; // силы в точках контакта с прошлого отрезка — для тёплого старта
-    ManifoldMemory manifolds_;    // площадки пар с прошлого обновления быстрого шага
-    mutable std::vector<ContactPair> pairs_; // пары обновления быстрого шага: память под них держится между обновлениями
-    CandidateMemory candidates_;     // кандидаты в пары с прошлого поиска: в покое дерево брусков заново не строится
-    std::vector<std::vector<Real>> jointImpulses_; // импульсы связей сочленений с прошлого кадра (SoftStep)
-    Report report_;
+    std::vector<Body> m_bodies;
+    JointSet m_joints;
+    BoxStep m_boxStep;
+    ContactForces m_contactForces; // силы в точках контакта с прошлого отрезка — для тёплого старта
+    ManifoldMemory m_manifolds;    // площадки пар с прошлого обновления быстрого шага
+    mutable std::vector<ContactPair> m_pairs; // пары обновления быстрого шага: память под них держится между обновлениями
+    CandidateMemory m_candidates;     // кандидаты в пары с прошлого поиска: в покое дерево брусков заново не строится
+    std::vector<std::vector<Real>> m_jointImpulses; // импульсы связей сочленений с прошлого кадра (SoftStep)
+    Report m_report;
     // Пара, остановкой скольжения которой закончился прошлый отрезок: на следующем она не скользит.
-    ContactSolver::SlidingStop stopped_;
-    IslandSleep sleep_;
+    ContactSolver::SlidingStop m_stopped;
+    IslandSleep m_sleep;
 };
 
-inline const ContactForces& StepObserver::cachedContactForces(const World& world) { return world.contactForces_; }
+inline const ContactForces& StepObserver::cachedContactForces(const World& world) { return world.m_contactForces; }
 inline const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) {
-    world.boxStep_.observe(world.pairs_);
-    return world.pairs_;
+    world.m_boxStep.observe(world.m_pairs);
+    return world.m_pairs;
 }
-inline const BoxStep& StepObserver::boxStep(const World& world) { return world.boxStep_; }
+inline const BoxStep& StepObserver::boxStep(const World& world) { return world.m_boxStep; }
 
 // Сочленения по общей точке и оси в мире, при нынешних позах тел; упругая привязь точки pointA тела a
 // к точке pointB тела b (точки — в мире). Удобства поверх World::addJoint.

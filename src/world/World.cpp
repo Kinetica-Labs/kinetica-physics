@@ -10,57 +10,57 @@ namespace kp {
 // Тихий кадр: наибольший путь точки любого тела за dt при нынешних скоростях не больше soft.contactDrift —
 // с таким сдвигом площадка пары и так идёт за телами (ManifoldMemory: допуск recycleDistance не меньше).
 bool World::quiet(Real dt) const {
-    for (const Body& body : bodies_)
+    for (const Body& body : m_bodies)
         if ((!body.isStatic() || isDriven(body)) && (body.linearVelocity().length() + body.angularVelocity().length() * body.boundingRadius()) * dt > soft.contactDrift) return false;
     return true;
 }
 
 void World::selectStepMemory() {
-    if ((realtime && box3d)==boxStep_.started()) return;
-    pairs_.clear();
-    if (boxStep_.started()) boxStep_.clear();
+    if ((realtime && box3d)==m_boxStep.started()) return;
+    m_pairs.clear();
+    if (m_boxStep.started()) m_boxStep.clear();
     else {
-        contactForces_.clear(), jointImpulses_.clear();
-        manifolds_={}, candidates_={}, stopped_={};
+        m_contactForces.clear(), m_jointImpulses.clear();
+        m_manifolds={}, m_candidates={}, m_stopped={};
     }
 }
 
 void World::step(Real dt) {
     const StepMemory memory; // рабочие массивы шага — из запаса потока (math/StepMemory.h)
-    report_ = {};
-    sleep_.track(bodies_.size());
-    sleep_.wakeTouched(bodies_, joints_, gravity, dt, sleeping);
+    m_report = {};
+    m_sleep.track(m_bodies.size());
+    m_sleep.wakeTouched(m_bodies, m_joints, gravity, dt, sleeping);
     const StageObserver watch = observer ? StageObserver([this](StepStage stage) { observer->after(stage, *this); }) : StageObserver();
     selectStepMemory();
     if (realtime && box3d) {
-        boxStep_.runFrame(bodies_, joints_, gravity, dt, soft, pairs_, watch);
-        report_.segments = dt > 0 ? std::max(1,soft.substeps) : 0;
+        m_boxStep.runFrame(m_bodies, m_joints, gravity, dt, soft, m_pairs, watch);
+        m_report.segments = dt > 0 ? std::max(1,soft.substeps) : 0;
     } else if (realtime) {
         SoftStep part = soft;
         part.observer = watch;
-        manifolds_.tolerance = soft.recycleDistance;
+        m_manifolds.tolerance = soft.recycleDistance;
         // В тихом кадре контакты ищутся один раз: четыре поиска нужны при ударах, а в покое не меняют ни
         // осадку, ни перекрытие и стоят трети кадра (замер H69).
         const int updates = (soft.contactUpdates == 1 || quiet(dt)) ? 1 : soft.contactUpdates;
         part.restSpeed = soft.contactDrift / dt; // тело стоит, если его точка не пройдёт за кадр больше допуска
         part.substeps = std::max(1, soft.substeps / updates);
         for (int update = 0; update < updates; ++update) {
-            PairFinder finder(bodies_, gravity);
-            finder.boundary = soft.edgeSlop, finder.memory = &manifolds_, finder.remembered = &candidates_;
-            finder.collect(dt / updates, joints_, pairs_);
+            PairFinder finder(m_bodies, gravity);
+            finder.boundary = soft.edgeSlop, finder.memory = &m_manifolds, finder.remembered = &m_candidates;
+            finder.collect(dt / updates, m_joints, m_pairs);
             notify(watch, StepStage::Pairs);
-            part.step(bodies_, pairs_, joints_, gravity, dt / updates, contactForces_, jointImpulses_, shockPropagation);
+            part.step(m_bodies, m_pairs, m_joints, gravity, dt / updates, m_contactForces, m_jointImpulses, shockPropagation);
         }
-        report_.segments = part.substeps * updates;
+        m_report.segments = part.substeps * updates;
     } else {
-        ExactStep exact(bodies_, joints_, gravity, contactForces_, stopped_, report_);
+        ExactStep exact(m_bodies, m_joints, gravity, m_contactForces, m_stopped, m_report);
         exact.shockPropagation = shockPropagation, exact.maxSegments = maxSegments;
         exact.observer = watch;
         exact.run(dt);
     }
-    for (Body& body : bodies_) body.force = body.torque = {}; // приложенная сила действует один шаг (Body::force)
-    if (sleeping) sleep_.settle(bodies_, joints_, gravity, dt, sleepSpeed, sleepTime, realtime ? &pairs_ : nullptr);
-    report_.asleep = sleep_.count();
+    for (Body& body : m_bodies) body.force = body.torque = {}; // приложенная сила действует один шаг (Body::force)
+    if (sleeping) m_sleep.settle(m_bodies, m_joints, gravity, dt, sleepSpeed, sleepTime, realtime ? &m_pairs : nullptr);
+    m_report.asleep = m_sleep.count();
 }
 
 } // namespace kp

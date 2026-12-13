@@ -46,11 +46,11 @@ public:
         Vector3 axis;                       // опорная ось границы в осях A (FarBound::axis); ноль — оси нет
     };
     // Память ведётся, только пока в мире есть составные тела: у простых тел пар мало, а в покое их несут записи площадок (ManifoldMemory).
-    bool tracking() const { return tracking_; }
-    size_t size() const { return entries_.size(); }
+    bool tracking() const { return m_tracking; }
+    size_t size() const { return m_entries.size(); }
     void track(bool compound) {
-        tracking_ = compound;
-        if (!compound) entries_.clear();
+        m_tracking = compound;
+        if (!compound) m_entries.clear();
     }
     // Запись пары, если она ещё доказывает «далеко» при запасе farther (метры), иначе nullptr: прежняя запись остаётся доказательством,
     // пока дрейф не съел границу; когда съел — пока запомненная ось ещё разделяет формы (holdsAlong), и тогда запись следующего поиска
@@ -67,9 +67,9 @@ public:
     void replace(const StepArray<const Entry*>& entries);
 
 private:
-    bool tracking_ = false;
-    std::vector<Entry> entries_;
-    std::vector<Entry> next_; // место под новый состав: между поисками не освобождается
+    bool m_tracking = false;
+    std::vector<Entry> m_entries;
+    std::vector<Entry> m_next; // место под новый состав: между поисками не освобождается
 };
 
 } // namespace kp

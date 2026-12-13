@@ -14,7 +14,7 @@ namespace kp {
 
 class BodySpaceSolve {
 public:
-    BodySpaceSolve(Span<Body> bodies, const ContactSystem& system) : bodies_(bodies), system_(system) {}
+    BodySpaceSolve(Span<Body> bodies, const ContactSystem& system) : m_bodies(bodies), m_system(system) {}
     // active — участвующие линии; cost — цена разложения в пространстве линий; x — правая часть,
     // на выходе решение. Возвращает false, если в пространстве линий дешевле: x не тронут.
     bool solve(const StepArray<size_t>& active, Real cost, StepArray<Real>& x) const;
@@ -31,8 +31,8 @@ private:
     void solveFor(const StepArray<size_t>& active, const Layout& layout, StepArray<Real>& x) const;
     StepArray<Real> residualOf(const StepArray<size_t>& active, const StepArray<Real>& b, const StepArray<Real>& x) const;
 
-    Span<Body> bodies_;
-    const ContactSystem& system_;
+    Span<Body> m_bodies;
+    const ContactSystem& m_system;
 };
 
 } // namespace kp

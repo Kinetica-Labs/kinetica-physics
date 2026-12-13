@@ -15,7 +15,7 @@ public:
         initialize(load, singlePass, persistDistance);
     }
 #ifdef KP_RP3D_MEMORY_STUDY
-    Rig(grip::Load load, bool singlePass, MemoryAllocator& base) : common_(&base) {
+    Rig(grip::Load load, bool singlePass, MemoryAllocator& base) : m_common(&base) {
         initialize(load, singlePass, 0);
     }
 #endif
@@ -29,40 +29,40 @@ private:
             settings.defaultVelocitySolverNbIterations = 1;
             settings.defaultPositionSolverNbIterations = 1;
         }
-        world_ = common_.createPhysicsWorld(settings);
-        auto* anchor = world_->createRigidBody(Transform::identity());
+        m_world = m_common.createPhysicsWorld(settings);
+        auto* anchor = m_world->createRigidBody(Transform::identity());
         anchor->setType(BodyType::STATIC);
-        left_ = addBox(grip::jawPosition(grip::leftJaw, load.open), load.friction);
-        right_ = addBox(grip::jawPosition(grip::rightJaw, load.open), load.friction);
-        cube_ = addBox(grip::cube, load.friction);
-        for (auto* jaw : {left_, right_}) {
+        m_left = addBox(grip::jawPosition(grip::leftJaw, load.open), load.friction);
+        m_right = addBox(grip::jawPosition(grip::rightJaw, load.open), load.friction);
+        m_cube = addBox(grip::cube, load.friction);
+        for (auto* jaw : {m_left, m_right}) {
             SliderJointInfo slider(anchor, jaw, jaw->getTransform().getPosition(), Vector3(1, 0, 0));
             slider.isCollisionEnabled = false;
-            world_->createJoint(slider);
+            m_world->createJoint(slider);
         }
     }
 public:
-    ~Rig() { common_.destroyPhysicsWorld(world_); }
+    ~Rig() { m_common.destroyPhysicsWorld(m_world); }
     Rig(const Rig&) = delete;
     bool step(double dt, double squeeze, double down) {
         for (int i = 0; i < 8; ++i) {
-            left_->applyWorldForceAtCenterOfMass(Vector3(decimal(squeeze), 0, 0));
-            right_->applyWorldForceAtCenterOfMass(Vector3(-squeeze, 0, 0));
-            cube_->applyWorldForceAtCenterOfMass(Vector3(0, decimal(-down), 0));
-            world_->update(decimal(dt / 8));
+            m_left->applyWorldForceAtCenterOfMass(Vector3(decimal(squeeze), 0, 0));
+            m_right->applyWorldForceAtCenterOfMass(Vector3(-squeeze, 0, 0));
+            m_cube->applyWorldForceAtCenterOfMass(Vector3(0, decimal(-down), 0));
+            m_world->update(decimal(dt / 8));
         }
         return true;
     }
     grip::Reading read() const {
-        const double jawY = (double(left_->getTransform().getPosition().y) + right_->getTransform().getPosition().y) / 2;
-        return {cube_->getTransform().getPosition().y - jawY,
-                double(left_->getMass()) * left_->getLinearVelocity().x,
-                double(right_->getMass()) * right_->getLinearVelocity().x};
+        const double jawY = (double(m_left->getTransform().getPosition().y) + m_right->getTransform().getPosition().y) / 2;
+        return {m_cube->getTransform().getPosition().y - jawY,
+                double(m_left->getMass()) * m_left->getLinearVelocity().x,
+                double(m_right->getMass()) * m_right->getLinearVelocity().x};
     }
 private:
     RigidBody* addBox(grip::Box b, double mu) {
-        auto* body = world_->createRigidBody(Transform(Vector3(decimal(b.x), 0, 0), Quaternion::identity()));
-        auto* shape = common_.createBoxShape(Vector3(decimal(b.halfX), decimal(b.halfY), decimal(b.halfZ)));
+        auto* body = m_world->createRigidBody(Transform(Vector3(decimal(b.x), 0, 0), Quaternion::identity()));
+        auto* shape = m_common.createBoxShape(Vector3(decimal(b.halfX), decimal(b.halfY), decimal(b.halfZ)));
         auto& material = body->addCollider(shape, Transform::identity())->getMaterial();
         material.setFrictionCoefficient(decimal(mu));
         material.setBounciness(0);
@@ -71,13 +71,13 @@ private:
         return body;
     }
 #ifdef _WIN32
-    RpWindowsAllocator allocator_;
-    PhysicsCommon common_{&allocator_};
+    RpWindowsAllocator m_allocator;
+    PhysicsCommon m_common{&m_allocator};
 #else
-    PhysicsCommon common_;
+    PhysicsCommon m_common;
 #endif
-    PhysicsWorld* world_;
-    RigidBody *left_, *right_, *cube_;
+    PhysicsWorld* m_world;
+    RigidBody *m_left, *m_right, *m_cube;
 };
 }
 

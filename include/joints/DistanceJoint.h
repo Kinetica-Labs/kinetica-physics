@@ -8,13 +8,13 @@ public:
     // Точки в мировых координатах. Длина тяги равна их расстоянию при сборке, м.
     DistanceJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 pointA, Vector3 pointB);
     std::unique_ptr<Joint> clone() const override { return std::make_unique<DistanceJoint>(*this); }
-    Real length() const { return length_; }
+    Real length() const { return m_length; }
 
 protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;
 
 private:
-    Real length_;
-    Vector3 initialAxisA_; // направление в теле A, если после перемещения точки совпали
+    Real m_length;
+    Vector3 m_initialAxisA; // направление в теле A, если после перемещения точки совпали
 };
 } // namespace kp

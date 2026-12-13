@@ -15,6 +15,6 @@ protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;
 
 private:
-    Real radius_;
+    Real m_radius;
 };
 } // namespace kp

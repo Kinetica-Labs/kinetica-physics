@@ -34,47 +34,47 @@ class Rig {
 public:
     explicit Rig(grip::Load load) {
         // Все три тела динамические и используют один слой. Обе направляющие закреплены в мире.
-        world_.Init(16, 1, 64, 64, layer_, broadFilter_, pairFilter_);
-        world_.SetGravity(Vec3::sZero());
-        auto settings = world_.GetPhysicsSettings();
+        m_world.Init(16, 1, 64, 64, m_layer, m_broadFilter, m_pairFilter);
+        m_world.SetGravity(Vec3::sZero());
+        auto settings = m_world.GetPhysicsSettings();
         settings.mNumVelocitySteps = settings.mNumPositionSteps = 1;
         settings.mConstraintWarmStart = true;
         settings.mAllowSleeping = false;
-        world_.SetPhysicsSettings(settings);
-        left_ = addBox(grip::jawPosition(grip::leftJaw, load.open), load.friction);
-        right_ = addBox(grip::jawPosition(grip::rightJaw, load.open), load.friction);
-        cube_ = addBox(grip::cube, load.friction);
-        if (left_ && right_ && cube_) {
-            leftGuide_ = guide(*left_);
-            rightGuide_ = guide(*right_);
+        m_world.SetPhysicsSettings(settings);
+        m_left = addBox(grip::jawPosition(grip::leftJaw, load.open), load.friction);
+        m_right = addBox(grip::jawPosition(grip::rightJaw, load.open), load.friction);
+        m_cube = addBox(grip::cube, load.friction);
+        if (m_left && m_right && m_cube) {
+            m_leftGuide = guide(*m_left);
+            m_rightGuide = guide(*m_right);
         }
     }
     ~Rig() {
-        for (auto* slider : {rightGuide_, leftGuide_})
-            if (slider) world_.RemoveConstraint(slider);
-        for (auto* body : {cube_, right_, left_}) {
+        for (auto* slider : {m_rightGuide, m_leftGuide})
+            if (slider) m_world.RemoveConstraint(slider);
+        for (auto* body : {m_cube, m_right, m_left}) {
             if (!body) continue;
             const BodyID id = body->GetID();
-            world_.GetBodyInterface().RemoveBody(id);
-            world_.GetBodyInterface().DestroyBody(id);
+            m_world.GetBodyInterface().RemoveBody(id);
+            m_world.GetBodyInterface().DestroyBody(id);
         }
     }
     Rig(const Rig&) = delete;
 
     bool step(double dt, double squeeze, double down) {
-        if (!leftGuide_ || !rightGuide_) return false;
-        auto& bodies = world_.GetBodyInterface();
+        if (!m_leftGuide || !m_rightGuide) return false;
+        auto& bodies = m_world.GetBodyInterface();
         for (int i = 0; i < 8; ++i) {
-            bodies.AddForce(left_->GetID(), Vec3(float(squeeze), 0, 0));
-            bodies.AddForce(right_->GetID(), Vec3(float(-squeeze), 0, 0));
-            bodies.AddForce(cube_->GetID(), Vec3(0, float(-down), 0));
-            if (world_.Update(float(dt / 8), 1, &scratch_, &jobs_) != EPhysicsUpdateError::None) return false;
+            bodies.AddForce(m_left->GetID(), Vec3(float(squeeze), 0, 0));
+            bodies.AddForce(m_right->GetID(), Vec3(float(-squeeze), 0, 0));
+            bodies.AddForce(m_cube->GetID(), Vec3(0, float(-down), 0));
+            if (m_world.Update(float(dt / 8), 1, &m_scratch, &m_jobs) != EPhysicsUpdateError::None) return false;
         }
         return true;
     }
     grip::Reading read() const {
-        const double jawY = (double(left_->GetPosition().GetY()) + right_->GetPosition().GetY()) / 2;
-        return {cube_->GetPosition().GetY() - jawY, momentumX(*left_), momentumX(*right_)};
+        const double jawY = (double(m_left->GetPosition().GetY()) + m_right->GetPosition().GetY()) / 2;
+        return {m_cube->GetPosition().GetY() - jawY, momentumX(*m_left), momentumX(*m_right)};
     }
 private:
     Body* addBox(grip::Box b, double mu) {
@@ -86,7 +86,7 @@ private:
         info.mRestitution = info.mLinearDamping = info.mAngularDamping = 0;
         info.mAllowSleeping = false;
         info.mMotionQuality = EMotionQuality::Discrete;
-        auto& bodies = world_.GetBodyInterface();
+        auto& bodies = m_world.GetBodyInterface();
         Body* body = bodies.CreateBody(info);
         if (body) bodies.AddBody(body->GetID(), EActivation::Activate);
         return body;
@@ -96,20 +96,20 @@ private:
         settings.mPoint1 = settings.mPoint2 = jaw.GetPosition();
         settings.SetSliderAxis(Vec3::sAxisX());
         auto* slider = settings.Create(Body::sFixedToWorld, jaw);
-        world_.AddConstraint(slider);
+        m_world.AddConstraint(slider);
         return slider;
     }
     static double momentumX(const Body& body) {
         return double(body.GetLinearVelocity().GetX()) / body.GetMotionProperties()->GetInverseMass();
     }
-    BroadPhaseLayerInterfaceTable layer_{1, 1};
-    ObjectVsBroadPhaseLayerFilter broadFilter_;
-    ObjectLayerPairFilter pairFilter_;
-    TempAllocatorImpl scratch_{8 * 1024 * 1024};
-    JobSystemSingleThreaded jobs_{cMaxPhysicsJobs};
-    PhysicsSystem world_;
-    Body *left_ = nullptr, *right_ = nullptr, *cube_ = nullptr;
-    Constraint *leftGuide_ = nullptr, *rightGuide_ = nullptr;
+    BroadPhaseLayerInterfaceTable m_layer{1, 1};
+    ObjectVsBroadPhaseLayerFilter m_broadFilter;
+    ObjectLayerPairFilter m_pairFilter;
+    TempAllocatorImpl m_scratch{8 * 1024 * 1024};
+    JobSystemSingleThreaded m_jobs{cMaxPhysicsJobs};
+    PhysicsSystem m_world;
+    Body *m_left = nullptr, *m_right = nullptr, *m_cube = nullptr;
+    Constraint *m_leftGuide = nullptr, *m_rightGuide = nullptr;
 };
 }
 

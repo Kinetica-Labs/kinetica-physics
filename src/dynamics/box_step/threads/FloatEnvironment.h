@@ -42,18 +42,18 @@ struct FloatControl {
 };
 class ScopedFloatControl {
 public:
-    explicit ScopedFloatControl(FloatControl next) : previous_(FloatControl::read()) { next.write(); }
-    ~ScopedFloatControl() { previous_.write(); }
+    explicit ScopedFloatControl(FloatControl next) : m_previous(FloatControl::read()) { next.write(); }
+    ~ScopedFloatControl() { m_previous.write(); }
     ScopedFloatControl(const ScopedFloatControl&) = delete;
     ScopedFloatControl& operator=(const ScopedFloatControl&) = delete;
     StageObserver external(const StageObserver& observer) const {
         if (!observer) return {};
         return [this,&observer](StepStage stage) {
-            const ScopedFloatControl outside(previous_);
+            const ScopedFloatControl outside(m_previous);
             observer(stage);
         };
     }
 private:
-    FloatControl previous_;
+    FloatControl m_previous;
 };
 } // namespace kp::boxstep

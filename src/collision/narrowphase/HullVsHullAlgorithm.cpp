@@ -13,22 +13,22 @@ namespace {
 // (по три вершины самой крупной оболочки на точку — у оболочек в 86 вершин 22 КБ) стоили на каждой паре заметной доли её поиска.
 template <class T> class Uninitialized {
 public:
-    explicit Uninitialized(size_t count) : data_(static_cast<T*>(StepMemory::take(count * sizeof(T)))) {}
-    ~Uninitialized() { StepMemory::give(data_); }
+    explicit Uninitialized(size_t count) : m_data(static_cast<T*>(StepMemory::take(count * sizeof(T)))) {}
+    ~Uninitialized() { StepMemory::give(m_data); }
     Uninitialized(const Uninitialized&) = delete;
     Uninitialized& operator=(const Uninitialized&) = delete;
-    T* data() const { return data_; }
+    T* data() const { return m_data; }
 
 private:
-    T* data_;
+    T* m_data;
 };
 
 class ClipBuffers {
-    Uninitialized<ContactCandidate> first_, second_;
-    Uninitialized<int> idsA_, idsB_;
+    Uninitialized<ContactCandidate> m_first, m_second;
+    Uninitialized<int> m_idsA, m_idsB;
 public:
-    explicit ClipBuffers(int count) : first_(count), second_(count), idsA_(count), idsB_(count),
-        scratch{{first_.data(), second_.data()}, {idsA_.data(), idsB_.data()}, count} {}
+    explicit ClipBuffers(int count) : m_first(count), m_second(count), m_idsA(count), m_idsB(count),
+        scratch{{m_first.data(), m_second.data()}, {m_idsA.data(), m_idsB.data()}, count} {}
     const ClipScratch scratch;
 };
 

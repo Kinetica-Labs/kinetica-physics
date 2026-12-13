@@ -55,34 +55,34 @@ ContactRows::Row rowOf(const ContactPair& pair, const ContactPoint& p, const Bod
 
 ContactSolver::ContactSolver(std::vector<Body>& bodies, const std::vector<ContactPair>& pairs, Vector3 up, Real restBounceSpeed, const ContactForces* pressure,
                              const JointSet* joints)
-    : state_(bodies, pressure, up, restBounceSpeed, joints), friction_(state_), assembly_(state_), coupled_(state_, friction_), slides_(state_, friction_), warm_(state_, friction_), shock_(state_) {
+    : m_state(bodies, pressure, up, restBounceSpeed, joints), m_friction(m_state), m_assembly(m_state), m_coupled(m_state, m_friction), m_slides(m_state, m_friction), m_warm(m_state, m_friction), m_shock(m_state) {
     for (const ContactPair* each : bottomUp(pairs, up)) {
         const ContactPair& pair = *each;
-        const Body &a = state_.bodies[size_t(pair.a)], &b = state_.bodies[size_t(pair.b)];
-        const size_t first = state_.rows.size();
-        for (int i = 0; i < pair.manifold.count; ++i) state_.rows.push_back(rowOf(pair, pair.manifold.points[i], a, b));
-        state_.pairs.push_back(friction_.frictionOf(pair, first, state_.rows.size()));
+        const Body &a = m_state.bodies[size_t(pair.a)], &b = m_state.bodies[size_t(pair.b)];
+        const size_t first = m_state.rows.size();
+        for (int i = 0; i < pair.manifold.count; ++i) m_state.rows.push_back(rowOf(pair, pair.manifold.points[i], a, b));
+        m_state.pairs.push_back(m_friction.frictionOf(pair, first, m_state.rows.size()));
     }
-    if (state_.joints)
-        for (const Joint& joint : *state_.joints)
-            for (const Bond& bond : joint.bonds(state_.bodies, state_.bodies)) state_.bonds.push_back(bond);
-    state_.bondImpulse.assign(state_.bonds.size(), 0), state_.bondGoal.assign(state_.bonds.size(), 0);
-    for (const Bond& bond : state_.bonds) state_.bondStart.push_back(state_.speed(ContactRows::bondLine(bond)));
-    state_.setDrift(state_.bodies);
+    if (m_state.joints)
+        for (const Joint& joint : *m_state.joints)
+            for (const Bond& bond : joint.bonds(m_state.bodies, m_state.bodies)) m_state.bonds.push_back(bond);
+    m_state.bondImpulse.assign(m_state.bonds.size(), 0), m_state.bondGoal.assign(m_state.bonds.size(), 0);
+    for (const Bond& bond : m_state.bonds) m_state.bondStart.push_back(m_state.speed(ContactRows::bondLine(bond)));
+    m_state.setDrift(m_state.bodies);
 }
 
 void ContactSolver::bondImpulses(StepArray<Vector3>& linear, StepArray<Vector3>& angular) const {
-    linear.assign(state_.bodies.size(), {}), angular.assign(state_.bodies.size(), {});
-    for (size_t j = 0; j < state_.bonds.size(); ++j) {
-        const Bond& bond = state_.bonds[j];
+    linear.assign(m_state.bodies.size(), {}), angular.assign(m_state.bodies.size(), {});
+    for (size_t j = 0; j < m_state.bonds.size(); ++j) {
+        const Bond& bond = m_state.bonds[j];
         if (bond.driven || bond.soft) continue;
-        if (!state_.bodies[size_t(bond.b)].isStatic()) linear[size_t(bond.b)] += state_.bondImpulse[j] * bond.linear, angular[size_t(bond.b)] += state_.bondImpulse[j] * bond.angularB;
-        if (!state_.bodies[size_t(bond.a)].isStatic()) linear[size_t(bond.a)] += -state_.bondImpulse[j] * bond.linear, angular[size_t(bond.a)] += -state_.bondImpulse[j] * bond.angularA;
+        if (!m_state.bodies[size_t(bond.b)].isStatic()) linear[size_t(bond.b)] += m_state.bondImpulse[j] * bond.linear, angular[size_t(bond.b)] += m_state.bondImpulse[j] * bond.angularB;
+        if (!m_state.bodies[size_t(bond.a)].isStatic()) linear[size_t(bond.a)] += -m_state.bondImpulse[j] * bond.linear, angular[size_t(bond.a)] += -m_state.bondImpulse[j] * bond.angularA;
     }
 }
 
 void ContactSolver::solve(const StepArray<Real>& goal) {
-    const System s = assembly_.assemble(goal);
+    const System s = m_assembly.assemble(goal);
     // Скользящие и сорвавшиеся пары обходятся по очереди после точного решения остальных. Круги
     // повторяются, пока условия задачи не выполнены с допуском (residual) — или пока поправки не
     // перестанут убывать: при больших отношениях масс округление не даёт им опуститься ниже
@@ -94,13 +94,13 @@ void ContactSolver::solve(const StepArray<Real>& goal) {
     // точки рос на одну и ту же величину каждый круг.
     Real best = std::numeric_limits<Real>::infinity();
     int stalled = 0;
-    for (state_.iterations = 1; state_.iterations <= kMaxIterations; ++state_.iterations) {
-        Real worst = coupled_.solveTogether(s, goal), rubbing = 0;
+    for (m_state.iterations = 1; m_state.iterations <= kMaxIterations; ++m_state.iterations) {
+        Real worst = m_coupled.solveTogether(s, goal), rubbing = 0;
         for (size_t p = 0; p < s.pairs.size(); ++p)
-            if (!state_.stuck[s.pairs[p]]) rubbing = std::max(rubbing, friction_.solveFriction(state_.pairs[s.pairs[p]], goal));
+            if (!m_state.stuck[s.pairs[p]]) rubbing = std::max(rubbing, m_friction.solveFriction(m_state.pairs[s.pairs[p]], goal));
         for (size_t p = s.pairs.size(); p-- > 0;)
-            if (!state_.stuck[s.pairs[p]]) rubbing = std::max(rubbing, friction_.solveFriction(state_.pairs[s.pairs[p]], goal));
-        if (rubbing < kSolved && coupled_.residual(s, goal) < kSolved) return;
+            if (!m_state.stuck[s.pairs[p]]) rubbing = std::max(rubbing, m_friction.solveFriction(m_state.pairs[s.pairs[p]], goal));
+        if (rubbing < kSolved && m_coupled.residual(s, goal) < kSolved) return;
         worst = std::max(worst, rubbing);
         if (worst < kSolved) return;
         if (worst < best / 2) best = worst, stalled = 0;
@@ -110,81 +110,81 @@ void ContactSolver::solve(const StepArray<Real>& goal) {
     // Нормали решаются ещё раз — невыполненным остаётся закон трения, а не непроникание. Одно
     // решение оставляет невязку от добавки kProximal (10⁻⁶ от поправки), повторное её убирает.
     for (int pass = 0; pass < 4; ++pass)
-        if (coupled_.solveTogether(s, goal) < kSolved) break;
+        if (m_coupled.solveTogether(s, goal) < kSolved) break;
 }
 
 void ContactSolver::solveImpacts() {
     // Отскок определяется скоростью, с которой тела пришли, поэтому цели считаются до решения.
-    StepArray<Real> goal(state_.rows.size(), kIdle);
-    for (size_t i = 0; i < state_.rows.size(); ++i) {
-        if (!state_.rows[i].touching) continue;
+    StepArray<Real> goal(m_state.rows.size(), kIdle);
+    for (size_t i = 0; i < m_state.rows.size(); ++i) {
+        if (!m_state.rows[i].touching) continue;
         // Отскок, который не вывел бы тело из полосы касания, — не отскок: иначе тело,
         // приходящее в покой, отскакивало бы бесконечно много раз за конечное время.
-        const Real approach = state_.rows[i].startSpeed;
-        goal[i] = approach < -state_.restBounceSpeed ? -state_.rows[i].restitution * approach : Real(0);
+        const Real approach = m_state.rows[i].startSpeed;
+        goal[i] = approach < -m_state.restBounceSpeed ? -m_state.rows[i].restitution * approach : Real(0);
     }
     reset();
-    state_.holding = false;
-    state_.holdTime = 0;
+    m_state.holding = false;
+    m_state.holdTime = 0;
     // Скорость вдоль запертой свободы — нулевая, вдоль свободы с приводом — заданная.
-    for (size_t j = 0; j < state_.bonds.size(); ++j) state_.bondGoal[j] = state_.bonds[j].speed;
+    for (size_t j = 0; j < m_state.bonds.size(); ++j) m_state.bondGoal[j] = m_state.bonds[j].speed;
     solve(goal);
 }
 
 ContactForces ContactSolver::pressures() const {
     ContactForces known;
-    for (size_t i = 0; i < state_.rows.size(); ++i)
-        if (state_.rows[i].touching) known[state_.rows[i].key] = {state_.sum[i], {}, 0};
+    for (size_t i = 0; i < m_state.rows.size(); ++i)
+        if (m_state.rows[i].touching) known[m_state.rows[i].key] = {m_state.sum[i], {}, 0};
     return known;
 }
 
 void ContactSolver::reset() {
-    state_.sum.assign(state_.rows.size(), 0);
-    for (Pair& pair : state_.pairs) pair.impulse = {};
-    std::fill(state_.bondImpulse.begin(), state_.bondImpulse.end(), Real(0));
+    m_state.sum.assign(m_state.rows.size(), 0);
+    for (Pair& pair : m_state.pairs) pair.impulse = {};
+    std::fill(m_state.bondImpulse.begin(), m_state.bondImpulse.end(), Real(0));
 }
 
 void ContactSolver::solveOverlap() {
-    StepArray<Real> goal(state_.rows.size(), kIdle);
-    for (size_t i = 0; i < state_.rows.size(); ++i)
-        if (state_.rows[i].touching) goal[i] = state_.rows[i].separation < -kOverlap / 2 ? -state_.rows[i].separation : Real(0);
+    StepArray<Real> goal(m_state.rows.size(), kIdle);
+    for (size_t i = 0; i < m_state.rows.size(); ++i)
+        if (m_state.rows[i].touching) goal[i] = m_state.rows[i].separation < -kOverlap / 2 ? -m_state.rows[i].separation : Real(0);
     reset();
-    state_.holding = false;
+    m_state.holding = false;
     // Разошедшаяся связь за единицу времени возвращается на место; пройденный предел хода — тоже,
     // а не пройденный не даёт к себе подойти ближе, чем осталось.
-    for (size_t j = 0; j < state_.bonds.size(); ++j) state_.bondGoal[j] = state_.bonds[j].oneSided ? -state_.bonds[j].gap : -state_.bonds[j].error;
+    for (size_t j = 0; j < m_state.bonds.size(); ++j) m_state.bondGoal[j] = m_state.bonds[j].oneSided ? -m_state.bonds[j].gap : -m_state.bonds[j].error;
     solve(goal);
 }
 
 ContactForces ContactSolver::solveRestingContacts(Real h, const ContactForces& previous, bool shockPropagation) {
-    StepArray<Real> goal(state_.rows.size(), kIdle);
-    for (size_t i = 0; i < state_.rows.size(); ++i) {
-        if (state_.rows[i].touching) goal[i] = -state_.rows[i].startSpeed - h * state_.rows[i].drift;
+    StepArray<Real> goal(m_state.rows.size(), kIdle);
+    for (size_t i = 0; i < m_state.rows.size(); ++i) {
+        if (m_state.rows[i].touching) goal[i] = -m_state.rows[i].startSpeed - h * m_state.rows[i].drift;
     }
     reset();
-    state_.holding = true;
-    state_.holdTime = h;
+    m_state.holding = true;
+    m_state.holdTime = h;
     // Связь за отрезок не должна разойтись: как и у точки контакта, перемещение равно средней из
     // скоростей в начале и в конце, умноженной на h, плюс уход от вращения тел.
-    for (size_t j = 0; j < state_.bonds.size(); ++j) {
-        const Bond& bond = state_.bonds[j];
-        state_.bondGoal[j] = bond.soft ? -h * bond.stiffness * bond.stretch / (h * h * bond.stiffness + h * bond.damping)
-                                 : bond.driven ? bond.speed : -state_.bondStart[j] - h * bond.drift + (j < state_.bondBias.size() ? state_.bondBias[j] : Real(0));
+    for (size_t j = 0; j < m_state.bonds.size(); ++j) {
+        const Bond& bond = m_state.bonds[j];
+        m_state.bondGoal[j] = bond.soft ? -h * bond.stiffness * bond.stretch / (h * h * bond.stiffness + h * bond.damping)
+                                 : bond.driven ? bond.speed : -m_state.bondStart[j] - h * bond.drift + (j < m_state.bondBias.size() ? m_state.bondBias[j] : Real(0));
     }
-    warm_.apply(goal, previous, h);
+    m_warm.apply(goal, previous, h);
     solve(goal);
-    if (shockPropagation) shock_.pass(goal);
+    if (shockPropagation) m_shock.pass(goal);
 
     // Сила трения пары запоминается поровну на её касающихся точках: при тёплом старте доли
     // складываются обратно.
     ContactForces forces;
-    for (const Pair& pair : state_.pairs) {
+    for (const Pair& pair : m_state.pairs) {
         int touching = 0;
-        for (size_t i = pair.first; i < pair.last; ++i) touching += state_.rows[i].touching;
+        for (size_t i = pair.first; i < pair.last; ++i) touching += m_state.rows[i].touching;
         const Real share = touching ? 1 / (h * touching) : Real(0);
         for (size_t i = pair.first; i < pair.last; ++i)
-            if (state_.rows[i].touching)
-                forces[state_.rows[i].key] = {state_.sum[i] / h, share * (pair.impulse[0] * pair.tangent1 + pair.impulse[1] * pair.tangent2), share * pair.impulse[2]};
+            if (m_state.rows[i].touching)
+                forces[m_state.rows[i].key] = {m_state.sum[i] / h, share * (pair.impulse[0] * pair.tangent1 + pair.impulse[1] * pair.tangent2), share * pair.impulse[2]};
     }
     return forces;
 }

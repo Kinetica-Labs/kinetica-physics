@@ -35,7 +35,7 @@ class IslandNormals {
 public:
     // iterations — SoftStep::directIterations: шагов перебора набора на островок за одно решение, не больше; ноль — без предела.
     IslandNormals(int rowLimit, Real biasRate, int iterations, Real rollingArm = 0, bool coupled = false)
-        : rowLimit_(rowLimit), iterations_(iterations), biasRate_(biasRate), separateFriction_(rollingArm == 0 && !coupled) {}
+        : m_rowLimit(rowLimit), m_iterations(iterations), m_biasRate(biasRate), m_separateFriction(rollingArm == 0 && !coupled) {}
     void warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states);
     void rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real rollingArm, bool follow);
     SpringContacts springs;
@@ -92,13 +92,13 @@ private:
     bool reuse(Island& island, StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, const Pass& pass) const;
     bool extend(Island& island, const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const Pass& pass) const;
 
-    int rowLimit_, iterations_;
-    Real biasRate_;
+    int m_rowLimit, m_iterations;
+    Real m_biasRate;
     enum class Method : char { Together, Pairwise, Layered };
-    StepArray<Method> methods_; // по контактам, одно решение на весь остров
-    bool separateFriction_, hasLayers_ = false;
-    size_t springPairs_ = 0;
-    StepArray<Island> islands_;
+    StepArray<Method> m_methods; // по контактам, одно решение на весь остров
+    bool m_separateFriction, m_hasLayers = false;
+    size_t m_springPairs = 0;
+    StepArray<Island> m_islands;
 };
 
 } // namespace kp

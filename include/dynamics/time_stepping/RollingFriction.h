@@ -14,13 +14,13 @@ public:
     // Отклик относительного вращения тел вокруг касательных t1 и t2.
     void prepare(const SolverBody& a, const SolverBody& b, Vector3 t1, Vector3 t2);
     void warmStart(SolverBody& a, SolverBody& b, Vector3 t1, Vector3 t2) const;
-    bool hasImpulse() const { return roll_.x != 0 || roll_.y != 0; }
+    bool hasImpulse() const { return m_roll.x != 0 || m_roll.y != 0; }
     // load — сумма нормальных импульсов точек контакта.
     void solve(SolverBody& a, SolverBody& b, Vector3 t1, Vector3 t2, Real arm, Real load);
 
 private:
-    Matrix2x2 mass_; // обратная матрица отклика вращения вокруг двух касательных
-    Vector2 roll_;   // накопленный момент вокруг них
+    Matrix2x2 m_mass; // обратная матрица отклика вращения вокруг двух касательных
+    Vector2 m_roll;   // накопленный момент вокруг них
 };
 
 } // namespace kp

@@ -28,7 +28,7 @@ public:
     WorkerPool(const WorkerPool&) = delete;
     WorkerPool& operator=(const WorkerPool&) = delete;
 
-    int threads() const { return int(workers_.size()) + 1; }
+    int threads() const { return int(m_workers.size()) + 1; }
     // Число потоков вместе с вызывающим; один — задания идут в вызывающем потоке по порядку.
     void resize(int threads);
     void run(size_t count, const std::function<void(size_t)>& job);
@@ -42,14 +42,14 @@ private:
     void drain();
     void stop();
 
-    std::vector<std::thread> workers_;
-    std::mutex mutex_;
-    std::condition_variable wake_, finished_;
-    const std::function<void(size_t)>* job_ = nullptr;
-    const WorkerJob* workerJob_ = nullptr;
-    size_t count_ = 0, busy_ = 0, round_ = 0, started_ = 0; // busy_ — потоков, разбирающих задания круга; started_ — вошедших в работу
-    std::atomic<size_t> next_{0};
-    bool open_ = false, stopping_ = false;     // open_ — круг ещё принимает потоки
+    std::vector<std::thread> m_workers;
+    std::mutex m_mutex;
+    std::condition_variable m_wake, m_finished;
+    const std::function<void(size_t)>* m_job = nullptr;
+    const WorkerJob* m_workerJob = nullptr;
+    size_t m_count = 0, m_busy = 0, m_round = 0, m_started = 0; // m_busy — потоков, разбирающих задания круга; m_started — вошедших в работу
+    std::atomic<size_t> m_next{0};
+    bool m_open = false, m_stopping = false;     // m_open — круг ещё принимает потоки
 };
 
 } // namespace kp

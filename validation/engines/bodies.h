@@ -24,7 +24,7 @@ public:
     }
 
 private:
-    std::map<std::vector<double>, kp::Body> prototypes_;
+    std::map<std::vector<double>, kp::Body> m_prototypes;
 
     kp::Body shaped(const BoxSpec& b) {
         const kp::Quaternion turn{b.turn.w, b.turn.x, b.turn.y, b.turn.z};
@@ -46,7 +46,7 @@ private:
             for (const V3& p : hull) key.insert(key.end(), {p.x, p.y, p.z});
         }
         for (const auto& [centre, radius] : b.balls) key.insert(key.end(), {1e301, centre.x, centre.y, centre.z, radius});
-        if (const auto known = prototypes_.find(key); known != prototypes_.end()) return known->second;
+        if (const auto known = m_prototypes.find(key); known != m_prototypes.end()) return known->second;
         std::vector<kp::Body> pieces;
         for (const std::vector<V3>& hull : b.hulls) {
             std::vector<kp::Vector3> points;
@@ -54,6 +54,6 @@ private:
             pieces.push_back(kp::Body::hull(points, b.density));
         }
         for (const auto& [centre, radius] : b.balls) pieces.push_back(kp::Body::sphere(radius, b.density, {centre.x, centre.y, centre.z}));
-        return prototypes_.emplace(key, kp::CompoundBodyBuilder::compound(pieces)).first->second;
+        return m_prototypes.emplace(key, kp::CompoundBodyBuilder::compound(pieces)).first->second;
     }
 };

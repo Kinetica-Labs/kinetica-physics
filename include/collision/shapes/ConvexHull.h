@@ -34,8 +34,8 @@ public:
     static ConvexHull fromPoints(const std::vector<Vector3>& points, Real tolerance = 0);
 
     Vector3 support(Vector3 direction) const override;
-    Real boundingRadius() const override { return extent_; }
-    ShapeData data() const override { return {ShapeKind::Hull, radius, 0, 0, boundingRadius(), 0, int(vertices_.size())}; }
+    Real boundingRadius() const override { return m_extent; }
+    ShapeData data() const override { return {ShapeKind::Hull, radius, 0, 0, boundingRadius(), 0, int(m_vertices.size())}; }
     const ConvexHull* hull() const override { return this; }
     std::optional<Flat> flatTowards(const Transform& pose, Vector3 towards) const override;
     Outline outlineOver(const Transform& pose, const Flat& flat) const override;
@@ -45,31 +45,31 @@ public:
     // брусок, скользящий по полу из треугольников, упирался бы в бок следующей призмы на шве.
     int outerFace = -1;
 
-    const std::vector<Vector3>& vertices() const { return vertices_; }
-    const std::vector<Face>& faces() const { return faces_; }
-    const std::vector<Edge>& edges() const { return edges_; }
+    const std::vector<Vector3>& vertices() const { return m_vertices; }
+    const std::vector<Face>& faces() const { return m_faces; }
+    const std::vector<Edge>& edges() const { return m_edges; }
 
 private:
     friend class CompoundBodyBuilder; // отмечает стыки до передачи частей составному телу (markInternal)
     friend HullView viewOf(const ConvexHull& hull);
-    friend bool hasSeams(const ConvexHull& hull) { return hull.outerFace >= 0 || hull.internalFaces_; }
-    void markInternal(int face) { internalFaces_ = faces_[size_t(face)].internal = flatFaces_[size_t(face)].internal = true; }
-    bool internalFaces_ = false;
-    Vector3 coreExtents() const override { return coreExtents_; }
-    Vector3 coreExtents_;
-    std::vector<Vector3> vertices_;
-    std::vector<Face> faces_;
-    std::vector<Edge> edges_;
-    // Те же грани одним куском — обходы подряд в flatLoops_ (HullView, collision/shapes/HullView.h).
-    std::vector<HullFace> flatFaces_;
-    std::vector<int> flatLoops_;
-    Real extent_ = 0;
+    friend bool hasSeams(const ConvexHull& hull) { return hull.outerFace >= 0 || hull.m_internalFaces; }
+    void markInternal(int face) { m_internalFaces = m_faces[size_t(face)].internal = m_flatFaces[size_t(face)].internal = true; }
+    bool m_internalFaces = false;
+    Vector3 coreExtents() const override { return m_coreExtents; }
+    Vector3 m_coreExtents;
+    std::vector<Vector3> m_vertices;
+    std::vector<Face> m_faces;
+    std::vector<Edge> m_edges;
+    // Те же грани одним куском — обходы подряд в m_flatLoops (HullView, collision/shapes/HullView.h).
+    std::vector<HullFace> m_flatFaces;
+    std::vector<int> m_flatLoops;
+    Real m_extent = 0;
 };
 
 // Многогранник простыми данными (HullCore.h): указатели на массивы самого hull.
 inline HullView viewOf(const ConvexHull& hull) {
-    return {hull.vertices_.data(), int(hull.vertices_.size()), hull.flatFaces_.data(), int(hull.flatFaces_.size()), hull.flatLoops_.data(),
-            hull.edges_.data(), int(hull.edges_.size()), hull.outerFace, hull.extent_};
+    return {hull.m_vertices.data(), int(hull.m_vertices.size()), hull.m_flatFaces.data(), int(hull.m_flatFaces.size()), hull.m_flatLoops.data(),
+            hull.m_edges.data(), int(hull.m_edges.size()), hull.outerFace, hull.m_extent};
 }
 
 // Грань face многогранника hull в позе pose как плоский элемент.

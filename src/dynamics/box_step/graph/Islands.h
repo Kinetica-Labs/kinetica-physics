@@ -27,14 +27,14 @@ public:
     static constexpr size_t kMaxContacts = 512;
     BodyIslands(const StepArray<ContactEdge>& edges, const StepArray<BodySolverData>& bodies);
     // Номер острова — по порядку меньшего тела; у тела общих стадий — kShared.
-    int of(int body) const { return number_[size_t(body)]; }
-    size_t count() const { return count_; }
+    int of(int body) const { return m_number[size_t(body)]; }
+    size_t count() const { return m_count; }
 
 private:
     int root(int body);
     StepArray<size_t> contactsPerRoot(const StepArray<ContactEdge>& edges);
-    StepArray<int> parent_, number_;
-    size_t count_ = 0;
+    StepArray<int> m_parent, m_number;
+    size_t m_count = 0;
 };
 
 // Задания потоков: острова по порядку, сложенные в группы не меньше kMinItems площадок и тел. В группе
@@ -46,37 +46,37 @@ public:
     static constexpr size_t kMinItems = 64;
     IslandGroups(const PairList& list, const StepArray<BodySolverData>& bodies);
     int ofBody(int body) const;
-    int ofContact(int contact) const { return contactGroup_[size_t(contact)]; }
-    size_t count() const { return count_; }
+    int ofContact(int contact) const { return m_contactGroup[size_t(contact)]; }
+    size_t count() const { return m_count; }
 
 private:
-    StepArray<ContactEdge> edges_;
-    BodyIslands islands_;
-    StepArray<int> group_;        // группа каждого острова
-    StepArray<int> contactGroup_; // группа каждой площадки
-    size_t count_ = 0;
+    StepArray<ContactEdge> m_edges;
+    BodyIslands m_islands;
+    StepArray<int> m_group;        // группа каждого острова
+    StepArray<int> m_contactGroup; // группа каждой площадки
+    size_t m_count = 0;
 };
 
 // Устойчивая раскладка подсчётом: элементы корзины k лежат подряд, в исходном порядке; элементы с корзиной
 // kShared отброшены.
 class Buckets {
 public:
-    template<class Bin> Buckets(const std::vector<int>& items, size_t count, const Bin& bin) : ends_(count,0) {
-        for (int x:items) if (bin(x)!=kShared) ++ends_[size_t(bin(x))];
-        std::partial_sum(ends_.begin(),ends_.end(),ends_.begin());
-        items_.resize(count ? ends_.back() : 0);
+    template<class Bin> Buckets(const std::vector<int>& items, size_t count, const Bin& bin) : m_ends(count,0) {
+        for (int x:items) if (bin(x)!=kShared) ++m_ends[size_t(bin(x))];
+        std::partial_sum(m_ends.begin(),m_ends.end(),m_ends.begin());
+        m_items.resize(count ? m_ends.back() : 0);
         StepArray<size_t> cursor(count,0);
-        for (size_t k=1; k<count; ++k) cursor[k]=ends_[k-1];
-        for (int x:items) if (bin(x)!=kShared) items_[cursor[size_t(bin(x))]++]=x;
+        for (size_t k=1; k<count; ++k) cursor[k]=m_ends[k-1];
+        for (int x:items) if (bin(x)!=kShared) m_items[cursor[size_t(bin(x))]++]=x;
     }
-    const int* begin(size_t k) const { return items_.data()+(k ? ends_[k-1] : 0); }
-    size_t size(size_t k) const { return ends_[k]-(k ? ends_[k-1] : 0); }
-    size_t end(size_t k) const { return ends_[k]; }
-    std::vector<int>&& release() { return std::move(items_); }
+    const int* begin(size_t k) const { return m_items.data()+(k ? m_ends[k-1] : 0); }
+    size_t size(size_t k) const { return m_ends[k]-(k ? m_ends[k-1] : 0); }
+    size_t end(size_t k) const { return m_ends[k]; }
+    std::vector<int>&& release() { return std::move(m_items); }
 
 private:
-    std::vector<int> items_;
-    StepArray<size_t> ends_;
+    std::vector<int> m_items;
+    StepArray<size_t> m_ends;
 };
 
 } // namespace kp::boxstep

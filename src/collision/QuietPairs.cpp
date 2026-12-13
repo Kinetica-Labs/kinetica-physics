@@ -6,8 +6,8 @@ namespace kp {
 
 const QuietPairs::Entry* QuietPairs::find(int i, int j, const Body& a, const Body& b) const {
     const auto before = [](const Entry& entry, const std::pair<int, int>& wanted) { return entry.a != wanted.first ? entry.a < wanted.first : entry.b < wanted.second; };
-    const auto at = std::lower_bound(entries_.begin(), entries_.end(), std::pair<int, int>{i, j}, before);
-    if (at == entries_.end() || at->a != i || at->b != j) return nullptr;
+    const auto at = std::lower_bound(m_entries.begin(), m_entries.end(), std::pair<int, int>{i, j}, before);
+    if (at == m_entries.end() || at->a != i || at->b != j) return nullptr;
     const bool same = at->shapeA == a.shape.get() && at->shapeB == b.shape.get() && at->partsA == a.parts.get() && at->partsB == b.parts.get();
     return same ? &*at : nullptr;
 }
@@ -24,15 +24,15 @@ QuietPairs::Entry QuietPairs::entryOf(int i, int j, const Body& a, const Body& b
 }
 
 void QuietPairs::replace(const StepArray<Kept>& kept) {
-    nextEntries_.clear(), nextPool_.clear();
-    nextEntries_.reserve(kept.size());
+    m_nextEntries.clear(), m_nextPool.clear();
+    m_nextEntries.reserve(kept.size());
     for (const Kept& one : kept) {
         Entry entry = *one.entry;
-        entry.first = nextPool_.size(), entry.count = one.count;
-        nextPool_.insert(nextPool_.end(), one.parts, one.parts + one.count);
-        nextEntries_.push_back(entry);
+        entry.first = m_nextPool.size(), entry.count = one.count;
+        m_nextPool.insert(m_nextPool.end(), one.parts, one.parts + one.count);
+        m_nextEntries.push_back(entry);
     }
-    entries_.swap(nextEntries_), pool_.swap(nextPool_);
+    m_entries.swap(m_nextEntries), m_pool.swap(m_nextPool);
 }
 
 } // namespace kp

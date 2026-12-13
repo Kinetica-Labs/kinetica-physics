@@ -348,12 +348,12 @@ struct CachedPair {
 class AnchorProbe {
 public:
     void remember(const Geometry& g,const std::vector<Pair>& pairs,const std::vector<BResult>& points) {
-        old_.clear();
+        m_old.clear();
         for (size_t i=0;i<pairs.size();++i) {
             const auto& p=points[i];
             if (!p.count) continue;
             const auto [ai,bi]=pairs[i]; const auto& a=g.shapes[ai]; const auto& b=g.shapes[bi];
-            auto& c=old_.emplace_back(); c.key={a.body,b.body,a.part,b.part};
+            auto& c=m_old.emplace_back(); c.key={a.body,b.body,a.part,b.part};
             c.qa=g.bodies[a.body].orientation; c.qb=g.bodies[b.body].orientation;
             c.fa=g.centres[a.body].q; c.fb=g.centres[b.body].q; c.count=p.count;
             const auto origin=g.transforms[p.firstBody];
@@ -369,32 +369,32 @@ public:
         }
     }
     void run(const Geometry& g,Meter& m,bool boxFirst) {
-        std::vector<kp::ContactManifold> out(old_.size());
+        std::vector<kp::ContactManifold> out(m_old.size());
         const auto kinetica=[&]{
-            m.batch("carry_anchor_probe","K","accepted_point_update",old_.size(),[&]{
-                for (size_t i=0;i<old_.size();++i) updateK(g,old_[i],out[i]);
+            m.batch("carry_anchor_probe","K","accepted_point_update",m_old.size(),[&]{
+                for (size_t i=0;i<m_old.size();++i) updateK(g,m_old[i],out[i]);
             });
         };
         const auto native=[&]{
-            m.batch("carry_anchor_probe","B","accepted_point_update",old_.size(),[&]{
-                for (auto& c:old_) updateB(g,c);
+            m.batch("carry_anchor_probe","B","accepted_point_update",m_old.size(),[&]{
+                for (auto& c:m_old) updateB(g,c);
             });
         };
         if (boxFirst) { native(); kinetica(); } else { kinetica(); native(); }
         double maxError=0,checkK=0,checkB=0; size_t n=0;
-        for (size_t i=0;i<old_.size();++i) for (int j=0;j<old_[i].count;++j,++n) {
-            const auto& k=out[i].points[j]; const auto& b=old_[i].native[j];
+        for (size_t i=0;i<m_old.size();++i) for (int j=0;j<m_old[i].count;++j,++n) {
+            const auto& k=out[i].points[j]; const auto& b=m_old[i].native[j];
             maxError=std::max(maxError,kp::abs(k.separation-b.separation));
             checkK+=k.onA.x+k.onB.y+k.separation;
             checkB+=b.separation+b.normalVelocity+double(b.persisted);
         }
         for (size_t i=m.rows.size()-2;i<m.rows.size();++i) {
-            auto& r=m.rows[i]; r.accepted=old_.size(); r.points=n; r.check=r.engine[0]=='K'?checkK:checkB;
+            auto& r=m.rows[i]; r.accepted=m_old.size(); r.points=n; r.check=r.engine[0]=='K'?checkK:checkB;
         }
         m.rows.push_back({"diagnostic","KB","max_anchor_gap_difference_m",n,0,0,0,maxError});
     }
 private:
-    std::vector<CachedPair> old_;
+    std::vector<CachedPair> m_old;
     static void updateK(const Geometry& g,const CachedPair& c,kp::ContactManifold& out) {
         const auto& a=g.bodies[c.key[0]]; const auto& b=g.bodies[c.key[1]];
         const auto qa=a.orientation*c.qa.conjugate(),qb=b.orientation*c.qb.conjugate();

@@ -18,7 +18,7 @@ namespace kp {
 
 class PairFinder {
 public:
-    PairFinder(const std::vector<Body>& bodies, Vector3 gravity) : bodies_(bodies), gravity_(gravity) {}
+    PairFinder(const std::vector<Body>& bodies, Vector3 gravity) : m_bodies(bodies), m_gravity(gravity) {}
     // Вершина грани, лежащая на границе другой грани с такой точностью, считается оставшейся
     // внутри. У кубов в стопке рёбра совпадают, и без запаса шире дрожи тел вершина то остаётся,
     // то заменяется точкой пересечения почти параллельных рёбер — а та прыгает вдоль ребра.
@@ -108,8 +108,8 @@ private:
     void assemble(const StepArray<std::pair<int, int>>& candidates, const StepArray<Found>& found, std::vector<ContactPair>& pairs) const;
     void collect(Real h, std::vector<ContactPair>& pairs) const;
 
-    const std::vector<Body>& bodies_;
-    Vector3 gravity_;
+    const std::vector<Body>& m_bodies;
+    Vector3 m_gravity;
 };
 
 } // namespace kp

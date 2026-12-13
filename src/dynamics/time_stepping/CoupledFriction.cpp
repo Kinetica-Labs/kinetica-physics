@@ -35,21 +35,21 @@ template<class Velocities> Real velocity(const Bond& row, const Velocities& stat
 class UnitResponse {
     struct Motion { Vector3 v, w; };
 public:
-    UnitResponse(const Bond& row, const StepArray<SolverBody>& states) : a_(size_t(row.a)), b_(size_t(row.b)) {
-        const SolverBody &a = states[a_], &b = states[b_];
-        first_.v -= a.inverseMass * row.linear;
-        first_.w -= a.spinFrom(row.angularA);
-        Motion& other = a_ == b_ ? first_ : second_;
+    UnitResponse(const Bond& row, const StepArray<SolverBody>& states) : m_a(size_t(row.a)), m_b(size_t(row.b)) {
+        const SolverBody &a = states[m_a], &b = states[m_b];
+        m_first.v -= a.inverseMass * row.linear;
+        m_first.w -= a.spinFrom(row.angularA);
+        Motion& other = m_a == m_b ? m_first : m_second;
         other.v += b.inverseMass * row.linear;
         other.w += b.spinFrom(row.angularB);
     }
     const Motion& operator[](size_t id) const {
-        if (id == a_) return first_;
-        return id == b_ ? second_ : still_;
+        if (id == m_a) return m_first;
+        return id == m_b ? m_second : m_still;
     }
 private:
-    size_t a_, b_;
-    Motion first_, second_, still_;
+    size_t m_a, m_b;
+    Motion m_first, m_second, m_still;
 };
 
 struct SlipSystem {
@@ -233,43 +233,43 @@ Four frictionImpulse(SlipSystem system, const Four& warm, const Radii& radius) {
 std::array<Bond, 4> CoupledFriction::tangentRows() const {
     std::array<Bond, 4> rows{};
     for (size_t i = 0; i < 2; ++i) {
-        const auto& c = *pair_[i];
+        const auto& c = *m_pair[i];
         for (size_t k = 0; k < 2; ++k) {
-            const Vector3 t = k == 0 ? c.tangent1_ : c.tangent2_;
-            rows[2*i+k] = {c.a_, c.b_, t, c.centreA_.cross(t), c.centreB_.cross(t), 0, 0};
+            const Vector3 t = k == 0 ? c.m_tangent1 : c.m_tangent2;
+            rows[2*i+k] = {c.m_a, c.m_b, t, c.m_centreA.cross(t), c.m_centreB.cross(t), 0, 0};
         }
     }
     return rows;
 }
 
 bool CoupledFriction::participates(const SoftContact& c) {
-    for (const auto& point : c.points_) if (point.impulse != 0 || point.gap <= 0) return true;
-    return c.friction_.rub_.x != 0 || c.friction_.rub_.y != 0 || c.friction_.twistImpulse_ != 0
-           || c.friction_.rolling_.hasImpulse();
+    for (const auto& point : c.m_points) if (point.impulse != 0 || point.gap <= 0) return true;
+    return c.m_friction.m_rub.x != 0 || c.m_friction.m_rub.y != 0 || c.m_friction.m_twistImpulse != 0
+           || c.m_friction.m_rolling.hasImpulse();
 }
 
 bool CoupledFriction::solve(StepArray<SolverBody>& states, const DirectJoints& guides, Real h, Real rollingArm) {
     Radii radius{}, load{}, lever{};
     Four warm{};
     for (size_t i = 0; i < 2; ++i) {
-        const auto& c = *pair_[i];
-        for (const auto& p : c.points_) { load[i] += p.impulse; lever[i] += p.lever * p.impulse; }
-        radius[i] = c.friction_.coefficient * load[i];
-        warm[2*i] = c.friction_.rub_.x; warm[2*i+1] = c.friction_.rub_.y;
+        const auto& c = *m_pair[i];
+        for (const auto& p : c.m_points) { load[i] += p.impulse; lever[i] += p.lever * p.impulse; }
+        radius[i] = c.m_friction.coefficient * load[i];
+        warm[2*i] = c.m_friction.m_rub.x; warm[2*i+1] = c.m_friction.m_rub.y;
     }
     if (radius == Radii{} && warm == Four{} && rollingArm == 0
-        && pair_[0]->friction_.twistImpulse_ == 0 && pair_[1]->friction_.twistImpulse_ == 0) return false;
-    const auto limits = normalLimits(pair_, states);
+        && m_pair[0]->m_friction.m_twistImpulse == 0 && m_pair[1]->m_friction.m_twistImpulse == 0) return false;
+    const auto limits = normalLimits(m_pair, states);
     for (size_t i = 0; i < 2; ++i) {
-        auto& c = *pair_[i];
-        c.friction_.solveTwist(states[size_t(c.a_)], states[size_t(c.b_)], c.frame(), lever[i]);
+        auto& c = *m_pair[i];
+        c.m_friction.solveTwist(states[size_t(c.m_a)], states[size_t(c.m_b)], c.frame(), lever[i]);
     }
     const auto impulse = frictionImpulse(projectedSystem(states, guides, tangentRows()), warm, radius);
     for (size_t i = 0; i < 2; ++i) {
-        auto& c = *pair_[i];
-        auto &sa = states[size_t(c.a_)], &sb = states[size_t(c.b_)];
-        c.friction_.setTangent(sa, sb, c.frame(), {impulse[2*i], impulse[2*i+1]}, load[i]);
-        c.friction_.rolling_.solve(sa, sb, c.tangent1_, c.tangent2_, rollingArm, load[i]);
+        auto& c = *m_pair[i];
+        auto &sa = states[size_t(c.m_a)], &sb = states[size_t(c.m_b)];
+        c.m_friction.setTangent(sa, sb, c.frame(), {impulse[2*i], impulse[2*i+1]}, load[i]);
+        c.m_friction.m_rolling.solve(sa, sb, c.m_tangent1, c.m_tangent2, rollingArm, load[i]);
     }
     guides.solve(states, 0, h);
     restoreNormals(limits, guides, states, h);

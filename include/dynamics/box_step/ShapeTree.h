@@ -20,17 +20,17 @@ public:
     void update(int shape,const Body& proxy);
     void reset(const std::vector<Body>& shapes,const std::vector<Pair>& owners);
     bool findPairs(SolverTask* task);
-    const std::vector<Pair>& pairs() const { return pairs_; }
-    const Bounds& box(int shape) const { return nodes_[size_t(proxies_[size_t(shape)].leaf)].box; } // раздутый брусок листа
-    bool stale() const { return !siblings_.empty(); }
+    const std::vector<Pair>& pairs() const { return m_pairs; }
+    const Bounds& box(int shape) const { return m_nodes[size_t(m_proxies[size_t(shape)].leaf)].box; } // раздутый брусок листа
+    bool stale() const { return !m_siblings.empty(); }
     void rebuild();
 
     template<class Visit> void query(const Bounds& bounds,Visit&& visit) const {
-        if (nodes_.empty()) return;
+        if (m_nodes.empty()) return;
         int stack[2*kMaxDepth+2],count=1;
         stack[0]=0;
         while (count) {
-            const auto& node=nodes_[stack[--count]];
+            const auto& node=m_nodes[stack[--count]];
             if (!overlapping(node.box,bounds)) continue;
             if (node.shape>=0) visit(node.shape);
             else stack[count++]=node.left,stack[count++]=node.left+1;
@@ -64,11 +64,11 @@ private:
     void build(Leaf* leaves,int count,int to,int parent,int depth);
     void buildTree(StepArray<Leaf>& leaves);
 
-    std::vector<Node> nodes_, spare_;
-    std::vector<Proxy> proxies_;
-    std::vector<Mark> marks_; // только при параллельной записи предков
-    std::vector<int> siblings_;
-    std::vector<Pair> pairs_, kept_;
-    int height_=0;
+    std::vector<Node> m_nodes, m_spare;
+    std::vector<Proxy> m_proxies;
+    std::vector<Mark> m_marks; // только при параллельной записи предков
+    std::vector<int> m_siblings;
+    std::vector<Pair> m_pairs, m_kept;
+    int m_height=0;
 };
 } // namespace kp::boxstep

@@ -23,8 +23,8 @@ struct Progress {
 bool ContactLevels::wide(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states) {
     const size_t count = contacts.size();
     if (WorkerPool::shared().threads() <= 1 || count < kParallelContacts) return false;
-    if (order_.size() != count) build(contacts, states); // контакты за шаг только дописываются
-    return count >= kMinWidth * (first_.size() - 1);
+    if (m_order.size() != count) build(contacts, states); // контакты за шаг только дописываются
+    return count >= kMinWidth * (m_first.size() - 1);
 }
 
 void ContactLevels::build(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states) {
@@ -37,28 +37,28 @@ void ContactLevels::build(const StepArray<SoftContact>& contacts, const StepArra
         level[c] = std::max(states[a].inverseMass != 0 ? next[a] : 0, states[b].inverseMass != 0 ? next[b] : 0);
         next[a] = next[b] = level[c] + 1, depth = std::max(depth, level[c] + 1);
     }
-    first_.assign(depth + 1, 0);
-    for (size_t at : level) ++first_[at + 1];
-    for (size_t k = 1; k <= depth; ++k) first_[k] += first_[k - 1];
-    StepArray<size_t> place(first_.begin(), first_.end() - 1);
-    order_.resize(count);
-    for (size_t c = 0; c < count; ++c) order_[place[level[c]]++] = c;
+    m_first.assign(depth + 1, 0);
+    for (size_t at : level) ++m_first[at + 1];
+    for (size_t k = 1; k <= depth; ++k) m_first[k] += m_first[k - 1];
+    StepArray<size_t> place(m_first.begin(), m_first.end() - 1);
+    m_order.resize(count);
+    for (size_t c = 0; c < count; ++c) m_order[place[level[c]]++] = c;
 }
 
 // Каждый поток идёт по уровням от первого. Куски уровня разбираются через счётчик; к следующему уровню
 // поток переходит, когда закончены все куски этого. Опоздавший поток пробегает разобранные уровни, не
 // найдя в них работы, — ждать его не приходится, а вызывающий поток в одиночку закончил бы всё сам.
 void ContactLevels::together(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, const std::function<void(size_t)>& job) const {
-    const size_t levels = first_.size() - 1, count = order_.size();
+    const size_t levels = m_first.size() - 1, count = m_order.size();
     StepArray<Progress> progress(levels);
-    const auto at = [&](size_t i) { return i < count ? order_[i] : count; };
+    const auto at = [&](size_t i) { return i < count ? m_order[i] : count; };
     WorkerPool::shared().run(size_t(WorkerPool::shared().threads()), [&](size_t) {
         for (size_t level = 0; level < levels; ++level) {
-            const size_t begin = first_[level], end = first_[level + 1], chunks = (end - begin + kChunk - 1) / kChunk;
+            const size_t begin = m_first[level], end = m_first[level + 1], chunks = (end - begin + kChunk - 1) / kChunk;
             Progress& now = progress[level];
             for (size_t k = now.taken.fetch_add(1); k < chunks; k = now.taken.fetch_add(1)) {
                 for (size_t i = begin + k * kChunk; i < std::min(end, begin + (k + 1) * kChunk); ++i)
-                    SoftContact::prefetch(contacts, states, at(i + SoftContact::kNear), at(i + SoftContact::kFar)), job(order_[i]);
+                    SoftContact::prefetch(contacts, states, at(i + SoftContact::kNear), at(i + SoftContact::kFar)), job(m_order[i]);
                 now.done.fetch_add(1);
             }
             for (long spins = 0; now.done.load() < chunks; ++spins) relax(spins);

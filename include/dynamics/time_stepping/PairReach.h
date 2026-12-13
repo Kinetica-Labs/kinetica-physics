@@ -49,12 +49,12 @@ private:
     void allow(const std::vector<Body>& bodies, Real time);
     void mark(const std::vector<Body>& bodies, Real remaining);
 
-    Vector3 gravity_;
-    Real slack_;
-    StepArray<Real> least_, most_; // c частей тела: наименьшее и наибольшее
-    StepArray<Path> allowed_, spent_, next_;
-    StepArray<Key> listed_; // пары списка, по возрастанию
-    std::vector<char> over_; // тела, чьи пары доищутся: вышли за границу при последнем exceeded или путь длиннее остатка (mark)
+    Vector3 m_gravity;
+    Real m_slack;
+    StepArray<Real> m_least, m_most; // c частей тела: наименьшее и наибольшее
+    StepArray<Path> m_allowed, m_spent, m_next;
+    StepArray<Key> m_listed; // пары списка, по возрастанию
+    std::vector<char> m_over; // тела, чьи пары доищутся: вышли за границу при последнем exceeded или путь длиннее остатка (mark)
 };
 
 } // namespace kp
