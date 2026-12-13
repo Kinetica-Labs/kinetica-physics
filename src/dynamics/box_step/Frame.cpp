@@ -203,7 +203,6 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
     if (!(dt > 0)) return;
     const int n = std::max(1, soft.substeps);
     const float h = float(dt) / float(n);
-
     const auto solveFrame = [&](ColorPass round) {
         const ScopedFloatControl floatMode(FloatControl::read().flush());
         const StageObserver watch = floatMode.external(observer);
@@ -215,7 +214,6 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
         const bool shared = frame.buildSolver(cpuHasAvx2());
         wideContacts_ = frame.wide ? frame.wide->wideContacts() : 0;
         notify(watch, StepStage::Contacts);
-
         const float maxSpin = 0.25f * float(kPi) / float(dt);
         frame.advance(bodies, jointRows, maxSpin, n, shared, round);
         jointRows.store();
