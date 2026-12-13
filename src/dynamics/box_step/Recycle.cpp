@@ -1,70 +1,96 @@
+// Повторное использование площадки касания: пока пара тел почти не сдвинулась друг относительно друга, точки
+// прошлого кадра переносятся с телами, и дорогой поиск касания не нужен (как enableContactRecycling у Box3D).
+
 #include "Recycle.h"
+
 #include <algorithm>
 
 namespace kp::boxstep {
 namespace {
-constexpr Real kRecycleDistance=Real(0.05); // м, 10 линейных допусков Box3D
-bool same(Transform a,Transform b) {
-    return (a.position-b.position).lengthSquare()==0 && a.orientation.w==b.orientation.w && a.orientation.x==b.orientation.x
-           && a.orientation.y==b.orientation.y && a.orientation.z==b.orientation.z;
+
+constexpr Real kRecycleDistance = Real(0.05); // м, 10 линейных допусков Box3D
+
+bool samePlacement(Transform a, Transform b)
+{
+    return (a.position - b.position).lengthSquare() == 0 && a.orientation.w == b.orientation.w &&
+           a.orientation.x == b.orientation.x && a.orientation.y == b.orientation.y && a.orientation.z == b.orientation.z;
 }
 
-Transform placement(const Body& b, int part) {
-    if (b.parts) return (*b.parts)[size_t(part)].placement;
-    return b.placed ? b.placement : Transform{};
+Transform placementOf(const Body& body, int part)
+{
+    if (body.parts) return (*body.parts)[size_t(part)].placement;
+    return body.placed ? body.placement : Transform{};
 }
-const ConvexShape* shapeOf(const Body& b, int part) {
-    return b.parts ? (*b.parts)[size_t(part)].shape.get() : b.shape.get();
+
+const ConvexShape* shapeOf(const Body& body, int part)
+{
+    return body.parts ? (*body.parts)[size_t(part)].shape.get() : body.shape.get();
 }
+
 // Многогранник касается своей точкой; шар, капсула и бок цилиндра катятся, и точка касания по ним бежит.
-bool pinned(const ConvexShape& shape, Quaternion turn, Vector3 normal) {
-    const ShapeKind kind=shape.data().kind;
-    if (kind==ShapeKind::Hull) return true;
-    return kind==ShapeKind::Cylinder && std::abs(turn.rotate({0,1,0}).dot(normal))>Real(0.7);
+bool pinsContactPoint(const ConvexShape& shape, Quaternion orientation, Vector3 normal)
+{
+    const ShapeKind kind = shape.data().kind;
+    if (kind == ShapeKind::Hull) return true;
+    return kind == ShapeKind::Cylinder && std::abs(orientation.rotate({0, 1, 0}).dot(normal)) > Real(0.7);
 }
+
 } // namespace
 
-bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out, std::array<Real,4>* gaps) const {
+// Точки площадки, перенесённые в нынешние позы тел. Зазор точки — прошлый плюс сближение тел вдоль нормали.
+// gaps задан — нужны только зазоры, точки не строятся.
+bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, ContactPair& out, std::array<Real, 4>* gaps) const
+{
     if (index == cache_.size() || cache_[index].key != key) return false;
-    const auto& entry = cache_[index];
-    const auto& e = entry.anchors;
+    const BoxContactMemory& memory = cache_[index];
+    const BoxAnchorFrame& anchors = memory.anchors;
     const Body& a = bodies_[key[0]];
     const Body& b = bodies_[key[1]];
-    if (!sameShapes(e,a,b,key)) return false;
-    if (!e.reference.fits(a,b,extents_[key[0]],extents_[key[1]],kRecycleDistance)) return false;
-    const auto qa=a.orientation*e.reference.turnA.conjugate(), qb=b.orientation*e.reference.turnB.conjugate();
-    const Vector3 dc=b.position-a.position;
-    out.a=key[0],out.b=key[1],out.partA=key[2],out.partB=key[3],out.recycledIndex=int(index);
-    out.manifold.normal=e.normal;
-    Real least=std::numeric_limits<Real>::infinity();
-    for (int i=0;i<entry.count;++i) {
-        const auto ra=qa.rotate(e.a[i]), rb=qb.rotate(e.b[i]);
-        const Real gap=e.gap[i]+(dc+(rb-ra)).dot(e.normal);
-        if (gaps) (*gaps)[i]=gap;
-        else {
-            const Vector3 half=(0.5*e.gap[i])*e.normal;
-            out.manifold.add({a.position+ra-half,b.position+rb+half,gap,entry.features[i]});
+    if (!sameShapes(anchors, a, b, key)) return false;
+    if (!anchors.reference.fits(a, b, extents_[key[0]], extents_[key[1]], kRecycleDistance)) return false;
+
+    const auto turnA = a.orientation * anchors.reference.turnA.conjugate();
+    const auto turnB = b.orientation * anchors.reference.turnB.conjugate();
+    const Vector3 centerOffset = b.position - a.position;
+    out.a = key[0], out.b = key[1], out.partA = key[2], out.partB = key[3], out.recycledIndex = int(index);
+    out.manifold.normal = anchors.normal;
+    Real least = std::numeric_limits<Real>::infinity();
+    for (int i = 0; i < memory.count; ++i) {
+        const auto armA = turnA.rotate(anchors.a[i]), armB = turnB.rotate(anchors.b[i]);
+        const Real gap = anchors.gap[i] + (centerOffset + (armB - armA)).dot(anchors.normal);
+        if (gaps) {
+            (*gaps)[i] = gap;
+        } else {
+            const Vector3 half = (0.5 * anchors.gap[i]) * anchors.normal;
+            out.manifold.add({a.position + armA - half, b.position + armB + half, gap, memory.features[i]});
         }
-        least=std::min(least,gap);
+        least = std::min(least, gap);
     }
-    out.distance=std::max(Real(0),least);
+    out.distance = std::max(Real(0), least);
     return true;
 }
 
-bool RecycledContacts::sameShapes(const BoxAnchorFrame& e, const Body& a, const Body& b, const PairFinder::Key& key) {
-    const auto* sa = shapeOf(a,key[2]);
-    const auto* sb = shapeOf(b,key[3]);
-    return sa && sb && e.shapeA == sa && e.shapeB == sb && e.radiusA == sa->radius && e.radiusB == sb->radius
-        && same(e.placementA,placement(a,key[2])) && same(e.placementB,placement(b,key[3]));
+bool RecycledContacts::sameShapes(const BoxAnchorFrame& anchors, const Body& a, const Body& b, const PairFinder::Key& key)
+{
+    const auto* shapeA = shapeOf(a, key[2]);
+    const auto* shapeB = shapeOf(b, key[3]);
+    return shapeA && shapeB && anchors.shapeA == shapeA && anchors.shapeB == shapeB && anchors.radiusA == shapeA->radius &&
+           anchors.radiusB == shapeB->radius && samePlacement(anchors.placementA, placementOf(a, key[2])) &&
+           samePlacement(anchors.placementB, placementOf(b, key[3]));
 }
 
-void RecycledContacts::remember(BoxAnchorFrame& e,const Body& a,const Body& b,const ContactPair& pair) {
-    e.normal=pair.manifold.normal;
-    e.reference=BoxRelativePose::of(a,b);
-    e.shapeA=shapeOf(a,pair.partA),e.shapeB=shapeOf(b,pair.partB);
-    e.radiusA=e.shapeA->radius,e.radiusB=e.shapeB->radius;
-    e.placementA=placement(a,pair.partA),e.placementB=placement(b,pair.partB);
-    e.pinnedA=pinned(*e.shapeA,a.orientation*e.placementA.orientation,e.normal);
-    e.pinnedB=pinned(*e.shapeB,b.orientation*e.placementB.orientation,e.normal);
+void RecycledContacts::remember(BoxAnchorFrame& anchors, const Body& a, const Body& b, const ContactPair& pair)
+{
+    anchors.normal = pair.manifold.normal;
+    anchors.reference = BoxRelativePose::of(a, b);
+    anchors.shapeA = shapeOf(a, pair.partA);
+    anchors.shapeB = shapeOf(b, pair.partB);
+    anchors.radiusA = anchors.shapeA->radius;
+    anchors.radiusB = anchors.shapeB->radius;
+    anchors.placementA = placementOf(a, pair.partA);
+    anchors.placementB = placementOf(b, pair.partB);
+    anchors.pinnedA = pinsContactPoint(*anchors.shapeA, a.orientation * anchors.placementA.orientation, anchors.normal);
+    anchors.pinnedB = pinsContactPoint(*anchors.shapeB, b.orientation * anchors.placementB.orientation, anchors.normal);
 }
+
 } // namespace kp::boxstep
