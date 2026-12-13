@@ -1,7 +1,8 @@
 #pragma once
 // Сдвиг позы тела за подшаг. T — float для одного тела или FloatLane8 для восьми сразу.
 
-#include "ContactMath.h"
+#include "BodyState.h"
+#include "../lanes/ContactMath.h"
 
 namespace kp::boxstep {
 

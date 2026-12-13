@@ -1,7 +1,7 @@
 // Адаптер предназначен для ABI a378c2e. Линкер переадресует только внешний вызов makeWide из Frame.cpp.
 #include "AtomSolverPacking.h"
-#include "ContactConstraint.h"
-#include "PacketOrder.h"
+#include "solver/ContactConstraint.h"
+#include "graph/PacketOrder.h"
 
 #ifndef KP_ATOM_MAKE_WIDE
 #error "Pass the mangled makeWide symbol from this build (nm, without demangling)"

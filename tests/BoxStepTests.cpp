@@ -1,9 +1,10 @@
 // Оракулы режима сравнения: свободный полёт и независимость одинаковых пар при упаковке в AVX2.
 #include "Check.h"
-#include "../src/dynamics/box_step/ColorPass.h"
-#include "../src/dynamics/box_step/FloatEnvironment.h"
-#include "../src/dynamics/box_step/PacketOrder.h"
-#include "../src/dynamics/box_step/Recycle.h"
+#include "../src/dynamics/box_step/threads/ColorPass.h"
+#include "../src/dynamics/box_step/threads/FloatEnvironment.h"
+#include "../src/dynamics/box_step/graph/PacketOrder.h"
+#include "../src/dynamics/box_step/contact/Recycle.h"
+#include "../src/dynamics/box_step/solver/ContactConstraint.h"
 #include <cstring>
 #include <body/CompoundBodyBuilder.h>
 #include <collision/narrowphase/HullClip.h>

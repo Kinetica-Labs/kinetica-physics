@@ -24,6 +24,8 @@ FUNCTION_LINES, CLASS_LINES, PUBLIC_METHODS = 40, 300, 12
 # стоят раздельно: формы и площадка контакта ниже тела, поиск пар и луч — выше тел и сочленений.
 LAYERS = ["math", "collision/broadphase", "collision/shapes", "collision/narrowphase", "body",
           "joints", "collision", "dynamics", "world", "debug"]
+# Каталоги шага M снизу вверх (src/dynamics/box_step/<каталог>/); Frame.cpp над всеми.
+BOX_STEP_LAYERS = ["lanes", "body", "threads", "contact", "collision", "solver", "graph"]
 
 
 def sources():
@@ -101,6 +103,17 @@ def upwardIncludes(files):
         for header in re.findall(r'#include\s*<((?:math|collision|body|joints|dynamics|world|debug)/[\w/]+\.h)', text):
             if rank[layerOf("include/" + header)] > rank[layerOf(path)]:
                 found.append((path, header))
+    return found + upwardBoxStepIncludes()
+
+
+def upwardBoxStepIncludes():
+    rank = {name: i for i, name in enumerate(BOX_STEP_LAYERS)}
+    found = []
+    for file in sorted(ROOT.glob("src/dynamics/box_step/*/*")):
+        own = file.parent.name
+        for other in re.findall(r'#include\s*"\.\./(\w+)/', file.read_text(encoding="utf-8")):
+            if rank[other] > rank[own]:
+                found.append((file.relative_to(ROOT).as_posix(), other))
     return found
 
 

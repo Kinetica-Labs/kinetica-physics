@@ -1,7 +1,7 @@
 #pragma once
 #include "AtomStateStream.h"
-#include "ReducePatch.h"
-#include "FloatEnvironment.h"
+#include "collision/ReducePatch.h"
+#include "threads/FloatEnvironment.h"
 #include <world/World.h>
 #ifdef KP_ATOM_PREPARED_COUNTS
 #include "AtomLiveKeys.h"

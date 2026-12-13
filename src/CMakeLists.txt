@@ -9,21 +9,21 @@ add_library(kinetica-physics STATIC
   math/UpdatedCholesky.cpp
   math/WorkerPool.cpp
   dynamics/box_step/Frame.cpp
-  dynamics/box_step/PointJoints.cpp
-  dynamics/box_step/SolverTask.cpp
-  dynamics/box_step/Motion.cpp
-  dynamics/box_step/Prepare.cpp
-  dynamics/box_step/ContactSchedule.cpp
-  dynamics/box_step/Islands.cpp
-  dynamics/box_step/ContactGaps.cpp
-  dynamics/box_step/Recycle.cpp
-  dynamics/box_step/EmptyMemory.cpp
-  dynamics/box_step/ShapePairs.cpp
-  dynamics/box_step/ShapeTree.cpp
-  dynamics/box_step/TreeRebuild.cpp
-  dynamics/box_step/Continuous.cpp
-  dynamics/box_step/ShapeExtent.cpp
-  dynamics/box_step/Scalar.cpp
+  dynamics/box_step/solver/PointJoints.cpp
+  dynamics/box_step/threads/SolverTask.cpp
+  dynamics/box_step/body/Motion.cpp
+  dynamics/box_step/solver/Prepare.cpp
+  dynamics/box_step/graph/ContactSchedule.cpp
+  dynamics/box_step/graph/Islands.cpp
+  dynamics/box_step/contact/ContactGaps.cpp
+  dynamics/box_step/contact/Recycle.cpp
+  dynamics/box_step/contact/EmptyMemory.cpp
+  dynamics/box_step/collision/ShapePairs.cpp
+  dynamics/box_step/collision/ShapeTree.cpp
+  dynamics/box_step/collision/TreeRebuild.cpp
+  dynamics/box_step/collision/Continuous.cpp
+  dynamics/box_step/collision/ShapeExtent.cpp
+  dynamics/box_step/solver/ScalarContactSolver.cpp
   world/World.cpp
   world/VehicleConstraint.cpp
   world/IslandSleep.cpp
@@ -123,12 +123,12 @@ if(KP_HOST_AVX2)
 endif()
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_sources(kinetica-physics PRIVATE dynamics/box_step/Wide.cpp collision/narrowphase/BoxAxes.cpp)
+  target_sources(kinetica-physics PRIVATE dynamics/box_step/solver/WideContactSolver.cpp collision/narrowphase/BoxAxes.cpp)
   set_source_files_properties(collision/narrowphase/BoxAxes.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
   set_source_files_properties(collision/narrowphase/HullVsHullAlgorithm.cpp PROPERTIES COMPILE_DEFINITIONS KP_BOX_AXES)
-  set_source_files_properties(dynamics/box_step/Wide.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
+  set_source_files_properties(dynamics/box_step/solver/WideContactSolver.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
   set_source_files_properties(dynamics/box_step/Frame.cpp PROPERTIES COMPILE_DEFINITIONS KP_BOX_W8)
   if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    set_property(SOURCE dynamics/box_step/Wide.cpp APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
+    set_property(SOURCE dynamics/box_step/solver/WideContactSolver.cpp APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
   endif()
 endif()

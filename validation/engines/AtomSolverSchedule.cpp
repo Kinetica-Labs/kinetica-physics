@@ -1,6 +1,6 @@
 // Linux 5153a74. GNU ld directs the external call into this wrapper in the diagnostic executable only.
 #include "AtomSolverPacking.h"
-#include "ContactConstraint.h"
+#include "solver/ContactConstraint.h"
 
 #ifndef KP_ATOM_UPDATE_SCHEDULE
 #error "Pass the mangled updateSchedule symbol from this static library"

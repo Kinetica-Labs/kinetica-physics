@@ -1,7 +1,7 @@
 #pragma once
 // Тело в шаге M: состояние в подшаге, свойства на кадр и их путь — от Body в начале кадра обратно в Body в конце.
 
-#include "Lanes.h"
+#include "../lanes/Lanes.h"
 #include <dynamics/box_step/BoxStep.h>
 
 #include <type_traits>

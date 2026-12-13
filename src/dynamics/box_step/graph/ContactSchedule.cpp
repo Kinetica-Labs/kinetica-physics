@@ -1,8 +1,8 @@
 // Расписание касаний на кадр: раскраска графа, порядок обхода и пачки по восемь для широкого решателя.
 // Касания одного цвета не делят подвижных тел, поэтому их решают в любом порядке и любым числом потоков.
 
-#include "ContactConstraint.h"
-#include "Parallel.h"
+#include "../solver/ContactConstraint.h"
+#include "../threads/Parallel.h"
 #include "Islands.h"
 
 #include <algorithm>

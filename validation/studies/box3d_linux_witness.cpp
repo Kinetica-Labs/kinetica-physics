@@ -3,8 +3,8 @@
 #include "../engines/pose_contacts.cpp"
 #undef main
 #include "../engines/AtomStateStream.h"
-#include "FloatEnvironment.h"
-#include "ReducePatch.h"
+#include "threads/FloatEnvironment.h"
+#include "collision/ReducePatch.h"
 #include "box3d_linux_witness_axes.h"
 #include "box3d_linux_witness_certificate.h"
 #include <iostream>

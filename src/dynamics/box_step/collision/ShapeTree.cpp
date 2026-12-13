@@ -2,7 +2,7 @@
 #include <dynamics/box_step/ShapeTree.h>
 #include <collision/ContactPair.h>
 #include <collision/broadphase/ReachBounds.h>
-#include "ColorPass.h"
+#include "../threads/ColorPass.h"
 
 namespace kp::boxstep {
 namespace {

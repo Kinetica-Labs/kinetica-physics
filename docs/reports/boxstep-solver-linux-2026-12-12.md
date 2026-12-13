@@ -311,8 +311,8 @@ Ubuntu 22.04, Xeon E5-2690 v3, 12 физических ядер и 24 логич
   Если другой мир уже занял пул, вложенный вызов получает одного участника.
   При N=1 нет атомиков планировщика и отметок ветвей.
   Решатель проходит диапазоны напрямую.
-* [SolverTask.cpp](../../src/dynamics/box_step/SolverTask.cpp) и
-  [ColorPass.h](../../src/dynamics/box_step/ColorPass.h) переносят
+* [SolverTask.cpp](../../src/dynamics/box_step/threads/SolverTask.cpp) и
+  [ColorPass.h](../../src/dynamics/box_step/threads/ColorPass.h) переносят
   `b3ComputeBlockCount`, `b3InitBlocks`, `b3InitStage`, `b3InitColorStages`,
   `GetWorkerStartIndex`, `b3ExecuteStage`, `b3ExecuteMainStage` и
   `b3SolverTask` из [solver.c](https://github.com/erincatto/box3d/blob/be8c7318901dbb14b9fbb26fe0a7a48850f53b0e/src/solver.c).
@@ -333,13 +333,13 @@ Ubuntu 22.04, Xeon E5-2690 v3, 12 физических ядер и 24 логич
   наблюдателя и строки сочленений в ведущем потоке. Цвета сохраняют
   очередность, общая неподвижная опора доступна для чтения. Смешанные
   пачки, цвет переполнения 23 и короткие группы идут последовательно.
-  Пороги выдачи работы заданы в [Parallel.h](../../src/dynamics/box_step/Parallel.h).
+  Пороги выдачи работы заданы в [Parallel.h](../../src/dynamics/box_step/threads/Parallel.h).
   Для поиска это 256 кандидатов, для подготовки 256 площадок, для
   сдвига с CCD 512 тел, для цветового прохода 16 однородных пачек.
   Если при первом поиске небольшого мира число контактов заранее
   неизвестно, решатель может войти в пул после сбора пар.
-* [ShapeTree.cpp](../../src/dynamics/box_step/ShapeTree.cpp) и
-  [TreeRebuild.cpp](../../src/dynamics/box_step/TreeRebuild.cpp)
+* [ShapeTree.cpp](../../src/dynamics/box_step/collision/ShapeTree.cpp) и
+  [TreeRebuild.cpp](../../src/dynamics/box_step/collision/TreeRebuild.cpp)
   адаптируют `b3FinalizeBodiesTask`, `b3DynamicTree_MarkProxyMoved`,
   `b3DynamicTree_Refit`, `b3GatherMovedSiblings`, `b3SelfPairsTask`,
   `b3PartitionMid` и `b3DynamicTree_Rebuild`. Общие предки отмечаются

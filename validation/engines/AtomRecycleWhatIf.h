@@ -1,6 +1,6 @@
 #pragma once
 #include "AtomRecycleCause.h"
-#include "Recycle.h"
+#include "contact/Recycle.h"
 #include <algorithm>
 #include <limits>
 

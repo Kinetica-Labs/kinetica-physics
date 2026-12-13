@@ -1,6 +1,7 @@
-#include "Recycle.h"
-#include "ReducePatch.h"
-#include "ColorPass.h"
+#include "ContactConstraint.h"
+#include "../contact/Recycle.h"
+#include "../collision/ReducePatch.h"
+#include "../threads/ColorPass.h"
 #include <algorithm>
 
 namespace kp::boxstep {

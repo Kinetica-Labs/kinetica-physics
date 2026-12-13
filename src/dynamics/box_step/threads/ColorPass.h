@@ -2,10 +2,13 @@
 // Планировщик Box3D (solver.c, be8c73189, MIT; см. THIRD_PARTY_NOTICES.md): стадия кадра режется на блоки, ведущий
 // поток публикует её, остальные забирают блоки сами. Стадии цветов идут так же, по одной на цвет и проход.
 
-#include "ContactConstraint.h"
 #include "Parallel.h"
+#include <dynamics/box_step/ContactSchedule.h>
+#include <math/StepMemory.h>
 
 namespace kp::boxstep {
+
+enum class Pass;  // solver/ContactConstraint.h
 
 // Метка — одна стадия на кадр: разметка блоков берётся по первому вызову. Поиск — до properties.
 enum class Work { shapes, pairs, candidates, search, merge, empty, properties, prepare, pack, motion, unpack, store, finalize, islands, count };

@@ -1,5 +1,6 @@
 #pragma once
-#include "ContactMath.h"
+#include "ContactConstraint.h"
+#include "../lanes/ContactMath.h"
 
 // Состояние восьми тел должно оставаться в регистрах между вычислением и записью импульса.
 #if defined(__GNUC__) || defined(__clang__)

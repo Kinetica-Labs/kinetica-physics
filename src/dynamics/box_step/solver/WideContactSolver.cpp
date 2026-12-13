@@ -1,7 +1,7 @@
 #include "ContactKernel.h"
 #include "ContactMasses.h"
-#include "PoseIntegration.h"
-#include "ColorPass.h"
+#include "../body/PoseIntegration.h"
+#include "../threads/ColorPass.h"
 #include <algorithm>
 #include <cstring>
 

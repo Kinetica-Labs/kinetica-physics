@@ -1,8 +1,8 @@
 #pragma once
 // Касание в решателе M: ограничение на площадке, его данные для поштучного и пачечного решателя, настройки подшага.
 
-#include "BodyState.h"
-#include "RawArray.h"
+#include "../body/BodyState.h"
+#include "../lanes/RawArray.h"
 #include <dynamics/box_step/BoxStep.h>
 #include <dynamics/time_stepping/SoftJoint.h>
 

@@ -1,5 +1,5 @@
 #include "PointJoints.h"
-#include "PoseIntegration.h"
+#include "../body/PoseIntegration.h"
 #include <dynamics/time_stepping/Softness.h>
 #include <algorithm>
 #include <cfloat>

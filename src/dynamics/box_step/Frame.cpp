@@ -1,9 +1,9 @@
 // Кадр шага M сверху вниз (BoxStep::runFrame), как b3Solve у Box3D (solver.c): поиск пар → подготовка касаний →
 // расписание → n подшагов → непрерывное столкновение и итог в Body.
 
-#include "Recycle.h"
-#include "JointRows.h"
-#include "ColorPass.h"
+#include "contact/Recycle.h"
+#include "solver/JointRows.h"
+#include "threads/ColorPass.h"
 
 #include <algorithm>
 

@@ -1,5 +1,5 @@
-#include "Recycle.h"
-#include "ColorPass.h"
+#include "../contact/Recycle.h"
+#include "../threads/ColorPass.h"
 #include <algorithm>
 
 namespace kp {

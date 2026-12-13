@@ -1,5 +1,6 @@
 #pragma once
-#include "ContactMath.h"
+#include "ContactConstraint.h"
+#include "../lanes/ContactMath.h"
 
 namespace kp::boxstep {
 template<class T> void prepareFriction(Patch<T>& p) {

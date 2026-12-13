@@ -1,6 +1,6 @@
 #include "ContactKernel.h"
 #include "ContactMasses.h"
-#include "ColorPass.h"
+#include "../threads/ColorPass.h"
 
 namespace kp::boxstep {
 void prepareScalar(PairList& list, int index, int slot) {

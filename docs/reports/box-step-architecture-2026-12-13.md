@@ -40,16 +40,16 @@ flowchart LR
 `island.c`) и имена Jolt. Каталог — механизм, файл — одна мысль:
 
 ```
-box_step/
-  body/        BodyState, свойства тела на кадр, сдвиг позы, итог в Body        (Motion, PoseIntegration)
-  collision/   дерево фигур, поиск пар, отбор точек, непрерывное столкновение   (ShapeTree, TreeRebuild, ShapePairs, ShapeExtent, ReducePatch, Continuous)
-  contact/     память касаний между кадрами, перенос площадок, точки для приборов (Recycle, EmptyMemory, ContactGaps)
-  solver/      ограничение касания, подготовка, формулы, решатели по одному и по восемь, сочленения
-               (Prepare, ContactMasses, ContactKernel, Scalar → ContactSolverScalar, Wide → ContactSolverWide, PointJoints)
-  graph/       раскраска, пачки, острова                                         (ContactSchedule → ConstraintGraph, Islands, PacketOrder)
+box_step/          снизу вверх; включение «вверх» ловит code_metrics.py (BOX_STEP_LAYERS)
+  lanes/       векторы и операции на 1 и 8 числах, память шага без обнуления     (Lanes, ContactMath, RawArray)
+  body/        тело в подшаге, свойства на кадр, сдвиг позы, итог в Body         (BodyState, Motion, PoseIntegration)
   threads/     планировщик стадий кадра, режим чисел потоков                     (SolverTask, ColorPass, Parallel, FloatEnvironment)
-  lanes/       векторы и операции на 1 и 8 числах, память шага без обнуления     (из ContactData.h: Vec, Symmetric, Rotation; ContactMath, RawArray)
-  Step.cpp     ход кадра сверху вниз                                             (Frame.cpp)
+  contact/     память касаний между кадрами, перенос площадок, точки для приборов (Recycle, EmptyMemory, ContactGaps)
+  collision/   дерево фигур, поиск пар, отбор точек, непрерывное столкновение   (ShapeTree, TreeRebuild, ShapePairs, ShapeExtent, ReducePatch, Continuous)
+  solver/      ограничение касания, подготовка, формулы, решатели по одному и по восемь, сочленения
+               (ContactConstraint, Prepare, ContactMasses, ContactKernel, ScalarContactSolver, WideContactSolver, PointJoints, JointRows)
+  graph/       раскраска, пачки, острова                                         (ContactSchedule, Islands, PacketOrder)
+  Frame.cpp    ход кадра сверху вниз, как b3Solve
 ```
 
 Словарь — одно слово на предмет:
@@ -68,13 +68,15 @@ box_step/
 Каждый шаг — отдельный коммит, проверка бит в бит (хэш 1/4/12 потоков, `step-modes`, модульные проверки,
 `code_metrics --check`), скорость — попеременными кругами на шагах, которые трогают решатель.
 
-1. Имена типов по словарю (без переноса файлов): самое дешёвое и самое заметное.
-2. `ContactData.h` — разнести по смыслу: векторы, тело, касание, кадр.
-3. `Frame.cpp` — ход кадра сверху вниз, раздача сочленений и выбор AVX2 — в свои места.
-4. Каталоги по механизмам; `LAYERS` в `validation/code_metrics.py` следит, чтобы слои зависели только вниз.
+1. ✅ Имена типов по словарю (без переноса файлов): самое дешёвое и самое заметное.
+2. ✅ `ContactData.h` — разнести по смыслу: `Lanes.h`, `BodyState.h`, `ContactConstraint.h`.
+3. ✅ `Frame.cpp` — ход кадра сверху вниз, сочленения — в `JointRows.h`.
+4. ✅ Каталоги по механизмам. Циклы между ними давал общий заголовок касания: три файла брали из него только
+   векторы или типы `BoxStep.h`, планировщику хватает объявления `enum class Pass;`. Теперь каталоги зависят только вниз.
 5. Крупные файлы изнутри: `Prepare`, `Wide`, `ShapePairs`, `ShapeTree` — функции по одной мысли.
 
 ## Не проверено
 
-- Что разбиение по каталогам не замедлит сборку и не потребует правки приборов вне `src/` — узнаем на шаге 4.
+- Приборы `Atom*` собираются только сценариями стенда Windows: проверен синтаксис на Linux. `AtomSolverKinetica.cpp` не
+  собирался и до перестройки (старые поля площадки).
 - Имена `BodySolverData` и `FloatLane8` — кандидаты; окончательное слово за пользователем.

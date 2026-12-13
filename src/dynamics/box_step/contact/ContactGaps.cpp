@@ -2,7 +2,7 @@
 // строятся только по запросу наблюдателя, из поз начала кадра.
 
 #include <dynamics/box_step/BoxStep.h>
-#include "FloatEnvironment.h"
+#include "../threads/FloatEnvironment.h"
 
 #include <algorithm>
 #include <stdexcept>

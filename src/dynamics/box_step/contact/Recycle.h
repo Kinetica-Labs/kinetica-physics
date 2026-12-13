@@ -1,5 +1,5 @@
 #pragma once
-#include "ContactConstraint.h"
+#include <dynamics/box_step/BoxStep.h>
 
 namespace kp::boxstep {
 class RecycledContacts {

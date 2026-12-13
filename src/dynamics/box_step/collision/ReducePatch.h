@@ -3,7 +3,9 @@
 // крайняя вдоль случайной касательной, вторая — дальняя от неё, третья и четвёртая — дающие наибольшую площадь.
 // Четырёх точек хватает, чтобы тело стояло на грани, а широкий решатель берёт площадку целиком.
 
-#include "ContactConstraint.h"
+#include "../lanes/Lanes.h"
+#include <dynamics/box_step/BoxStep.h>
+#include <math/StepMemory.h>
 
 #include <algorithm>
 
