@@ -81,6 +81,21 @@ World heavyOnLight() {
 }
 std::string heavyVerdict(const World& start, const World& now) { return stayed(start, now, 1e-3); }
 
+// --- столбик из двадцати кубов падает слоями, как колонна дождя из 2000 кубов --------------------
+World column() {
+    World world = withFloor();
+    for (int k = 0; k < 20; ++k) world.addBody(Body::box({0.125, 0.125, 0.125}, 64, {0, 1.125 + 0.375 * k, 0}));
+    return world;
+}
+std::string columnVerdict(const World& start, const World& now) {
+    for (size_t i = 1; i < now.bodies().size(); ++i) {
+        const Vector3 d = now.bodies()[i].position - start.bodies()[i].position;
+        const double side = std::sqrt(double(d.x * d.x + d.z * d.z));
+        if (side > 0.05) return text("куб %zu ушёл вбок на %.0f мм", i, 1000 * side);
+    }
+    return "";
+}
+
 // --- арка: девять клиньев держатся трением и формой ---------------------------------------------
 World arch() {
     World world = withFloor();
@@ -644,6 +659,7 @@ const std::vector<StandardScene>& standardScenes() {
         {"stack", "стопка из десяти кубов", stack, 5, 5, stackVerdict, nullptr, {0, 2, 0}, 8},
         {"pyramid", "пирамида из 36 кубов", pyramid, 5, 5, pyramidVerdict, nullptr, {0, 1.5, 0}, 8},
         {"heavy", "куб в тонну на пяти кубах по килограмму", heavyOnLight, 5, 5, heavyVerdict, nullptr, {0, 1.2, 0}, 6},
+        {"column", "столбик из двадцати кубов падает слоями", column, 10, 10, columnVerdict, nullptr, {0, 2.5, 0}, 8},
         {"arch", "арка из девяти клиньев", arch, 5, 5, archVerdict, nullptr, {0, 0.6, 0}, 5},
         {"slope", "бруски с разным трением на склоне", slope, 1, 1, slopeVerdict, nullptr, {-2, -1, 0}, 8},
         {"dominoes", "двадцать костяшек домино", dominoes, 6, 6, dominoVerdict, nullptr, {0, 0.3, 0}, 6},

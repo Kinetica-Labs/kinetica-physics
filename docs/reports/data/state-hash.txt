@@ -4,6 +4,8 @@ pyramid   точный   5659171093565796
 pyramid   быстрый  48588a0fb8d55af1
 heavy     точный   6bbc967af0fa04d3
 heavy     быстрый  7432151646ac9278
+column    точный   d1e6d3bf93d1ca18
+column    быстрый  4c65f6ee28fef632
 arch      точный   dbdbec22bc5580ee
 arch      быстрый  d31ac16e0cfdfa7f
 slope     точный   d2f117b338e08ff1
