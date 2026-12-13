@@ -9,7 +9,7 @@ namespace {
 // нынешним позам и заново после каждого сдвига тел (follow), как у быстрого шага.
 class JointRows {
 public:
-    JointRows(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodyData>& data, std::vector<std::vector<Real>>& memory)
+    JointRows(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodySolverData>& data, std::vector<std::vector<Real>>& memory)
         : joints_(joints), memory_(memory), points_(joints, bodies, data, memory, rest_) {
         memory.resize(joints.size());
         if (rest_.empty()) return;
@@ -25,7 +25,7 @@ public:
         build();
     }
     // Позы сочленённых тел — начало кадра плюс сдвиг решателя (publish), связи — заново по ним.
-    void follow(const std::vector<Body>& bodies,const StepArray<FState>& states) {
+    void follow(const std::vector<Body>& bodies,const StepArray<BodyState>& states) {
         if (members_.empty()) return;
         for (const int b:members_) {
             Body& body=posed_[size_t(b)];
@@ -35,7 +35,7 @@ public:
         }
         build();
     }
-    void apply(StepArray<FState>& states,Pass pass,const Step& s) {
+    void apply(StepArray<BodyState>& states,Pass pass,const Step& s) {
         if (pass==Pass::warm) points_.warmStart(states);
         else points_.solve(states,s,pass==Pass::push);
         if (links_.empty()) return;
@@ -78,8 +78,8 @@ bool avx2() {
 
 struct Frame {
     Step step;
-    StepArray<FState> states;
-    StepArray<BodyData> data;
+    StepArray<BodyState> states;
+    StepArray<BodySolverData> data;
     PairList list;
     std::unique_ptr<WideSolver> wide;
     const StageObserver& observer;

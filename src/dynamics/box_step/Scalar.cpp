@@ -23,7 +23,7 @@ void prepareAllScalar(PairList& list) {
     });
 }
 
-void scalarPass(ScalarConstraint& c, StepArray<FState>& states, const Step& step, Pass pass) {
+void scalarPass(ScalarContactConstraint& c, StepArray<BodyState>& states, const Step& step, Pass pass) {
     switch(pass) {
     case Pass::warm: scalarKernel<Pass::warm>(c,states,step); break;
     case Pass::push: scalarKernel<Pass::push>(c,states,step); break;

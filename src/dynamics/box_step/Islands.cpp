@@ -4,20 +4,20 @@ namespace kp::boxstep {
 namespace {
 
 // Решатель пишет в тело импульс, только если у него есть масса.
-bool takesImpulse(const BodyData& body) { return body.invMass > 0; }
+bool takesImpulse(const BodySolverData& body) { return body.invMass > 0; }
 
 // Ведомое тело движется по заданной скорости, но импульсов не принимает.
-bool movesWithoutImpulse(const BodyData& body) { return body.moving && !takesImpulse(body); }
+bool movesWithoutImpulse(const BodySolverData& body) { return body.moving && !takesImpulse(body); }
 
 } // namespace
 
-StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodyData>& bodies)
+StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodySolverData>& bodies)
 {
     StepArray<ContactEdge> edges(list.contacts.size());
     for (size_t i = 0; i < edges.size(); ++i) {
-        const Constraint& contact = list.contacts[i];
-        const BodyData& a = bodies[size_t(contact.a)];
-        const BodyData& b = bodies[size_t(contact.b)];
+        const ContactConstraint& contact = list.contacts[i];
+        const BodySolverData& a = bodies[size_t(contact.a)];
+        const BodySolverData& b = bodies[size_t(contact.b)];
         const int written = takesImpulse(a) ? contact.a : contact.b;
         const int other = takesImpulse(a) && takesImpulse(b) ? contact.b : kShared;
         edges[i] = {written, other, movesWithoutImpulse(a) || movesWithoutImpulse(b)};
@@ -25,7 +25,7 @@ StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodyDa
     return edges;
 }
 
-BodyIslands::BodyIslands(const StepArray<ContactEdge>& edges, const StepArray<BodyData>& bodies)
+BodyIslands::BodyIslands(const StepArray<ContactEdge>& edges, const StepArray<BodySolverData>& bodies)
     : parent_(bodies.size()), number_(bodies.size(), kShared)
 {
     std::iota(parent_.begin(), parent_.end(), 0);
@@ -62,7 +62,7 @@ StepArray<size_t> BodyIslands::contactsPerRoot(const StepArray<ContactEdge>& edg
     return count;
 }
 
-IslandGroups::IslandGroups(const PairList& list, const StepArray<BodyData>& bodies)
+IslandGroups::IslandGroups(const PairList& list, const StepArray<BodySolverData>& bodies)
     : edges_(contactEdges(list, bodies)), islands_(edges_, bodies), group_(islands_.count()), contactGroup_(edges_.size())
 {
     // Вес острова — его касания и тела; острова по порядку набираются в группу, пока она не наберёт kMinItems.

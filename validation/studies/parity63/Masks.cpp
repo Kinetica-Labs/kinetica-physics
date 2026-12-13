@@ -5,7 +5,7 @@
 namespace kp::boxstep {
 using Data = std::array<float,16>;
 
-bool sameLane(const State<Eight>& s, int lane, const Data& want, bool pose) {
+bool sameLane(const State<FloatLane8>& s, int lane, const Data& want, bool pose) {
     const float values[] = {s.v.x[lane],s.v.y[lane],s.v.z[lane],s.w.x[lane],s.w.y[lane],s.w.z[lane],
                             s.deltaPosition.x[lane],s.deltaPosition.y[lane],s.deltaPosition.z[lane],s.deltaRotation.v.x[lane],s.deltaRotation.v.y[lane],s.deltaRotation.v.z[lane],s.deltaRotation.w[lane]};
     const int at[] = {0,1,2,4,5,6,8,9,10,12,13,14,15};
@@ -15,11 +15,11 @@ bool sameLane(const State<Eight>& s, int lane, const Data& want, bool pose) {
 
 int checkMask(unsigned mask) {
     StepMemory scope;
-    StepArray<FState> pool(10);
+    StepArray<BodyState> pool(10);
     std::array<Data,10> want;
     for (int i=0;i<10;++i) {
         for (int j=0;j<16;++j) want[i][j]=float(100*i+j+1);
-        std::memcpy(static_cast<void*>(&pool[i]),want[i].data(),sizeof(FState));
+        std::memcpy(static_cast<void*>(&pool[i]),want[i].data(),sizeof(BodyState));
     }
     Indices ids{};
     for (int k=0;k<8;++k) ids[k]=(mask&(1u<<k)) ? 8-k : 0;
@@ -37,7 +37,7 @@ int checkMask(unsigned mask) {
         }
     }
     scatter(pool,ids,full,mask);
-    for (int i=0;i<10;++i) errors+=std::memcmp(&pool[i],want[i].data(),sizeof(FState))!=0;
+    for (int i=0;i<10;++i) errors+=std::memcmp(&pool[i],want[i].data(),sizeof(BodyState))!=0;
     return errors;
 }
 }

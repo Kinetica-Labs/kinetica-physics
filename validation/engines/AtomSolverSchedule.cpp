@@ -10,7 +10,7 @@
 
 namespace kp::boxstep {
 using Memories=std::vector<BoxContactMemory>;
-using Bodies=StepArray<BodyData>;
+using Bodies=StepArray<BodySolverData>;
 void realSchedule(ContactSchedule&,const PairList&,const Bodies&,Memories&)
     asm("__real_" KP_ATOM_NAME(KP_ATOM_UPDATE_SCHEDULE));
 void inspectSchedule(ContactSchedule&,const PairList&,const Bodies&,Memories&)

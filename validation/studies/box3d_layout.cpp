@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
             if (scalar && !difference.compare(reference,frame,body,s)) return 3;
         }
     }
-    std::cout<<"layout constraint_B="<<sizeof(kp::boxstep::Constraint)<<" scalar_B="<<sizeof(kp::boxstep::ScalarConstraint)
+    std::cout<<"layout constraint_B="<<sizeof(kp::boxstep::ContactConstraint)<<" scalar_B="<<sizeof(kp::boxstep::ScalarContactConstraint)
              <<" pointer_B="<<sizeof(void*)<<" real_B="<<sizeof(kp::Real)<<"\n";
     std::cout<<"coverage nine_frames="<<nine<<" wide_max="<<wide<<" wide_at_nine="<<wideAtNine<<"\n";
     if (scalar) std::cout<<"difference rows=540 different_bits="<<difference.different<<" position_m="<<difference.vectors[0]

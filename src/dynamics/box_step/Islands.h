@@ -17,7 +17,7 @@ struct ContactEdge {
     int other;   // вторая сторона, если решатель пишет и в неё, иначе kShared
     bool driven; // одна из сторон — ведомое тело: остров становится общим
 };
-StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodyData>& bodies);
+StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodySolverData>& bodies);
 
 // Тела, связанные площадками, обе стороны которых получают импульс, — объединением множеств (Tarjan 1975).
 // Общими остаются острова с ведомым телом (движется без массы: его сдвиг идёт в общем подшаге, а площадки
@@ -25,7 +25,7 @@ StepArray<ContactEdge> contactEdges(const PairList& list, const StepArray<BodyDa
 class BodyIslands {
 public:
     static constexpr size_t kMaxContacts = 512;
-    BodyIslands(const StepArray<ContactEdge>& edges, const StepArray<BodyData>& bodies);
+    BodyIslands(const StepArray<ContactEdge>& edges, const StepArray<BodySolverData>& bodies);
     // Номер острова — по порядку меньшего тела; у тела общих стадий — kShared.
     int of(int body) const { return number_[size_t(body)]; }
     size_t count() const { return count_; }
@@ -44,7 +44,7 @@ private:
 class IslandGroups {
 public:
     static constexpr size_t kMinItems = 64;
-    IslandGroups(const PairList& list, const StepArray<BodyData>& bodies);
+    IslandGroups(const PairList& list, const StepArray<BodySolverData>& bodies);
     int ofBody(int body) const;
     int ofContact(int contact) const { return contactGroup_[size_t(contact)]; }
     size_t count() const { return count_; }

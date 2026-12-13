@@ -44,18 +44,18 @@ template<class KeyOf> void sortScattered(int* begin, int* end, KeyOf keyOf)
 // Цвета, занятые каждым подвижным телом. У статической опоры записи скорости нет, и цвет ей не мешает.
 class ColorOccupancy {
 public:
-    explicit ColorOccupancy(const StepArray<BodyData>& bodies) : bodies_(bodies), used_(bodies.size(), 0) {}
+    explicit ColorOccupancy(const StepArray<BodySolverData>& bodies) : bodies_(bodies), used_(bodies.size(), 0) {}
 
-    unsigned taken(const Constraint& contact) const { return usedBy(contact.a) | usedBy(contact.b); }
+    unsigned taken(const ContactConstraint& contact) const { return usedBy(contact.a) | usedBy(contact.b); }
 
-    void occupy(const Constraint& contact, int color)
+    void occupy(const ContactConstraint& contact, int color)
     {
         if (bodies_[contact.a].dynamic) used_[contact.a] |= 1u << color;
         if (bodies_[contact.b].dynamic) used_[contact.b] |= 1u << color;
     }
 
     // Первый свободный цвет; не нашлось — переполнение.
-    int firstFree(const Constraint& contact) const
+    int firstFree(const ContactConstraint& contact) const
     {
         const unsigned taken = this->taken(contact);
         const bool bothDynamic = bodies_[contact.a].dynamic && bodies_[contact.b].dynamic;
@@ -72,17 +72,17 @@ public:
 private:
     unsigned usedBy(int body) const { return bodies_[body].dynamic ? used_[body] : 0u; }
 
-    const StepArray<BodyData>& bodies_;
+    const StepArray<BodySolverData>& bodies_;
     StepArray<unsigned> used_;
 };
 
 // Касание сохраняет прошлый цвет, пока тот свободен; новые и потерявшие цвет красятся после всех, вразброс.
-void color(const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& memory)
+void color(const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<BoxContactMemory>& memory)
 {
     ColorOccupancy occupancy(bodies);
     StepArray<int> uncolored;
     for (size_t i = 0; i < list.contacts.size(); ++i) {
-        const Constraint& contact = list.contacts[i];
+        const ContactConstraint& contact = list.contacts[i];
         int& color = memory[size_t(contact.cache)].color;
         if (hasGraphColor(color) && (occupancy.taken(contact) & (1u << color))) color = kNoColor;
         if (color == kNoColor) uncolored.push_back(int(i));
@@ -91,7 +91,7 @@ void color(const PairList& list, const StepArray<BodyData>& bodies, std::vector<
     sortScattered(uncolored.data(), uncolored.data() + uncolored.size(),
                   [&](int i) { return memory[size_t(list.contacts[size_t(i)].cache)].key; });
     for (int i : uncolored) {
-        const Constraint& contact = list.contacts[size_t(i)];
+        const ContactConstraint& contact = list.contacts[size_t(i)];
         int& color = memory[size_t(contact.cache)].color;
         color = occupancy.firstFree(contact);
         occupancy.occupy(contact, color);
@@ -131,7 +131,7 @@ void packByColor(std::vector<Batch>& batches, const int* order, size_t count, co
 
 // Сначала общие касания по цветам — их решают стадии цветов всеми потоками; затем группы островов, у каждой свои
 // пачки и свои тела — группу решает одно задание целиком.
-void packSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodyData>& bodies,
+void packSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodySolverData>& bodies,
                   const std::vector<BoxContactMemory>& memory, bool islands)
 {
     schedule.batches.clear(), schedule.islands.clear(), schedule.islandBodies.clear();
@@ -199,7 +199,7 @@ void assignSolvers(ContactSchedule& schedule)
 
 } // namespace
 
-void updateSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodyData>& bodies,
+void updateSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodySolverData>& bodies,
                     std::vector<BoxContactMemory>& memory, bool islands)
 {
     schedule.reused = schedule.initialized && list.sameTopology && schedule.islandMode == islands;

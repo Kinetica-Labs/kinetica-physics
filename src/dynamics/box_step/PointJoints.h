@@ -21,10 +21,10 @@ struct PointJoint {
 class PointJoints {
 public:
     // Готовит сочленения с запертой точкой, номера прочих дописывает в rest.
-    PointJoints(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodyData>& data,
+    PointJoints(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodySolverData>& data,
                 const std::vector<std::vector<Real>>& memory, std::vector<size_t>& rest);
-    void warmStart(StepArray<FState>& states) const;
-    void solve(StepArray<FState>& states, const Step& step, bool useBias);
+    void warmStart(StepArray<BodyState>& states) const;
+    void solve(StepArray<BodyState>& states, const Step& step, bool useBias);
     // Импульсы — в память сочленений: тёплый старт следующего кадра.
     void store(std::vector<std::vector<Real>>& memory) const;
     bool empty() const { return joints_.empty(); }

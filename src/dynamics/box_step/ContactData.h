@@ -47,7 +47,7 @@ template<class T> struct alignas(std::is_same_v<T,float> ? 64 : alignof(T)) Stat
 };
 
 using F3 = Vec<float>;
-using FState = State<float>;
+using BodyState = State<float>;
 inline F3 narrow(Vector3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 inline Rotation<float> narrow(Quaternion q) { return {{float(q.x), float(q.y), float(q.z)}, float(q.w)}; }
 inline Vector3 real(F3 v) { return {v.x, v.y, v.z}; }
@@ -55,7 +55,7 @@ inline float reciprocal(float x) { return x > 0 ? 1.0f/x : 0.0f; }
 inline float length(F3 v) { return rootOf(v.dot(v)); }
 inline F3 unit(F3 v) { return reciprocal(length(v))*v; }
 
-struct BodyData {
+struct BodySolverData {
     Symmetric<float> inertia;
     float invMass{}, dampV{};
     F3 dv, dw, principal;
@@ -91,14 +91,14 @@ template<class T> struct WarmLoad {
 template<class T> struct Load : WarmLoad<T> {
     std::array<T,4> total{}, bounced{};
 };
-struct ScalarConstraint {
+struct ScalarContactConstraint {
     Patch<float> patch;
     Load<float> load;
     int a{}, b{}, count{};
 };
 
 // Плечи в метрах принадлежат слоту площадки. При переносе меняется только зазор текущего кадра.
-struct Constraint {
+struct ContactConstraint {
     PatchMaterial<float> patch;
     WarmLoad<float> load;
     const BoxAnchorFrame* anchors{};
@@ -124,33 +124,33 @@ enum class Pass { warm, push, relax, bounce };
 class SolverTask;
 struct PairList {
     SolverTask* task=nullptr;
-    RawArray<Constraint> contacts;
-    StepArray<ScalarConstraint> scalar;
-    const BodyData* bodies{}; // Свойства тел начала кадра, общие для всех площадок.
+    RawArray<ContactConstraint> contacts;
+    StepArray<ScalarContactConstraint> scalar;
+    const BodySolverData* bodies{}; // Свойства тел начала кадра, общие для всех площадок.
     bool bounce = false, sameTopology = true;
 };
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
-             const StepArray<BodyData>& data, const StepArray<FState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
+             const StepArray<BodySolverData>& data, const StepArray<BodyState>& states, std::vector<BoxContactMemory>& cache, std::vector<BoxContactMemory>& next,
              const Step& step, const BoxContactGaps& gaps, float warmScale);
-void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodyData>& bodies, std::vector<BoxContactMemory>& cache,
+void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<BoxContactMemory>& cache,
                     bool islands = false);
 void store(const PairList& pairs, std::vector<BoxContactMemory>& cache);
-BodyData properties(const Body& b, Vector3 gravity, float h);
-void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h);
-void integratePosition(FState& state, float h, float maxSpin);
-void restrictMotion(FState& state, float fraction, F3 gravityDt);
-void publish(Body& body, const FState& state);
+BodySolverData properties(const Body& b, Vector3 gravity, float h);
+void integrateVelocity(BodyState& state, const BodySolverData& data, const Body& body, float h);
+void integratePosition(BodyState& state, float h, float maxSpin);
+void restrictMotion(BodyState& state, float fraction, F3 gravityDt);
+void publish(Body& body, const BodyState& state);
 void prepareScalar(PairList& list, int index, int slot);
 void prepareAllScalar(PairList& list);
-void scalarPass(ScalarConstraint& c, StepArray<FState>& states, const Step& step, Pass pass);
+void scalarPass(ScalarContactConstraint& c, StepArray<BodyState>& states, const Step& step, Pass pass);
 struct ColorPass;
 struct WideSolver {
     virtual ~WideSolver() = default;
     virtual int wideContacts() const = 0;
-    virtual void run(PairList&, StepArray<FState>&, const Step&, Pass, ColorPass&) = 0;
+    virtual void run(PairList&, StepArray<BodyState>&, const Step&, Pass, ColorPass&) = 0;
     // Пачки [begin, end) по порядку, одним потоком: проход одного острова.
-    virtual void solveRange(PairList&, StepArray<FState>&, const Step&, Pass, std::size_t begin, std::size_t end) = 0;
-    virtual void move(StepArray<FState>&,const StepArray<BodyData>&,float h,float maxSpin,ColorPass&) = 0;
+    virtual void solveRange(PairList&, StepArray<BodyState>&, const Step&, Pass, std::size_t begin, std::size_t end) = 0;
+    virtual void move(StepArray<BodyState>&,const StepArray<BodySolverData>&,float h,float maxSpin,ColorPass&) = 0;
     virtual void finish(PairList&) = 0;
 };
 #ifdef KP_BOX_W8

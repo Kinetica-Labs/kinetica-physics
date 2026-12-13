@@ -413,7 +413,7 @@ void parallelFrame() {
 // двадцати цветов пар с двумя массами. Считаем записи в каждом диапазоне.
 void colorStages(int hubEnd) {
     using namespace kp::boxstep;
-    StepArray<BodyData> bodies(650);
+    StepArray<BodySolverData> bodies(650);
     for (size_t i=1;i<bodies.size();++i) bodies[i].dynamic=true, bodies[i].invMass=1;
     PairList list;
     const auto add=[&](int a,int b) {
@@ -466,7 +466,7 @@ void colorStages(int hubEnd) {
 // группами островов: каждая площадка ровно в одной пачке, тело пишет одна группа, полосы пачки не делят тел.
 void islandGroups() {
     using namespace kp::boxstep;
-    StepArray<BodyData> bodies(1+30*3+600+4);
+    StepArray<BodySolverData> bodies(1+30*3+600+4);
     for (size_t i=1;i<bodies.size();++i) bodies[i].dynamic=bodies[i].moving=true, bodies[i].invMass=1;
     const int driven=int(bodies.size()-1);
     bodies[size_t(driven)].dynamic=false, bodies[size_t(driven)].invMass=0;
@@ -514,7 +514,7 @@ void islandGroups() {
 
 void colorThreshold(int count) {
     using namespace kp::boxstep;
-    StepArray<BodyData> bodies(count+1);
+    StepArray<BodySolverData> bodies(count+1);
     PairList list;
     for (int i=0;i<count;++i) {
         bodies[i+1].dynamic=true;

@@ -43,12 +43,12 @@ F3 towardIdentity(Quat q) {
 struct Soft {
     float bias, mass, impulse;
 };
-void push(FState& a, FState& b, const PointJoint& p, F3 linear, F3 angularA, F3 angularB) {
+void push(BodyState& a, BodyState& b, const PointJoint& p, F3 linear, F3 angularA, F3 angularB) {
     a.v = a.v - p.mA * linear, a.w = a.w - p.iA.apply(angularA);
     b.v = b.v + p.mB * linear, b.w = b.w + p.iB.apply(angularB);
 }
 
-void solveAcross(PointJoint& p, FState& a, FState& b, Quat qa, Quat rel, Soft s) {
+void solveAcross(PointJoint& p, BodyState& a, BodyState& b, Quat qa, Quat rel, Soft s) {
     const F3 c = across(qa, rel, p), sumI_y = sum(p.iA, p.iB).apply(p.perpY), sumI_z = sum(p.iA, p.iB).apply(p.perpZ);
     const float kxx = p.perpY.dot(sumI_y), kyy = p.perpZ.dot(sumI_z), kxy = p.perpY.dot(sumI_z), det = kxx * kyy - kxy * kxy;
     if (std::abs(det) <= 1000.0f * FLT_MIN) return;
@@ -60,13 +60,13 @@ void solveAcross(PointJoint& p, FState& a, FState& b, Quat qa, Quat rel, Soft s)
     const F3 turn = dx * p.perpY + dy * p.perpZ;
     push(a, b, p, {}, turn, turn);
 }
-void solveAll(PointJoint& p, FState& a, FState& b, Quat qa, Quat rel, Soft s) {
+void solveAll(PointJoint& p, BodyState& a, BodyState& b, Quat qa, Quat rel, Soft s) {
     const F3 c = -1.0f * qa.rotate(towardIdentity(rel));
     const F3 turn = -s.mass * p.angularMass.apply(b.w - a.w + s.bias * c) - s.impulse * p.angular;
     p.angular = p.angular + turn;
     push(a, b, p, {}, turn, turn);
 }
-void solvePoint(PointJoint& p, FState& a, FState& b, Soft s) {
+void solvePoint(PointJoint& p, BodyState& a, BodyState& b, Soft s) {
     const F3 rA = a.deltaRotation.rotate(p.armA), rB = b.deltaRotation.rotate(p.armB);
     const F3 cdot = b.v + b.w.cross(rB) - a.v - a.w.cross(rA);
     const F3 apart = (b.deltaPosition - a.deltaPosition) + (rB - rA) + p.deltaCenter;
@@ -75,7 +75,7 @@ void solvePoint(PointJoint& p, FState& a, FState& b, Soft s) {
     push(a, b, p, impulse, rA.cross(impulse), rB.cross(impulse));
 }
 
-PointJoint prepared(const Joint& j, size_t index, TurnLock turns, const std::vector<Body>& bodies, const StepArray<BodyData>& data,
+PointJoint prepared(const Joint& j, size_t index, TurnLock turns, const std::vector<Body>& bodies, const StepArray<BodySolverData>& data,
                     const std::vector<Real>& memory) {
     const Body &bodyA = bodies[size_t(j.a)], &bodyB = bodies[size_t(j.b)];
     PointJoint p;
@@ -99,7 +99,7 @@ PointJoint prepared(const Joint& j, size_t index, TurnLock turns, const std::vec
 }
 } // namespace
 
-PointJoints::PointJoints(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodyData>& data,
+PointJoints::PointJoints(const JointSet& joints, const std::vector<Body>& bodies, const StepArray<BodySolverData>& data,
                          const std::vector<std::vector<Real>>& memory, std::vector<size_t>& rest) {
     for (size_t j = 0; j < joints.size(); ++j) {
         const auto lock = joints[j].pointLock();
@@ -109,9 +109,9 @@ PointJoints::PointJoints(const JointSet& joints, const std::vector<Body>& bodies
     }
 }
 
-void PointJoints::warmStart(StepArray<FState>& states) const {
+void PointJoints::warmStart(StepArray<BodyState>& states) const {
     for (const PointJoint& p : joints_) {
-        FState a = states[size_t(p.a)], b = states[size_t(p.b)];
+        BodyState a = states[size_t(p.a)], b = states[size_t(p.b)];
         const F3 rA = a.deltaRotation.rotate(p.armA), rB = b.deltaRotation.rotate(p.armB);
         const F3 turn = p.turns == TurnLock::acrossAxis ? p.angular.x * p.perpY + p.angular.y * p.perpZ
                       : p.turns == TurnLock::all       ? p.angular : F3{};
@@ -121,11 +121,11 @@ void PointJoints::warmStart(StepArray<FState>& states) const {
     }
 }
 
-void PointJoints::solve(StepArray<FState>& states, const Step& step, bool useBias) {
+void PointJoints::solve(StepArray<BodyState>& states, const Step& step, bool useBias) {
     const auto made = Softness::make(std::min(step.jointHz, 0.25f * step.invH), step.jointDamping, step.h);
     const Soft s = useBias ? Soft{float(made.biasRate), float(made.massScale), float(made.impulseScale)} : Soft{0, 1, 0};
     for (PointJoint& p : joints_) {
-        FState a = states[size_t(p.a)], b = states[size_t(p.b)];
+        BodyState a = states[size_t(p.a)], b = states[size_t(p.b)];
         Quat qa = product(a.deltaRotation, p.frameA);
         const Quat rel = relative(qa, product(b.deltaRotation, p.frameB));
         if (p.turns == TurnLock::acrossAxis) solveAcross(p, a, b, qa, rel, s);

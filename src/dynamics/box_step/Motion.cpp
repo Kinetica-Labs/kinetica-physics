@@ -34,9 +34,9 @@ bool needsGyroscopic(F3 principal)
 } // namespace
 
 // Всё, что за кадр не меняется: масса, инерция в осях мира, прибавка скорости от сил за подшаг h, затухание.
-BodyData properties(const Body& body, Vector3 gravity, float h)
+BodySolverData properties(const Body& body, Vector3 gravity, float h)
 {
-    BodyData data{};
+    BodySolverData data{};
     data.dynamic = !body.isStatic();
     data.moving = data.dynamic || isDriven(body);
     if (!data.dynamic) {
@@ -57,7 +57,7 @@ BodyData properties(const Body& body, Vector3 gravity, float h)
     return data;
 }
 
-void integrateVelocity(FState& state, const BodyData& data, const Body& body, float h)
+void integrateVelocity(BodyState& state, const BodySolverData& data, const Body& body, float h)
 {
     state.v = data.dv + data.dampV * state.v;
     state.w = data.dw + data.dampW * state.w;
@@ -67,11 +67,11 @@ void integrateVelocity(FState& state, const BodyData& data, const Body& body, fl
     }
 }
 
-void integratePosition(FState& state, float h, float maxSpin) { advancePose(state, h, maxSpin); }
+void integratePosition(BodyState& state, float h, float maxSpin) { advancePose(state, h, maxSpin); }
 
 // Непрерывное столкновение остановило тело на доле fraction кадра: сдвиг и поворот укорачиваются, а скорость
 // теряет прибавку тяжести за непройденную часть.
-void restrictMotion(FState& state, float fraction, F3 gravityDt)
+void restrictMotion(BodyState& state, float fraction, F3 gravityDt)
 {
     state.deltaPosition = fraction * state.deltaPosition;
     auto turn = state.deltaRotation;
@@ -81,7 +81,7 @@ void restrictMotion(FState& state, float fraction, F3 gravityDt)
 }
 
 // Итог кадра — в Body: поза, импульс и момент импульса (L = I ω в главных осях).
-void publish(Body& body, const FState& state)
+void publish(Body& body, const BodyState& state)
 {
     const auto q = normalized(product(state.deltaRotation, narrow(body.orientation)));
     body.orientation = {q.w, q.v.x, q.v.y, q.v.z};

@@ -5,17 +5,17 @@
 namespace kp::boxstep {
 struct Sample {
     std::array<BoxAnchorFrame,8> anchor{};
-    std::array<BodyData,18> data{};
+    std::array<BodySolverData,18> data{};
     Batch batch;
     PairList inputs;
-    StepArray<FState> fast{18},slow{18};
+    StepArray<BodyState> fast{18},slow{18};
     Packet packet{};
     unsigned left=0,right=0;
 
     void moving(int id) {
         data[id].invMass=0.07f*id;
         data[id].inertia={0.6f,0,0,0.4f,0,0.5f};
-        FState s{};
+        BodyState s{};
         s.v={0.1f*id,0.5f-id*0.09f,0.07f};
         s.w={0.13f*id,-0.004f,-0.5f};
         s.deltaPosition={1e-4f*id,-0.00023f,0.000016f};
@@ -59,7 +59,7 @@ struct Sample {
         for (auto& c:inputs.scalar) scalarPass(c,slow,step,phase);
         packet.solve<phase>(fast,step);
         packet.store(inputs);
-        if (std::memcmp(fast.data(),slow.data(),fast.size()*sizeof(FState))) return false;
+        if (std::memcmp(fast.data(),slow.data(),fast.size()*sizeof(BodyState))) return false;
         for (int k=0;k<batch.count;++k) {
             const auto& ref=static_cast<const WarmLoad<float>&>(inputs.scalar[k].load);
             if (std::memcmp(&inputs.contacts[k].load,&ref,sizeof(ref))) return false;
