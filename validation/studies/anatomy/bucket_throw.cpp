@@ -21,6 +21,8 @@ void configure(World& world, Mode mode)
 {
     world.realtime = mode != Mode::exact, world.box3d = mode == Mode::M, world.sleeping = false;
     world.soft.substeps = 8, world.soft.contactUpdates = 4;
+    // KP_DIRECT=0 — K без жёсткого решения островков (все пары на пружинах): опыт «что защищает K».
+    if (const char* rows = std::getenv("KP_DIRECT")) world.soft.directContactRows = std::atoi(rows);
     if (mode == Mode::M) world.soft.contactHertz = Real(60), world.soft.jointHertz = Real(120);
 }
 
@@ -102,11 +104,13 @@ using CursorPath = Vector3 (*)(int frame, double size);
 // Вбок на size за 0,5 с, дальше держать.
 Vector3 sideways(int frame, double size) { return {Real(size * std::min(1.0, (frame + 1) / 30.0)), 0, 0}; }
 
-// Как ведро 2 на снимке пользователя: вверх на 0,3 м, вбок на 0,15 м (за край ведра 1), затем вниз на size — по 0,5 с.
+double g_rimAside = 0.15; // м, вынос за край в overRim
+
+// Как ведро 2 на снимке пользователя: вверх на 0,3 м, вбок на g_rimAside (за край ведра 1), затем вниз на size — по 0,5 с.
 Vector3 overRim(int frame, double size)
 {
     const double t = (frame + 1) / 30.0;
-    const double up = 0.3 * std::min(1.0, t), aside = 0.15 * std::clamp(t - 1, 0.0, 1.0), down = size * std::clamp(t - 2, 0.0, 1.0);
+    const double up = 0.3 * std::min(1.0, t), aside = g_rimAside * std::clamp(t - 1, 0.0, 1.0), down = size * std::clamp(t - 2, 0.0, 1.0);
     return {Real(aside), Real(up - down), 0};
 }
 
@@ -152,6 +156,22 @@ int main()
     for (const auto& scene : standardScenes()) {
         if (std::strcmp(scene.key, "buckets") != 0) continue;
         const std::pair<Mode, const char*> modes[] = {{Mode::M, "M"}, {Mode::K, "K"}, {Mode::exact, "точный"}};
+        // KP_SWEEP=M|K — 54 движения «через край и вниз» (2 ведра × вынос 0,10/0,15/0,20 м × вниз 0,4…2,0 м): сколько застряли.
+        if (const char* sweep = std::getenv("KP_SWEEP")) {
+            const Mode mode = std::strcmp(sweep, "M") == 0 ? Mode::M : Mode::K;
+            int stuck = 0, total = 0;
+            for (int held : {2, 3})
+                for (double aside : {0.10, 0.15, 0.20})
+                    for (int step = 0; step < 9; ++step) {
+                        g_rimAside = aside;
+                        const double down = 0.4 + 0.2 * step;
+                        const Drag drag = tethered(scene, mode, held, down, overRim);
+                        ++total, stuck += drag.stuck > 0.005;
+                        if (drag.stuck > 0.005) std::printf("  застряли: ведро %d, вбок %.2f м, вниз %.1f м, %.1f мм\n", held, aside, down, 1e3 * drag.stuck);
+                    }
+            std::printf("%s: застряли %d из %d\n", sweep, stuck, total);
+            return 0;
+        }
         if (std::getenv("KP_TETHER")) {
             for (const auto& [mode, name] : modes)
                 for (int held : {2, 3})
