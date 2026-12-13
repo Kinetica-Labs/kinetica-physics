@@ -2,7 +2,7 @@
 // Планировщик Box3D (solver.c, be8c73189, MIT; см. THIRD_PARTY_NOTICES.md): стадия кадра режется на блоки, ведущий
 // поток публикует её, остальные забирают блоки сами. Стадии цветов идут так же, по одной на цвет и проход.
 
-#include "ContactData.h"
+#include "ContactConstraint.h"
 #include "Parallel.h"
 
 namespace kp::boxstep {

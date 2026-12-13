@@ -1,5 +1,5 @@
 #pragma once
-#include "ContactData.h"
+#include "ContactConstraint.h"
 #include <joints/JointSet.h>
 #include <math/StepMemory.h>
 

@@ -1,5 +1,5 @@
 // Два исполняемых файла используют один этот объект. Отличается поставщик BoxStep::runFrame.
-#include "ContactData.h"
+#include "ContactConstraint.h"
 #include <world/World.h>
 #include <algorithm>
 #include <array>

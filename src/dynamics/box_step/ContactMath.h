@@ -1,5 +1,5 @@
 #pragma once
-#include "ContactData.h"
+#include "ContactConstraint.h"
 #ifdef __AVX2__
 #include <immintrin.h>
 #endif

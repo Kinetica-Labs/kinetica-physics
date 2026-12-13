@@ -1,67 +1,16 @@
 #pragma once
+// Касание в решателе M: ограничение на площадке, его данные для поштучного и пачечного решателя, настройки подшага.
+
+#include "BodyState.h"
+#include "RawArray.h"
 #include <dynamics/box_step/BoxStep.h>
 #include <dynamics/time_stepping/SoftJoint.h>
-#include "RawArray.h"
+
 #include <array>
 #include <limits>
-#include <type_traits>
 
 namespace kp::boxstep {
 
-template<class T> struct Vec {
-    T x{}, y{}, z{};
-    T dot(Vec b) const { return x*b.x + y*b.y + z*b.z; }
-    Vec cross(Vec b) const { return {y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x}; }
-};
-template<class T> inline Vec<T> operator+(Vec<T> a, Vec<T> b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
-template<class T> inline Vec<T> operator-(Vec<T> a, Vec<T> b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
-template<class T> inline Vec<T> operator*(T s, Vec<T> a) { return {s*a.x, s*a.y, s*a.z}; }
-
-template<class T> struct Symmetric {
-    T xx{}, xy{}, xz{}, yy{}, yz{}, zz{};
-    Vec<T> apply(Vec<T> v) const {
-        return {xx*v.x+xy*v.y+xz*v.z, xy*v.x+yy*v.y+yz*v.z, xz*v.x+yz*v.y+zz*v.z};
-    }
-};
-template<class T> struct Rotation {
-    Vec<T> v{};
-    T w{};
-    Vec<T> inverse(Vec<T> u) const {
-        const auto t = v.cross(u);
-        const auto d = v.cross(t) - w*t;
-        return u + (d+d);
-    }
-    Vec<T> rotate(Vec<T> u) const { return Rotation<T>{{-v.x,-v.y,-v.z},w}.inverse(u); }
-};
-template<class T> inline Vec<T> operator*(Vec<T> v, float s) { return {v.x*s, v.y*s, v.z*s}; }
-// Тело в подшаге, как b3BodyState у Box3D: скорости v (м/с) и w (рад/с) и сдвиг от позы начала кадра — он меньше
-// самой позы, и округление вдали от начала координат не растёт. Две загрузки AVX2: всё в одной строке кеша 64 байта.
-template<class T> struct alignas(std::is_same_v<T,float> ? 64 : alignof(T)) State {
-    Vec<T> v;
-    T padV{};
-    Vec<T> w;
-    T padW{};
-    Vec<T> deltaPosition;
-    T padP{};
-    Rotation<T> deltaRotation;
-};
-
-using F3 = Vec<float>;
-using BodyState = State<float>;
-inline F3 narrow(Vector3 v) { return {float(v.x), float(v.y), float(v.z)}; }
-inline Rotation<float> narrow(Quaternion q) { return {{float(q.x), float(q.y), float(q.z)}, float(q.w)}; }
-inline Vector3 real(F3 v) { return {v.x, v.y, v.z}; }
-inline float reciprocal(float x) { return x > 0 ? 1.0f/x : 0.0f; }
-inline float length(F3 v) { return rootOf(v.dot(v)); }
-inline F3 unit(F3 v) { return reciprocal(length(v))*v; }
-
-struct BodySolverData {
-    Symmetric<float> inertia;
-    float invMass{}, dampV{};
-    F3 dv, dw, principal;
-    float dampW{};
-    bool dynamic{}, moving{}, gyro{}, island{}; // island — тело решает задание острова, а не общий подшаг
-};
 template<class T> struct PointInput {
     Vec<T> a,b;
     T separation{}, approach{};
