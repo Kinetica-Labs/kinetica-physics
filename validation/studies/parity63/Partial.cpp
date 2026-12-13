@@ -18,8 +18,8 @@ struct Sample {
         FState s{};
         s.v={0.1f*id,0.5f-id*0.09f,0.07f};
         s.w={0.13f*id,-0.004f,-0.5f};
-        s.dp={1e-4f*id,-0.00023f,0.000016f};
-        s.dq.w=1;
+        s.deltaPosition={1e-4f*id,-0.00023f,0.000016f};
+        s.deltaRotation.w=1;
         fast[id]=slow[id]=s;
     }
     void pair(int k,int a,int b,int count) {

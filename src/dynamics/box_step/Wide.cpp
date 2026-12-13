@@ -29,7 +29,7 @@ static_assert(offsetof(FState,v)==0 && offsetof(FState,w)==16);
 // Скорости и поза записывают нули в те же поля, что и конструктор состояния.
 static_assert(offsetof(FState,padV)==12 && offsetof(FState,padW)==28 && offsetof(FState,padP)==44);
 static_assert(FState{}.padV==0 && FState{}.padW==0 && FState{}.padP==0);
-static_assert(sizeof(FState)==16*sizeof(float) && offsetof(FState,dp)==32 && offsetof(FState,dq)==48);
+static_assert(sizeof(FState)==16*sizeof(float) && offsetof(FState,deltaPosition)==32 && offsetof(FState,deltaRotation)==48);
 static_assert(std::is_trivially_copyable_v<FState> && alignof(FState)>=alignof(Eight));
 
 // У тела два блока по 32 байта: скорости и приращения позы. Постоянные номера
@@ -52,8 +52,8 @@ KP_CONTACT_INLINE State<Eight> gather(const StepArray<FState>& states,const Indi
     State<Eight> s{};
     s.v={velocity[0],velocity[1],velocity[2]}, s.w={velocity[4],velocity[5],velocity[6]};
     if constexpr (placementNeeded) {
-        const Row placement=gatherBlock<offsetof(FState,dp)>(states,ids);
-        s.dp={placement[0],placement[1],placement[2]}, s.dq={{placement[4],placement[5],placement[6]},placement[7]};
+        const Row placement=gatherBlock<offsetof(FState,deltaPosition)>(states,ids);
+        s.deltaPosition={placement[0],placement[1],placement[2]}, s.deltaRotation={{placement[4],placement[5],placement[6]},placement[7]};
     }
     return s;
 }
@@ -76,10 +76,10 @@ void moveEight(StepArray<FState>& states,int i,float h,float maxSpin) {
     const Indices ids{i,i+1,i+2,i+3,i+4,i+5,i+6,i+7};
     auto s=gather<true>(states,ids);
     if (advancePose(s,h,maxSpin)) scatter(states,ids,s,255);
-    const Row pose=transpose({s.dp.x,s.dp.y,s.dp.z,Eight{},s.dq.v.x,s.dq.v.y,s.dq.v.z,s.dq.w});
+    const Row pose=transpose({s.deltaPosition.x,s.deltaPosition.y,s.deltaPosition.z,Eight{},s.deltaRotation.v.x,s.deltaRotation.v.y,s.deltaRotation.v.z,s.deltaRotation.w});
     for (int lane=0;lane<8;++lane) {
         auto* bytes=reinterpret_cast<unsigned char*>(&states[i+lane]);
-        std::memcpy(bytes+offsetof(FState,dp),&pose[lane],sizeof(Eight));
+        std::memcpy(bytes+offsetof(FState,deltaPosition),&pose[lane],sizeof(Eight));
     }
 }
 

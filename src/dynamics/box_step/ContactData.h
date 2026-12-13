@@ -34,9 +34,16 @@ template<class T> struct Rotation {
     Vec<T> rotate(Vec<T> u) const { return Rotation<T>{{-v.x,-v.y,-v.z},w}.inverse(u); }
 };
 template<class T> inline Vec<T> operator*(Vec<T> v, float s) { return {v.x*s, v.y*s, v.z*s}; }
-// Две загрузки AVX2 на тело. Его скорости и поза помещаются в одну 64-байтовую строку кеша.
+// Тело в подшаге, как b3BodyState у Box3D: скорости v (м/с) и w (рад/с) и сдвиг от позы начала кадра — он меньше
+// самой позы, и округление вдали от начала координат не растёт. Две загрузки AVX2: всё в одной строке кеша 64 байта.
 template<class T> struct alignas(std::is_same_v<T,float> ? 64 : alignof(T)) State {
-    Vec<T> v; T padV{}; Vec<T> w; T padW{}; Vec<T> dp; T padP{}; Rotation<T> dq;
+    Vec<T> v;
+    T padV{};
+    Vec<T> w;
+    T padW{};
+    Vec<T> deltaPosition;
+    T padP{};
+    Rotation<T> deltaRotation;
 };
 
 using F3 = Vec<float>;

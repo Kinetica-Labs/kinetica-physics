@@ -31,7 +31,7 @@ template<class T> struct Geometry {
     T gap(const Point<T>& pt) const { return (distance+(nb.dot(pt.b)-na.dot(pt.a)))+pt.separation; }
 };
 template<class T> KP_CONTACT_INLINE Geometry<T> placed(const State<T>& a, const State<T>& b, Vec<T> n) {
-    return {n.dot(b.dp-a.dp),a.dq.inverse(n),b.dq.inverse(n)};
+    return {n.dot(b.deltaPosition-a.deltaPosition),a.deltaRotation.inverse(n),b.deltaRotation.inverse(n)};
 }
 
 template<class T> struct Reaction { T change{}, load{}, lever{}; };

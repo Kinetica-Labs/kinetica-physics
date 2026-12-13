@@ -67,9 +67,9 @@ void solveAll(PointJoint& p, FState& a, FState& b, Quat qa, Quat rel, Soft s) {
     push(a, b, p, {}, turn, turn);
 }
 void solvePoint(PointJoint& p, FState& a, FState& b, Soft s) {
-    const F3 rA = a.dq.rotate(p.armA), rB = b.dq.rotate(p.armB);
+    const F3 rA = a.deltaRotation.rotate(p.armA), rB = b.deltaRotation.rotate(p.armB);
     const F3 cdot = b.v + b.w.cross(rB) - a.v - a.w.cross(rA);
-    const F3 apart = (b.dp - a.dp) + (rB - rA) + p.deltaCenter;
+    const F3 apart = (b.deltaPosition - a.deltaPosition) + (rB - rA) + p.deltaCenter;
     const F3 impulse = -s.mass * pointMass(p, rA, rB).apply(cdot + s.bias * apart) - s.impulse * p.linear;
     p.linear = p.linear + impulse;
     push(a, b, p, impulse, rA.cross(impulse), rB.cross(impulse));
@@ -112,7 +112,7 @@ PointJoints::PointJoints(const JointSet& joints, const std::vector<Body>& bodies
 void PointJoints::warmStart(StepArray<FState>& states) const {
     for (const PointJoint& p : joints_) {
         FState a = states[size_t(p.a)], b = states[size_t(p.b)];
-        const F3 rA = a.dq.rotate(p.armA), rB = b.dq.rotate(p.armB);
+        const F3 rA = a.deltaRotation.rotate(p.armA), rB = b.deltaRotation.rotate(p.armB);
         const F3 turn = p.turns == TurnLock::acrossAxis ? p.angular.x * p.perpY + p.angular.y * p.perpZ
                       : p.turns == TurnLock::all       ? p.angular : F3{};
         push(a, b, p, p.linear, rA.cross(p.linear) + turn, rB.cross(p.linear) + turn);
@@ -126,8 +126,8 @@ void PointJoints::solve(StepArray<FState>& states, const Step& step, bool useBia
     const Soft s = useBias ? Soft{float(made.biasRate), float(made.massScale), float(made.impulseScale)} : Soft{0, 1, 0};
     for (PointJoint& p : joints_) {
         FState a = states[size_t(p.a)], b = states[size_t(p.b)];
-        Quat qa = product(a.dq, p.frameA);
-        const Quat rel = relative(qa, product(b.dq, p.frameB));
+        Quat qa = product(a.deltaRotation, p.frameA);
+        const Quat rel = relative(qa, product(b.deltaRotation, p.frameB));
         if (p.turns == TurnLock::acrossAxis) solveAcross(p, a, b, qa, rel, s);
         if (p.turns == TurnLock::all) solveAll(p, a, b, qa, rel, s);
         solvePoint(p, a, b, s);

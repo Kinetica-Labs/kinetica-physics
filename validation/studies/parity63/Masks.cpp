@@ -7,7 +7,7 @@ using Data = std::array<float,16>;
 
 bool sameLane(const State<Eight>& s, int lane, const Data& want, bool pose) {
     const float values[] = {s.v.x[lane],s.v.y[lane],s.v.z[lane],s.w.x[lane],s.w.y[lane],s.w.z[lane],
-                            s.dp.x[lane],s.dp.y[lane],s.dp.z[lane],s.dq.v.x[lane],s.dq.v.y[lane],s.dq.v.z[lane],s.dq.w[lane]};
+                            s.deltaPosition.x[lane],s.deltaPosition.y[lane],s.deltaPosition.z[lane],s.deltaRotation.v.x[lane],s.deltaRotation.v.y[lane],s.deltaRotation.v.z[lane],s.deltaRotation.w[lane]};
     const int at[] = {0,1,2,4,5,6,8,9,10,12,13,14,15};
     for (int i=0;i<(pose ? 13 : 6);++i) if (values[i]!=want[at[i]]) return false;
     return true;

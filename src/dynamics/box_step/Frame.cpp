@@ -90,7 +90,7 @@ struct Frame {
         list.task=round.task;
         round.run(Work::properties,bodies.size(),kParallelBodies,32,[&](size_t begin,size_t end) {
             for (size_t i=begin;i<end;++i) {
-                states[i].v=narrow(bodies[i].linearVelocity()), states[i].w=narrow(bodies[i].angularVelocity()), states[i].dq.w=1;
+                states[i].v=narrow(bodies[i].linearVelocity()), states[i].w=narrow(bodies[i].angularVelocity()), states[i].deltaRotation.w=1;
                 data[i]=properties(bodies[i],gravity,h);
             }
         });
@@ -170,8 +170,8 @@ struct Frame {
         ColorPass{list.task}.run(Work::finalize,bodies.size(),kParallelBodies,32,[&](size_t begin,size_t end) {
             for (size_t i=begin;i<end;++i) if (data[i].moving) {
                 auto& s=states[i];
-                const auto q=s.dq;
-                const Real fraction=data[i].dynamic ? geometry.finishMotion(int(i),bodies,real(s.dp),
+                const auto q=s.deltaRotation;
+                const Real fraction=data[i].dynamic ? geometry.finishMotion(int(i),bodies,real(s.deltaPosition),
                     {q.w,q.v.x,q.v.y,q.v.z},real(s.v),real(s.w),dt) : 1;
                 if (fraction<1) restrictMotion(s,float(fraction),float(dt)*narrow(gravity));
                 publish(bodies[i],s);

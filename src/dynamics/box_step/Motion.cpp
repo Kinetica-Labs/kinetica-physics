@@ -1,5 +1,5 @@
 // Движение тела в шаге как Box3D: свойства на кадр, скорость и поза за подшаг, итог кадра — обратно в Body.
-// Внутри кадра тело копит сдвиг dp и поворот dq от позы начала кадра; Body меняется только в publish.
+// Внутри кадра тело копит сдвиг deltaPosition и поворот deltaRotation (имена Box3D, b3BodyState) от позы начала кадра; Body меняется только в publish.
 
 #include "PoseIntegration.h"
 
@@ -62,7 +62,7 @@ void integrateVelocity(FState& state, const BodyData& data, const Body& body, fl
     state.v = data.dv + data.dampV * state.v;
     state.w = data.dw + data.dampW * state.w;
     if (data.gyro) {
-        const auto orientation = product(state.dq, narrow(body.orientation));
+        const auto orientation = product(state.deltaRotation, narrow(body.orientation));
         state.w = orientation.rotate(solveGyroscopic(orientation.inverse(state.w), data.principal, h));
     }
 }
@@ -73,19 +73,19 @@ void integratePosition(FState& state, float h, float maxSpin) { advancePose(stat
 // теряет прибавку тяжести за непройденную часть.
 void restrictMotion(FState& state, float fraction, F3 gravityDt)
 {
-    state.dp = fraction * state.dp;
-    auto turn = state.dq;
+    state.deltaPosition = fraction * state.deltaPosition;
+    auto turn = state.deltaRotation;
     if (turn.w < 0) turn = {-1.0f * turn.v, -turn.w}; // короткий путь поворота
-    state.dq = normalized<float>({fraction * turn.v, 1.0f + fraction * (turn.w - 1.0f)});
+    state.deltaRotation = normalized<float>({fraction * turn.v, 1.0f + fraction * (turn.w - 1.0f)});
     state.v = state.v - (1.0f - fraction) * gravityDt;
 }
 
 // Итог кадра — в Body: поза, импульс и момент импульса (L = I ω в главных осях).
 void publish(Body& body, const FState& state)
 {
-    const auto q = normalized(product(state.dq, narrow(body.orientation)));
+    const auto q = normalized(product(state.deltaRotation, narrow(body.orientation)));
     body.orientation = {q.w, q.v.x, q.v.y, q.v.z};
-    body.position += real(state.dp);
+    body.position += real(state.deltaPosition);
     if (body.isStatic()) return;
     body.linearMomentum = (1 / body.mass.inverseMass) * real(state.v);
     const auto omega = body.orientation.rotateInverse(real(state.w));

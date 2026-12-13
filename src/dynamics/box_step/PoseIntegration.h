@@ -37,9 +37,9 @@ template<class T> inline bool advancePose(State<T>& state, float h, float maxSpi
 {
     const bool linearCapped = capSpeed(state.v, kMaxLinearSpeed);
     const bool angularCapped = capSpeed(state.w, maxSpin);
-    state.dp = state.dp + splat<T>(h) * state.v;
-    const auto change = product<T>({splat<T>(0.5f * h) * state.w, T{}}, state.dq);
-    state.dq = normalized<T>({state.dq.v + change.v, state.dq.w + change.w});
+    state.deltaPosition = state.deltaPosition + splat<T>(h) * state.v;
+    const auto change = product<T>({splat<T>(0.5f * h) * state.w, T{}}, state.deltaRotation);
+    state.deltaRotation = normalized<T>({state.deltaRotation.v + change.v, state.deltaRotation.w + change.w});
     return linearCapped || angularCapped;
 }
 
