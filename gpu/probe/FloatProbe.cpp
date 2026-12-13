@@ -23,6 +23,7 @@ struct ClosestPointsF {
     bool coresOverlap;
     int iterations;
     bool beyond;
+    float axis[3];
 };
 
 bool sameLayout(const Device& device) {
