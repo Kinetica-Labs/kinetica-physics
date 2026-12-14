@@ -25,6 +25,12 @@ target_link_libraries(study-standard-scenes PRIVATE kinetica-scenes)
 add_executable(study-step-modes StepModes.cpp)
 target_link_libraries(study-step-modes PRIVATE kinetica-scenes)
 add_test(NAME step-modes COMMAND study-step-modes)
+# Симметрии мира: поворот и сдвиг всей сцены, перенумерация тел — расхождение против фона хаоса.
+add_executable(study-equivariance Equivariance.cpp)
+target_link_libraries(study-equivariance PRIVATE kinetica-scenes)
+# Табло вероятностей: доля отказов вердикта по вариантам с возмущением скоростей 1 мм/с, интервал Уилсона.
+add_executable(study-verdict-odds VerdictOdds.cpp)
+target_link_libraries(study-verdict-odds PRIVATE kinetica-scenes)
 add_executable(study-state-hash StateHash.cpp)
 target_link_libraries(study-state-hash PRIVATE kinetica-scenes)
 add_executable(study-rest-overlay anatomy/rest_overlay.cpp)

@@ -9,6 +9,13 @@ namespace kp::boxstep {
 namespace {
 
 constexpr Real kRecycleDistance = Real(0.05); // м, 10 линейных допусков Box3D
+// Поворот тела, рад, после которого площадка с неподвижной опорой ищется заново. Перенесённая площадка держит прежние
+// плечи, и опора наклонённого тела уезжает внутрь от ребра: костяшка домино встаёт обратно. Касания тел друг с другом
+// переносятся, как у Box3D, — на них держится столбик.
+constexpr Real kStaticRecycleTurn = Real(0.01);
+
+// Квадрат синуса половины угла поворота q.
+Real halfTurnSquare(Quaternion q) { return q.x * q.x + q.y * q.y + q.z * q.z; }
 
 bool samePlacement(Transform a, Transform b)
 {
@@ -51,6 +58,8 @@ bool RecycledContacts::recover(size_t index, const PairFinder::Key& key, Contact
 
     const auto turnA = a.orientation * anchors.reference.turnA.conjugate();
     const auto turnB = b.orientation * anchors.reference.turnB.conjugate();
+    const Real limit = Real(0.25) * kStaticRecycleTurn * kStaticRecycleTurn;
+    if ((a.isStatic() || b.isStatic()) && std::max(halfTurnSquare(turnA), halfTurnSquare(turnB)) > limit) return false;
     const Vector3 centerOffset = b.position - a.position;
     out.a = key[0], out.b = key[1], out.partA = key[2], out.partB = key[3], out.recycledIndex = int(index);
     out.manifold.normal = anchors.normal;
