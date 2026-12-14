@@ -273,6 +273,7 @@ void finish(std::vector<Body>& bodies, const StepArray<SolverBody>& states, cons
         if (states[i].inverseMass != 0) bodies[i].linearMomentum = (1 / states[i].inverseMass) * states[i].v, bodies[i].angularMomentum = momentumOf(bodies[i], states[i].w);
     memory.clear();
     for (const SoftContact& contact : contacts) contact.remember(memory, h);
+    memory.order();
 }
 
 } // namespace

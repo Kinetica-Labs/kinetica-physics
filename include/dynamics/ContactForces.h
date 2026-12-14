@@ -36,15 +36,18 @@ struct ContactForce {
 class ContactForces {
 public:
     using Entry = std::pair<ContactId, ContactForce>;
-    void clear() { m_entries.clear(); }
-    // Сила точки key: новая запись встаёт на своё место по ключу, после записей с тем же ключом. Точки
-    // приходят почти по порядку ключей, поэтому сдвигать приходится редко.
+    void clear() { m_entries.clear(), m_ordered = true; }
+    // Сила точки key: запись дописывается в конец, порядок по ключу наводит order() после всех записей. Вставка
+    // на место была квадратичной, когда порядок рушился: после взрыва в решётке из 1000 кубов кадр шёл 47 с.
     ContactForce& operator[](const ContactId& key) {
-        size_t at = m_entries.size();
+        m_ordered = m_ordered && (m_entries.empty() || !(key < m_entries.back().first));
         m_entries.push_back({key, {}});
-        for (; at > 0 && key < m_entries[at - 1].first; --at) m_entries[at] = m_entries[at - 1];
-        m_entries[at] = {key, {}};
-        return m_entries[at].second;
+        return m_entries.back().second;
+    }
+    // Записи по порядку ключей, равные — в порядке записи (устойчивая сортировка): так их читают find, of и reviseFriction.
+    void order() {
+        if (!m_ordered) std::stable_sort(m_entries.begin(), m_entries.end(), [](const Entry& x, const Entry& y) { return x.first < y.first; });
+        m_ordered = true;
     }
     // Запись точки key — последняя из записанных с этим ключом — или end().
     const Entry* find(const ContactId& key) const {
@@ -76,6 +79,7 @@ public:
 
 private:
     std::vector<Entry> m_entries;
+    bool m_ordered = true;
 };
 
 } // namespace kp

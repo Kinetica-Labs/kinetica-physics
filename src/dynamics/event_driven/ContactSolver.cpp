@@ -135,6 +135,7 @@ ContactForces ContactSolver::pressures() const {
     ContactForces known;
     for (size_t i = 0; i < m_state.rows.size(); ++i)
         if (m_state.rows[i].touching) known[m_state.rows[i].key] = {m_state.sum[i], {}, 0};
+    known.order();
     return known;
 }
 
@@ -186,6 +187,7 @@ ContactForces ContactSolver::solveRestingContacts(Real h, const ContactForces& p
             if (m_state.rows[i].touching)
                 forces[m_state.rows[i].key] = {m_state.sum[i] / h, share * (pair.impulse[0] * pair.tangent1 + pair.impulse[1] * pair.tangent2), share * pair.impulse[2]};
     }
+    forces.order();
     return forces;
 }
 
