@@ -42,7 +42,7 @@ thrust    быстрый  e5584ea69e3c3740
 platforms точный   3067a4a691180248
 platforms быстрый  edcba74469c3f8ff
 zeno      точный   ba25baaa0d0c763f
-zeno      быстрый  4e06ddd053393ea8
+zeno      быстрый  053cd612ae41e3ea
 painleve  точный   6737eaa5308e1ba3
 painleve  быстрый  7e89cd9c8d573022
 far       точный   ff17ea7c0d2dc40d

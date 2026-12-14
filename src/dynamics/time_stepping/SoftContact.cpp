@@ -280,12 +280,12 @@ void SoftContact::solveFriction(StepArray<SolverBody>& states, Real rollingArm) 
 
 // Удар становится свершившимся изменением скоростей: накопленный импульс точки обнуляется, иначе
 // следующее решение нормалей (оно ищет полный импульс точки) сняло бы отскок как лишний.
+// Зазор не проверяется, как у Box3D: упреждающая точка останавливает быстрое тело до касания, и отскок нужен уже ей.
 void SoftContact::bounce(StepArray<SolverBody>& states, Real bounceSpeed) {
     if (m_restitution == 0) return;
-    constexpr Real kTouching = Real(1e-3); // м: ближе этого упреждающая точка считается коснувшейся
     SolverBody &a = states[size_t(m_a)], &b = states[size_t(m_b)];
     for (Point& p : m_points) {
-        if (p.approach > -bounceSpeed || p.impulse <= 0 || p.gap > kTouching) continue;
+        if (p.approach > -bounceSpeed || p.impulse <= 0) continue;
         const Real speed = m_normal.dot(b.v + b.w.cross(p.rB) - a.v - a.w.cross(p.rA));
         const Real next = std::max(p.impulse - p.normalMass * (speed + m_restitution * p.approach), Real(0));
         SolverBody::push(a, b, p.rA, p.rB, (next - p.impulse) * m_normal);
