@@ -95,7 +95,8 @@ double bucketDepth(const World& world)
     return depth;
 }
 
-struct Drag { int crossings = 0; double stuck = 0; };
+// Путь глубины во время тяги: кадр, где она впервые перешла половину толщины стенки (5 мм), и глубина кадром раньше.
+struct Drag { int crossings = 0; double stuck = 0; int halfFrame = -1; double before = 0, at = 0, deepest = 0; int firmFrames = 0; };
 
 // После тяги привязь отпускается, сцена идёт ещё 2 с; stuck — глубина входа вёдер друг в друга в конце, м (застряли — сантиметр).
 // Точка захвата за кадр frame (кадр 1/60 с): смещение от начального места, м.
@@ -129,6 +130,8 @@ Drag tethered(const StandardScene& scene, Mode mode, int held, double size, Curs
     const auto sides = [&] { return std::make_pair(ringSides(world.bodies()[1], world.bodies()[2]), ringSides(world.bodies()[2], world.bodies()[3])); };
     auto before = sides();
     int crossings = 0;
+    Drag drag;
+    double last = 0;
     // KP_MOUSE_CAP=n — сила пружины не больше n весов тела, как maxSpringForce = 100 m g у примеров Box3D (samples/sample.cpp:1281):
     // курсор не дальше n g / ω² от точки захвата.
     const char* cap = std::getenv("KP_MOUSE_CAP");
@@ -139,6 +142,10 @@ Drag tethered(const StandardScene& scene, Mode mode, int held, double size, Curs
         if (double(pull.length()) > reachLimit) target = held3 + Real(reachLimit / double(pull.length())) * pull;
         tether.anchorA = world.body(BodyId(hand)).pose().localPoint(target);
         world.step(dt);
+        const double depth = bucketDepth(world);
+        if (drag.halfFrame < 0 && depth > 0.005) drag.halfFrame = frame, drag.before = last, drag.at = depth;
+        if (drag.halfFrame < 0 && depth > 0.0025) ++drag.firmFrames; // кадры в жёсткой полосе 2,5…5 мм до перехода
+        drag.deepest = std::max(drag.deepest, depth), last = depth;
         const auto now = sides();
         for (size_t k = 0; k < 16; ++k)
             crossings += (before.first[k] == 1 && now.first[k] == 2) + (before.second[k] == 1 && now.second[k] == 2);
@@ -146,7 +153,8 @@ Drag tethered(const StandardScene& scene, Mode mode, int held, double size, Curs
     }
     tether.stiffness = tether.damping = 0;
     for (int frame = 0; frame < 120; ++frame) world.step(dt);
-    return {crossings, bucketDepth(world)};
+    drag.crossings = crossings, drag.stuck = bucketDepth(world);
+    return drag;
 }
 } // namespace
 
@@ -170,7 +178,8 @@ int main()
                         const double down = lower + 0.2 * step;
                         const Drag drag = tethered(scene, mode, held, down, overRim);
                         ++total, stuck += drag.stuck > 0.005;
-                        if (drag.stuck > 0.005) std::printf("  застряли: ведро %d, вбок %.2f м, вниз %.1f м, %.1f мм\n", held, aside, down, 1e3 * drag.stuck);
+                        if (drag.stuck > 0.005) std::printf("  застряли: ведро %d, вбок %.2f м, вниз %.1f м, %.1f мм; половина толщины на кадре %d: %.1f → %.1f мм, кадров в 2,5…5 мм %d, глубже всего %.1f мм\n",
+                                                            held, aside, down, 1e3 * drag.stuck, drag.halfFrame, 1e3 * drag.before, 1e3 * drag.at, drag.firmFrames, 1e3 * drag.deepest);
                     }
             std::printf("%s: застряли %d из %d\n", sweep, stuck, total);
             return 0;
