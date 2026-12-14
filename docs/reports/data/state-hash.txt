@@ -41,6 +41,12 @@ thrust    точный   1bd417ee8063f3fb
 thrust    быстрый  e5584ea69e3c3740
 platforms точный   3067a4a691180248
 platforms быстрый  edcba74469c3f8ff
+zeno      точный   ba25baaa0d0c763f
+zeno      быстрый  4e06ddd053393ea8
+painleve  точный   6737eaa5308e1ba3
+painleve  быстрый  7e89cd9c8d573022
+far       точный   ff17ea7c0d2dc40d
+far       быстрый  5ec11a4182e6bdc9
 pendulum  точный   6d218d2477a45ece
 pendulum  быстрый  51b2fa529f87a510
 gyroscope точный   b1ae548531ce4230

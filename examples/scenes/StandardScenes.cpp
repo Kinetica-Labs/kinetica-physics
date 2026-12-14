@@ -650,6 +650,85 @@ std::string driftVerdict(const World& start, const World& now) {
     return "";
 }
 
+// --- худшие случаи: мяч Зенона, стержень Пенлеве, пирамида вдали ----------------------------------
+// Мяч Зенона: упругость e < 1 даёт бесконечно много ударов за конечное время T = t₀ (1 + e) / (1 − e), t₀ — время
+// первого падения. Шаг, который режется на каждом ударе, рискует не дойти до T. Шар A падает с 0,5 м и обязан лежать
+// к 4-й секунде (T = 2,87 с); шар B подобран так, что ровно в 4 с стоит в вершине третьего отскока на высоте e⁶ h.
+// Допуски записаны до первого прогона: A — центр не дальше 2 мм от r и скорость меньше 1 мм/с; B — высота ±1 см (1 %).
+const double kBounce = 0.8, kZenoCheck = 4, kBall = 0.1;
+double zenoDropB() {
+    const double t0 = kZenoCheck / (1 + 2 * kBounce + 2 * kBounce * kBounce + kBounce * kBounce * kBounce);
+    return 9.81 * t0 * t0 / 2;
+}
+World zenoBalls() {
+    World world = withFloor();
+    const double drops[2] = {0.5, zenoDropB()};
+    for (int k = 0; k < 2; ++k) {
+        Body ball = Body::sphere(Real(kBall), 1000, {Real(2 * k - 1), Real(kBall + drops[k]), 0});
+        ball.restitution = Real(kBounce);
+        world.addBody(ball);
+    }
+    return world;
+}
+std::string zenoVerdict(const World&, const World& now) {
+    const Body& a = now.bodies()[1];
+    const double rest = double(a.position.y) - kBall;
+    if (std::fabs(rest) > 2e-3 || speedOf(a) > 1e-3) return text("шар A не лёг к %.0f с: высота %.1f мм, скорость %.1f мм/с", kZenoCheck, 1000 * rest, 1000 * speedOf(a));
+    const double e2 = kBounce * kBounce, apex = e2 * e2 * e2 * zenoDropB(), b = double(now.bodies()[2].position.y) - kBall;
+    return std::fabs(b - apex) <= 1e-2 ? "" : text("шар B в вершине третьего отскока на %.4f м вместо %.4f", b, apex);
+}
+
+// Стержень Пенлеве: наклонный стержень скользит по полу при трении μ = 1,5 > 4/3 — при таком трении у задачи «Ньютон
+// плюс сухое трение» бывает ни одного или два решения (Painlevé 1895; Génot, Brogliato 1999), и решатель выбирает сам.
+// Два стержня под 30°: один едет нижним концом вперёд, другой — верхним. Точного движения нет, поэтому проверяются
+// законы: энергия не растёт (допуск 10⁻³ от вложенной), нечисел нет, угол не уходит под пол глубже 5 мм, к 3-й секунде
+// оба лежат (скорость меньше 1 см/с). Трение пары — среднее геометрическое, у пола 0,5.
+const double kRodFriction = 1.5;
+const Vector3 kRodHalf{0.5, 0.025, 0.025};
+double lowestCorner(const Body& body) {
+    double lowest = 1e30;
+    for (int corner = 0; corner < 8; ++corner) {
+        const Vector3 local{(corner & 1 ? 1 : -1) * kRodHalf.x, (corner & 2 ? 1 : -1) * kRodHalf.y, (corner & 4 ? 1 : -1) * kRodHalf.z};
+        lowest = std::min(lowest, double((body.position + body.orientation.rotate(local)).y));
+    }
+    return lowest;
+}
+World painleveRods() {
+    World world = withFloor();
+    for (int k = 0; k < 2; ++k) {
+        Body rod = Body::box(kRodHalf, 1000);
+        rod.orientation = about({0, 0, 1}, 30);
+        rod.friction = Real(kRodFriction * kRodFriction / 0.5);
+        rod.position = {0, 0, Real(k - 0.5)};
+        rod.position.y = Real(5e-4 - lowestCorner(rod));
+        rod.linearMomentum = {Real(k == 0 ? -3 : 3) / rod.mass.inverseMass, 0, 0};
+        world.addBody(rod);
+    }
+    return world;
+}
+std::string painleveVerdict(const World& start, const World& now) {
+    const double put = double(kineticEnergyOf(start.bodies()[1])) + double(kineticEnergyOf(start.bodies()[2]));
+    const double grown = mechanicalEnergy(now) - mechanicalEnergy(start);
+    if (!(grown == grown)) return "нечисло в энергии";
+    if (grown > 1e-3 * put) return text("энергия выросла на %.3f Дж при вложенных %.2f", grown, put);
+    for (size_t i = 1; i <= 2; ++i) {
+        if (lowestCorner(now.bodies()[i]) < -5e-3) return text("стержень %zu ушёл под пол на %.1f мм", i, -1000 * lowestCorner(now.bodies()[i]));
+        if (speedOf(now.bodies()[i]) > 1e-2) return text("стержень %zu не лёг: скорость %.1f мм/с", i, 1000 * speedOf(now.bodies()[i]));
+    }
+    return "";
+}
+
+// Пирамида в 10 км от начала координат: та же сцена, что «pyramid», сдвинутая по x и z. Ответ обязан быть тем же —
+// стоит с допуском 1 мм; поломка значит, что где-то позы складываются в коротком числе.
+const Vector3 kFar{10000, 0, 10000};
+World farPyramid() {
+    World world;
+    world.addBody(Body::box({10, 0.5, 10}, 0, kFar + Vector3{0, -0.5, 0}));
+    for (int row = 0; row < 8; ++row)
+        for (int k = 0; k < 8 - row; ++k) world.addBody(Body::box({0.2, 0.2, 0.2}, 1000, kFar + Vector3{Real(0.4 * k + 0.2 * row - 1.4), Real(0.2 + 0.4 * row), 0}));
+    return world;
+}
+
 } // namespace
 
 kp::World bucketsOnRim() { return bucket_rim::releaseOnRim(nestedBuckets()); }
@@ -678,6 +757,9 @@ const std::vector<StandardScene>& standardScenes() {
         {"rail", "сплайны — вагонетка на кольце и груз на спирали", rail, 7, 7, railVerdict, nullptr, {1.5, 1.2, 0}, 6},
         {"thrust", "ящик под постоянной силой и шар, висящий на силе под моментом", thrust, 2, 2, thrustVerdict, thrustControl, {-0.5, 0.6, 0.5}, 9},
         {"platforms", "поворотный стол, подъёмник и толкатель: тела, движимые извне", platforms, 6, 6, platformsVerdict, platformsControl, {1.3, 0.4, 0}, 10},
+        {"zeno", "мяч Зенона: отскоки до покоя за конечное время", zenoBalls, 5, kZenoCheck, zenoVerdict, nullptr, {0, 1, 0}, 6},
+        {"painleve", "стержень Пенлеве: скольжение при трении 1,5", painleveRods, 3, 3, painleveVerdict, nullptr, {0, 0.3, 0}, 3},
+        {"far", "пирамида в 10 км от начала координат", farPyramid, 5, 5, pyramidVerdict, nullptr, kFar + Vector3{0, 1.5, 0}, 8},
     };
     return all;
 }
