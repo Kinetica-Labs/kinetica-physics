@@ -160,11 +160,14 @@ int main()
         if (const char* sweep = std::getenv("KP_SWEEP")) {
             const Mode mode = std::strcmp(sweep, "M") == 0 ? Mode::M : Mode::K;
             int stuck = 0, total = 0;
+            // KP_SWEEP_SET=2 — проверочный набор, которого правки не видели: вынос 0,12/0,17/0,22 м, вниз 0,5…2,1 м.
+            const bool second = std::getenv("KP_SWEEP_SET") && std::atoi(std::getenv("KP_SWEEP_SET")) == 2;
+            const double shift = second ? 0.02 : 0.0, lower = second ? 0.5 : 0.4;
             for (int held : {2, 3})
-                for (double aside : {0.10, 0.15, 0.20})
+                for (double aside : {0.10 + shift, 0.15 + shift, 0.20 + shift})
                     for (int step = 0; step < 9; ++step) {
                         g_rimAside = aside;
-                        const double down = 0.4 + 0.2 * step;
+                        const double down = lower + 0.2 * step;
                         const Drag drag = tethered(scene, mode, held, down, overRim);
                         ++total, stuck += drag.stuck > 0.005;
                         if (drag.stuck > 0.005) std::printf("  застряли: ведро %d, вбок %.2f м, вниз %.1f м, %.1f мм\n", held, aside, down, 1e3 * drag.stuck);

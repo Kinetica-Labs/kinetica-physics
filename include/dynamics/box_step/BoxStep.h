@@ -18,6 +18,7 @@ struct ManifoldAnchors {
     Real radiusA = 0, radiusB = 0;
     Transform placementA, placementB;
     bool pinnedA = false, pinnedB = false; // точка касания держится за материал тела, а не катится по нему
+    float width = 0; // толщина более тонкой детали пары вдоль нормали, м
 };
 struct ContactMemory {
     ManifoldAnchors anchors;

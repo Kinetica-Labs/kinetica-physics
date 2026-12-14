@@ -124,7 +124,7 @@ void packLanes(Wide& to, const std::array<const Scalar*, 8>& from)
         std::memcpy(bytes + 8 * offset, column.data(), sizeof(column));
     }
 }
-static_assert(sizeof(PatchMaterial<float>) == 21 * sizeof(float) && sizeof(WarmLoad<float>) == 10 * sizeof(float));
+static_assert(sizeof(PatchMaterial<float>) == 23 * sizeof(float) && sizeof(WarmLoad<float>) == 10 * sizeof(float));
 
 // Обратная инерция и масса тел полос; ответ — маска полос с телом, у которого есть масса.
 unsigned packBodies(Symmetric<FloatLane8>& inverseInertia, FloatLane8& invMass, const LaneBodies& ids, const BodySolverData* data)

@@ -24,6 +24,7 @@ template<class T> struct PatchMaterial {
     Symmetric<T> rollingMass;
     T friction{}, rolling{}, restitution{};
     T bias{}, massScale{}, impulseScale{};
+    T firm{}, firmBias{}; // глубже firm (м) касание жёсткое с поправкой firmBias (1/с)
 };
 template<class T> struct Patch : PatchMaterial<T> {
     Symmetric<T> inverseInertiaA, inverseInertiaB;  // в осях мира, 1/(кг·м²)

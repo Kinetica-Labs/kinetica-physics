@@ -91,6 +91,22 @@ void takeRecycledPoints(ContactConstraint& contact, ContactMemory& next, const C
     for (int i = 0; i < contact.count; ++i) preparePoint(contact, i, next, last, states, warm);
 }
 
+// Глубже четверти толщины тонкой детали касание жёсткое: иначе мягкое выталкивание (17 1/с при 60 Гц) не успевает,
+// и разделяющая ось переворачивается сквозь стенку. Толстые тела так глубоко не входят и остаются мягкими.
+constexpr float kFirmShare = 0.25f, kFirmBeta = 0.2f; // доля толщины; поправка жёсткого касания, доля 1/h
+
+// Толщина детали вдоль нормали: support(d) − support(−d), м; меньшая из двух деталей пары.
+float thinnerWidth(const ContactPair& pair, const std::vector<Body>& bodies)
+{
+    const auto width = [&](const Body& body, int part) {
+        const ConvexShape* shape = body.parts ? (*body.parts)[size_t(part)].shape.get() : body.shape.get();
+        if (!shape) return Real(1e30);
+        const Vector3 d = body.partPose(part).orientation.rotateInverse(pair.manifold.normal);
+        return (shape->support(d) - shape->support(-d)).dot(d) + 2 * shape->radius;
+    };
+    return float(std::min(width(bodies[size_t(pair.a)], pair.partA), width(bodies[size_t(pair.b)], pair.partB)));
+}
+
 // Новая площадка: до четырёх точек (ReducePatch), плечо — от центра тела к середине между точками фигур.
 void takeNewPoints(ContactConstraint& contact, ContactMemory& next, const ContactMemory& last, const ContactPair& pair,
                    const std::vector<Body>& bodies, const StepArray<BodyState>& states, float warm)
@@ -98,6 +114,7 @@ void takeNewPoints(ContactConstraint& contact, ContactMemory& next, const Contac
     const auto selected = vertices(pair, bodies);
     contact.count = next.count = selected.count;
     RecycledContacts::remember(next.anchors, bodies[contact.a], bodies[contact.b], pair);
+    next.anchors.width = thinnerWidth(pair, bodies);
     for (int i = 0; i < contact.count; ++i) {
         const ContactPoint& point = pair.manifold.points[selected.ids[i]];
         const Vector3 middle = 0.5 * (point.onA + point.onB);
@@ -118,6 +135,7 @@ void takePoints(ContactConstraint& contact, ContactMemory& next, const ContactMe
     contact.turned = false;
     if (pair.recycledIndex >= 0) takeRecycledPoints(contact, next, last, pair, bodies, states, gaps, warm, turn);
     else takeNewPoints(contact, next, last, pair, bodies, states, warm);
+    contact.patch.firm = kFirmShare * next.anchors.width;
 }
 
 // Нормаль и касательные площадки, трение — среднее геометрическое, упругость — большая из двух, как у Box3D.
@@ -137,6 +155,7 @@ void setMaterial(ContactConstraint& contact, const ContactPair& pair, const std:
     patch.rolling = step.rolling;
     const ContactSoftness& chosen = softness[!a.moving || !b.moving];
     patch.bias = chosen.biasRate, patch.massScale = chosen.massScale, patch.impulseScale = chosen.impulseScale;
+    patch.firmBias = kFirmBeta * step.invH;
 }
 
 // Касательный импульс хранится вектором в мире: новые касательные площадки берут его проекции.

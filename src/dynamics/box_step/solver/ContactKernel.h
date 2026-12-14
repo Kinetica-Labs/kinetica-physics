@@ -51,7 +51,8 @@ template<class T> struct Reaction {
 };
 
 // Δλ = max(−mₙ (kᵥ vₙ + bias) − kλ λ, −λ), как b3PushContactsW (biased) и b3SolveContactsW. Над поверхностью (s > 0)
-// поправка — s/h: касание ещё не наступило; в глубине — мягкость b3MakeSoft, не быстрее pushSpeed.
+// поправка — s/h: касание ещё не наступило; в глубине — мягкость b3MakeSoft, не быстрее pushSpeed; глубже patch.firm —
+// жёсткое касание с поправкой firmBias.
 template<bool biased, class T>
 KP_CONTACT_INLINE Reaction<T> solveNormals(const Patch<T>& patch, Load<T>& load, State<T>& a, State<T>& b, const Step& step, int count)
 {
@@ -66,8 +67,10 @@ KP_CONTACT_INLINE Reaction<T> solveNormals(const Patch<T>& patch, Load<T>& load,
         T force = point.mass * (normalSpeed + larger(zero, gap * invH));
         if constexpr (biased) {
             const auto apart = gap > zero;
-            const T bias = choose(apart, gap * invH, larger(patch.bias * gap, limit));
-            force = point.mass * (choose(apart, one, patch.massScale) * normalSpeed + bias) + choose(apart, zero, patch.impulseScale) * load.normal[i];
+            const auto deep = (patch.firm > zero) & (gap < zero - patch.firm);
+            const T bias = choose(apart, gap * invH, choose(deep, larger(patch.firmBias * gap, limit), larger(patch.bias * gap, limit)));
+            const T kv = choose(apart, one, choose(deep, one, patch.massScale)), kl = choose(apart, zero, choose(deep, zero, patch.impulseScale));
+            force = point.mass * (kv * normalSpeed + bias) + kl * load.normal[i];
         }
         const T delta = larger(-force, -load.normal[i]);
         load.normal[i] += delta, reaction.change += delta;
