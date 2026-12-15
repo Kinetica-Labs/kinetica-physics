@@ -8,10 +8,12 @@
 // 1000 Н·с); время кадра до удара и за 2 с после — медиана, 99-й процентиль и наибольшее, мс: «икание» окна — долгие кадры.
 //
 // Строка на шаг: кадр сна, сдвиг за кадр перед сном (медиана / наибольший), сдвиг за кадр пробуждения и за 30 кадров после,
-// самый долгий кадр до сна и кадр пробуждения, мс.
+// самый долгий кадр до сна и кадр пробуждения, мс. Ещё две строки — точки касания башен в покое и после толчка 20 Н·с:
+// точек на пару и доля обновлений, где набор точек пары сменился и где мигнул туда-обратно (A → B → A).
 #include "../engines/stress/CubeLayout.h"
 
 #include <math/WorkerPool.h>
+#include <collision/ContactPair.h>
 #include <world/AreaImpulse.h>
 #include <world/World.h>
 
@@ -21,7 +23,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -105,6 +109,47 @@ void blast(bool box3d) {
     std::printf("\n");
 }
 
+// Точки касания стоящих башен: сколько точек у пары и как часто набор точек пары (номера черт) меняется от обновления
+// к обновлению — «перескоки» опоры. Смотрит кадры 90–120, когда башни уже стоят.
+struct PointWatch : StepObserver {
+    std::map<std::pair<int, int>, std::vector<std::uint32_t>> last, twoAgo;
+    std::vector<int> counts;
+    long pairs = 0, changed = 0, flicker = 0;
+    bool on = false;
+    void after(StepStage stage, const World& world) override {
+        if (stage != StepStage::Pairs || !on) return;
+        for (const ContactPair& pair : contactPairs(world)) {
+            if (!pair.inContact() || pair.manifold.count == 0) continue;
+            std::vector<std::uint32_t> ids;
+            for (int k = 0; k < pair.manifold.count; ++k) ids.push_back(pair.manifold.points[size_t(k)].id);
+            std::sort(ids.begin(), ids.end());
+            counts.push_back(pair.manifold.count);
+            auto& before = last[{pair.a, pair.b}];
+            auto& older = twoAgo[{pair.a, pair.b}];
+            if (!before.empty()) ++pairs, changed += before != ids, flicker += before != ids && older == ids;
+            older = before, before = ids;
+        }
+    }
+};
+
+void points(bool box3d, bool push) {
+    World world = lattice(box3d);
+    PointWatch watch;
+    world.observer = &watch;
+    for (int f = 0; f < 150; ++f) {
+        // Толчок как мышью: 20 Н·с вбок по кубам у середины одной башни (куб — 1 кг).
+        if (push && f == 90) applyDirectedImpulse(world, {0.1875, 2.0, 0.1875}, Real(0.3), Vector3{20, 0, 0});
+        watch.on = f >= 90;
+        frame(world);
+    }
+    std::sort(watch.counts.begin(), watch.counts.end());
+    const auto above4 = std::count_if(watch.counts.begin(), watch.counts.end(), [](int c) { return c > 4; });
+    std::printf("%s %s: точек на пару медиана %d, наибольшее %d, больше четырёх у %.1f %% пар; набор сменился в %.2f %% обновлений, "
+                "мигнул туда-обратно в %.2f %%\n",
+                box3d ? "M" : "K", push ? "толчок" : "покой", watch.counts[watch.counts.size() / 2], watch.counts.back(), 100.0 * double(above4) / double(watch.counts.size()),
+                100.0 * double(watch.changed) / double(std::max(1L, watch.pairs)), 100.0 * double(watch.flicker) / double(std::max(1L, watch.pairs)));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -113,6 +158,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) modes.push_back(std::strcmp(argv[i], "M") == 0);
     if (modes.empty()) modes = {false, true};
     for (const bool box3d : modes) {
+        points(box3d, false), points(box3d, true);
         blast(box3d);
         World world = lattice(box3d);
         const int dynamic = int(world.bodies().size()) - 1;
