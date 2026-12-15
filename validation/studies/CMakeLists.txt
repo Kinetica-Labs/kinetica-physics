@@ -34,6 +34,9 @@ target_link_libraries(study-verdict-odds PRIVATE kinetica-scenes)
 # Толчок пробуждения: решётка 1000 кубов с настройками окна засыпает и будится — сдвиг тел против дрожи покоя.
 add_executable(study-wake-jolt WakeJolt.cpp)
 target_link_libraries(study-wake-jolt PRIVATE kinetica-physics)
+# Толчок башни из 10 кубов: скачки скорости кубов за кадр в K и M против точного шага.
+add_executable(study-tower-push TowerPush.cpp)
+target_link_libraries(study-tower-push PRIVATE kinetica-physics)
 add_executable(study-state-hash StateHash.cpp)
 target_link_libraries(study-state-hash PRIVATE kinetica-scenes)
 add_executable(study-rest-overlay anatomy/rest_overlay.cpp)
