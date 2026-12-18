@@ -23,7 +23,8 @@ void setProxy(Body& proxy, const Body& body, int i) {
     const Transform pose=body.partPose(i);
     proxy.position=pose.position;
     proxy.orientation=pose.orientation;
-    proxy.shape=body.parts ? (*body.parts)[i].shape : body.shape;
+    const auto& shape=body.parts ? (*body.parts)[i].shape : body.shape;
+    if (proxy.shape!=shape) proxy.shape=shape; // без атомарного счёта ссылок у неизменной формы
     proxy.mass.inverseMass = body.mass.inverseMass;
 }
 
@@ -245,7 +246,7 @@ struct ShapePairSearch::Search {
         bool newPose=false;
     };
 
-    template<class Pairs> void scan(size_t begin,size_t end,SeparatedPairs& separated,Pairs& pairs,Block* block) const {
+    template<class Pairs> void scan(size_t begin,size_t end,SeparatedPairs& separated,Pairs& pairs,Block& block) const {
         size_t cursor=begin ? kNoPlace : 0;
         EmptyPairMemory::Cursor lookup;
         const auto before=[](const ContactMemory& m,const EntryKey& k) { return m.key<k; };
@@ -267,17 +268,13 @@ struct ShapePairSearch::Search {
                 pairs.pop_back();
             }
             if (reusable && empty) {
-                if (!block && empty->recover(key,bodies,geometry.m_recycleExtent)) continue;
-                if (block) {
-                    const int sample=empty->match(lookup,key,bodies,geometry.m_recycleExtent);
-                    if (sample>=0) { block->pending.emplace_back(i,sample); continue; }
-                }
+                const int sample=empty->match(lookup,key,bodies,geometry.m_recycleExtent);
+                if (sample>=0) { block.pending.emplace_back(i,sample); continue; }
             }
             const bool touching=collideCandidate(key,geometry.m_proxies[candidate.proxyA],geometry.m_proxies[candidate.proxyB],
                                         boundary,kSpeculation,candidate.axis,geometry.m_separations,separated,pairs);
             if (touching || !empty) continue;
-            if (block) block->pending.emplace_back(i,-1),block->newPose=true;
-            else empty->remember(key,a,b);
+            block.pending.emplace_back(i,-1),block.newPose=true;
         }
     }
 
@@ -342,7 +339,11 @@ struct ShapePairSearch::Search {
             pairs.clear();
             pairs.reserve(memory.size());
             SeparatedPairs separated(count);
-            scan(0,count,separated,pairs,nullptr);
+            StepArray<Block> single;
+            single.emplace_back(0);
+            single[0].pending.reserve(count);
+            scan(0,count,separated,pairs,single[0]);
+            if (empty && (single[0].newPose || !empty->retainAll(single[0].pending.size()))) mergeEmpty(single);
             if (!separated.added.empty() || separated.kept.size()!=geometry.m_separations.size()) geometry.m_separations.replace(separated.kept);
             return;
         }
@@ -355,7 +356,7 @@ struct ShapePairSearch::Search {
             if (rebuild && job==0) return geometry.m_tree.rebuild();
             const size_t index=job-rebuild;
             auto& block=blocks[index];
-            scan(index*grain,std::min(count,(index+1)*grain),block.separated,block.pairs,&block);
+            scan(index*grain,std::min(count,(index+1)*grain),block.separated,block.pairs,block);
         });
         merge(blocks,pairs);
     }

@@ -37,15 +37,7 @@ void EmptyPairMemory::begin() {
     m_oldPoses.swap(m_poses);
     m_current.clear();
     m_poses.clear();
-    m_bodyA = m_bodyB = m_freshPose = -1;
-    m_cursor = 0;
     m_recovered = 0;
-}
-
-int EmptyPairMemory::add(const RelativePose& pose) {
-    const int id = int(m_poses.size());
-    m_poses.push_back({pose});
-    return id;
 }
 
 // Каждому участку принадлежит свой курсор. Поза пары тел может понадобиться
@@ -60,7 +52,7 @@ int EmptyPairMemory::match(Cursor& cursor, const Key& key, const std::vector<Bod
     if (cursor.sample!=m_old[at].sample) {
         const int a = key[0], b = key[1];
         cursor.sample=m_old[at].sample;
-        cursor.valid=m_oldPoses[cursor.sample].pose.fits(bodies[a],bodies[b],extents[a],extents[b],kPoseTolerance);
+        cursor.valid=m_oldPoses[cursor.sample].fits(bodies[a],bodies[b],extents[a],extents[b],kPoseTolerance);
     }
     return cursor.valid ? cursor.sample : -1;
 }
@@ -72,7 +64,7 @@ void EmptyPairMemory::place(size_t count, int recovered) {
 }
 
 void EmptyPairMemory::put(size_t at, const Key& key, size_t first, int old, const Body& a, const Body& b) {
-    if (first == at) m_poses[at] = {old >= 0 ? m_oldPoses[size_t(old)].pose : RelativePose::of(a,b)};
+    if (first == at) m_poses[at] = old >= 0 ? m_oldPoses[size_t(old)] : RelativePose::of(a,b);
     m_current[at] = {key, int(first)};
 }
 
@@ -86,26 +78,4 @@ bool EmptyPairMemory::retainAll(size_t matches) {
     return true;
 }
 
-bool EmptyPairMemory::recover(const Key& key, const std::vector<Body>& bodies, const std::vector<Vector3>& extents) {
-    while (m_cursor < m_old.size() && m_old[m_cursor].key < key) ++m_cursor;
-    if (m_cursor == m_old.size() || m_old[m_cursor].key != key) return false;
-    Sample& sample = m_oldPoses[m_old[m_cursor++].sample];
-    if (sample.next == -2) {
-        const int a = key[0], b = key[1];
-        sample.next = sample.pose.fits(bodies[a],bodies[b],extents[a],extents[b],kPoseTolerance) ? add(sample.pose) : -1;
-    }
-    if (sample.next < 0) return false;
-    m_current.push_back({key,sample.next});
-    ++m_recovered;
-    return true;
-}
-
-void EmptyPairMemory::remember(const Key& key, const Body& a, const Body& b) {
-    if (m_bodyA != key[0] || m_bodyB != key[1]) {
-        m_bodyA = key[0];
-        m_bodyB = key[1];
-        m_freshPose = add(RelativePose::of(a,b));
-    }
-    m_current.push_back({key,m_freshPose});
-}
 } // namespace kp
