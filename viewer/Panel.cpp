@@ -61,7 +61,7 @@ void drawHeader(Viewer& viewer) {
         bool calmer = viewer.relaxIterations > 1;
         ImGui::SameLine();
         if (ImGui::Checkbox("без подкачки", &calmer)) viewer.relaxIterations = calmer ? 2 : 1;
-        hint("второй проход расслабления в каждом подшаге: выталкивание не остаётся скоростью тела —\nцепь не раскачивается сама, лёгкие тела не вылетают из чаши. Кадр дороже на 10–21 %");
+        hint("второй проход расслабления в каждом подшаге (по умолчанию): выталкивание не остаётся скоростью тела —\nцепь не раскачивается сама, лёгкие тела не вылетают из чаши. Без него — один проход, как у Box3D, кадр дешевле на 8–21 %");
     }
     ImGui::SameLine();
     if (ImGui::RadioButton("быстрый", viewer.realtime && !viewer.box3d) && !(viewer.realtime && !viewer.box3d))

@@ -6,6 +6,7 @@
 #include "ImpulseTool.h"
 #include "Scenes.h"
 #include <debug/DebugGeometry.h>
+#include <dynamics/time_stepping/SoftStep.h>
 
 #include <string>
 
@@ -38,7 +39,7 @@ struct Viewer {
     // Во сколько раз больше подшагов в шаге как Box3D: жёсткость контакта растёт вместе с ними (потолок — 1/8 частоты
     // подшагов). При 2 столбики стоят и домино падает, кадр дороже в 1,5–1,7 раза.
     int box3dSubstepScale = 1;
-    int relaxIterations = 1; // проходов расслабления шага как Box3D (SoftStep::relaxIterations)
+    int relaxIterations = kp::SoftStep{}.relaxIterations; // проходов расслабления шага как Box3D
     int updatesPerFrame = 0;       // шагов мира за кадр; 0 — как задала сцена (Scene::updatesPerFrame)
     int directContactRows = 512;   // точек острова в одной жёсткой задаче, больше — пары на пружинах (SoftStep::directContactRows)
     double lag = 0;                // на сколько сцена отстала от часов из-за этого предела, с
