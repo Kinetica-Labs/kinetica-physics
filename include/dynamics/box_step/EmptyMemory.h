@@ -5,7 +5,7 @@ namespace kp {
 // Относительная поза тел в момент последнего свежего поиска их частей.
 struct RelativePose {
     Vector3 position;
-    Quaternion turnA, turnB;
+    Quaternion turnA, turnB, turn; // turn = turnA⁻¹ turnB, как cachedRelativePose у Box3D
     static RelativePose of(const Body& a, const Body& b);
     bool fits(const Body& a, const Body& b, Vector3 extentA, Vector3 extentB, Real tolerance) const;
 };

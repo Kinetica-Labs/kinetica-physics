@@ -10,7 +10,7 @@ Real dot(Quaternion a, Quaternion b) { return a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z; }
 }
 
 RelativePose RelativePose::of(const Body& a, const Body& b) {
-    return {a.orientation.rotateInverse(b.position-a.position),a.orientation,b.orientation};
+    return {a.orientation.rotateInverse(b.position-a.position),a.orientation,b.orientation,a.orientation.conjugate()*b.orientation};
 }
 
 // Поза годится, пока каждое тело повернулось меньше чем на 10° (cos² половины угла > 0,9924), сдвиг B в осях A меньше
@@ -23,8 +23,7 @@ bool RelativePose::fits(const Body& a, const Body& b, Vector3 extentA, Vector3 e
     const Vector3 offset=b.position-a.position;
     const Real driftSquared=(a.orientation.rotateInverse(offset)-position).lengthSquare();
     if (driftSquared>=tolerance*tolerance) return false;
-    const Quaternion pastTurn=turnA.conjugate()*turnB, currentTurn=a.orientation.conjugate()*b.orientation;
-    const Quaternion change=pastTurn.conjugate()*currentTurn;
+    const Quaternion change=turn.conjugate()*(a.orientation.conjugate()*b.orientation);
     const Vector3 halfSine{abs(change.x),abs(change.y),abs(change.z)};
     const Vector3 radius{std::max(extentA.x,extentB.x),std::max(extentA.y,extentB.y),std::max(extentA.z,extentB.z)};
     const Vector3 arc{halfSine.y*radius.z+halfSine.z*radius.y,halfSine.z*radius.x+halfSine.x*radius.z,halfSine.x*radius.y+halfSine.y*radius.x};
