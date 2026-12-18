@@ -61,6 +61,10 @@ void drawHeader(Viewer& viewer) {
         bool calmer = viewer.relaxIterations > 1;
         ImGui::SameLine();
         if (ImGui::Checkbox("без подкачки", &calmer)) viewer.relaxIterations = calmer ? 2 : 1;
+        bool inTurn = viewer.impactSweeps > 0;
+        ImGui::SameLine();
+        if (ImGui::Checkbox("удары по очереди", &inTurn)) viewer.impactSweeps = inTurn ? 8 : 0;
+        hint("удары упругих тел — попарно, по очереди, до подшагов: маятник Ньютона отдаёт удар последнему шару.\nБез этого удары решаются разом, как у Box3D, и цепочка шаров слипается");
         hint("второй проход расслабления в каждом подшаге (по умолчанию): выталкивание не остаётся скоростью тела —\nцепь не раскачивается сама, лёгкие тела не вылетают из чаши. Без него — один проход, как у Box3D, кадр дешевле на 8–21 %");
     }
     ImGui::SameLine();

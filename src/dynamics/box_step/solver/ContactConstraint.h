@@ -68,7 +68,7 @@ struct ContactConstraint {
 };
 struct Step {
     float h, invH, pushSpeed, bounceSpeed, rolling, contactHz, damping, jointHz, jointDamping, anchorTurn;
-    int relaxIterations;
+    int relaxIterations, impactSweeps;
 };
 enum class Pass { warm, push, relax, bounce };
 
@@ -86,6 +86,8 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
 void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<ContactMemory>& memories,
                     bool islands = false);
 void store(const PairList& pairs, std::vector<ContactMemory>& memories);
+void propagateImpacts(PairList& list, StepArray<BodyState>& states, const StepArray<BodySolverData>& data, float dt,
+                      float threshold, int sweeps);
 BodySolverData properties(const Body& b, Vector3 gravity, float h);
 void integrateVelocity(BodyState& state, const BodySolverData& data, const Body& body, float h);
 void integratePosition(BodyState& state, float h, float maxSpin);

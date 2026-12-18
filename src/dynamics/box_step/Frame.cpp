@@ -22,7 +22,8 @@ bool cpuHasAvx2()
 Step substepSettings(const SoftStep& soft, float h)
 {
     return {h, 1.0f / h, float(soft.pushSpeed), float(soft.bounceSpeed), float(soft.rollingResistance), float(soft.contactHertz),
-            float(soft.contactDamping), float(soft.jointHertz), float(soft.jointDamping), float(soft.anchorTurn), std::max(1, soft.relaxIterations)};
+            float(soft.contactDamping), float(soft.jointHertz), float(soft.jointDamping), float(soft.anchorTurn), std::max(1, soft.relaxIterations),
+            std::max(0, soft.impactSweeps)};
 }
 
 // Данные кадра — состояния тел, их свойства, касания и решатель — и проходы по ним.
@@ -211,6 +212,8 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
         Frame frame(bodies, gravity, soft, h, watch, m_schedule, round);
         JointRows jointRows(joints, bodies, frame.data, m_jointImpulses);
         prepare(frame.list, pairs, bodies, frame.data, frame.states, m_last, m_next, frame.step, m_gaps, 1);
+        if (frame.step.impactSweeps > 0 && frame.list.bounce)
+            propagateImpacts(frame.list, frame.states, frame.data, float(dt), frame.step.bounceSpeed, frame.step.impactSweeps);
         // Острова — только у широкого решателя и без сочленений: строки сочленений идут по всем телам сразу.
         updateSchedule(m_schedule, frame.list, frame.data, m_last, cpuHasAvx2() && joints.empty());
         const bool shared = frame.buildSolver(cpuHasAvx2());

@@ -40,6 +40,7 @@ struct Viewer {
     // подшагов). При 2 столбики стоят и домино падает, кадр дороже в 1,5–1,7 раза.
     int box3dSubstepScale = 1;
     int relaxIterations = kp::SoftStep{}.relaxIterations; // проходов расслабления шага как Box3D
+    int impactSweeps = kp::SoftStep{}.impactSweeps;       // обходов ударов по очереди шага как Box3D
     int updatesPerFrame = 0;       // шагов мира за кадр; 0 — как задала сцена (Scene::updatesPerFrame)
     int directContactRows = 512;   // точек острова в одной жёсткой задаче, больше — пары на пружинах (SoftStep::directContactRows)
     double lag = 0;                // на сколько сцена отстала от часов из-за этого предела, с

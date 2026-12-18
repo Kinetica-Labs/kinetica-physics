@@ -33,12 +33,13 @@ void configure(World& world, Step step) {
     world.sleepSpeed = Real(0.05), world.sleepTime = 2;
     world.soft.substeps = 8, world.soft.contactUpdates = 4;
     if (step == Step::M) world.soft.contactHertz = Real(60), world.soft.jointHertz = Real(120);
-    // Опыты с настройками касания: KP_SUBSTEPS, KP_UPDATES, KP_HERTZ (Гц), KP_PUSH (м/с), KP_RELAX (проходов расслабления M) поверх настроек выше.
+    // Опыты с настройками касания: KP_SUBSTEPS, KP_UPDATES, KP_HERTZ (Гц), KP_PUSH (м/с), KP_RELAX (проходов расслабления M), KP_IMPACTS (обходов ударов M) поверх настроек выше.
     const auto knob = [](const char* name, auto& value) {
         if (const char* text = std::getenv(name)) value = decltype(value + 0)(std::atof(text));
     };
     knob("KP_SUBSTEPS", world.soft.substeps), knob("KP_UPDATES", world.soft.contactUpdates);
     knob("KP_HERTZ", world.soft.contactHertz), knob("KP_PUSH", world.soft.pushSpeed), knob("KP_RELAX", world.soft.relaxIterations);
+    knob("KP_IMPACTS", world.soft.impactSweeps);
 }
 
 World nudged(const World& base, unsigned variant) {
