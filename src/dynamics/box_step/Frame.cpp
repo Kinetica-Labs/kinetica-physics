@@ -51,9 +51,11 @@ struct Frame {
         });
     }
 
-    // Решатель кадра — пачки по 8 или поштучный. Возвращает, нужен ли общий подшаг.
-    bool buildSolver(bool avx2)
+    // Удары упругих тел по очереди (dt — кадр, с), затем решатель кадра — пачки по 8 или поштучный. Возвращает, нужен ли
+    // общий подшаг.
+    bool buildSolver(bool avx2, float dt)
     {
+        if (step.impactSweeps > 0 && list.bounce) propagateImpacts(list, states, data, dt, step.bounceSpeed, step.impactSweeps);
 #ifdef KP_BOX_W8
         if (avx2) wide = makeWide(list, schedule);
 #endif
@@ -212,11 +214,9 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
         Frame frame(bodies, gravity, soft, h, watch, m_schedule, round);
         JointRows jointRows(joints, bodies, frame.data, m_jointImpulses);
         prepare(frame.list, pairs, bodies, frame.data, frame.states, m_last, m_next, frame.step, m_gaps, 1);
-        if (frame.step.impactSweeps > 0 && frame.list.bounce)
-            propagateImpacts(frame.list, frame.states, frame.data, float(dt), frame.step.bounceSpeed, frame.step.impactSweeps);
         // Острова — только у широкого решателя и без сочленений: строки сочленений идут по всем телам сразу.
         updateSchedule(m_schedule, frame.list, frame.data, m_last, cpuHasAvx2() && joints.empty());
-        const bool shared = frame.buildSolver(cpuHasAvx2());
+        const bool shared = frame.buildSolver(cpuHasAvx2(), float(dt));
         m_wideContacts = frame.wide ? frame.wide->wideContacts() : 0;
         notify(watch, StepStage::Contacts);
         const float maxSpin = 0.25f * float(kPi) / float(dt);
