@@ -52,7 +52,10 @@ bool fails(const StandardScene& scene, Step step, unsigned variant) {
     for (int frame = 1; frame <= frames; ++frame) {
         if (scene.control) scene.control(world, (frame - 1) / 60.0);
         world.step(Real(1) / 60);
-        if (frame == check) return !scene.verdict(start, world).empty();
+        if (frame != check) continue;
+        const std::string why = scene.verdict(start, world);
+        if (!why.empty() && std::getenv("KP_WHY")) std::printf("    вариант %u: %s\n", variant, why.c_str());
+        return !why.empty();
     }
     return true;
 }

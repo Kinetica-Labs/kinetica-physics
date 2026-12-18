@@ -318,10 +318,18 @@ World pile() {
     }
     return world;
 }
+// Высота нижней точки тела над полом y = 0, м: опорная точка формы вниз минус скругление.
+double lowestPoint(const Body& body) {
+    const Vector3 down = body.orientation.rotateInverse({0, -1, 0});
+    return double((body.position + body.orientation.rotate(body.shape->support(down))).y - body.shape->radius);
+}
+// Тело ушло под пол глубже 5 мм или его центр за стенкой ящика. Центр ниже 3 см — не провал: плоский многогранник так лежит.
 std::string pileVerdict(const World&, const World& now) {
     for (size_t i = 5; i < now.bodies().size(); ++i) {
         const Vector3 p = now.bodies()[i].position;
-        if (double(p.y) < 0.03 || std::fabs(double(p.x)) > 0.8 || std::fabs(double(p.z)) > 0.8) return text("тело %zu вышло из ящика: (%.2f, %.2f, %.2f)", i, double(p.x), double(p.y), double(p.z));
+        const double low = lowestPoint(now.bodies()[i]);
+        if (low < -5e-3 || std::fabs(double(p.x)) > 0.8 || std::fabs(double(p.z)) > 0.8)
+            return text("тело %zu вышло из ящика: центр (%.2f, %.2f, %.2f), нижняя точка %.1f мм", i, double(p.x), double(p.y), double(p.z), 1e3 * low);
     }
     return "";
 }
@@ -423,8 +431,10 @@ std::string thrustVerdict(const World& start, const World& now) {
     const double travelled = double(now.bodies()[1].position.x - start.bodies()[1].position.x);
     if (std::fabs(travelled - expected) > 1e-2 * expected) return text("ящик под силой прошёл %.4f м вместо %.4f", travelled, expected);
     const Body& ball = now.bodies()[2];
-    const double drift = double((ball.position - start.bodies()[2].position).length());
-    if (drift > 1e-6) return text("шар на силе −m g ушёл на %.2e м", drift);
+    // Сила −m g снимает тяжесть, и шар летит с начальной скоростью: без толчка он стоит на месте.
+    const Vector3 coasting = start.bodies()[2].position + Real(time) * start.bodies()[2].linearVelocity();
+    const double drift = double((ball.position - coasting).length());
+    if (drift > 1e-6) return text("шар на силе −m g ушёл от равномерного движения на %.2e м", drift);
     const double spin = double(ball.angularVelocity().y), wanted = kThrustTorque * time * double(ball.mass.inverseInertia.y);
     if (std::fabs(spin - wanted) > 5e-3 * wanted) return text("шар под моментом вращается на %.4f рад/с вместо %.4f", spin, wanted);
     return "";
