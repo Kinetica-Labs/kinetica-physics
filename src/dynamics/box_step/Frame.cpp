@@ -22,7 +22,7 @@ bool cpuHasAvx2()
 Step substepSettings(const SoftStep& soft, float h)
 {
     return {h, 1.0f / h, float(soft.pushSpeed), float(soft.bounceSpeed), float(soft.rollingResistance), float(soft.contactHertz),
-            float(soft.contactDamping), float(soft.jointHertz), float(soft.jointDamping), float(soft.anchorTurn)};
+            float(soft.contactDamping), float(soft.jointHertz), float(soft.jointDamping), float(soft.anchorTurn), std::max(1, soft.relaxIterations)};
 }
 
 // Данные кадра — состояния тел, их свойства, касания и решатель — и проходы по ним.
@@ -115,8 +115,10 @@ struct Frame {
         notify(observer, StepStage::Motion);
 
         joints.follow(bodies, states);
-        joints.apply(states, Pass::relax, step);
-        solveContacts(Pass::relax, round);
+        for (int i = 0; i < step.relaxIterations; ++i) {
+            joints.apply(states, Pass::relax, step);
+            solveContacts(Pass::relax, round);
+        }
         notify(observer, StepStage::Friction);
     }
 
@@ -138,7 +140,7 @@ struct Frame {
             solveBatches(Pass::warm);
             solveBatches(Pass::push);
             eachBody([&](size_t b) { integratePosition(states[b], step.h, maxSpin); });
-            solveBatches(Pass::relax);
+            for (int i = 0; i < step.relaxIterations; ++i) solveBatches(Pass::relax);
         }
         if (list.bounce)
             for (int i = 0; i < 2; ++i) solveBatches(Pass::bounce);

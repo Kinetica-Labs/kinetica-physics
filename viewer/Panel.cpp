@@ -58,6 +58,10 @@ void drawHeader(Viewer& viewer) {
         ImGui::SameLine();
         if (ImGui::Checkbox("точнее", &stiffer)) viewer.box3dSubstepScale = stiffer ? 2 : 1, viewer.load(viewer.scene);
         hint("вдвое больше подшагов, контакт вдвое жёстче: столбики стоят, домино падает.\nКадр дороже в 1,5–1,7 раза");
+        bool calmer = viewer.relaxIterations > 1;
+        ImGui::SameLine();
+        if (ImGui::Checkbox("без подкачки", &calmer)) viewer.relaxIterations = calmer ? 2 : 1;
+        hint("второй проход расслабления в каждом подшаге: выталкивание не остаётся скоростью тела —\nцепь не раскачивается сама, лёгкие тела не вылетают из чаши. Кадр дороже на 10–21 %");
     }
     ImGui::SameLine();
     if (ImGui::RadioButton("быстрый", viewer.realtime && !viewer.box3d) && !(viewer.realtime && !viewer.box3d))

@@ -68,6 +68,7 @@ struct ContactConstraint {
 };
 struct Step {
     float h, invH, pushSpeed, bounceSpeed, rolling, contactHz, damping, jointHz, jointDamping, anchorTurn;
+    int relaxIterations;
 };
 enum class Pass { warm, push, relax, bounce };
 

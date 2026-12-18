@@ -24,6 +24,7 @@ void configure(World& world, Mode mode)
     // KP_DIRECT=0 — K без жёсткого решения островков (все пары на пружинах): опыт «что защищает K».
     if (const char* rows = std::getenv("KP_DIRECT")) world.soft.directContactRows = std::atoi(rows);
     if (mode == Mode::M) world.soft.contactHertz = Real(60), world.soft.jointHertz = Real(120);
+    if (const char* push = std::getenv("KP_PUSH")) world.soft.pushSpeed = Real(std::atof(push)); // м/с, опыт с пределом выталкивания
 }
 
 struct Outcome { double aside = 0; int crossings = 0; };
