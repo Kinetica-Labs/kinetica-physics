@@ -80,8 +80,12 @@ Real firstHit(const Body& fixed, const Body& part, const Sweep& sweep, Real limi
 }
 } // namespace
 
-Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn) const {
-    if (m_fixedCount == 0) return 1;
+// Препятствие — неподвижное тело или, если даны moving, медленное подвижное (за кадр не дальше половины своей меньшей стороны),
+// с которым касания ещё нет: оно в позе начала кадра, как цель пули у Box3D. Иначе куб 10 м/с проходит верхний куб стопки за
+// кадр насквозь. Касающихся ведёт решатель: ведро, которое тянут вдоль соседнего, путь не укорачивает.
+Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn, const MovingObstacles& moving) const {
+    const Vector3* moves = moving.moves;
+    if (m_fixedCount == 0 && !moves) return 1;
     if (turn.w < 0) turn = {-turn.w,-turn.x,-turn.y,-turn.z};
     const Real chord = 2*Vector3{turn.x,turn.y,turn.z}.length();
     if (delta.length()+chord*m_outer[id] <= kSafety*m_firstExtent[id]) return 1;
@@ -89,23 +93,24 @@ Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vec
     Real limit = 1;
     const auto allowed = [&](int other) {
         const int b = m_proxyOwners[other].first;
-        if (!bodies[b].isStatic() || isDriven(bodies[b]) || !touches(bodies[b].filter,bodies[id].filter)) return false;
+        if (b == id || isDriven(bodies[b]) || !touches(bodies[b].filter,bodies[id].filter)) return false;
         const auto ordered = std::make_pair(std::min(id,b),std::max(id,b));
+        if (!bodies[b].isStatic() && !(moves && moves[b].length() <= kSafety*m_firstExtent[size_t(b)]
+                                       && !std::binary_search(moving.touching,moving.touching+moving.touchingCount,ordered))) return false;
         return !std::binary_search(m_jointExcluded.begin(),m_jointExcluded.end(),ordered);
     };
-    if (m_fixedCount == 1 && !allowed(m_fixedIndex)) return 1;
+    const bool oneFixed = m_fixedCount == 1, fixedAllowed = oneFixed && allowed(m_fixedIndex);
+    if (oneFixed && !fixedAllowed && !moves) return 1;
     for (int k=m_firstProxy[id]; k<m_firstProxy[id+1]; ++k) {
         const Body& part = m_proxies[k];
         if (!part.shape) continue;
         const auto end = sweep.pose(part,1);
         const Real travel = (end.position-part.position).length()+chord*part.boundingRadius();
         if (travel <= kSafety*m_extent[k].inner) continue;
-        if (m_fixedCount == 1) {
-            if (!misses(m_fixedBounds,part,sweep,end)) limit = firstHit(m_proxies[m_fixedIndex],part,sweep,limit);
-            continue;
-        }
+        if (fixedAllowed && !misses(m_fixedBounds,part,sweep,end)) limit = firstHit(m_proxies[m_fixedIndex],part,sweep,limit);
+        if (oneFixed && !moves) continue;
         m_tree.query(sweep.bounds(part),[&](int other) {
-            if (allowed(other)) limit = firstHit(m_proxies[other],part,sweep,limit);
+            if (!(oneFixed && other == m_fixedIndex) && allowed(other)) limit = firstHit(m_proxies[other],part,sweep,limit);
         });
     }
     return limit;
@@ -114,12 +119,12 @@ Real ShapePairSearch::sweepFraction(int id, const std::vector<Body>& bodies, Vec
 // На следующем дискретном поиске быстрое тело получает новую площадку. Импульс
 // контакта может погасить перемещение, поэтому эталон проверяет и скорость за dt.
 Real ShapePairSearch::finishMotion(int id, const std::vector<Body>& bodies, Vector3 delta, Quaternion turn,
-                                 Vector3 velocity, Vector3 omega, Real dt) {
+                                 Vector3 velocity, Vector3 omega, Real dt, const MovingObstacles& moving) {
     const Quaternion orientation=bodies[id].orientation;
     const Vector3 extent=m_recycleExtent[id];
     const Real motion=delta.length()+2*angularExtent(orientation.rotateInverse({turn.x,turn.y,turn.z}),extent).length();
     const Real rate=velocity.length()+angularExtent(orientation.rotateInverse(omega),extent).length();
     m_fast[id]=std::max(motion,dt*rate)>kSafety*m_firstExtent[id];
-    return m_fast[id] ? sweepFraction(id,bodies,delta,turn) : 1;
+    return m_fast[id] ? sweepFraction(id,bodies,delta,turn,moving) : 1;
 }
 } // namespace kp

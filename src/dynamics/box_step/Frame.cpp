@@ -175,6 +175,12 @@ struct Frame {
     // CCD читает позу своего тела и неизменяемые прокси соседей; фильтры, массы и заданные скорости publish не меняет.
     void finish(ShapePairSearch& geometry, std::vector<Body>& bodies, Vector3 gravity, Real dt)
     {
+        StepArray<Vector3> moves(bodies.size()); // до укорочения путей: задания читают сдвиги соседей
+        for (size_t i = 0; i < bodies.size(); ++i) if (data[i].moving) moves[i] = real(states[i].deltaPosition);
+        StepArray<std::pair<int,int>> touching(list.contacts.size());
+        for (size_t i = 0; i < touching.size(); ++i) touching[i] = std::minmax(list.contacts[i].a, list.contacts[i].b);
+        std::sort(touching.begin(), touching.end());
+        const MovingObstacles moving{moves.data(), touching.data(), touching.size()};
         ColorPass{list.task}.run(FrameStage::finalize, bodies.size(), kParallelBodies, 32, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
                 if (!data[i].moving) continue;
@@ -182,7 +188,7 @@ struct Frame {
                 const auto turn = state.deltaRotation;
                 const Real fraction = data[i].dynamic ? geometry.finishMotion(int(i), bodies, real(state.deltaPosition),
                                                                               {turn.w, turn.v.x, turn.v.y, turn.v.z},
-                                                                              real(state.v), real(state.w), dt)
+                                                                              real(state.v), real(state.w), dt, moving)
                                                       : 1;
                 if (fraction < 1) restrictMotion(state, float(fraction), float(dt) * narrow(gravity));
                 publish(bodies[i], state);

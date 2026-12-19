@@ -9,6 +9,14 @@ struct ContactMemory;
 class EmptyPairMemory;
 class RecycledContactGaps;
 
+// Подвижные препятствия пути быстрого тела: сдвиг каждого тела за кадр, м, и пары тел (меньший, больший номер) по возрастанию,
+// у которых уже есть касание, — их ведёт решатель. Без них путь проверяется только по неподвижным, как у Box3D.
+struct MovingObstacles {
+    const Vector3* moves = nullptr;
+    const std::pair<int,int>* touching = nullptr;
+    size_t touchingCount = 0;
+};
+
 // Дискретный поиск с одним листом дерева на выпуклую часть. Все номера в ответе
 // по-прежнему относятся к исходным телам и их частям.
 class ShapePairSearch {
@@ -18,9 +26,9 @@ public:
                  EmptyPairMemory* empty = nullptr, RecycledContactGaps* gaps = nullptr, boxstep::SolverTask* task = nullptr);
     bool parallelSearch() const;
     void markMotion(int id,const Body& body);
-    Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn) const;
+    Real sweepFraction(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn, const MovingObstacles& moving = {}) const;
     Real finishMotion(int id, const std::vector<Body>& bodies, Vector3 translation, Quaternion turn,
-                      Vector3 velocity, Vector3 omega, Real dt);
+                      Vector3 velocity, Vector3 omega, Real dt, const MovingObstacles& moving = {});
 private:
     struct Search;
     struct Extent {
