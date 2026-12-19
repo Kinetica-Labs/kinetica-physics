@@ -2,7 +2,8 @@
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
 //   realtime 32 --box3d — решатель сравнения в float, 240 Гц контакты и 480 Гц сочленения.
-//   --direct-rows=N, --recheck=м, --relax=N, --anchor=рад — SoftStep::directContactRows, recheckDepth, relaxIterations и anchorTurn; KP_FRAME_STAGES=файл — время стадий шага по кадрам
+//   --direct-rows=N, --recheck=м, --relax=N, --anchor=рад, --impacts=N — SoftStep::directContactRows, recheckDepth, relaxIterations, anchorTurn и
+//   impactSweeps; KP_FRAME_STAGES=файл — время стадий шага по кадрам
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
 //   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
 //   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)
@@ -157,6 +158,7 @@ int main(int argc, char** argv) {
     Real recheck = SoftStep{}.recheckDepth;
     int relax = SoftStep{}.relaxIterations;
     Real anchor = SoftStep{}.anchorTurn;
+    int impacts = SoftStep{}.impactSweeps;
     Real sleepSpeed = Real(0.05); // порог окна, как у Box3D
     for (int i = mode == "exact" ? 2 : 3; i < argc; ++i) {
         const std::string option = argv[i];
@@ -172,6 +174,7 @@ int main(int argc, char** argv) {
         else if (option.rfind("--recheck=", 0) == 0) recheck = Real(std::atof(option.c_str() + 10));
         else if (option.rfind("--relax=", 0) == 0) relax = std::atoi(option.c_str() + 8);
         else if (option.rfind("--anchor=", 0) == 0) anchor = Real(std::atof(option.c_str() + 9));
+        else if (option.rfind("--impacts=", 0) == 0) impacts = std::atoi(option.c_str() + 10);
         else { std::fprintf(stderr, "unknown option: %s\n", argv[i]); return 2; }
     }
     if (const char* threads = std::getenv("KP_THREADS")) WorkerPool::shared().resize(std::atoi(threads));
@@ -187,7 +190,7 @@ int main(int argc, char** argv) {
         world.soft.substeps = substeps, world.soft.contactHertz = hertz.value_or(box3d ? Real(240) : world.soft.contactHertz);
         world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
         world.soft.directContactRows = directRows, world.soft.recheckDepth = recheck, world.soft.relaxIterations = relax;
-        world.soft.anchorTurn = anchor;
+        world.soft.anchorTurn = anchor, world.soft.impactSweeps = impacts;
         if (stressRun) {
             world.soft.contactUpdates = 1;
             world.soft.coupledFriction = world.soft.reuseEquilibrium = true;

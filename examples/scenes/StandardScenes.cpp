@@ -96,6 +96,18 @@ std::string columnVerdict(const World& start, const World& now) {
     return "";
 }
 
+// --- удар: куб 10 см падает с 5,1 м и приходит со скоростью 10 м/с на стопку из пяти таких же (зазоры 1 мм, сдвиги до 5 мм, как у LANDING
+// в validation/engines); стопка обязана устоять: точный шаг и Box3D её держат ----------------------------------------------
+World landing() {
+    World world = withFloor();
+    for (int k = 0; k < 5; ++k) {
+        const Real jitter = Real(0.001 * (k % 11 * 7919 % 11 - 5));
+        world.addBody(Body::box({0.05, 0.05, 0.05}, 1000, {jitter, Real(0.05 + 0.101 * k), -jitter}));
+    }
+    world.addBody(Body::box({0.05, 0.05, 0.05}, 1000, {0, Real(0.05 + 0.101 * 5 + 100 / (2 * 9.81)), 0})); // с высоты v²/2g
+    return world;
+}
+
 // --- арка: девять клиньев держатся трением и формой ---------------------------------------------
 World arch() {
     World world = withFloor();
@@ -770,6 +782,7 @@ const std::vector<StandardScene>& standardScenes() {
         {"zeno", "мяч Зенона: отскоки до покоя за конечное время", zenoBalls, 5, kZenoCheck, zenoVerdict, nullptr, {0, 1, 0}, 6},
         {"painleve", "стержень Пенлеве: скольжение при трении 1,5", painleveRods, 3, 3, painleveVerdict, nullptr, {0, 0.3, 0}, 3},
         {"far", "пирамида в 10 км от начала координат", farPyramid, 5, 5, pyramidVerdict, nullptr, kFar + Vector3{0, 1.5, 0}, 8},
+        {"landing", "куб 10 м/с в стопку из пяти кубов", landing, 4, 4, columnVerdict, nullptr, {0, 0.3, 0}, 1.5},
     };
     return all;
 }
