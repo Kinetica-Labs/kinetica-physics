@@ -6,7 +6,7 @@
 //   study-stage-energy [ключ_сцены=chain] [секунды=6] [вариант=0] [окно_с=0.5]
 //
 // Подшаги идут общим проходом (SoftStep::islands = false): у островов стадии подшагов наблюдателю не видны.
-// Ключи как у study-verdict-odds: KP_RELAX, KP_IMPACTS, KP_SUBSTEPS, KP_HERTZ, KP_PUSH.
+// Ключи как у study-verdict-odds: KP_RELAX, KP_IMPACTS, KP_SUBSTEPS, KP_HERTZ, KP_PUSH, KP_RECYCLE (м), KP_ANCHOR (рад), KP_FRICTION (всем телам); KP_KICK=м/с — последнее тело толкнуто вбок.
 #include "../../examples/scenes/StandardScenes.h"
 
 #include <math/WorkerPool.h>
@@ -106,6 +106,9 @@ void configure(World& world) {
     };
     knob("KP_SUBSTEPS", world.soft.substeps), knob("KP_HERTZ", world.soft.contactHertz), knob("KP_PUSH", world.soft.pushSpeed);
     knob("KP_RELAX", world.soft.relaxIterations), knob("KP_IMPACTS", world.soft.impactSweeps);
+    knob("KP_RECYCLE", world.soft.recycleDistance), knob("KP_ANCHOR", world.soft.anchorTurn);
+    if (const char* friction = std::getenv("KP_FRICTION"))
+        for (size_t i = 0; i < world.bodies().size(); ++i) world.body(BodyId(int(i))).friction = Real(std::atof(friction));
 }
 
 } // namespace
@@ -118,6 +121,10 @@ int main(int argc, char** argv) {
     for (const StandardScene& scene : standardScenes()) {
         if (std::strcmp(scene.key, key) != 0) continue;
         World world = nudged(scene.build(), variant);
+        if (const char* kick = std::getenv("KP_KICK")) { // последнее тело толкнуто вбок, м/с
+            Body& last = world.body(BodyId(int(world.bodies().size()) - 1));
+            last.linearMomentum = (1 / last.mass.inverseMass) * Vector3{Real(std::atof(kick)), 0, 0};
+        }
         configure(world);
         StageEnergy probe;
         world.observer = &probe;

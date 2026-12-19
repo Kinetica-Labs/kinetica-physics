@@ -823,10 +823,11 @@ inline SceneSpec torusChain() {
     SceneSpec scene{"torus_chain", "цепь из торов", {BoxSpec{{10, 0.5, 10}, {0, -0.5, 0}, 0}}, {}, 6};
     for (int k = 0; k < 7; ++k)
         scene.boxes.push_back({{}, {0, 3 - 0.30 * k, 0}, k == 0 ? 0.0 : 2000.0, k % 2 ? turnXYZ(0, 0, 90) : turnXYZ(90, 0, 0), {}, wedges});
+    if (const char* kick = std::getenv("TORUS_KICK")) scene.boxes.back().velocity = {std::atof(kick), 0, 0}; // нижнее звено толкнуто вбок, м/с
     return scene;
 }
 
-// TORUS_CHAIN=секунд: раз в полсекунды наибольшая скорость (м/с) и угловая скорость (рад/с) висящих звеньев; вердикт сцены chain —
+// TORUS_CHAIN=секунд (TORUS_KICK=м/с — нижнее звено в начале толкнуто вбок): раз в полсекунды наибольшая скорость (м/с) и угловая скорость (рад/с) висящих звеньев; вердикт сцены chain —
 // звено быстрее 5 см/с. Позы кадров — POSES_OUT, как у benchmark.
 inline void torusChainRun(const std::string& engine, const Simulate& simulate, double seconds) {
     const SceneSpec scene = torusChain();
