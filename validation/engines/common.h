@@ -807,6 +807,49 @@ inline SceneSpec ringChain(int links) {
     return scene;
 }
 
+// Цепь из торов, как chain стандартных сцен (StandardScenes.cpp, torusChain): верхнее звено неподвижно, шесть висят, соседние
+// повёрнуты на 90°; тор — 32 клина по 16-угольнику сечения (CompoundBodyBuilder::torus(0,2; 0,04; 2000 кг/м³)).
+inline SceneSpec torusChain() {
+    std::vector<std::vector<V3>> wedges;
+    for (int s = 0; s < 32; ++s) {
+        std::vector<V3> wedge;
+        for (int k = 0; k < 16; ++k)
+            for (const int t : {s, s + 1}) {
+                const double a = 2 * kScenePi * k / 16, r = 0.2 + 0.04 * std::cos(a), b = 2 * kScenePi * t / 32;
+                wedge.push_back({r * std::cos(b), 0.04 * std::sin(a), r * std::sin(b)});
+            }
+        wedges.push_back(wedge);
+    }
+    SceneSpec scene{"torus_chain", "цепь из торов", {BoxSpec{{10, 0.5, 10}, {0, -0.5, 0}, 0}}, {}, 6};
+    for (int k = 0; k < 7; ++k)
+        scene.boxes.push_back({{}, {0, 3 - 0.30 * k, 0}, k == 0 ? 0.0 : 2000.0, k % 2 ? turnXYZ(0, 0, 90) : turnXYZ(90, 0, 0), {}, wedges});
+    return scene;
+}
+
+// TORUS_CHAIN=секунд: раз в полсекунды наибольшая скорость (м/с) и угловая скорость (рад/с) висящих звеньев; вердикт сцены chain —
+// звено быстрее 5 см/с. Позы кадров — POSES_OUT, как у benchmark.
+inline void torusChainRun(const std::string& engine, const Simulate& simulate, double seconds) {
+    const SceneSpec scene = torusChain();
+    simulate(scene, [&](const Step& step, const Read& read) {
+        std::FILE* poses = std::getenv("POSES_OUT") ? std::fopen(std::getenv("POSES_OUT"), "w") : nullptr;
+        std::printf("%s, %s\n", engine.c_str(), scene.name);
+        double fastest = 0, spin = 0;
+        for (int frame = 1; frame <= int(seconds * 60); ++frame) {
+            step(1.0 / 60);
+            const std::vector<State> st = read();
+            for (size_t i = 2; i < st.size(); ++i) fastest = std::fmax(fastest, len(st[i].v)), spin = std::fmax(spin, len(st[i].w));
+            if (poses) {
+                for (const State& state : st) std::fprintf(poses, "%.9g %.9g %.9g %.9g %.9g %.9g %.9g ", state.at.x, state.at.y, state.at.z, state.turn.w, state.turn.x, state.turn.y, state.turn.z);
+                std::fputc('\n', poses);
+            }
+            if (frame % 30) continue;
+            std::printf("  %5.1f с: звено до %.4f м/с, %.3f рад/с\n", frame / 60.0, fastest, spin);
+            fastest = spin = 0;
+        }
+        if (poses) std::fclose(poses);
+    });
+}
+
 // Крайние точки points вдоль directions направлений, равномерно разбросанных по сфере (решётка Фибоначчи); не больше точек — все.
 // Так окно редактора упрощает оболочку для Box3D (kinetica-dev, spatial/HullPoints.h, extremePoints).
 inline std::vector<V3> extremePoints(const std::vector<V3>& points, int directions) {
@@ -979,7 +1022,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
 // BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
 // слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров); RINGS=звеньев — на цепи колец
-// сцены окна «цепь и чайники» (ringChain); EDITOR_SCENE=файл — на сцене, выгруженной фасадом окна (editorScene); POSES_OUT=файл —
+// сцены окна «цепь и чайники» (ringChain); TORUS_CHAIN=секунд — цепь из торов сцены chain (torusChainRun); EDITOR_SCENE=файл — на сцене, выгруженной фасадом окна (editorScene); POSES_OUT=файл —
 // позы тел каждого кадра замера (время кадра тогда не в счёт). FRAMES=кадров — другая
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
@@ -994,6 +1037,7 @@ inline void compare(const std::string& engine, const Simulate& simulate) {
     if (const char* count = std::getenv("RAIN")) return benchmark(engine, simulate, rain(std::atoi(count)), frames);
     if (const char* count = std::getenv("SHAPES")) return benchmark(engine, simulate, shapesRain(std::atoi(count)), frames);
     if (const char* links = std::getenv("RINGS")) return benchmark(engine, simulate, ringChain(std::atoi(links)), frames);
+    if (const char* seconds = std::getenv("TORUS_CHAIN")) return torusChainRun(engine, simulate, std::atof(seconds));
     if (const char* path = std::getenv("EDITOR_SCENE")) return benchmark(engine, simulate, editorScene(path), frames);
     if (const char* reach = std::getenv("LEDGE")) return benchmark(engine, simulate, ledge(0.001 * std::atof(reach)), frames);
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);

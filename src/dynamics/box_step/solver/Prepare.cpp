@@ -300,6 +300,25 @@ void compact(PairList& out, std::vector<ContactMemory>& entries)
     out.sameTopology = false;
 }
 
+// Куски составного тела (не стенка и не цельное тело: firm = 0), касающиеся одного тела, держат пару вместе, как M пружин
+// параллельно: пара жёстче одной площадки в M раз, частота — в √M, и звенья цепи торов раскачивались (study-stage-energy).
+// Частота каждой такой площадки — contactHz / √M, у пары в целом — contactHz. Площадки пары идут подряд: список упорядочен по ключу.
+void softenCompoundPairs(PairList& out, const StepArray<BodySolverData>& data, const Step& step)
+{
+    const auto loose = [&](size_t i) { return out.contacts[i].patch.firm == 0; };
+    for (size_t begin = 0, end = 0; begin < out.contacts.size(); begin = end) {
+        const ContactConstraint& first = out.contacts[begin];
+        int shared = 0;
+        for (end = begin; end < out.contacts.size() && out.contacts[end].a == first.a && out.contacts[end].b == first.b; ++end) shared += loose(end);
+        if (shared < 2) continue;
+        Step softer = step;
+        softer.contactHz = std::min(step.contactHz, 0.125f * step.invH) / std::sqrt(float(shared));
+        const ContactSoftness soft = makeContactSoftness(softer, !data[first.a].moving || !data[first.b].moving);
+        for (size_t i = begin; i < end; ++i)
+            if (loose(i)) out.contacts[i].patch.bias = soft.biasRate, out.contacts[i].patch.massScale = soft.massScale, out.contacts[i].patch.impulseScale = soft.impulseScale;
+    }
+}
+
 } // namespace
 
 void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::vector<Body>& bodies,
@@ -320,6 +339,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
         out.sameTopology = result.sameTopology && out.contacts.size() == memories.size();
         out.bounce = result.bounce;
         if (!slots.retained) next.resize(out.contacts.size()), memories.swap(next);
+        softenCompoundPairs(out, data, step);
         return;
     }
     out.contacts.resize(count);
@@ -339,6 +359,7 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
     if (dropped) compact(out, destination);
     out.sameTopology &= out.contacts.size() == memories.size();
     if (!slots.retained) memories.swap(next);
+    softenCompoundPairs(out, data, step);
 }
 
 // Импульсы кадра — в память касаний, как b3StoreImpulses у Box3D; касательный — вектором в мире.
