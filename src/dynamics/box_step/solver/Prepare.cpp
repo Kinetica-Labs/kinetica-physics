@@ -92,19 +92,41 @@ void takeRecycledPoints(ContactConstraint& contact, ContactMemory& next, const C
 }
 
 // Глубже четверти толщины тонкой детали касание жёсткое: иначе мягкое выталкивание (17 1/с при 60 Гц) не успевает,
-// и разделяющая ось переворачивается сквозь стенку. Толстые тела так глубоко не входят и остаются мягкими.
+// и разделяющая ось переворачивается сквозь стенку. Толстые тела так глубоко не входят и остаются мягкими. Зажатые
+// стержень и кусок составного тела жёсткость раскачивает (ноги лошадки в чаше) — они мягкие; стенка (поперёк нормали
+// шире kWallShare толщин) и цельное выпуклое тело (куб в столбике) — жёсткие.
 constexpr float kFirmShare = 0.25f, kFirmBeta = 0.2f; // доля толщины; поправка жёсткого касания, доля 1/h
+constexpr Real kWallShare = 4, kHalfRoot2 = Real(0.70710678118654752);
 
-// Толщина детали вдоль нормали: support(d) − support(−d), м; меньшая из двух деталей пары.
-float thinnerWidth(const ContactPair& pair, const std::vector<Body>& bodies)
+// Ширина детали вдоль единичного направления d мира: support(d) − support(−d), м.
+Real partWidth(const Body& body, int part, const Vector3& d)
 {
-    const auto width = [&](const Body& body, int part) {
-        const ConvexShape* shape = body.parts ? (*body.parts)[size_t(part)].shape.get() : body.shape.get();
-        if (!shape) return Real(1e30);
-        const Vector3 d = body.partPose(part).orientation.rotateInverse(pair.manifold.normal);
-        return (shape->support(d) - shape->support(-d)).dot(d) + 2 * shape->radius;
-    };
-    return float(std::min(width(bodies[size_t(pair.a)], pair.partA), width(bodies[size_t(pair.b)], pair.partB)));
+    const ConvexShape* shape = body.parts ? (*body.parts)[size_t(part)].shape.get() : body.shape.get();
+    if (!shape) return Real(1e30);
+    const Vector3 local = body.partPose(part).orientation.rotateInverse(d);
+    return (shape->support(local) - shape->support(-local)).dot(local) + 2 * shape->radius;
+}
+
+// Толщина более тонкой детали пары вдоль нормали, м; 0 — касание всегда мягкое: деталь не стенка, а стержень (вдоль
+// одного направления поперёк нормали длиннее kWallShare толщин) или кусок составного тела.
+float firmWidth(const ContactPair& pair, const std::vector<Body>& bodies)
+{
+    const Vector3 n = pair.manifold.normal;
+    const Real widthA = partWidth(bodies[size_t(pair.a)], pair.partA, n), widthB = partWidth(bodies[size_t(pair.b)], pair.partB, n);
+    const bool thinA = widthA <= widthB;
+    const Body& body = bodies[size_t(thinA ? pair.a : pair.b)];
+    const int part = thinA ? pair.partA : pair.partB;
+    const Real thin = std::min(widthA, widthB);
+    if (thin > Real(1e29)) return float(thin);
+    const Vector3 raw = (n.x < -0.5 || n.x > 0.5) ? Vector3{n.y, -n.x, 0} : Vector3{0, n.z, -n.y};
+    const Vector3 t1 = (1 / raw.length()) * raw, t2 = n.cross(t1);
+    Real across = partWidth(body, part, t1), along = across;
+    for (const Vector3& d : {t2, kHalfRoot2 * (t1 + t2), kHalfRoot2 * (t1 - t2)}) {
+        const Real width = partWidth(body, part, d);
+        across = std::min(across, width), along = std::max(along, width);
+    }
+    const bool wall = across >= kWallShare * thin, rod = along >= kWallShare * thin;
+    return wall || !(rod || body.parts) ? float(thin) : 0.0f;
 }
 
 // Новая площадка: до четырёх точек (ReducePatch), плечо — от центра тела к середине между точками фигур.
@@ -114,7 +136,7 @@ void takeNewPoints(ContactConstraint& contact, ContactMemory& next, const Contac
     const auto selected = vertices(pair, bodies);
     contact.count = next.count = selected.count;
     RecycledContacts::remember(next.anchors, bodies[contact.a], bodies[contact.b], pair);
-    next.anchors.width = thinnerWidth(pair, bodies);
+    next.anchors.width = firmWidth(pair, bodies);
     for (int i = 0; i < contact.count; ++i) {
         const ContactPoint& point = pair.manifold.points[selected.ids[i]];
         const Vector3 middle = 0.5 * (point.onA + point.onB);
