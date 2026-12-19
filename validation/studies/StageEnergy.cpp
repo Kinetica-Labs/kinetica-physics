@@ -141,6 +141,12 @@ int main(int argc, char** argv) {
             std::printf(" %9.4f %9.4f %9.3f\n", probe.last.swing, probe.last.motion, probe.last.motion + probe.last.height);
             probe.swing = {}, probe.height = {};
         }
+        const World start = scene.build();
+        for (size_t i = 0; i < world.bodies().size(); ++i) {
+            if (world.bodies()[i].isStatic()) continue;
+            const Vector3 d = world.bodies()[i].position - start.bodies()[i].position;
+            std::printf("тело %zu: сдвиг (%+.1f, %+.1f, %+.1f) мм\n", i, 1000 * double(d.x), 1000 * double(d.y), 1000 * double(d.z));
+        }
         return 0;
     }
     std::printf("нет сцены %s\n", key);
