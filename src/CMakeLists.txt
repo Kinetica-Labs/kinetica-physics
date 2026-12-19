@@ -14,6 +14,7 @@ add_library(kinetica-physics STATIC
   dynamics/box_step/body/Motion.cpp
   dynamics/box_step/solver/Prepare.cpp
   dynamics/box_step/solver/Impacts.cpp
+  dynamics/box_step/solver/Supports.cpp
   dynamics/box_step/graph/ContactSchedule.cpp
   dynamics/box_step/graph/Islands.cpp
   dynamics/box_step/contact/ContactGaps.cpp

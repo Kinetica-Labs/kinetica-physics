@@ -35,12 +35,15 @@ struct Frame {
     std::unique_ptr<WideSolver> wide;
     const StageObserver& observer;
     const ContactSchedule& schedule;
+    F3 up{};
+    StepArray<int> supports; // касания прохода по опорам (planSupports)
 
     Frame(const std::vector<Body>& bodies, Vector3 gravity, const SoftStep& soft, float h, const StageObserver& watch,
           const ContactSchedule& graph, ColorPass round)
         : step(substepSettings(soft, h)), states(bodies.size()), data(bodies.size()), observer(watch), schedule(graph)
     {
         list.task = round.task;
+        if (gravity.lengthSquare() > 0) up = narrow((-1 / gravity.length()) * gravity);
         round.run(FrameStage::properties, bodies.size(), kParallelBodies, 32, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
                 states[i].v = narrow(bodies[i].linearVelocity());
@@ -49,6 +52,13 @@ struct Frame {
                 data[i] = properties(bodies[i], gravity, h);
             }
         });
+    }
+
+    // Касания прохода по опорам (Supports.cpp); true — их нет.
+    bool planSupports(const SoftStep& soft)
+    {
+        supports = boxstep::planSupports(list, data, up, float(soft.supportRatio));
+        return supports.empty();
     }
 
     // Удары упругих тел по очереди (dt — кадр, с), затем решатель кадра — пачки по 8 или поштучный. Возвращает, нужен ли
@@ -105,6 +115,7 @@ struct Frame {
 
         joints.apply(states, Pass::push, step);
         solveContacts(Pass::push, round);
+        applySupports(list, supports, states, data, up);
         notify(observer, StepStage::Normals);
 
         if (wide) {
@@ -228,8 +239,8 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
         const LiveStates live(m_live, m_liveCount, frame.states);
         JointRows jointRows(joints, bodies, frame.data, m_jointImpulses);
         prepare(frame.list, pairs, bodies, frame.data, frame.states, m_last, m_next, frame.step, m_gaps, 1);
-        // Острова — только у широкого решателя и без сочленений: строки сочленений идут по всем телам сразу.
-        updateSchedule(m_schedule, frame.list, frame.data, m_last, cpuHasAvx2() && joints.empty() && soft.islands);
+        // Острова — только у широкого решателя, без сочленений и опор: их проходы идут по всем телам сразу.
+        updateSchedule(m_schedule, frame.list, frame.data, m_last, frame.planSupports(soft) && cpuHasAvx2() && joints.empty() && soft.islands);
         const bool shared = frame.buildSolver(cpuHasAvx2(), float(dt));
         m_wideContacts = frame.wide ? frame.wide->wideContacts() : 0;
         notify(watch, StepStage::Contacts);

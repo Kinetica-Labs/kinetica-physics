@@ -86,6 +86,10 @@ void prepare(PairList& out, const std::vector<ContactPair>& pairs, const std::ve
 void updateSchedule(ContactSchedule& graph, const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<ContactMemory>& memories,
                     bool islands = false);
 void store(const PairList& pairs, std::vector<ContactMemory>& memories);
+// Supports.cpp: касания, где опора тяжёлого на лёгком — бесконечной массы, и проход по ним в скоростях.
+StepArray<int> planSupports(const PairList& list, const StepArray<BodySolverData>& data, F3 up, float ratio);
+void applySupports(const PairList& list, const StepArray<int>& supports, StepArray<BodyState>& states,
+                   const StepArray<BodySolverData>& data, F3 up);
 void propagateImpacts(PairList& list, StepArray<BodyState>& states, const StepArray<BodySolverData>& data, float dt,
                       float threshold, int sweeps);
 BodySolverData properties(const Body& b, Vector3 gravity, float h);
