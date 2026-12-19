@@ -400,6 +400,14 @@ inline SceneSpec landing(double speed) {
     return scene;
 }
 
+// Тяжёлое на лёгком, как сцена окна heavy: пять кубов 0,4 м по килограмму и сверху куб в тонну (HEAVY=1). Итог — позы тел
+// (POSES_OUT): мягкие проходы вес тонны до пола не доносят, и столбик проседает или рушится.
+inline SceneSpec heavyOnLight() {
+    SceneSpec scene{"heavy", "куб в тонну на пяти кубах по килограмму", {BoxSpec{{5, 0.5, 5}, {0, -0.5, 0}, 0}}, {}, 5};
+    for (int k = 0; k < 6; ++k) scene.boxes.push_back({{0.2, 0.2, 0.2}, {0, 0.2 + 0.4 * k, 0}, k < 5 ? 1 / 0.064 : 1000 / 0.064});
+    return scene;
+}
+
 // Рой: count кубов с ребром 10 см на решётке летят к общему центру с закруткой — без тяжести и неподвижных тел система
 // замкнута, удары и скольжение не вправе менять её импульс и момент импульса, а энергия не вправе расти (FREE=кубов, GRAVITY=0).
 // FREE_APART=1 — кубы летят от центра и не сталкиваются: эталон прибора, все три величины обязаны стоять до округления.
@@ -1027,7 +1035,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // позы тел каждого кадра замера (время кадра тогда не в счёт). FRAMES=кадров — другая
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
-// LANDING=м/с — куб падает на стопку с этой скоростью (landing);
+// LANDING=м/с — куб падает на стопку с этой скоростью (landing); HEAVY=1 — тонна на пяти кубах по килограмму (heavyOnLight);
 // FREE=кубов — рой без неподвижных тел (swarm), GRAVITY=м/с² — тяжесть любой сцены (0 — замкнутая система); CHAINS=звеньев — цепи на
 // шарнирах над полом (chains). SHIFT_M, TURN, RENUMBER — та же сцена после симметрии (moved). ROBOT=имя — робот против точного
 // ответа (robot, robotRun).
@@ -1044,6 +1052,7 @@ inline void compare(const std::string& engine, const Simulate& simulate) {
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
     if (const char* count = std::getenv("CHAINS")) return benchmark(engine, simulate, chains(std::atoi(count)), frames);
     if (const char* speed = std::getenv("LANDING")) return benchmark(engine, simulate, landing(std::atof(speed)), frames);
+    if (std::getenv("HEAVY")) return benchmark(engine, simulate, heavyOnLight(), frames);
     if (const char* name = std::getenv("ROBOT")) return robotRun(engine, simulate, robot(name), frames);
     const char* only = std::getenv("SCENE");
     const bool reordered = std::getenv("TURN") || std::getenv("RENUMBER");
