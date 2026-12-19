@@ -8,6 +8,7 @@
 #include <dynamics/box_step/ContactGaps.h>
 
 namespace kp {
+namespace boxstep { template<class T> struct State; }
 struct ManifoldAnchors {
     std::array<Vector3,4> a{}, b{};
     std::array<float,4> gap{};
@@ -46,6 +47,9 @@ public:
         return rows;
     }
     void clear();
+    // Тело посреди кадра для приборов (StepObserver): скорости решателя, сдвиг и поворот от позы начала кадра.
+    struct LiveBody { Vector3 v, w, shift; Quaternion turn; };
+    bool live(size_t body, LiveBody& out) const; // false — вне кадра
 private:
     friend class World;
     friend class StepObserver;
@@ -60,5 +64,7 @@ private:
     std::vector<std::vector<Real>> m_jointImpulses;
     bool m_started = false;
     int m_wideContacts = 0;
+    const boxstep::State<float>* m_live = nullptr;
+    size_t m_liveCount = 0;
 };
 } // namespace kp

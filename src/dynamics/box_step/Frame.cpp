@@ -201,6 +201,19 @@ void BoxStep::run(std::vector<Body>& bodies, const JointSet& joints, Vector3 gra
     observe(pairs);
 }
 
+namespace {
+// Состояния тел кадра видны приборам (BoxStep::live), пока кадр жив.
+struct LiveStates {
+    const boxstep::BodyState*& states;
+    size_t& count;
+    LiveStates(const boxstep::BodyState*& to, size_t& size, const StepArray<boxstep::BodyState>& from) : states(to), count(size)
+    {
+        states = from.data(), count = from.size();
+    }
+    ~LiveStates() { states = nullptr, count = 0; }
+};
+} // namespace
+
 void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, const SoftStep& soft,
                        std::vector<ContactPair>& pairs, const StageObserver& observer)
 {
@@ -212,15 +225,15 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
         const ScopedFloatControl floatMode(FloatControl::read().flush());
         const StageObserver watch = floatMode.external(observer);
         Frame frame(bodies, gravity, soft, h, watch, m_schedule, round);
+        const LiveStates live(m_live, m_liveCount, frame.states);
         JointRows jointRows(joints, bodies, frame.data, m_jointImpulses);
         prepare(frame.list, pairs, bodies, frame.data, frame.states, m_last, m_next, frame.step, m_gaps, 1);
         // Острова — только у широкого решателя и без сочленений: строки сочленений идут по всем телам сразу.
-        updateSchedule(m_schedule, frame.list, frame.data, m_last, cpuHasAvx2() && joints.empty());
+        updateSchedule(m_schedule, frame.list, frame.data, m_last, cpuHasAvx2() && joints.empty() && soft.islands);
         const bool shared = frame.buildSolver(cpuHasAvx2(), float(dt));
         m_wideContacts = frame.wide ? frame.wide->wideContacts() : 0;
         notify(watch, StepStage::Contacts);
-        const float maxSpin = 0.25f * float(kPi) / float(dt);
-        frame.advance(bodies, jointRows, maxSpin, n, shared, round);
+        frame.advance(bodies, jointRows, 0.25f * float(kPi) / float(dt), n, shared, round); // поворот за кадр не больше π/4
         jointRows.store();
         if (frame.wide) frame.wide->finish(frame.list);
         store(frame.list, m_last);
@@ -243,5 +256,14 @@ void BoxStep::runFrame(std::vector<Body>& bodies, const JointSet& joints, Vector
 }
 
 void BoxStep::clear() { *this = BoxStep{}; }
+
+bool BoxStep::live(size_t body, LiveBody& out) const
+{
+    if (!m_live || body >= m_liveCount) return false;
+    const boxstep::BodyState& state = m_live[body];
+    const auto turn = state.deltaRotation;
+    out = {real(state.v), real(state.w), real(state.deltaPosition), Quaternion{Real(turn.w), Real(turn.v.x), Real(turn.v.y), Real(turn.v.z)}};
+    return true;
+}
 
 } // namespace kp

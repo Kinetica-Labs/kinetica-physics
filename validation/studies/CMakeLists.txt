@@ -31,6 +31,8 @@ target_link_libraries(study-equivariance PRIVATE kinetica-scenes)
 # Табло вероятностей: доля отказов вердикта по вариантам с возмущением скоростей 1 мм/с, интервал Уилсона.
 add_executable(study-verdict-odds VerdictOdds.cpp)
 target_link_libraries(study-verdict-odds PRIVATE kinetica-scenes)
+add_executable(study-stage-energy StageEnergy.cpp)
+target_link_libraries(study-stage-energy PRIVATE kinetica-scenes)
 # Толчок пробуждения: решётка 1000 кубов с настройками окна засыпает и будится — сдвиг тел против дрожи покоя.
 add_executable(study-wake-jolt WakeJolt.cpp)
 target_link_libraries(study-wake-jolt PRIVATE kinetica-physics)
