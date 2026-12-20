@@ -20,7 +20,7 @@ constexpr int kColorSlots = kMaxColors + 1;
 constexpr int kRoundBatch = 8;   // раундов между проверками, все ли пары окрашены
 constexpr int kWarpPairs = 32, kWarpBodies = 64; // пачка островов на варп: пар и подвижных тел не больше (как в CubeIslandSolver.cu)
 constexpr int kRigidTurns = 256;                 // шагов жёсткого решения нормалей острова на подшаг — не больше
-constexpr int kRowFloats = 12;                   // чисел на пару в жёстком решении (kRow в CubeIslandSolver.cu)
+constexpr int kRowFloats = 40;                   // чисел на пару в жёстком решении — наибольшее kRow (CubeIslandSolver.cu, у процессора)
 constexpr int kStripes = 64, kStripe = 16;       // счётчик площадок без поиска — по полосам (как в CubeManifolds.cu)
 constexpr int kReusedInts = kStripe * (kStripes + 1); // первая строка — общее число, дальше полосы
 constexpr int kChangeFloats = 19;                // чисел в PairChange (CubeSubstep.h)

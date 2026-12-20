@@ -8,6 +8,37 @@
 // ударе, бывают несовместны, и в жёсткой задаче импульсы росли бы без предела.
 // Включается в CubeIslandSolver.cu внутри его безымянного пространства имён.
 
+// Плечи точки q и её сближение до касания: у процессора — из строки пары (rigidArms), у карты — заново.
+__device__ Arms armsAt(const PairBodies& s, const SolverPair& p, const kp::Real* row, int q) {
+    if (!kKeepArms) return armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+    const kp::Real *a = row + kArmA + 3 * q, *b = row + kArmB + 3 * q;
+    return {{a[0], a[1], a[2]}, {b[0], b[1], b[2]}};
+}
+__device__ kp::Real biasAt(const PairBodies& s, const SolverPair& p, const kp::Real* row, int q, kp::Real inverseH) {
+    if (kKeepArms) return row[kBias + q];
+    const kp::Real separation = separationOf(s, p, p.points[q]);
+    return separation > 0 ? separation * inverseH : kp::Real(0);
+}
+
+// Постоянное на подшаге — в строку пары (только у процессора, kKeepArms): плечи точек и сближение до касания у точки с зазором.
+template <class Island>
+__device__ void rigidArms(const Island& island, const SolverStep& step) {
+    if (!kKeepArms) return;
+    const auto bodies = island.bodies();
+    eachPair(island, [&](int i) {
+        const SolverPair& p = island.pair(i);
+        const PairBodies s{bodies[p.a], bodies[p.b]};
+        kp::Real* row = island.row(i);
+        for (int q = 0; q < p.count; ++q) {
+            const kp::Real separation = separationOf(s, p, p.points[q]);
+            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            kp::Real *a = row + kArmA + 3 * q, *b = row + kArmB + 3 * q;
+            a[0] = r.a.x, a[1] = r.a.y, a[2] = r.a.z, b[0] = r.b.x, b[1] = r.b.y, b[2] = r.b.z;
+            row[kBias + q] = separation > 0 ? separation * step.inverseH : kp::Real(0);
+        }
+    });
+}
+
 // Градиент точек пары: скорость вдоль нормали плюс сближение до касания у точки с зазором.
 template <class Island>
 __device__ void rigidGradient(const Island& island, const SolverStep& step) {
@@ -19,9 +50,8 @@ __device__ void rigidGradient(const Island& island, const SolverStep& step) {
         for (int q = 0; q < kSolverPoints; ++q) {
             row[kGradient + q] = 0;
             if (q >= p.count) continue;
-            const kp::Real separation = separationOf(s, p, p.points[q]);
-            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
-            row[kGradient + q] = velocityAt(s, r.a, r.b).dot(p.normal) + (separation > 0 ? separation * step.inverseH : kp::Real(0));
+            const Arms r = armsAt(s, p, row, q);
+            row[kGradient + q] = velocityAt(s, r.a, r.b).dot(p.normal) + biasAt(s, p, row, q, step.inverseH);
         }
     });
 }
@@ -39,7 +69,7 @@ __device__ void rigidResponse(const Island& island, const IslandColors& colors) 
         kp::Vector3 va = island.dv(p.a), wa = island.dw(p.a), vb, wb;
         if (free) vb = island.dv(p.b), wb = island.dw(p.b);
         for (int q = 0; q < p.count; ++q) {
-            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            const Arms r = armsAt(s, p, row, q);
             const kp::Vector3 P = row[kDirection + q] * p.normal;
             va -= s.a.inverseMass * P, wa -= s.a.inverseInertia.times(r.a.cross(P));
             vb += s.b.inverseMass * P, wb += s.b.inverseInertia.times(r.b.cross(P));
@@ -56,7 +86,7 @@ __device__ void rigidResponse(const Island& island, const IslandColors& colors) 
         for (int q = 0; q < kSolverPoints; ++q) {
             row[kResponse + q] = 0;
             if (q >= p.count) continue;
-            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            const Arms r = armsAt(s, p, row, q);
             row[kResponse + q] = p.normal.dot(vb + wb.cross(r.b) - va - wa.cross(r.a));
         }
     });
@@ -90,8 +120,9 @@ __device__ void rigidScale(const Island& island, IslandColors& colors) {
     for (int i = blockLane(); i < island.pairs(); i += kLanes) {
         const SolverPair& p = island.pair(i);
         const PairBodies s{bodies[p.a], bodies[p.b]};
+        const kp::Real* row = island.row(i);
         for (int q = 0; q < p.count; ++q) {
-            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            const Arms r = armsAt(s, p, row, q);
             const kp::Real mass = massAlong(s, r.a, r.b, p.normal);
             trace += mass > 0 ? 1 / mass : kp::Real(0), points += 1;
         }
@@ -177,6 +208,7 @@ constexpr kp::Real kRigidResidual = kp::Real(1e-5); // м/с
 constexpr int kRigidLeast = 6;
 template <class Island>
 __device__ void rigidNormals(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
+    rigidArms(island, step);
     rigidScale(island, colors);
     const kp::Real trace = colors.sum[0], points = colors.sum[1], expand = trace > 0 ? 1 / trace : kp::Real(0);
     kp::Real curvature = 1;

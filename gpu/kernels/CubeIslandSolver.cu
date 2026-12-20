@@ -145,7 +145,16 @@ struct IslandStep {
 };
 
 // Числа точки в жёстком решении: градиент, направление шага, отклик на него.
-constexpr int kGradient = 0, kDirection = kSolverPoints, kResponse = 2 * kSolverPoints, kRow = 3 * kSolverPoints;
+// Строка пары жёсткого решения: градиент, направление, отклик по точкам; у процессора ещё плечи точек и сближение до касания —
+// постоянные на подшаге (тела сдвигаются после решения), раз за подшаг (rigidArms): повороты на каждом шаге решения стоили ему
+// 40 % кадра. Карте строка втрое длиннее обходится дороже поворотов (кадр дождя +8 %): она считает их заново.
+#ifdef KP_HOST_KERNELS
+constexpr bool kKeepArms = true;
+#else
+constexpr bool kKeepArms = false;
+#endif
+constexpr int kGradient = 0, kDirection = kSolverPoints, kResponse = 2 * kSolverPoints, kArmA = 3 * kSolverPoints, kArmB = 6 * kSolverPoints,
+              kBias = 9 * kSolverPoints, kRow = (kKeepArms ? 10 : 3) * kSolverPoints;
 
 // Память большого острова в памяти карты (CubeSystem отводит её под rigidPairs): по kRow чисел на пару; по три числа на пару —
 // место пары по порядку номеров, её цвет, место по порядку цветов; отклик тел и занятые цвета — по номеру тела; начало памяти
