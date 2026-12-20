@@ -108,7 +108,8 @@ void CubeSystem::packIslands() {
         const bool large = pairCount[size_t(j)] > kWarpPairs || bodyCount[size_t(j)] > kWarpBodies;
         rowStart.push_back(large ? rows : -1), rows += large ? pairCount[size_t(j)] : 0;
     }
-    if (rows > m_rigidMemory) throw std::runtime_error("CubeSystem: пар в жёстких островах больше отведённой памяти (64 · rigidPairs)");
+    if (rows > m_rigidMemory) // память на кадр: растёт, как места пар, с запасом
+        m_rigidMemory = rows + rows / 2, b.islands.rigidRows.grow(size_t(kRowFloats) * size_t(m_rigidMemory)), b.islands.rigidMarks.grow(3 * size_t(m_rigidMemory));
     std::vector<int> packed;
     for (const std::vector<int>* list : {&bodyStart, &bodyCount, &pairStart, &pairCount, &rowStart}) packed.insert(packed.end(), list->begin(), list->end());
     b.islands.batches.upload(packed, packed.size());

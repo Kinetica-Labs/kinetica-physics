@@ -297,7 +297,7 @@ __device__ void combine(IslandColors& colors, kp::Real a, kp::Real b, kp::Real c
     __nvvm_bar_sync(0);
 }
 
-#include "CubeRigidNormals.h" // нормали острова одной жёсткой задачей (Settings::rigidPairs; по умолчанию выключено)
+#include "CubeRigidNormals.h" // нормали острова одной жёсткой задачей (Settings::rigidPairs; по умолчанию — острова до 64 пар)
 
 // На сколько сближение точки отстаёт от цели, м/с (правило SupportNormals.cpp у процессора): цель — сближение не дальше касания
 // за подшаг, при перекрытии — никакого.

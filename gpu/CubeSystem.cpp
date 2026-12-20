@@ -115,9 +115,9 @@ ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
 // Настройки, с которыми кадр не идёт.
 void checkSettings(const CubeSystem::Settings& s, const HostScene& scene, const std::vector<char>& led) {
     if (scene.dynamic == 0) throw std::runtime_error("CubeSystem: подвижных тел нет");
-    // Жёсткое решение и проход по опорам считают опорой только неподвижное тело (одна запись на все, cubeSolveIslands).
-    if ((s.rigidPairs > 0 || s.shockPropagation) && std::any_of(led.begin(), led.end(), [](char flag) { return flag != 0; }))
-        throw std::runtime_error("CubeSystem: ведомые тела — без жёсткого решения островов и прохода по опорам");
+    // Проход по опорам считает опорой только неподвижное тело (одна запись на все, cubeSolveIslands).
+    if (s.shockPropagation && std::any_of(led.begin(), led.end(), [](char flag) { return flag != 0; }))
+        throw std::runtime_error("CubeSystem: ведомые тела — без прохода по опорам");
     // Острова по цветам общей раскраски решали бы пары одной группы (одни тела) разом.
     if (scene.bodyOf.size() != scene.inverseMass.size() && s.islandPairs > 0 && !s.islandColors)
         throw std::runtime_error("CubeSystem: у составных тел острова красятся заново");
@@ -225,16 +225,17 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     : m_device(kKernelsFloatPtx), m_settings(settings), m_kernels(std::make_unique<Kernels>(m_device)) {
     const std::vector<char> ledBodies = ledOf(bodies, motion, led);
     const HostScene scene = hostScene(bodies, motion, ledBodies);
-    checkSettings(settings, scene, ledBodies);
+    if (std::any_of(ledBodies.begin(), ledBodies.end(), [](char flag) { return flag != 0; })) m_settings.rigidPairs = 0;
+    checkSettings(m_settings, scene, ledBodies);
     const Layout layout = layoutOf(m_device);
-    const ConstantsF constants = constantsOf(scene, settings);
+    const ConstantsF constants = constantsOf(scene, m_settings);
     m_dynamic = scene.dynamic, m_massive = scene.massive, m_count = int(scene.inverseMass.size()), m_dynamicPieces = scene.dynamicPieces, m_pieces = int(scene.bodyOf.size());
-    m_capacity = settings.pairsPerBody * m_dynamicPieces, m_bodyOf = scene.bodyOf;
+    m_capacity = m_settings.pairsPerBody * m_dynamicPieces, m_bodyOf = scene.bodyOf;
     for (const Body& part : scene.parts) m_pieceShapes.push_back(part.shape);
     m_cells = constants.nx * constants.ny * constants.nz, m_smallestCell = constants.cell, m_gridCells[0] = constants.nx, m_gridCells[1] = constants.ny, m_gridCells[2] = constants.nz;
     m_pairWords = layout.pairBytes / int(sizeof(unsigned)), m_extraWords = layout.extraBytes / int(sizeof(unsigned));
     m_restitution = std::any_of(scene.restitution.begin(), scene.restitution.end(), [](float e) { return e > 0; });
-    m_rigidMemory = settings.rigidPairs > 0 ? 64 * settings.rigidPairs : 1; // не от m_capacity: места пар растут по ходу
+    m_rigidMemory = m_settings.rigidPairs > 0 ? 64 * m_settings.rigidPairs : 1; // не от m_capacity: места пар растут по ходу
     m_buffers = std::make_unique<Buffers>(m_device, scene, constants, m_capacity, layout.pairBytes, layout.patchBytes, layout.extraBytes, m_rigidMemory);
     if (Buffers& b = *m_buffers; layout.packWidth > 0)
         m_wide = std::make_unique<CubeWide>(m_device, layout.packWidth, layout.packBytes,

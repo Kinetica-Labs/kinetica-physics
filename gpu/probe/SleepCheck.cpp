@@ -348,9 +348,9 @@ void wakeSpreads() {
         for (int k = 0; k < 6; ++k) awake[size_t(k)] = !asleep(r, k + 1);
         return r.run(240), std::pair{awake, heightsOf(r)};
     };
-    Rig exact = rigOf(true); // тот же сон, но остров будят целиком: от него и мерится приближение
+    Rig exact = rigOf(true), rig = rigOf(true, 2); // тот же сон, но остров будят целиком: от него и мерится приближение
+    exact.settings.rigidPairs = rig.settings.rigidPairs = 0; // сон по телам оседает на пружинах (1,5 мм на слой) и рядом с жёстким островом
     const std::array<double, 6> twin = toss(exact).second;
-    Rig rig = rigOf(true, 2);
     const auto [awake, heights] = toss(rig);
     CHECK(awake == (std::array<bool, 6>{false, false, false, true, true, true}), "после импульса верхнему кубу не спят не три верхних");
     CHECK(sleepers(rig) == 6, "через 4 с спят %d из 6", sleepers(rig));
@@ -428,7 +428,7 @@ void jointedStaysAwake() {
 void refusals() {
     std::printf("отказ\n");
     Rig rig = rigOf(true);
-    rig.floor(), rig.cube({0, 0.1, 0}), rig.settings.islandPairs = 0;
+    rig.floor(), rig.cube({0, 0.1, 0}), rig.settings.islandPairs = 0, rig.settings.rigidPairs = 0;
     bool refused = false;
     try {
         rig.start();
