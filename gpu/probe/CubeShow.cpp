@@ -14,8 +14,9 @@
 // KP_SCENE=ключ штатной сцены окна процессора (stack, pyramid, heavy, landing, …; StandardScenes.cpp) — её тела, сочленения и
 // ведомые тела в массовом режиме, вид — как у сцены; N — следующая штатная сцена, P — прежняя. Сцену с формой или сочленением, которых массовый
 // режим не берёт, окно пропускает и пишет причину в поток ошибок.
-// Стенки ящика не рисуются, чтобы не закрывать вид. Левая кнопка на теле штатной сцены — тянуть его (как в окне процессора),
-// вне тела — вращать вид; колесо — ближе; R — заново. Взрывов от мыши нет: только для записи (KP_BLAST).
+// Стенки ящика не рисуются, чтобы не закрывать вид. Мышь — как в окне процессора: левая кнопка на теле (у дождя — на кубе) —
+// тянуть его, вне тела — вращать вид; правая — вращать вид, средняя — сдвигать его; колесо — ближе; E — взрыв под курсором;
+// R — заново. Щелчок мышью не взрывает.
 // Запись для документации, как --record у вьювера: KP_RECORD=префикс — каждый кадр в префикс-0001.ppm, …; KP_FRAMES=N — окно
 // закрывается после N кадров; KP_BLAST=кадр — взрыв посреди вида на этом кадре. Кадр — шаг 1/60 с, и облёт камеры при записи
 // идёт по времени сцены: кадры с частотой 60 в секунду идут как в жизни.
@@ -254,15 +255,25 @@ void viewProjection(const Camera& c, float aspect, float out[16]) {
     multiply(projection, view, out);
 }
 
-// Мышь: перетаскивание левой кнопкой вне тела — поворот вида; пока мышь не трогали — облёт.
+// Мышь, как в окне процессора: правая кнопка или левая вне тела — поворот вида, средняя — сдвиг точки взгляда в плоскости экрана
+// (сцена идёт за курсором); пока мышь не трогали — облёт.
 void steer(GLFWwindow* window, Camera& c, float seconds) {
     double x, y;
     glfwGetCursorPos(window, &x, &y);
-    const bool left = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
-    if (left && c.dragging && !c.holding) c.yaw -= float(x - c.lastX) * 0.005f, c.pitch = std::fmax(0.05f, std::fmin(1.5f, c.pitch + float(y - c.lastY) * 0.005f));
-    c.touched = c.touched || left;
+    const auto pressed = [&](int button) { return glfwGetMouseButton(window, button) == GLFW_PRESS; };
+    const bool left = pressed(GLFW_MOUSE_BUTTON_LEFT), right = pressed(GLFW_MOUSE_BUTTON_RIGHT), middle = pressed(GLFW_MOUSE_BUTTON_MIDDLE);
+    const float dx = float(x - c.lastX), dy = float(y - c.lastY);
+    if (c.dragging && (right || (left && !c.holding))) c.yaw -= dx * 0.005f, c.pitch = std::fmax(0.05f, std::fmin(1.5f, c.pitch + dy * 0.005f));
+    if (c.dragging && middle) {
+        int width, height;
+        glfwGetWindowSize(window, &width, &height);
+        const Basis b = basisOf(c);
+        const float metres = 2 * c.distance * std::tan(0.5f * kFieldOfView) / float(height > 0 ? height : 1); // метров на пиксель у цели
+        for (int k = 0; k < 3; ++k) c.target[k] += metres * (dy * b.u[k] - dx * b.s[k]);
+    }
+    c.touched = c.touched || left || right || middle;
     if (!c.touched) c.yaw += 0.08f * seconds;
-    c.dragging = left, c.lastX = x, c.lastY = y;
+    c.dragging = left || right || middle, c.lastX = x, c.lastY = y;
 }
 
 // Куда смотрит курсор (пиксели окна): ближайший к камере куб, центр которого ближе 7 см к лучу (куб дождя с ребром 10 см);
@@ -280,14 +291,18 @@ Basis rayOf(GLFWwindow* window, const Camera& c, const double cursor[2], float d
     return b;
 }
 
-bool aim(GLFWwindow* window, const Camera& c, const double cursor[2], const std::vector<float>& position, size_t cubes, float point[3]) {
+// cube — номер куба под курсором, −1 — пол.
+bool aim(GLFWwindow* window, const Camera& c, const double cursor[2], const std::vector<float>& position, size_t cubes, float point[3], int* cube = nullptr) {
     float d[3];
     const Basis b = rayOf(window, c, cursor, d);
     float along = d[1] < 0 ? -b.eye[1] / d[1] : -1; // до пола
+    if (cube) *cube = -1;
     for (size_t i = 0; i < cubes; ++i) {
         const float e[3] = {position[3 * i] - b.eye[0], position[3 * i + 1] - b.eye[1], position[3 * i + 2] - b.eye[2]};
         const float s = e[0] * d[0] + e[1] * d[1] + e[2] * d[2];
-        if (s > 0 && (along < 0 || s < along) && e[0] * e[0] + e[1] * e[1] + e[2] * e[2] - s * s < 0.07f * 0.07f) along = s;
+        if (s <= 0 || (along >= 0 && s >= along) || e[0] * e[0] + e[1] * e[1] + e[2] * e[2] - s * s >= 0.07f * 0.07f) continue;
+        along = s;
+        if (cube) *cube = int(i);
     }
     for (int k = 0; k < 3; ++k) point[k] = b.eye[k] + along * d[k];
     return along > 0;
@@ -300,6 +315,7 @@ struct Grab {
     int body = -1;     // тело сцены; −1 — ничего не держим
     kp::Vector3 local; // точка захвата в осях тела, м
     float depth = 0;   // глубина точки вдоль взгляда, м
+    kp::Body held;     // его масса и инерция — для импульса мыши
 };
 
 kp::Vector3 vectorOf(const float* v) { return {v[0], v[1], v[2]}; }
@@ -316,16 +332,31 @@ bool grabAt(GLFWwindow* window, const Camera& c, const double cursor[2], const s
     const kp::RayHit hit = kp::castRay(bodies, {vectorOf(b.eye), vectorOf(d)});
     if (!hit || bodies[size_t(hit.body)].isStatic()) return false;
     const kp::Body& held = bodies[size_t(hit.body)];
-    grab = {hit.body, held.orientation.rotateInverse(hit.point - held.position), float(vectorOf(b.f).dot(hit.point - vectorOf(b.eye)))};
+    grab = {hit.body, held.orientation.rotateInverse(hit.point - held.position), float(vectorOf(b.f).dot(hit.point - vectorOf(b.eye))), scene[size_t(hit.body)]};
+    return true;
+}
+
+// Куб сцены из брусков (дождь) под курсором — ближайший к глазу (aim); точка захвата — на луче напротив его центра. Кубы — первые
+// scene.cubes тел и кусков сцены.
+bool grabCube(GLFWwindow* window, const Camera& c, const double cursor[2], const kp::gpu::scenes::Scene& scene, const std::vector<float>& position,
+              kp::gpu::CubeSystem& system, Grab& grab) {
+    float point[3], d[3];
+    int cube = -1;
+    if (!aim(window, c, cursor, position, scene.cubes, point, &cube) || cube < 0) return false;
+    const kp::gpu::CubeSystem::State& s = system.bodies().states()[size_t(cube)];
+    const kp::gpu::CubeSystem::Box& box = scene.boxes[size_t(cube)];
+    const Basis b = rayOf(window, c, cursor, d);
+    grab = {cube, turnOf(s).rotateInverse(vectorOf(point) - vectorOf(s.position)), float(vectorOf(b.f).dot(vectorOf(point) - vectorOf(b.eye))),
+            kp::Body::box({box.half[0], box.half[1], box.half[2]}, box.density)};
     return true;
 }
 
 // Точка захвата идёт к цели под курсором на прежней глубине (mouseImpulse, CubeScenes.h).
-void pull(GLFWwindow* window, const Camera& c, const double cursor[2], const kp::Body& body, kp::gpu::CubeSystem& system, const Grab& grab, float h) {
+void pull(GLFWwindow* window, const Camera& c, const double cursor[2], kp::gpu::CubeSystem& system, const Grab& grab, float h) {
     float d[3];
     const Basis b = rayOf(window, c, cursor, d);
     const kp::Vector3 target = vectorOf(b.eye) + kp::Real(grab.depth / vectorOf(b.f).dot(vectorOf(d))) * vectorOf(d);
-    system.bodies().applyImpulse(grab.body, kp::gpu::scenes::mouseImpulse(system, grab.body, body, grab.local, target, h));
+    system.bodies().applyImpulse(grab.body, kp::gpu::scenes::mouseImpulse(system, grab.body, grab.held, grab.local, target, h));
 }
 
 void onScroll(GLFWwindow* window, double, double dy) {
@@ -568,7 +599,7 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
     std::vector<float> position, orientation;
     shown.system->poses(position, orientation), look(camera, shown, position);
     Timing timing;
-    bool heldN = false, heldP = false;
+    bool heldN = false, heldP = false, heldE = false;
     Grab grab;
     int number = 0; // номер кадра сцены: с начала или с кнопки R
     for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window) && number != recording.frames; ++number, mark = Clock::now()) { // заголовок — вне замеров
@@ -583,14 +614,17 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
         double cursor[2];
         glfwGetCursorPos(window, &cursor[0], &cursor[1]);
         const bool left = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
-        if (left && !camera.dragging) camera.holding = grabAt(window, camera, cursor, shown.scene.bodies, system, grab);
-        if (left && camera.holding) pull(window, camera, cursor, shown.scene.bodies[size_t(grab.body)], system, grab, 1.0f / 60);
+        if (left && !camera.dragging)
+            camera.holding = shown.scene.bodies.empty() ? grabCube(window, camera, cursor, shown.scene, position, system, grab) : grabAt(window, camera, cursor, shown.scene.bodies, system, grab);
+        if (left && camera.holding) pull(window, camera, cursor, system, grab, 1.0f / 60);
+        const bool pressedE = glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS, fire = (pressedE && !heldE) || recording.centre(window, number, cursor);
+        heldE = pressedE;
         system.step(1.0f / 60), system.finish(), timing.physics += since(mark);
         system.poses(position, orientation), timing.poses += since(mark);
         float point[3];
         const float seconds = recording.prefix.empty() ? float(since(frame) / 1000) : 1.0f / 60;
         steer(window, camera, seconds);
-        if (recording.centre(window, number, cursor) && aim(window, camera, cursor, position, renderer.cubes, point))
+        if (fire && aim(window, camera, cursor, position, renderer.cubes, point))
             system.bodies().blast({point[0], point[1], point[2]}, 1.5, 8);
         draw(renderer, window, camera, position, orientation);
         int width, height;

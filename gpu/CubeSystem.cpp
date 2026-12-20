@@ -15,6 +15,8 @@
 #include "ShapeTable.h"
 
 #include <collision/ContactPair.h>
+#include <collision/shapes/ConvexHull.h>
+#include <math/math_functions.h>
 
 #include <algorithm>
 #include <array>
@@ -26,6 +28,21 @@ extern const char kKernelsFloatPtx[];
 
 namespace kp::gpu {
 
+// Цилиндр — призма из kCylinderSides сторон с вершинами на окружности полного радиуса (ядро плюс скругление), как b3CreateCylinder у
+// Box3D: массовый режим берёт многогранники. Масса и инерция тела — от настоящего цилиндра. 2 · 16 вершин — наибольшая оболочка
+// ядра (kLargeHullVertices); ступенька при качении — R (1 − cos π/16), 1,9 мм при R = 10 см.
+constexpr int kCylinderSides = 16;
+
+std::shared_ptr<const ConvexShape> cylinderPrism(const ShapeData& cylinder) {
+    const Real radius = cylinder.coreRadius + cylinder.radius, half = cylinder.halfLength + cylinder.radius;
+    std::vector<Vector3> points;
+    for (int k = 0; k < kCylinderSides; ++k) {
+        const SinCos turn = sinCos(2 * kPi * Real(k) / Real(kCylinderSides));
+        points.push_back({radius * turn.cos, -half, radius * turn.sin}), points.push_back({radius * turn.cos, half, radius * turn.sin});
+    }
+    return std::make_shared<ConvexHull>(ConvexHull::fromPoints(points));
+}
+
 // Сцена на CPU простыми массивами во float в порядке тел на карте: ряд подвижных — тела с массой, за ними ведомые, — затем
 // неподвижные; куски — в том же порядке тел.
 // Поза куска в мире (piecePosition) — только для границ сетки: на карте её ставит cubePlacePieces.
@@ -35,6 +52,7 @@ struct HostScene {
     std::vector<int> bodyOf, firstPiece, order; // тело куска; первый кусок тела; место тела сцены среди тел на карте
     std::vector<CollisionFilter> filter; // фильтр столкновений тела
     std::vector<Body> parts;        // куски как тела — для таблицы форм
+    std::map<const ConvexShape*, std::shared_ptr<const ConvexShape>> prisms; // цилиндр → его призма: копии тела делят форму
     ShapeTable table;
     int dynamic = 0, dynamicPieces = 0, massive = 0; // подвижных тел и их кусков; тел с массой
 
@@ -56,12 +74,19 @@ struct HostScene {
 
 private:
     // Кусок: поза в осях тела, охват — брусок в осях куска, вмещающий форму (у бруска — он сам).
-    void addPiece(const Body& part, int body) {
+    void addPiece(Body part, int body) {
+        if (part.shape && part.shape->data().kind == ShapeKind::Cylinder) {
+            std::shared_ptr<const ConvexShape>& prism = prisms[part.shape.get()];
+            if (!prism) prism = cylinderPrism(part.shape->data());
+            part.shape = prism;
+        }
         const ConvexHull* hull = part.shape ? part.shape->hull() : nullptr;
         const ShapeData data = part.shape ? part.shape->data() : ShapeData{};
         const bool round = part.shape && (data.kind == ShapeKind::Point || data.kind == ShapeKind::Segment);
-        if (!hull && !round) throw std::runtime_error("CubeSystem: форма тела — не выпуклая оболочка, не шар и не капсула");
-        if (hull && (viewOf(*hull).vertexCount > kHullVertices || viewOf(*hull).faceCount > kHullFaces)) throw std::runtime_error("CubeSystem: оболочка больше, чем берёт ядро");
+        if (!hull && !round) throw std::runtime_error("CubeSystem: форма тела — не выпуклая оболочка, не шар, не капсула и не цилиндр");
+        if (hull && (viewOf(*hull).vertexCount > kLargeHullVertices || viewOf(*hull).faceCount > kLargeHullFaces))
+            throw std::runtime_error("CubeSystem: оболочка из " + std::to_string(viewOf(*hull).vertexCount) + " вершин и " + std::to_string(viewOf(*hull).faceCount) +
+                                     " граней — ядро берёт до " + std::to_string(kLargeHullVertices) + " и " + std::to_string(kLargeHullFaces));
         const Transform local = part.placed ? part.placement : Transform{}, world = part.pose();
         for (Real v : {local.position.x, local.position.y, local.position.z}) placement.push_back(float(v));
         for (Real v : {world.position.x, world.position.y, world.position.z}) piecePosition.push_back(float(v));

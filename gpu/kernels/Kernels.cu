@@ -74,7 +74,9 @@ __device__ bool cachedAxis(const kp::TransformedView& A, const kp::TransformedVi
 
 // Ось контакта с кэшем: ось прошлого кадра ещё разделяет тела дальше запаса — пары нет; грань прошлого кадра, зазор вдоль
 // которой сменился меньше tolerance, — ось контакта без полного поиска (Box3D b3CollideHulls). Иначе — полный поиск. false —
-// тела дальше запаса. Пустой кэш (kind = −1) — путь CPU (HullVsHullAlgorithm::clipFaces) без отличий.
+// тела дальше запаса. Пустой кэш (kind = −1) — путь CPU (HullVsHullAlgorithm::clipFaces) без отличий. Vertices, Faces — ёмкость
+// таблиц процессора.
+template <int Vertices, int Faces>
 __device__ bool contactAxis(const kp::TransformedView& A, const kp::TransformedView& B, kp::Real margin, kp::Real boundary, kp::Real tolerance,
                             AxisCache& cache, kp::SeparatingAxis& axis) {
     const bool known = cachedAxis(A, B, cache, axis);
@@ -85,8 +87,8 @@ __device__ bool contactAxis(const kp::TransformedView& A, const kp::TransformedV
 #ifdef KP_HOST_KERNELS
     // У процессора смешанные произведения рёбер с гранями — таблицами, как у CPU (ArcSides::table): 2 · рёбра · грани вместо
     // четырёх на каждую пару рёбер; значения те же — ответ тот же. Карте таблица стоит памяти.
-    constexpr int kEdges = kp::gpu::kHullVertices + kp::gpu::kHullFaces - 2; // рёбер у выпуклого многогранника: V + F − 2
-    kp::Real sidesA[kEdges * kp::gpu::kHullFaces], sidesB[kEdges * kp::gpu::kHullFaces];
+    constexpr int kEdges = Vertices + Faces - 2; // рёбер у выпуклого многогранника: V + F − 2
+    kp::Real sidesA[kEdges * Faces], sidesB[kEdges * Faces];
     axis = kp::sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, sidesA}, {&B, &A, 1, sidesB}, margin); // дальше запаса — ответ «нет» сразу
 #else
     axis = kp::sat::scanAxes(A, B, boundary, maximum, {&A, &B, -1, nullptr}, {&B, &A, 1, nullptr}, margin); // дальше запаса — ответ «нет» сразу
@@ -125,22 +127,24 @@ __device__ bool cachedApart(const kp::HullView& a, const kp::HullView& b, const 
 
 // Точки контакта двух многогранников в contact — как HullVsHullAlgorithm::clipFaces на CPU: разделяющая ось (HullCore.h),
 // её уточнение и отсечение граней (HullClip.h). Смешанные произведения рёбер с гранями считаются на месте, без таблиц.
-// cache — ось пары прошлого кадра (contactAxis); на выходе — ось этого кадра, у тел дальше запаса — пусто.
-__device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA, const kp::HullView& b, const kp::Transform& poseB, kp::Real margin,
+// cache — ось пары прошлого кадра (contactAxis); на выходе — ось этого кадра, у тел дальше запаса — пусто. Рабочие массивы нити — на
+// Vertices вершин и Faces граней; многогранник больше — count = −1.
+template <int Vertices, int Faces>
+__device__ void hullContactWithin(const kp::HullView& a, const kp::Transform& poseA, const kp::HullView& b, const kp::Transform& poseB, kp::Real margin,
                               kp::Real touching, kp::Real boundary, kp::Real tolerance, kp::gpu::HullContact& contact, AxisCache& cache) {
     using namespace kp;
     contact.count = 0;
-    if (a.vertexCount > gpu::kHullVertices || b.vertexCount > gpu::kHullVertices || a.faceCount > gpu::kHullFaces || b.faceCount > gpu::kHullFaces) {
+    if (a.vertexCount > Vertices || b.vertexCount > Vertices || a.faceCount > Faces || b.faceCount > Faces) {
         contact.count = -1;
         return;
     }
     if (cachedApart(a, b, poseA.relative(poseB), cache, margin)) return;
-    Vector3 vertices[gpu::kHullVertices], normals[2][gpu::kHullFaces];
+    Vector3 vertices[Vertices], normals[2][Faces];
     const TransformedView A = localView(a, normals[0]), B = transformedView(b, poseA.relative(poseB), vertices, normals[1]);
     SeparatingAxis axis;
-    if (!contactAxis(A, B, margin, boundary, tolerance, cache, axis)) return;
-    ContactCandidate points[2][3 * gpu::kHullVertices];
-    int vertexOf[2][3 * gpu::kHullVertices];
+    if (!contactAxis<Vertices, Faces>(A, B, margin, boundary, tolerance, cache, axis)) return;
+    ContactCandidate points[2][3 * Vertices];
+    int vertexOf[2][3 * Vertices];
     const ClipScratch scratch{{points[0], points[1]}, {vertexOf[0], vertexOf[1]}, clipCapacity(a, b)};
     if (!clip::settleAxis(axis, A, B, margin, touching, boundary, scratch)) return;
     cache = {int(axis.kind), axis.featureA, axis.featureB, axis.separation};
@@ -150,6 +154,16 @@ __device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA,
         if (const int k = contact.count++; k < gpu::HullContact::kPoints)
             contact.onA[k] = poseA.point(onA), contact.onB[k] = poseA.point(onB), contact.separation[k] = separation, contact.id[k] = id;
     });
+}
+
+// Пара малых многогранников (кубы, клинья) — с массивами на kHullVertices и kHullFaces, иначе — на kLargeHullVertices и
+// kLargeHullFaces: числа те же, у малых пар память нити меньше.
+__device__ void hullContactOf(const kp::HullView& a, const kp::Transform& poseA, const kp::HullView& b, const kp::Transform& poseB, kp::Real margin,
+                              kp::Real touching, kp::Real boundary, kp::Real tolerance, kp::gpu::HullContact& contact, AxisCache& cache) {
+    using kp::gpu::kHullVertices, kp::gpu::kHullFaces;
+    if (a.vertexCount <= kHullVertices && b.vertexCount <= kHullVertices && a.faceCount <= kHullFaces && b.faceCount <= kHullFaces)
+        return hullContactWithin<kHullVertices, kHullFaces>(a, poseA, b, poseB, margin, touching, boundary, tolerance, contact, cache);
+    hullContactWithin<kp::gpu::kLargeHullVertices, kp::gpu::kLargeHullFaces>(a, poseA, b, poseB, margin, touching, boundary, tolerance, contact, cache);
 }
 
 } // namespace
