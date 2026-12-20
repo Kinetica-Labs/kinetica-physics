@@ -10,6 +10,7 @@
 #include <body/CompoundBodyBuilder.h>
 #include <joints/HingeJoint.h>
 #include <joints/SliderJoint.h>
+#include <math/Matrix3x3.h>
 #include <math/math_functions.h>
 #include <world/World.h>
 
@@ -35,6 +36,38 @@ struct Scene {
 
 inline std::unique_ptr<CubeSystem> systemOf(const Scene& scene) {
     return scene.bodies.empty() ? std::make_unique<CubeSystem>(scene.boxes, scene.settings) : std::make_unique<CubeSystem>(scene.bodies, scene.settings, scene.joints, scene.led);
+}
+
+// Тело сцены в позе и со скоростью массового режима: место, поворот, импульс и момент импульса — как у тела процессора.
+// Неподвижное тело без движения извне не меняется.
+inline void copyMotion(const CubeSystem::State& s, Body& body) {
+    if (body.isStatic() && !isDriven(body)) return;
+    body.position = {s.position[0], s.position[1], s.position[2]}, body.orientation = {s.orientation[0], s.orientation[1], s.orientation[2], s.orientation[3]};
+    if (body.isStatic()) return;
+    const Vector3 velocity{s.velocity[0], s.velocity[1], s.velocity[2]}, spin{s.spin[0], s.spin[1], s.spin[2]}, inverse = body.mass.inverseInertia;
+    const Vector3 local = body.orientation.rotateInverse(spin);
+    const auto moment = [](Real w, Real i) { return i > 0 ? w / i : Real(0); };
+    body.linearMomentum = (1 / body.mass.inverseMass) * velocity;
+    body.angularMomentum = body.orientation.rotate({moment(local.x, inverse.x), moment(local.y, inverse.y), moment(local.z, inverse.z)});
+}
+
+// Импульс точке захвата мышью за кадр h, с: J = −s K⁻¹ (v + β C), K = m⁻¹ E − [r]ₓ I⁻¹ [r]ₓ — мягкая связь Box3D (b3MouseJoint,
+// b3MakeSoft, 5 Гц, затухание 0,7); C — уход точки от цели target, м, v — скорость точки, м/с; local — точка в осях тела. Не больше
+// 50 весов тела за кадр, как предел силы мыши Box3D. Импульсом раз за кадр — устойчиво при любой массе и плече: пружина 8 Гц
+// за кадр 1/60 с раскачивалась бы.
+inline CubeBodies::Wrench mouseImpulse(CubeSystem& system, int index, const Body& body, Vector3 local, Vector3 target, Real h) {
+    const CubeSystem::State& s = system.bodies().states()[size_t(index)];
+    const Quaternion q{s.orientation[0], s.orientation[1], s.orientation[2], s.orientation[3]};
+    const Vector3 r = q.rotate(local), point = Vector3{s.position[0], s.position[1], s.position[2]} + r;
+    const Vector3 speed = Vector3{s.velocity[0], s.velocity[1], s.velocity[2]} + Vector3{s.spin[0], s.spin[1], s.spin[2]}.cross(r);
+    const Real inverseMass = body.mass.inverseMass;
+    const auto column = [&](Vector3 e) { return inverseMass * e + q.rotate(body.mass.inverseInertia.scaled(q.rotateInverse(r.cross(e)))).cross(r); };
+    const Matrix3x3 k = Matrix3x3::fromColumns(column({1, 0, 0}), column({0, 1, 0}), column({0, 0, 1}));
+    const Real omega = 2 * Real(3.14159265358979) * 5, zeta = Real(0.7), a1 = 2 * zeta + h * omega, a2 = h * omega * a1, massScale = a2 / (1 + a2);
+    Vector3 impulse = -massScale * (k.inverse() * (speed + (omega / a1) * (point - target)));
+    const Real most = 50 * Real(9.81) * h / inverseMass, length = impulse.length();
+    if (length > most) impulse = (most / length) * impulse;
+    return system.bodies().wrenchAt(index, impulse, point);
 }
 
 // Центры подвижных тел в начале — от них уход тел.

@@ -45,5 +45,6 @@ add_executable(viewer main.cpp Viewer.cpp ImpulseTool.cpp Panel.cpp GlRenderer.c
 if(WIN32)
   target_link_libraries(viewer PRIVATE gdi32)
 endif()
-target_link_libraries(viewer PRIVATE kinetica-physics kinetica-scenes imgui)
+target_link_libraries(viewer PRIVATE kinetica-physics kinetica-scenes kinetica-gpu imgui)
+target_include_directories(viewer PRIVATE ${PROJECT_SOURCE_DIR}/gpu/probe) # CubeScenes.h: мир окна — в массовый режим
 target_compile_options(viewer PRIVATE -Wall -Wextra)

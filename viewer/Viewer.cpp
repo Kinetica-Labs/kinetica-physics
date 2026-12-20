@@ -1,5 +1,7 @@
 #include "Viewer.h"
 
+#include "CubeScenes.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -22,9 +24,46 @@ void Viewer::load(size_t index) {
     lastStep = slowestStep = 0;
     worstError = worstGap = 0;
     judged = false, verdict.clear();
+    mass.reset(), massError.clear();
+    if (onCard) loadOnCard();
+}
+
+// Мир сцены — в массовый режим: подшаги окна, частота и затухание контакта быстрого шага, воздух и сон — как у окна.
+void Viewer::loadOnCard() {
+    try {
+        gpu::scenes::Scene built = gpu::scenes::sceneOf(world);
+        gpu::CubeSystem::Settings& s = built.settings;
+        const SoftStep standard;
+        s.substeps = substeps, s.contactHertz = s.staticHertz = float(standard.contactHertz), s.dampingRatio = float(standard.contactDamping);
+        s.damping = scenes()[scene].exact ? 0 : damping;
+        s.sleepSpeed = sleeping ? 0.05f : 0;
+        mass = gpu::scenes::systemOf(built);
+    } catch (const std::exception& e) {
+        massError = e.what();
+    }
+}
+
+// Кадр массового режима: тяга мыши импульсом (mouseImpulse) к концу привязи у курсора, шаг, позы и скорости — в world.
+void Viewer::stepOnCard() {
+    if (!mass) return;
+    const auto start = std::chrono::steady_clock::now();
+    const std::vector<gpu::CubeSystem::State>& states = mass->bodies().states();
+    if (grab.body >= 0 && size_t(grab.body) < states.size()) {
+        const TetherJoint& tether = *grab.tether;
+        const Body& held = world.bodies()[size_t(grab.body)];
+        const Vector3 point = held.pose().point(tether.anchorB), target = world.bodies()[size_t(tether.a)].pose().point(tether.anchorA);
+        const Vector3 local = held.orientation.rotateInverse(point - held.position);
+        mass->bodies().applyImpulse(grab.body, gpu::scenes::mouseImpulse(*mass, grab.body, held, local, target, kFrame));
+    }
+    mass->step(float(kFrame)), mass->finish();
+    for (size_t i = 0; i < states.size() && i < world.bodies().size(); ++i) gpu::scenes::copyMotion(states[i], world.body(BodyId(int(i))));
+    lastStep = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    slowestStep = std::max(slowestStep, lastStep);
+    finishFrame();
 }
 
 void Viewer::step() {
+    if (onCard) return stepOnCard();
     world.shockPropagation = shockPropagation;
     world.maxSegments = segmentLimit;
     world.realtime = realtime;
@@ -63,6 +102,10 @@ void Viewer::step() {
     }
     slowestStep = std::max(slowestStep, lastStep);
     if (current.vehicle) camera.target = world.body(current.vehicle->chassis()).position;
+    finishFrame();
+}
+
+void Viewer::finishFrame() {
     ++frame;
     worstGap = std::max(worstGap, double(world.joints().largestError(world.bodies())));
     if (const StandardScene* standard = scenes()[scene].standard; standard && !judged && frame * double(kFrame) >= standard->checkAt)

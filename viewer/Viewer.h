@@ -8,7 +8,12 @@
 #include <debug/DebugGeometry.h>
 #include <dynamics/time_stepping/SoftStep.h>
 
+#include <memory>
 #include <string>
+
+namespace kp::gpu {
+class CubeSystem;
+}
 
 struct Viewer {
     size_t scene = 0;
@@ -43,6 +48,12 @@ struct Viewer {
     int impactSweeps = kp::SoftStep{}.impactSweeps;       // обходов ударов по очереди шага как Box3D
     int updatesPerFrame = 0;       // шагов мира за кадр; 0 — как задала сцена (Scene::updatesPerFrame)
     int directContactRows = 512;   // точек острова в одной жёсткой задаче, больше — пары на пружинах (SoftStep::directContactRows)
+    // Та же сцена в массовом режиме (gpu/CubeSystem: на карте, с KP_DEVICE=cpu — его ядра на процессоре) с подшагами и частотой
+    // быстрого шага: шаг идёт там, позы и скорости каждый кадр переписываются в world — рисование, луч мыши и проверка сцены те
+    // же. Управление сцены и источники импульсов в нём не действуют.
+    bool onCard = false;
+    std::shared_ptr<kp::gpu::CubeSystem> mass;
+    std::string massError; // почему массовый режим не берёт сцену; пусто — берёт
     double lag = 0;                // на сколько сцена отстала от часов из-за этого предела, с
 
     // Захват тела мышью. Луч от курсора находит тело и точку на нём; к точке цепляется упругая
@@ -85,6 +96,9 @@ struct Viewer {
     void load(size_t index);
     // Продвигает мир на один шаг и замеряет, сколько это заняло.
     void step();
+    void loadOnCard();
+    void stepOnCard();
+    void finishFrame(); // номер кадра, разрыв сочленений, проверка сцены и ошибка против точного ответа
     // Та же геометрия без видов, выключенных галочками.
     // Видимая часть геометрии; к ней добавлена натянутая привязь.
     kp::DebugGeometry visible(const kp::DebugGeometry& all) const;

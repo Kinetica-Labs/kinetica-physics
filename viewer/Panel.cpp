@@ -1,5 +1,7 @@
 #include "Panel.h"
 
+#include "CubeSystem.h"
+
 #include <imgui.h>
 
 #include <algorithm>
@@ -33,8 +35,53 @@ void drawFrameRate(const Viewer& viewer) {
     ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), 44, {kPanelWidth + 16.0f, 10}, IM_COL32(70, 255, 100, 255), text.c_str());
 }
 
-// Шапка: какая сцена идёт, пуск и пауза, режим шага. Режим — двумя кнопками, а не галочкой: его смена
-// начинает сцену заново, иначе точный шаг получил бы тела, уже вдавленные друг в друга быстрым.
+// Настройки шага как Box3D: подшагов вдвое, проходы расслабления, удары по очереди.
+void drawBox3dOptions(Viewer& viewer) {
+    bool stiffer = viewer.box3dSubstepScale > 1;
+    ImGui::SameLine();
+    if (ImGui::Checkbox("точнее", &stiffer)) viewer.box3dSubstepScale = stiffer ? 2 : 1, viewer.load(viewer.scene);
+    hint("вдвое больше подшагов, контакт вдвое жёстче: столбики стоят, домино падает.\nКадр дороже в 1,5–1,7 раза");
+    bool calmer = viewer.relaxIterations > 1;
+    ImGui::SameLine();
+    if (ImGui::Checkbox("без подкачки", &calmer)) viewer.relaxIterations = calmer ? 2 : 1;
+    bool inTurn = viewer.impactSweeps > 0;
+    ImGui::SameLine();
+    if (ImGui::Checkbox("удары по очереди", &inTurn)) viewer.impactSweeps = inTurn ? 8 : 0;
+    hint("удары упругих тел — попарно, по очереди, до подшагов: маятник Ньютона отдаёт удар последнему шару.\nБез этого удары решаются разом, как у Box3D, и цепочка шаров слипается");
+    hint("второй проход расслабления в каждом подшаге (по умолчанию): выталкивание не остаётся скоростью тела —\nцепь не раскачивается сама, лёгкие тела не вылетают из чаши. Без него — один проход, как у Box3D, кадр дешевле на 8–21 %");
+}
+
+// Кнопка режима шага: выбранная — горит; выбор другого режима начинает сцену заново.
+void stepMode(Viewer& viewer, const char* label, bool chosen, bool card, bool realtime, bool box3d, const char* text) {
+    if (ImGui::RadioButton(label, chosen) && !chosen) viewer.onCard = card, viewer.realtime = realtime, viewer.box3d = box3d, viewer.load(viewer.scene);
+    hint(text);
+}
+
+// Режим шага — кнопками, а не галочкой: его смена начинает сцену заново, иначе точный шаг получил бы тела, уже вдавленные друг в
+// друга быстрым. «на карте» — та же сцена в массовом режиме (Viewer::onCard).
+void drawStepMode(Viewer& viewer) {
+    const bool cpu = !viewer.onCard, box3d = cpu && viewer.realtime && viewer.box3d;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("шаг:");
+    ImGui::SameLine();
+    stepMode(viewer, "как Box3D", box3d, false, true, true, "быстро: скорость Box3D и его точность — стопки падают, тела входят друг в друга.\nСмена режима начинает сцену заново");
+    if (box3d) drawBox3dOptions(viewer);
+    ImGui::SameLine();
+    stepMode(viewer, "быстрый", cpu && viewer.realtime && !viewer.box3d, false, true, false, "цена кадра постоянна, стопки стоят, тела входят друг в друга на миллиметры.\nСмена режима начинает сцену заново");
+    ImGui::SameLine();
+    stepMode(viewer, "точный", cpu && !viewer.realtime, false, false, viewer.box3d, "эталон: без перекрытий, цена кадра растёт с числом событий.\nСмена режима начинает сцену заново");
+    ImGui::SameLine();
+    stepMode(viewer, "на карте", viewer.onCard, true, true, viewer.box3d,
+             "та же сцена в массовом режиме: видеокарта (с KP_DEVICE=cpu — его ядра на процессоре), подшаги и частота быстрого шага.\n"
+             "Мышь тянет тела, проверка сцены та же; управление сцены и источники импульсов не действуют");
+    if (!viewer.onCard) return;
+    ImGui::PushTextWrapPos(0);
+    if (viewer.mass) ImGui::Text("считает: %s", viewer.mass->deviceName().c_str());
+    else ImGui::TextColored(kBad, "массовый режим не берёт сцену: %s", viewer.massError.c_str());
+    ImGui::PopTextWrapPos();
+}
+
+// Шапка: какая сцена идёт, пуск и пауза, режим шага.
 void drawHeader(Viewer& viewer) {
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(kTitle, "%zu. %s", viewer.scene + 1, scenes()[viewer.scene].title);
@@ -47,33 +94,7 @@ void drawHeader(Viewer& viewer) {
     ImGui::SameLine();
     if (ImGui::Button("Заново")) viewer.load(viewer.scene);
     hint("клавиша R");
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("шаг:");
-    ImGui::SameLine();
-    if (ImGui::RadioButton("как Box3D", viewer.realtime && viewer.box3d) && !(viewer.realtime && viewer.box3d))
-        viewer.realtime = viewer.box3d = true, viewer.load(viewer.scene);
-    hint("быстро: скорость Box3D и его точность — стопки падают, тела входят друг в друга.\nСмена режима начинает сцену заново");
-    if (viewer.box3d && viewer.realtime) {
-        bool stiffer = viewer.box3dSubstepScale > 1;
-        ImGui::SameLine();
-        if (ImGui::Checkbox("точнее", &stiffer)) viewer.box3dSubstepScale = stiffer ? 2 : 1, viewer.load(viewer.scene);
-        hint("вдвое больше подшагов, контакт вдвое жёстче: столбики стоят, домино падает.\nКадр дороже в 1,5–1,7 раза");
-        bool calmer = viewer.relaxIterations > 1;
-        ImGui::SameLine();
-        if (ImGui::Checkbox("без подкачки", &calmer)) viewer.relaxIterations = calmer ? 2 : 1;
-        bool inTurn = viewer.impactSweeps > 0;
-        ImGui::SameLine();
-        if (ImGui::Checkbox("удары по очереди", &inTurn)) viewer.impactSweeps = inTurn ? 8 : 0;
-        hint("удары упругих тел — попарно, по очереди, до подшагов: маятник Ньютона отдаёт удар последнему шару.\nБез этого удары решаются разом, как у Box3D, и цепочка шаров слипается");
-        hint("второй проход расслабления в каждом подшаге (по умолчанию): выталкивание не остаётся скоростью тела —\nцепь не раскачивается сама, лёгкие тела не вылетают из чаши. Без него — один проход, как у Box3D, кадр дешевле на 8–21 %");
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("быстрый", viewer.realtime && !viewer.box3d) && !(viewer.realtime && !viewer.box3d))
-        viewer.realtime = true, viewer.box3d = false, viewer.load(viewer.scene);
-    hint("цена кадра постоянна, стопки стоят, тела входят друг в друга на миллиметры.\nСмена режима начинает сцену заново");
-    ImGui::SameLine();
-    if (ImGui::RadioButton("точный", !viewer.realtime) && viewer.realtime) viewer.realtime = false, viewer.load(viewer.scene);
-    hint("эталон: без перекрытий, цена кадра растёт с числом событий.\nСмена режима начинает сцену заново");
+    drawStepMode(viewer);
 }
 
 // Чем сцена обязана кончиться, знает она сама (StandardScene::verdict): итог виден с момента проверки.

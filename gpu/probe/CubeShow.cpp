@@ -320,23 +320,12 @@ bool grabAt(GLFWwindow* window, const Camera& c, const double cursor[2], const s
     return true;
 }
 
-// Импульс точке захвата за кадр h, с: J = −s K⁻¹ (v + β C), K = m⁻¹ E − [r]ₓ I⁻¹ [r]ₓ — мягкая связь Box3D (b3MouseJoint,
-// b3MakeSoft); C — уход точки от цели, м, v — скорость точки, м/с. Не больше 50 весов тела за кадр, как предел силы мыши Box3D.
+// Точка захвата идёт к цели под курсором на прежней глубине (mouseImpulse, CubeScenes.h).
 void pull(GLFWwindow* window, const Camera& c, const double cursor[2], const kp::Body& body, kp::gpu::CubeSystem& system, const Grab& grab, float h) {
     float d[3];
     const Basis b = rayOf(window, c, cursor, d);
     const kp::Vector3 target = vectorOf(b.eye) + kp::Real(grab.depth / vectorOf(b.f).dot(vectorOf(d))) * vectorOf(d);
-    const kp::gpu::CubeSystem::State& s = system.bodies().states()[size_t(grab.body)];
-    const kp::Quaternion q = turnOf(s);
-    const kp::Vector3 r = q.rotate(grab.local), point = vectorOf(s.position) + r, speed = vectorOf(s.velocity) + vectorOf(s.spin).cross(r);
-    const kp::Real inverseMass = body.mass.inverseMass;
-    const auto column = [&](kp::Vector3 e) { return inverseMass * e + q.rotate(body.mass.inverseInertia.scaled(q.rotateInverse(r.cross(e)))).cross(r); };
-    const kp::Matrix3x3 k = kp::Matrix3x3::fromColumns(column({1, 0, 0}), column({0, 1, 0}), column({0, 0, 1}));
-    const kp::Real omega = 2 * 3.14159265358979 * 5, zeta = 0.7, a1 = 2 * zeta + h * omega, a2 = h * omega * a1, massScale = a2 / (1 + a2);
-    kp::Vector3 impulse = -massScale * (k.inverse() * (speed + (omega / a1) * (point - target)));
-    const kp::Real most = 50 * 9.81 * h / inverseMass, length = impulse.length();
-    if (length > most) impulse = (most / length) * impulse;
-    system.bodies().applyImpulse(grab.body, system.bodies().wrenchAt(grab.body, impulse, point));
+    system.bodies().applyImpulse(grab.body, kp::gpu::scenes::mouseImpulse(system, grab.body, body, grab.local, target, h));
 }
 
 void onScroll(GLFWwindow* window, double, double dy) {
