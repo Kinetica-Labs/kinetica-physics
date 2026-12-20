@@ -221,7 +221,8 @@ int main(int argc, char** argv) {
     GLFWwindow* window = glfwCreateWindow(1480, 820, "kinetica-physics", nullptr, nullptr);
     if (!window) return (std::fprintf(stderr, "не удалось открыть окно OpenGL\n"), glfwTerminate(), 1);
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(0); // экран не ждём: частота кадров в углу сцены показывает, сколько окно успевает, а не частоту экрана
+    const bool paced = frameLimit == 0 && record.empty(); // запись и кадры по счёту идут без ожидания экрана
+    glfwSwapInterval(paced ? 1 : 0);                      // presentFrame: частота в углу — не выше экрана, цена физики — «счёт шага»
 
     Viewer viewer;
     viewer.realtime = !exact;
@@ -289,7 +290,7 @@ int main(int argc, char** argv) {
                         viewer.frame, viewer.slowestStep, viewer.mostSegments);
             break;
         }
-        if (!throughGdi || !presentThroughGdi(window, pixelsWide, pixelsHigh)) glfwSwapBuffers(window);
+        presentFrame(window, throughGdi, pixelsWide, pixelsHigh, paced);
     }
     stopPanel();
     glfwDestroyWindow(window);

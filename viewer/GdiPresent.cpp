@@ -1,5 +1,9 @@
 #include "GdiPresent.h"
 
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
 #ifdef _WIN32
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3.h>
@@ -26,5 +30,15 @@ bool presentThroughGdi(GLFWwindow* window, int width, int height) {
     return true;
 }
 #else
+#include <GLFW/glfw3.h>
+
 bool presentThroughGdi(GLFWwindow*, int, int) { return false; }
 #endif
+
+void presentFrame(GLFWwindow* window, bool throughGdi, int width, int height, bool paced) {
+    if (!throughGdi || !presentThroughGdi(window, width, height)) return glfwSwapBuffers(window);
+    static std::chrono::steady_clock::time_point next; // срок следующего кадра; опоздавший кадр сдвигает срок, а не копит долг
+    if (!paced) return;
+    next = std::max(next + std::chrono::microseconds(16667), std::chrono::steady_clock::now());
+    std::this_thread::sleep_until(next);
+}

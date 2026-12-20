@@ -505,13 +505,13 @@ void draw(const Renderer& r, GLFWwindow* window, const Camera& camera, const std
     for (const Batch& batch : r.batches) r.gl.bindVertexArray(batch.array), r.gl.drawArraysInstanced(GL_TRIANGLES, 0, batch.vertices, GLsizei(batch.count));
 }
 
-GLFWwindow* openWindow() {
+GLFWwindow* openWindow(bool paced) {
     if (!glfwInit()) throw std::runtime_error("GLFW не запустился");
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3), glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3), glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_SAMPLES, 4);
     GLFWwindow* window = glfwCreateWindow(1600, 900, "kinetica, карта", nullptr, nullptr);
     if (!window) throw std::runtime_error("окно OpenGL 3.3 не создалось");
-    glfwMakeContextCurrent(window), glfwSwapInterval(0); // темп задаёт физика: в заголовке — сколько кадров она даёт
+    glfwMakeContextCurrent(window), glfwSwapInterval(paced ? 1 : 0); // presentFrame: не чаще экрана; цена физики — в заголовке
     glEnable(GL_DEPTH_TEST), glEnable(GL_MULTISAMPLE);
     return window;
 }
@@ -590,10 +590,11 @@ void look(Camera& camera, const Shown& shown, const std::vector<float>& position
 }
 
 void run(int count, int substeps, int layers, float lift, float hertz) {
-    GLFWwindow* window = openWindow();
+    const Recording recording = recordingOf();
+    const bool paced = recording.prefix.empty() && recording.frames < 0;
+    GLFWwindow* window = openWindow(paced);
     Shown shown = firstShown(count, substeps, layers, lift, hertz);
     Renderer renderer = makeRenderer(*shown.system);
-    const Recording recording = recordingOf();
     Camera camera;
     glfwSetWindowUserPointer(window, &camera), glfwSetScrollCallback(window, onScroll);
     std::vector<float> position, orientation;
@@ -629,9 +630,9 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
         draw(renderer, window, camera, position, orientation);
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
-        recording.keep(number, width, height);
-        if (!presentThroughGdi(window, width, height)) glfwSwapBuffers(window);
-        glfwPollEvents(), timing.draw += since(mark), ++timing.frames;
+        recording.keep(number, width, height), timing.draw += since(mark); // ожидание экрана — не рисование
+        presentFrame(window, true, width, height, paced);
+        glfwPollEvents(), ++timing.frames;
         title(window, timing, system, shown.name.c_str(), shown.scene.cubes, substeps);
     }
     glfwTerminate();
