@@ -11,7 +11,7 @@
 // Покой: 0,5 с подряд ни одно подвижное тело не быстрее 1 см/с и 0,1 рад/с; ждём не дольше 20 с после отпускания.
 // Шаг: кадр 1/60 с; у обоих подшаги и частота контакта быстрого шага процессора (SoftStep: 8 и 60 Гц), KP_SUBSTEPS и KP_HZ
 // меняют у обоих; затухания и сна нет. Управление сцены идёт только в World: в массовом режиме его нет — об этом строка.
-// KP_POSES=1 — места всех подвижных тел в покое в обоих движках. Последняя строка — JSON.
+// KP_POSES=1 — места всех подвижных тел в покое в обоих движках; KP_TRACE_BODY=номер — место этого тела каждые 0,25 с. Последняя строка — JSON.
 
 #include "CubeScenes.h"
 #include "../../examples/scenes/StandardScenes.h"
@@ -209,6 +209,10 @@ void runUntilRest(Engines& e, const Pull& pull, const std::vector<int>& moving, 
     for (int n = 0; n < most && (quietWorld < still || quietMass < still); ++n) {
         const Real t = Real(n) * kFrame;
         frame(e, pull, t);
+        if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 15 == 0 && t < pull.release + 2) {
+            const Vector3 w = e.worldAt(std::atoi(traced)).position, m = e.massAt(std::atoi(traced)).position;
+            std::printf("  след %5.2f с  процессор (%6.3f %6.3f %6.3f)  массовый (%6.3f %6.3f %6.3f)\n", double(t + kFrame), double(w.x), double(w.y), double(w.z), double(m.x), double(m.y), double(m.z));
+        }
         if (t < pull.release) continue;
         bool w = true, m = true;
         for (int body : moving) w = w && resting(e.worldAt(body)), m = m && resting(e.massAt(body));
