@@ -1,6 +1,6 @@
 // Окно просмотра: сцены движка в реальном времени на OpenGL.
 //
-//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--fast 1|0] [--card 1] [--stiffer 2] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N]
+//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--fast 1|0] [--card 1|cpu] [--stiffer 2] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N] [--map 1]
 //
 // Управление — на панели в окне и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг,
 // R — сцена заново, T — состояние мира в консоль, левая кнопка мыши на теле — взять и тянуть его,
@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
     int frameLimit = 0, blastFrame = -1, directRows = -1, substeps = 0, updates = 0, stiffer = 0;
     bool exact = false, measured = false, throughGdi = false;
     int fast = -1; // -1 — как задала сборка (KP_FAST_STEP)
-    bool card = false;
+    Viewer::Mass mass = Viewer::Mass::Off;
     bool fill = true;     // --fill 0 — тела только линиями, без закраски
     bool overlays = true; // номера тел и отладочная геометрия (точки контактов и др.); --overlays 0 — только тела
     std::string screenshot, record;
@@ -188,7 +188,7 @@ int main(int argc, char** argv) {
         if (key == "--fill") fill = std::atoi(argv[i + 1]) != 0;
         if (key == "--overlays") overlays = std::atoi(argv[i + 1]) != 0;
         if (key == "--fast") fast = std::atoi(argv[i + 1]) != 0; // шаг как Box3D (World::box3d)
-        if (key == "--card") card = std::atoi(argv[i + 1]) != 0; // та же сцена в массовом режиме (Viewer::onCard)
+        if (key == "--card") mass = std::string(argv[i + 1]) == "cpu" ? Viewer::Mass::Processor : std::atoi(argv[i + 1]) ? Viewer::Mass::Card : Viewer::Mass::Off; // массовый режим (Viewer::massMode)
         if (key == "--stiffer") stiffer = std::atoi(argv[i + 1]);       // во сколько раз больше подшагов шага как Box3D
         if (key == "--screenshot") screenshot = argv[i + 1];
         if (key == "--record") record = argv[i + 1];
@@ -197,6 +197,7 @@ int main(int argc, char** argv) {
         if (key == "--direct-rows") directRows = std::atoi(argv[i + 1]); // SoftStep::directContactRows
         if (key == "--substeps") substeps = std::atoi(argv[i + 1]);       // подшагов на шаг мира
         if (key == "--updates") updates = std::atoi(argv[i + 1]);         // шагов мира за кадр
+        if (key == "--map" && std::atoi(argv[i + 1]) != 0) return printSceneMap(); // карта сцен без окна (SceneMap.cpp)
         if (key == "--measured") measured = std::atoi(argv[i + 1]) != 0; // настройки прибора с замерами: кнопка «Считать как прибор»
     }
 
@@ -209,7 +210,7 @@ int main(int argc, char** argv) {
     Viewer viewer;
     viewer.realtime = !exact;
     if (fast >= 0) viewer.box3d = fast != 0;
-    viewer.onCard = card;
+    viewer.massMode = mass;
     viewer.fill = fill;
     if (!overlays) viewer.showBodyNumbers = viewer.show[2] = viewer.show[3] = viewer.show[4] = viewer.show[5] = false; // DebugKind::ContactPoint…TreeNode
     if (directRows >= 0) viewer.directContactRows = directRows;

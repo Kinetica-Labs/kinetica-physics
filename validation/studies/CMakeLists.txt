@@ -105,8 +105,8 @@ add_executable(study-physical-accuracy ../engines/stress/support/PhysicalAccurac
 target_include_directories(study-physical-accuracy PRIVATE ${PROJECT_SOURCE_DIR}/examples/scenes)
 target_link_libraries(study-physical-accuracy PRIVATE kinetica-scenes)
 add_executable(study-support-switch ../engines/stress/support/Drag.cpp ../../viewer/Viewer.cpp ../../viewer/ImpulseTool.cpp)
-target_include_directories(study-support-switch PRIVATE ${PROJECT_SOURCE_DIR}/viewer)
-target_link_libraries(study-support-switch PRIVATE kinetica-scenes)
+target_include_directories(study-support-switch PRIVATE ${PROJECT_SOURCE_DIR}/viewer ${PROJECT_SOURCE_DIR}/gpu/probe) # окно считает и массовым режимом
+target_link_libraries(study-support-switch PRIVATE kinetica-scenes kinetica-gpu)
 add_test(NAME viewer-support-switch COMMAND study-support-switch --switch)
 add_executable(study-pull-cube PullCube.cpp)
 target_link_libraries(study-pull-cube PRIVATE kinetica-physics)

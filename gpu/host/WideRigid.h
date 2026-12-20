@@ -2,8 +2,8 @@
 // rigidNormals (CubeRigidNormals.h), над kWide парами разом. Дорожки пачки — соседние пары одного цвета: общих тел у них нет, и
 // отклик на направление пишется телам всех дорожек сразу. Плечи, сближение и след матрицы считаются здесь же на широких числах
 // (те же формулы, что у rigidArms и rigidScale), приращения скоростей тел лежат записями по восемь чисел и читаются
-// перестановкой, как скорости в WidePairs.h. Суммы шагов копятся по одной точке в прежнем порядке пар и точек — ответ бит в бит
-// как у rigidNormals. Включается в CubeIslandSolver.cu после WidePairs.h внутри его безымянного пространства имён.
+// перестановкой, как скорости в WidePairs.h. Суммы шагов — в порядке карты, где нить ведёт пару: точки пары с
+// нуля, затем пары по порядку (addPoints) — ответ бит в бит как у rigidNormals на карте. Включается в CubeIslandSolver.cu после WidePairs.h внутри его безымянного пространства имён.
 
 #define KP_WIDE __attribute__((always_inline)) inline
 
@@ -60,10 +60,22 @@ KP_WIDE void keepDelta(RigidPacksW& w, const int* body, const MotionW& m, unsign
 #endif
 }
 
+// Суммы точек пачки — в порядке карты, где нить ведёт одну пару (в пачке островов пар не больше 32): точки пары — с нуля на широких
+// числах, затем пары по порядку — к sums. У точек сверх счёта пары в terms нули: +0 сумму не меняет (сумма с нуля отрицательным
+// нулём не бывает).
+template <int N>
+KP_WIDE void addPoints(const RigidPackW& k, const RealW (&terms)[N][kSolverPoints], kp::Real* sums) {
+    for (int s = 0; s < N; ++s) {
+        RealW pair = wide(0);
+        for (int q = 0; q < kSolverPoints; ++q) pair = pair + terms[s][q];
+        for (int lane = 0; lane < k.n; ++lane) sums[s] += pair[lane];
+    }
+}
+
 // Пары острова — в пачки по цветам: постоянное на подшаге, плечи и сближение (rigidArms) и след A (rigidScale) — в colors.sum.
 KP_WIDE void loadRigid(RigidPacksW& w, const SharedIsland& island, IslandColors& colors, const SolverStep& step) {
     const auto bodies = island.bodies();
-    kp::Real trace = 0, points = 0;
+    LaneSums sums(1); // след, точек: пары по порядку — в одну строку (addPoints)
     w.packs = 0;
     for (int r = 0; r < colors.count; ++r)
         for (int first = colors.edge[r]; first < colors.edge[r + 1]; first += kWide) {
@@ -99,10 +111,11 @@ KP_WIDE void loadRigid(RigidPacksW& w, const SharedIsland& island, IslandColors&
                 inverse[q] = pick(mass > wide(0), wide(1) / mass, wide(0));
                 k.gradient[q] = wide(0), k.direction[q] = wide(0), k.response[q] = wide(0);
             }
-            for (int lane = 0; lane < k.n; ++lane)
-                for (int q = 0; q < k.count[lane]; ++q) trace += inverse[q][lane], points += 1;
+            RealW terms[2][kSolverPoints];
+            for (int q = 0; q < kSolverPoints; ++q) terms[0][q] = pick(pointIn(k, q), inverse[q], wide(0)), terms[1][q] = pick(pointIn(k, q), wide(1), wide(0));
+            addPoints(k, terms, sums.of(0));
         }
-    combine(colors, trace, points, 0, 0, kp::Real(1e30));
+    combine(colors, sums, kp::Real(1e30));
 }
 
 KP_WIDE void keepRigid(const RigidPacksW& w, const SharedIsland& island) {
@@ -165,15 +178,6 @@ KP_WIDE void advanceW(RigidPacksW& w, const SharedIsland& island, kp::Real alpha
     }
 }
 
-// Числа точек пачки по дорожкам — к суммам по одному, в порядке пар и точек; у точек сверх счёта пары в terms нули (+0 сумму не
-// меняет: сумма с нуля отрицательным нулём не бывает).
-template <int N>
-KP_WIDE void addPoints(const RigidPackW& k, const RealW (&terms)[N][kSolverPoints], kp::Real (&sums)[N]) {
-    for (int lane = 0; lane < k.n; ++lane)
-        for (int q = 0; q < kSolverPoints; ++q)
-            for (int s = 0; s < N; ++s) sums[s] += terms[s][q][lane];
-}
-
 KP_WIDE kp::Real leastOf(RealW v) {
     kp::Real least = v[0];
     for (int lane = 1; lane < kWide; ++lane) least = v[lane] < least ? v[lane] : least;
@@ -182,7 +186,7 @@ KP_WIDE kp::Real leastOf(RealW v) {
 
 // rigidSplit: суммы разбиения градиента.
 KP_WIDE void splitW(const RigidPacksW& w, IslandColors& colors, kp::Real expand, bool conjugate) {
-    kp::Real sums[4] = {0, 0, 0, 0}; // Σ β², Σ φ̃ φ, Σ (φ + β)², Σ φ · отклик
+    LaneSums sums(1); // пары по порядку — в одну строку (addPoints): Σ β², Σ φ̃ φ, Σ (φ + β)², Σ φ · отклик
     for (int j = 0; j < w.packs; ++j) {
         const RigidPackW& k = w.pack[j];
         RealW terms[4][kSolverPoints];
@@ -194,9 +198,9 @@ KP_WIDE void splitW(const RigidPacksW& w, IslandColors& colors, kp::Real expand,
             terms[0][q] = pick(on, beta * beta, wide(0)), terms[1][q] = pick(on, reduced * phi, wide(0));
             terms[2][q] = pick(on, (phi + beta) * (phi + beta), wide(0)), terms[3][q] = pick(on, conjugate ? phi * k.response[q] : wide(0), wide(0));
         }
-        addPoints(k, terms, sums);
+        addPoints(k, terms, sums.of(0));
     }
-    combine(colors, sums[0], sums[1], sums[2], sums[3], kp::Real(1e30));
+    combine(colors, sums, kp::Real(1e30));
 }
 
 // rigidDirection.
@@ -214,7 +218,7 @@ KP_WIDE void directionW(RigidPacksW& w, bool proportional, kp::Real gamma) {
 
 // rigidSlope: наклон, кривизна, длина и наибольший шаг (наименьшее от порядка не зависит — по дорожкам разом).
 KP_WIDE void slopeW(const RigidPacksW& w, IslandColors& colors) {
-    kp::Real sums[3] = {0, 0, 0};
+    LaneSums sums(1); // пары по порядку — в одну строку (addPoints): наклон, кривизна, длина
     RealW reach = wide(kp::Real(1e30));
     for (int j = 0; j < w.packs; ++j) {
         const RigidPackW& k = w.pack[j];
@@ -231,9 +235,9 @@ KP_WIDE void slopeW(const RigidPacksW& w, IslandColors& colors) {
             const MaskW bounds = on & real & (d > wide(0)) & (ratio < reach);
             reach = pick(bounds, ratio, reach);
         }
-        addPoints(k, terms, sums);
+        addPoints(k, terms, sums.of(0));
     }
-    combine(colors, sums[0], sums[1], sums[2], 0, leastOf(reach));
+    combine(colors, sums, leastOf(reach));
 }
 
 // rigidExpand: расширение набора проекцией x ← max(x − expand g, 0).

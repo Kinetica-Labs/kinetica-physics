@@ -60,7 +60,13 @@ CudaDriver hostDriver(); // host/HostDriver.cpp: процессор на мес�
 // Ядра исполняет процессор, если модулей карты в сборке нет (KP_GPU=OFF) или так велит ключ запуска KP_DEVICE=cpu.
 const CudaDriver& CudaDriver::shared() {
     const char* device = std::getenv("KP_DEVICE");
-    static const CudaDriver driver = kKernelsFloatPtx[0] == '\0' || (device && std::string(device) == "cpu") ? hostDriver() : loadDriver();
+    if (kKernelsFloatPtx[0] == '\0' || (device && std::string(device) == "cpu")) return host();
+    static const CudaDriver driver = loadDriver();
+    return driver;
+}
+
+const CudaDriver& CudaDriver::host() {
+    static const CudaDriver driver = hostDriver();
     return driver;
 }
 

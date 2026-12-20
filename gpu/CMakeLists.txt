@@ -93,6 +93,13 @@ add_test(NAME mass-mode-round COMMAND gpu-round)
 # Хаос и покой в двух движках: тело штатной сцены протаскивают сквозь неё в World и в массовом режиме, ждут покоя, сравнивают.
 add_executable(gpu-pull probe/PullStudy.cpp)
 target_link_libraries(gpu-pull PRIVATE kinetica-gpu kinetica-scenes)
+# Процессор и карта — один ответ: штатные сцены массовым режимом в ногу на обоих, первый кадр с расхождением хоть в бит. Тест — только
+# со сборкой карты: без неё обе системы считает процессор.
+add_executable(gpu-same probe/SameCheck.cpp)
+target_link_libraries(gpu-same PRIVATE kinetica-gpu kinetica-scenes)
+if(KP_GPU)
+  add_test(NAME mass-mode-same COMMAND gpu-same)
+endif()
 
 # A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU на сценах с точным ответом.
 add_executable(gpu-block probe/BlockStudy.cpp)

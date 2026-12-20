@@ -3,6 +3,7 @@
 
 #include "CudaDriver.h"
 
+#include <algorithm>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -11,8 +12,9 @@ namespace kp::gpu {
 
 class Device {
 public:
-    // Первая карта машины и модуль из текста PTX; ошибка компиляции PTX драйвером — в исключении.
-    explicit Device(const char* ptx);
+    // Первая карта машины и модуль из текста PTX; ошибка компиляции PTX драйвером — в исключении. driver — CudaDriver::host():
+    // ядра исполняет процессор.
+    explicit Device(const char* ptx, const CudaDriver& driver = CudaDriver::shared());
     ~Device();
     Device(const Device&) = delete;
     Device& operator=(const Device&) = delete;
@@ -41,8 +43,9 @@ template <class T> class DeviceArray {
     static_assert(std::is_trivially_copyable_v<T>, "на карту копируются только простые данные");
 
 public:
+    // Пустому массиву — одно место: cuMemAlloc нуля байт — отказ CUDA_ERROR_INVALID_VALUE (у процессора его нет).
     DeviceArray(const Device& device, size_t count) : m_cuda(device.driver()), m_count(count) {
-        m_cuda.check(m_cuda.memAlloc(&m_address, bytes()), "cuMemAlloc");
+        m_cuda.check(m_cuda.memAlloc(&m_address, std::max(bytes(), sizeof(T))), "cuMemAlloc");
     }
     ~DeviceArray() { m_cuda.memFree(m_address); }
     DeviceArray(const DeviceArray&) = delete;

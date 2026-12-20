@@ -35,7 +35,7 @@ struct Profile {
 
 } // namespace
 
-Device::Device(const char* ptx) : m_cuda(CudaDriver::shared()) {
+Device::Device(const char* ptx, const CudaDriver& driver) : m_cuda(driver) {
     m_cuda.check(m_cuda.deviceGet(&m_device, 0), "cuDeviceGet");
     m_cuda.check(m_cuda.ctxCreate(&m_context, 0, m_device), "cuCtxCreate");
     char log[8192] = {};

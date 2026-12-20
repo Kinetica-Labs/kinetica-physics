@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <string>
 
 using namespace kp;
@@ -51,30 +52,38 @@ void drawBox3dOptions(Viewer& viewer) {
     hint("второй проход расслабления в каждом подшаге (по умолчанию): выталкивание не остаётся скоростью тела —\nцепь не раскачивается сама, лёгкие тела не вылетают из чаши. Без него — один проход, как у Box3D, кадр дешевле на 8–21 %");
 }
 
+// Режим шага одной кнопки: где массовый режим, шаг с постоянной ценой кадра, шаг как Box3D.
+struct StepWay {
+    Viewer::Mass mass;
+    bool realtime, box3d;
+};
+
 // Кнопка режима шага: выбранная — горит; выбор другого режима начинает сцену заново.
-void stepMode(Viewer& viewer, const char* label, bool chosen, bool card, bool realtime, bool box3d, const char* text) {
-    if (ImGui::RadioButton(label, chosen) && !chosen) viewer.onCard = card, viewer.realtime = realtime, viewer.box3d = box3d, viewer.load(viewer.scene);
+void stepMode(Viewer& viewer, const char* label, bool chosen, StepWay way, const char* text) {
+    if (ImGui::RadioButton(label, chosen) && !chosen) viewer.massMode = way.mass, viewer.realtime = way.realtime, viewer.box3d = way.box3d, viewer.load(viewer.scene);
     hint(text);
 }
 
 // Режим шага — кнопками, а не галочкой: его смена начинает сцену заново, иначе точный шаг получил бы тела, уже вдавленные друг в
-// друга быстрым. «на карте» — та же сцена в массовом режиме (Viewer::onCard).
+// друга быстрым. «массовый на ЦП» и «на карте» — та же сцена в массовом режиме (Viewer::massMode): ответ у них бит в бит.
 void drawStepMode(Viewer& viewer) {
-    const bool cpu = !viewer.onCard, box3d = cpu && viewer.realtime && viewer.box3d;
+    using Mass = Viewer::Mass;
+    const bool world = viewer.massMode == Mass::Off, box3d = world && viewer.realtime && viewer.box3d;
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("шаг:");
     ImGui::SameLine();
-    stepMode(viewer, "как Box3D", box3d, false, true, true, "быстро: скорость Box3D и его точность — стопки падают, тела входят друг в друга.\nСмена режима начинает сцену заново");
+    stepMode(viewer, "как Box3D", box3d, {Mass::Off, true, true}, "быстро: скорость Box3D и его точность — стопки падают, тела входят друг в друга.\nСмена режима начинает сцену заново");
     if (box3d) drawBox3dOptions(viewer);
     ImGui::SameLine();
-    stepMode(viewer, "быстрый", cpu && viewer.realtime && !viewer.box3d, false, true, false, "цена кадра постоянна, стопки стоят, тела входят друг в друга на миллиметры.\nСмена режима начинает сцену заново");
+    stepMode(viewer, "быстрый", world && viewer.realtime && !viewer.box3d, {Mass::Off, true, false}, "цена кадра постоянна, стопки стоят, тела входят друг в друга на миллиметры.\nСмена режима начинает сцену заново");
     ImGui::SameLine();
-    stepMode(viewer, "точный", cpu && !viewer.realtime, false, false, viewer.box3d, "эталон: без перекрытий, цена кадра растёт с числом событий.\nСмена режима начинает сцену заново");
+    stepMode(viewer, "точный", world && !viewer.realtime, {Mass::Off, false, viewer.box3d}, "эталон: без перекрытий, цена кадра растёт с числом событий.\nСмена режима начинает сцену заново");
+    const char* mass = "та же сцена в массовом режиме, подшаги и частота быстрого шага; на процессоре и на карте ответ бит в бит.\n"
+                       "Мышь тянет тела, проверка сцены та же; управление сцены и источники импульсов не действуют";
+    stepMode(viewer, "массовый на ЦП", viewer.massMode == Mass::Processor, {Mass::Processor, true, viewer.box3d}, mass);
     ImGui::SameLine();
-    stepMode(viewer, "на карте", viewer.onCard, true, true, viewer.box3d,
-             "та же сцена в массовом режиме: видеокарта (с KP_DEVICE=cpu — его ядра на процессоре), подшаги и частота быстрого шага.\n"
-             "Мышь тянет тела, проверка сцены та же; управление сцены и источники импульсов не действуют");
-    if (!viewer.onCard) return;
+    stepMode(viewer, "на карте", viewer.massMode == Mass::Card, {Mass::Card, true, viewer.box3d}, mass);
+    if (world) return;
     ImGui::PushTextWrapPos(0);
     if (viewer.mass) ImGui::Text("считает: %s", viewer.mass->deviceName().c_str());
     else ImGui::TextColored(kBad, "массовый режим не берёт сцену: %s", viewer.massError.c_str());
@@ -139,16 +148,27 @@ void drawStatus(Viewer& viewer, const DebugGeometry& all) {
     drawExact(viewer);
 }
 
-// Сцены группами (Scene::group); раскрыта та группа, в которой сцена, открытая при запуске.
+// Строка сцены в списке. refused — почему массовый режим её не берёт (в массовом режиме): строка блёклая, причина — в подсказке.
+void sceneLine(Viewer& viewer, size_t k, const std::string& refused) {
+    const std::string label = std::to_string(k + 1) + ". " + scenes()[k].title;
+    if (!refused.empty()) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    if (ImGui::Selectable(label.c_str(), viewer.scene == k)) viewer.load(k);
+    if (!refused.empty()) ImGui::PopStyleColor();
+    hint(refused.empty() ? scenes()[k].title : (std::string(scenes()[k].title) + "\nмассовый режим не берёт: " + refused).c_str());
+}
+
+// Сцены группами (Scene::group); раскрыта та группа, в которой сцена, открытая при запуске. В массовом режиме блёклые — сцены,
+// которые он не берёт; узнаётся по одной сцене за кадр (learnMassRefusal).
 void drawScenes(Viewer& viewer) {
+    bool learn = viewer.massMode != Viewer::Mass::Off;
     for (size_t first = 0, last = 0; first < scenes().size(); first = last) {
         while (last < scenes().size() && std::strcmp(scenes()[last].group, scenes()[first].group) == 0) ++last;
         ImGui::SetNextItemOpen(viewer.scene >= first && viewer.scene < last, ImGuiCond_Once);
         if (!ImGui::TreeNode(scenes()[first].group, "%s (%zu)", scenes()[first].group, last - first)) continue;
         for (size_t k = first; k < last; ++k) {
-            const std::string label = std::to_string(k + 1) + ". " + scenes()[k].title;
-            if (ImGui::Selectable(label.c_str(), viewer.scene == k)) viewer.load(k);
-            hint(scenes()[k].title);
+            std::optional<std::string> refused = viewer.massMode != Viewer::Mass::Off ? knownMassRefusal(k) : std::string();
+            if (!refused && learn) refused = learnMassRefusal(k), learn = false;
+            sceneLine(viewer, k, refused.value_or(""));
         }
         ImGui::TreePop();
     }

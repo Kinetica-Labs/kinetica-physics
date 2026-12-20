@@ -292,15 +292,35 @@ __device__ void eachBody(const Island& island, Each&& each) {
     __nvvm_bar_sync(0);
 }
 
-// Четыре суммы и наименьшее по всем нитям варпа — в colors.sum.
-__device__ void combine(IslandColors& colors, kp::Real a, kp::Real b, kp::Real c, kp::Real e, kp::Real least) {
+// Четыре суммы по точкам острова из pairs пар: нить карты копит свои пары (i, i + 32, …), потом нить 0 складывает нити по порядку.
+// Процессор (одна нить) копит так же — пару в частичную сумму её нити, — и ответ бит в бит как у карты. Складывает он только нити с
+// парами: у остальных сумма +0, а её прибавка не меняет ни числа, ни знака нуля.
+constexpr int kWarpLanes = 32;
+struct LaneSums {
+#ifdef KP_HOST_KERNELS
+    __device__ explicit LaneSums(int pairs) : lanes(pairs < 1 ? 1 : pairs < kWarpLanes ? pairs : kWarpLanes) {
+        for (int t = 0; t < lanes; ++t) part[t][0] = part[t][1] = part[t][2] = part[t][3] = 0;
+    }
+    int lanes;
+    kp::Real part[kWarpLanes][4];
+    __device__ kp::Real* of(int pair) { return part[pair % kWarpLanes]; }
+#else
+    __device__ explicit LaneSums(int) {}
+    static constexpr int lanes = kWarpLanes;
+    kp::Real part[1][4] = {};
+    __device__ kp::Real* of(int) { return part[0]; }
+#endif
+};
+
+// Суммы нитей по порядку и наименьшее least по всем нитям — в colors.sum.
+__device__ void combine(IslandColors& colors, const LaneSums& sums, kp::Real least) {
     const int lane = blockLane();
-    kp::Real* mine = colors.part[lane];
-    mine[0] = a, mine[1] = b, mine[2] = c, mine[3] = e, mine[4] = least;
+    for (int t = lane; t < sums.lanes; t += kLanes)
+        for (int j = 0; j < 5; ++j) colors.part[t][j] = j < 4 ? sums.part[t - lane][j] : t == lane ? least : kp::Real(1e30);
     __nvvm_bar_sync(0);
     if (lane == 0) {
         kp::Real total[4] = {0, 0, 0, 0}, lowest = kp::Real(1e30);
-        for (int t = 0; t < kLanes; ++t) {
+        for (int t = 0; t < sums.lanes; ++t) {
             for (int j = 0; j < 4; ++j) total[j] += colors.part[t][j];
             lowest = colors.part[t][4] < lowest ? colors.part[t][4] : lowest;
         }

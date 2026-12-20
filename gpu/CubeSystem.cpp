@@ -48,6 +48,8 @@ struct HostScene {
         inverseMass.push_back(float(body.mass.inverseMass)), filter.push_back(body.filter);
         for (Real v : {body.mass.inverseInertia.x, body.mass.inverseInertia.y, body.mass.inverseInertia.z}) inverseInertia.push_back(float(v));
         firstPiece.push_back(int(bodyOf.size()));
+        // Стоящее тело без формы — опора сочленений: кусков нет, касаний нет.
+        if (!moves && body.isStatic() && body.partCount() == 1 && !body.part(0).shape) return;
         for (int k = 0; k < body.partCount(); ++k) addPiece(body.part(k), at);
         dynamic += moves, dynamicPieces += moves ? body.partCount() : 0, massive += !body.isStatic();
     }
@@ -223,7 +225,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings
 
 CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints,
                        const std::vector<int>& led)
-    : m_device(kKernelsFloatPtx), m_settings(settings), m_kernels(std::make_unique<Kernels>(m_device)) {
+    : m_device(kKernelsFloatPtx, settings.onProcessor ? CudaDriver::host() : CudaDriver::shared()), m_settings(settings), m_kernels(std::make_unique<Kernels>(m_device)) {
     const std::vector<char> ledBodies = ledOf(bodies, motion, led);
     const HostScene scene = hostScene(bodies, motion, ledBodies);
     if (std::any_of(ledBodies.begin(), ledBodies.end(), [](char flag) { return flag != 0; })) m_settings.rigidPairs = 0;

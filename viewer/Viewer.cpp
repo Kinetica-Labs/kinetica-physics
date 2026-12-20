@@ -25,11 +25,11 @@ void Viewer::load(size_t index) {
     worstError = worstGap = 0;
     judged = false, verdict.clear();
     mass.reset(), massError.clear();
-    if (onCard) loadOnCard();
+    if (massMode != Mass::Off) loadMass();
 }
 
 // Мир сцены — в массовый режим: подшаги окна, частота и затухание контакта быстрого шага, воздух и сон — как у окна.
-void Viewer::loadOnCard() {
+void Viewer::loadMass() {
     try {
         gpu::scenes::Scene built = gpu::scenes::sceneOf(world);
         gpu::CubeSystem::Settings& s = built.settings;
@@ -37,6 +37,7 @@ void Viewer::loadOnCard() {
         s.substeps = substeps, s.contactHertz = s.staticHertz = float(standard.contactHertz), s.dampingRatio = float(standard.contactDamping);
         s.damping = scenes()[scene].exact ? 0 : damping;
         s.sleepSpeed = sleeping ? 0.05f : 0;
+        s.onProcessor = massMode == Mass::Processor;
         mass = gpu::scenes::systemOf(built);
     } catch (const std::exception& e) {
         massError = e.what();
@@ -44,7 +45,7 @@ void Viewer::loadOnCard() {
 }
 
 // Кадр массового режима: тяга мыши импульсом (mouseImpulse) к концу привязи у курсора, шаг, позы и скорости — в world.
-void Viewer::stepOnCard() {
+void Viewer::stepMass() {
     if (!mass) return;
     const auto start = std::chrono::steady_clock::now();
     const std::vector<gpu::CubeSystem::State>& states = mass->bodies().states();
@@ -63,7 +64,7 @@ void Viewer::stepOnCard() {
 }
 
 void Viewer::step() {
-    if (onCard) return stepOnCard();
+    if (massMode != Mass::Off) return stepMass();
     world.shockPropagation = shockPropagation;
     world.maxSegments = segmentLimit;
     world.realtime = realtime;

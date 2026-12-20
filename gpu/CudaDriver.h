@@ -40,6 +40,8 @@ struct CudaDriver {
 
     // Драйвер, загруженный один раз на процесс; без драйвера — исключение с причиной.
     static const CudaDriver& shared();
+    // Процессор на месте драйвера при любой сборке (host/HostDriver.cpp): те же ядра во float, ответ бит в бит как у карты.
+    static const CudaDriver& host();
     // Отказ драйвера — исключение с именем ошибки и вызовом, который её вернул.
     void check(Result result, const char* call) const;
 };

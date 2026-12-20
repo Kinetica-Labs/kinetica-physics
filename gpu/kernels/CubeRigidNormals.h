@@ -116,18 +116,19 @@ __device__ void rigidAdvance(const Island& island, kp::Real alpha) {
 template <class Island>
 __device__ void rigidScale(const Island& island, IslandColors& colors) {
     const auto bodies = island.bodies();
-    kp::Real trace = 0, points = 0;
+    LaneSums sums(island.pairs()); // след, точек
     for (int i = blockLane(); i < island.pairs(); i += kLanes) {
         const SolverPair& p = island.pair(i);
         const PairBodies s{bodies[p.a], bodies[p.b]};
         const kp::Real* row = island.row(i);
+        kp::Real* sum = sums.of(i);
         for (int q = 0; q < p.count; ++q) {
             const Arms r = armsAt(s, p, row, q);
             const kp::Real mass = massAlong(s, r.a, r.b, p.normal);
-            trace += mass > 0 ? 1 / mass : kp::Real(0), points += 1;
+            sum[0] += mass > 0 ? 1 / mass : kp::Real(0), sum[1] += 1;
         }
     }
-    combine(colors, trace, points, 0, 0, kp::Real(1e30));
+    combine(colors, sums, kp::Real(1e30));
 }
 
 // Разбиение градиента точек (MPRGP): у давящей точки (x > 0) — φ = g, у свободной — тянущая часть β = min(g, 0). В colors.sum —
@@ -135,18 +136,19 @@ __device__ void rigidScale(const Island& island, IslandColors& colors) {
 // сопряжённых градиентов (conjugate): до него в строке отклика лежит чужое.
 template <class Island>
 __device__ void rigidSplit(const Island& island, IslandColors& colors, kp::Real expand, bool conjugate) {
-    kp::Real pulling = 0, proportion = 0, violated = 0, cross = 0;
+    LaneSums sums(island.pairs()); // Σ β², Σ φ̃ φ, Σ (φ + β)², Σ φ · отклик
     for (int i = blockLane(); i < island.pairs(); i += kLanes) {
         const SolverPair& p = island.pair(i);
         const kp::Real* row = island.row(i);
+        kp::Real* sum = sums.of(i);
         for (int q = 0; q < p.count; ++q) {
             const kp::Real x = p.points[q].normalImpulse, g = row[kGradient + q];
             const kp::Real phi = x > 0 ? g : kp::Real(0), beta = x > 0 ? kp::Real(0) : g < 0 ? g : kp::Real(0);
             const kp::Real reduced = x > 0 && x < expand * phi ? x / expand : phi;
-            pulling += beta * beta, proportion += reduced * phi, violated += (phi + beta) * (phi + beta), cross += conjugate ? phi * row[kResponse + q] : kp::Real(0);
+            sum[0] += beta * beta, sum[1] += reduced * phi, sum[2] += (phi + beta) * (phi + beta), sum[3] += conjugate ? phi * row[kResponse + q] : kp::Real(0);
         }
     }
-    combine(colors, pulling, proportion, violated, cross, kp::Real(1e30));
+    combine(colors, sums, kp::Real(1e30));
 }
 
 // Направление шага: пропорциональный шаг — φ минус доля gamma прошлого направления (сопряжённые градиенты), иначе — освобождение
@@ -168,17 +170,19 @@ __device__ void rigidDirection(const Island& island, bool proportional, kp::Real
 // отрицательны.
 template <class Island>
 __device__ void rigidSlope(const Island& island, IslandColors& colors) {
-    kp::Real slope = 0, bend = 0, length = 0, reach = kp::Real(1e30);
+    LaneSums sums(island.pairs()); // наклон, кривизна, длина
+    kp::Real reach = kp::Real(1e30);
     for (int i = blockLane(); i < island.pairs(); i += kLanes) {
         const SolverPair& p = island.pair(i);
         const kp::Real* row = island.row(i);
+        kp::Real* sum = sums.of(i);
         for (int q = 0; q < p.count; ++q) {
             const kp::Real d = row[kDirection + q], x = p.points[q].normalImpulse;
-            slope += row[kGradient + q] * d, bend += d * row[kResponse + q], length += d * d;
+            sum[0] += row[kGradient + q] * d, sum[1] += d * row[kResponse + q], sum[2] += d * d;
             if (d > 0 && x / d < reach) reach = x / d;
         }
     }
-    combine(colors, slope, bend, length, 0, reach);
+    combine(colors, sums, reach);
 }
 
 // Шаг упёрся в x ≥ 0: расширение набора проекцией x ← max(x − expand g, 0).
