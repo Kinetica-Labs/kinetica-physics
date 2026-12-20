@@ -98,7 +98,7 @@ if(KP_VIEWER)
   find_package(OpenGL REQUIRED)
   add_executable(gpu-show probe/CubeShow.cpp ${PROJECT_SOURCE_DIR}/viewer/GdiPresent.cpp ${PROJECT_SOURCE_DIR}/viewer/Screenshot.cpp) # кадр через GDI и запись кадров — как у вьювера
   target_include_directories(gpu-show PRIVATE ${PROJECT_SOURCE_DIR}/viewer)
-  target_link_libraries(gpu-show PRIVATE kinetica-gpu glfw OpenGL::GL)
+  target_link_libraries(gpu-show PRIVATE kinetica-gpu kinetica-scenes glfw OpenGL::GL)
   if(WIN32)
     target_link_libraries(gpu-show PRIVATE gdi32)
   endif()

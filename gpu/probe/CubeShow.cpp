@@ -11,6 +11,9 @@
 // KP_SCENE=chains — цепи на шарнирах под потолком (число тел — звеньев; слои и подъём не берутся);
 // KP_SCENE=cars — машинки на моторных колёсах едут на стенки из кубов, площадки на ползунах ходят вверх и вниз;
 // KP_SCENE=forces — дроны висят на внешних силах, ведомые толкатели и площадки двигают кубы.
+// KP_SCENE=ключ штатной сцены окна процессора (stack, pyramid, heavy, landing, …; StandardScenes.cpp) — её тела, сочленения и
+// ведомые тела в массовом режиме, вид — как у сцены; N — следующая штатная сцена. Сцену с формой, которой массовый режим не берёт
+// (шар, капсула), окно пропускает и пишет причину в поток ошибок.
 // Стенки ящика не рисуются, чтобы не закрывать вид. Перетаскивание левой кнопкой — вращать, колесо — ближе, щелчок левой (без
 // сдвига) или правой кнопкой — взрыв у куска под курсором (CubeSystem::blast), R — заново.
 // Запись для документации, как --record у вьювера: KP_RECORD=префикс — каждый кадр в префикс-0001.ppm, …; KP_FRAMES=N — окно
@@ -20,6 +23,7 @@
 #define GLFW_INCLUDE_GLEXT
 #include <GLFW/glfw3.h>
 
+#include "../../examples/scenes/StandardScenes.h"
 #include "CubeScenes.h"
 #include "GdiPresent.h"
 #include "Screenshot.h"
@@ -65,6 +69,9 @@ struct Gl {
     PFNGLGETUNIFORMLOCATIONPROC getUniformLocation;
     PFNGLUNIFORMMATRIX4FVPROC uniformMatrix4fv;
     PFNGLDRAWARRAYSINSTANCEDPROC drawArraysInstanced;
+    PFNGLDELETEBUFFERSPROC deleteBuffers;
+    PFNGLDELETEVERTEXARRAYSPROC deleteVertexArrays;
+    PFNGLDELETEPROGRAMPROC deleteProgram;
 };
 
 template <class F> void load(F& function, const char* name) {
@@ -81,7 +88,8 @@ Gl loadGl() {
     load(g.compileShader, "glCompileShader"), load(g.getShaderiv, "glGetShaderiv"), load(g.getShaderInfoLog, "glGetShaderInfoLog");
     load(g.createProgram, "glCreateProgram"), load(g.attachShader, "glAttachShader"), load(g.linkProgram, "glLinkProgram");
     load(g.useProgram, "glUseProgram"), load(g.getUniformLocation, "glGetUniformLocation"), load(g.uniformMatrix4fv, "glUniformMatrix4fv");
-    load(g.drawArraysInstanced, "glDrawArraysInstanced");
+    load(g.drawArraysInstanced, "glDrawArraysInstanced"), load(g.deleteBuffers, "glDeleteBuffers"), load(g.deleteVertexArrays, "glDeleteVertexArrays");
+    load(g.deleteProgram, "glDeleteProgram");
     return g;
 }
 
@@ -266,18 +274,43 @@ void onScroll(GLFWwindow* window, double, double dy) {
 // KP_RIGID_PAIRS=пар — жёсткое решение островов не больше стольких пар (Settings::rigidPairs). Покоящиеся острова спят, как в
 // редакторе (порог Box3D, 5 см/с); KP_NO_SLEEP=1 — без сна: каждый кадр считается всё. У куч — вязкое затухание 0,1 1/с, как у
 // окна процессора (KP_DAMPING=1/с — своё, 0 — без него): зацепившиеся тела качаются маятником без потерь и не дают куче уснуть.
+void setUp(kp::gpu::scenes::Scene& scene, int substeps, float hertz, float damping) {
+    scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
+    scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
+    if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) scene.settings.rigidPairs = std::atoi(rigid);
+    scene.settings.sleepSpeed = std::getenv("KP_NO_SLEEP") ? 0 : 0.05f;
+    const char* given = std::getenv("KP_DAMPING");
+    scene.settings.damping = given ? float(std::atof(given)) : damping;
+}
+
 kp::gpu::scenes::Scene showScene(int count, int layers, int substeps, float lift, float hertz) {
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return kind && std::strcmp(kind, name) == 0; };
     using namespace kp::gpu::scenes;
     Scene scene = is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : is("shapes") ? shapes(count, layers) : rain(count, layers, 30);
     liftLayers(scene, lift);
-    scene.settings.substeps = substeps, scene.settings.contactHertz = hertz, scene.settings.staticHertz = 2 * hertz;
-    scene.settings.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
-    if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) scene.settings.rigidPairs = std::atoi(rigid);
-    scene.settings.sleepSpeed = std::getenv("KP_NO_SLEEP") ? 0 : 0.05f;
-    const char* damping = std::getenv("KP_DAMPING");
-    scene.settings.damping = damping ? float(std::atof(damping)) : is("chains") || is("cars") || is("forces") ? 0 : 0.1f;
+    setUp(scene, substeps, hertz, is("chains") || is("cars") || is("forces") ? 0 : 0.1f);
+    return scene;
+}
+
+// Номер штатной сцены по ключу; −1 — такой нет.
+int standardIndex(const char* key) {
+    const std::vector<StandardScene>& all = standardScenes();
+    for (size_t i = 0; key && i < all.size(); ++i)
+        if (std::strcmp(all[i].key, key) == 0) return int(i);
+    return -1;
+}
+
+// Штатная сцена в массовом режиме: тела и сочленения мира, ведомые тела — движимые извне; затухание — как у окна процессора.
+kp::gpu::scenes::Scene standardScene(const StandardScene& shown, int substeps, float hertz) {
+    const kp::World world = shown.build();
+    kp::gpu::scenes::Scene scene;
+    scene.bodies = world.bodies(), scene.joints = world.joints();
+    for (size_t i = 0; i < scene.bodies.size(); ++i) {
+        if (kp::isDriven(scene.bodies[i])) scene.led.push_back(int(i));
+        scene.cubes += scene.bodies[i].isStatic() ? 0 : 1;
+    }
+    setUp(scene, substeps, hertz, 0.1f);
     return scene;
 }
 
@@ -296,14 +329,14 @@ struct Timing {
     Clock::time_point since = Clock::now();
 };
 
-void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, size_t cubes, int substeps) {
+void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, const char* scene, size_t cubes, int substeps) {
     const double seconds = std::chrono::duration<double>(Clock::now() - t.since).count();
     if (seconds < 0.5) return;
     const std::vector<kp::gpu::CubeSystem::State>& states = system.bodies().states();
     const auto asleep = std::count_if(states.begin(), states.end(), [](const kp::gpu::CubeSystem::State& s) { return s.asleep; });
-    char text[360];
-    std::snprintf(text, sizeof text, "kinetica, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново)",
-                  system.deviceName().c_str(), cubes, int(asleep), substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
+    char text[400];
+    std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (щелчок — взрыв, R — заново, N — сцена)",
+                  system.deviceName().c_str(), scene, cubes, int(asleep), substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
     glfwSetWindowTitle(window, text);
     t = Timing{};
 }
@@ -323,9 +356,17 @@ struct Renderer {
     int viewProjection = -1;
     Instances buffers;
     std::vector<Batch> batches;
+    std::vector<unsigned> meshes; // буферы вершин наборов
     std::vector<int> order;
     size_t cubes = 0; // кусков подвижных тел — для прицела
 };
+
+// Смена сцены: объекты OpenGL прежней — обратно.
+void release(const Renderer& r) {
+    const unsigned instances[] = {r.buffers.color, r.buffers.center, r.buffers.turn};
+    r.gl.deleteBuffers(3, instances), r.gl.deleteBuffers(GLsizei(r.meshes.size()), r.meshes.data()), r.gl.deleteProgram(r.program);
+    for (const Batch& batch : r.batches) r.gl.deleteVertexArrays(1, &batch.array);
+}
 
 // Цвет куска: пол серый, тела — по номеру тела из тёплого ряда.
 void colorOf(int piece, const CubeSystem& system, std::vector<float>& colors) {
@@ -350,7 +391,7 @@ Renderer makeRenderer(const CubeSystem& system) {
         unsigned vertices;
         r.gl.genBuffers(1, &vertices), r.gl.genVertexArrays(1, &batch.array);
         r.gl.bindBuffer(GL_ARRAY_BUFFER, vertices), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(mesh.size() * sizeof(float)), mesh.data(), GL_STATIC_DRAW);
-        bindBatch(r.gl, batch, vertices, r.buffers), r.batches.push_back(batch);
+        bindBatch(r.gl, batch, vertices, r.buffers), r.batches.push_back(batch), r.meshes.push_back(vertices);
         for (const int p : pieces) r.order.push_back(p), colorOf(p, system, colors);
     }
     r.gl.bindBuffer(GL_ARRAY_BUFFER, r.buffers.color), r.gl.bufferData(GL_ARRAY_BUFFER, GLsizeiptr(colors.size() * sizeof(float)), colors.data(), GL_STATIC_DRAW);
@@ -415,35 +456,82 @@ Recording recordingOf() {
     return {prefix ? prefix : "", number("KP_FRAMES"), number("KP_BLAST")};
 }
 
+// Показываемая сцена: что считается, номер штатной сцены (−1 — своя сцена gpu-show) и имя в заголовке.
+struct Shown {
+    kp::gpu::scenes::Scene scene;
+    std::unique_ptr<kp::gpu::CubeSystem> system;
+    int standard = -1;
+    std::string name;
+};
+
+// Штатная сцена с номера from и дальше по кругу — первая, которую массовый режим берёт; false — ни одна.
+bool showStandard(Shown& shown, int from, int substeps, float hertz) {
+    const std::vector<StandardScene>& all = standardScenes();
+    for (size_t k = 0; k < all.size(); ++k) {
+        const StandardScene& next = all[(size_t(from) + k) % all.size()];
+        try {
+            kp::gpu::scenes::Scene scene = standardScene(next, substeps, hertz);
+            shown.system = kp::gpu::scenes::systemOf(scene), shown.scene = std::move(scene);
+            shown.standard = int((size_t(from) + k) % all.size()), shown.name = next.key;
+            return true;
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "gpu-show: сцена %s — %s\n", next.key, e.what());
+        }
+    }
+    return false;
+}
+
+Shown firstShown(int count, int substeps, int layers, float lift, float hertz) {
+    Shown shown;
+    const char* kind = std::getenv("KP_SCENE");
+    const int standard = standardIndex(kind);
+    if (standard >= 0 && showStandard(shown, standard, substeps, hertz)) return shown;
+    shown.scene = showScene(count, layers, substeps, lift, hertz), shown.system = kp::gpu::scenes::systemOf(shown.scene), shown.name = kind ? kind : "rain";
+    return shown;
+}
+
+// Вид штатной сцены — как в окне процессора; у своей сцены — облёт всей сцены (fit).
+void look(Camera& camera, const Shown& shown, const std::vector<float>& position) {
+    if (shown.standard < 0) return fit(camera, position);
+    const StandardScene& scene = standardScenes()[size_t(shown.standard)];
+    camera.target[0] = float(scene.lookAt.x), camera.target[1] = float(scene.lookAt.y), camera.target[2] = float(scene.lookAt.z);
+    camera.distance = float(scene.distance);
+}
+
 void run(int count, int substeps, int layers, float lift, float hertz) {
     GLFWwindow* window = openWindow();
-    const kp::gpu::scenes::Scene scene = showScene(count, layers, substeps, lift, hertz);
-    auto system = kp::gpu::scenes::systemOf(scene);
-    const Renderer renderer = makeRenderer(*system);
+    Shown shown = firstShown(count, substeps, layers, lift, hertz);
+    Renderer renderer = makeRenderer(*shown.system);
     const Recording recording = recordingOf();
     Camera camera;
     glfwSetWindowUserPointer(window, &camera), glfwSetScrollCallback(window, onScroll);
     std::vector<float> position, orientation;
-    system->poses(position, orientation), fit(camera, position);
+    shown.system->poses(position, orientation), look(camera, shown, position);
     Timing timing;
+    bool heldN = false;
     int number = 0; // номер кадра сцены: с начала или с кнопки R
     for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window) && number != recording.frames; ++number, mark = Clock::now()) { // заголовок — вне замеров
-        if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) system = kp::gpu::scenes::systemOf(scene), number = 0;
-        if (scene.everyFrame) scene.everyFrame(*system, number);
-        system->step(1.0f / 60), system->finish(), timing.physics += since(mark);
-        system->poses(position, orientation), timing.poses += since(mark);
+        if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) shown.system = kp::gpu::scenes::systemOf(shown.scene), number = 0;
+        const bool pressedN = glfwGetKey(window, GLFW_KEY_N) == GLFW_PRESS;
+        if (pressedN && !heldN && showStandard(shown, shown.standard + 1, substeps, hertz))
+            release(renderer), renderer = makeRenderer(*shown.system), shown.system->poses(position, orientation), look(camera, shown, position), number = 0;
+        heldN = pressedN;
+        kp::gpu::CubeSystem& system = *shown.system;
+        if (shown.scene.everyFrame) shown.scene.everyFrame(system, number);
+        system.step(1.0f / 60), system.finish(), timing.physics += since(mark);
+        system.poses(position, orientation), timing.poses += since(mark);
         double cursor[2];
         float point[3];
         const float seconds = recording.prefix.empty() ? float(since(frame) / 1000) : 1.0f / 60;
         if ((steer(window, camera, seconds, cursor) || recording.centre(window, number, cursor)) && aim(window, camera, cursor, position, renderer.cubes, point))
-            system->bodies().blast({point[0], point[1], point[2]}, 1.5, 8);
+            system.bodies().blast({point[0], point[1], point[2]}, 1.5, 8);
         draw(renderer, window, camera, position, orientation);
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
         recording.keep(number, width, height);
         if (!presentThroughGdi(window, width, height)) glfwSwapBuffers(window);
         glfwPollEvents(), timing.draw += since(mark), ++timing.frames;
-        title(window, timing, *system, scene.cubes, substeps);
+        title(window, timing, system, shown.name.c_str(), shown.scene.cubes, substeps);
     }
     glfwTerminate();
 }
