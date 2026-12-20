@@ -28,6 +28,7 @@
 #include <collision/RayCast.h>
 #include <math/Matrix3x3.h>
 #include "CubeScenes.h"
+#include "FrameRate.h"
 #include "GdiPresent.h"
 #include "Screenshot.h"
 
@@ -417,14 +418,16 @@ struct Timing {
     Clock::time_point since = Clock::now();
 };
 
-void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, const char* scene, size_t cubes, int substeps) {
+// Заголовок раз в полсекунды: сцена, тела, кадров в секунду, мс частей кадра и что задаёт темп (paceOf, FrameRate.h).
+void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, const char* scene, size_t cubes, int substeps, int hertz) {
     const double seconds = std::chrono::duration<double>(Clock::now() - t.since).count();
     if (seconds < 0.5) return;
     const std::vector<kp::gpu::CubeSystem::State>& states = system.bodies().states();
     const auto asleep = std::count_if(states.begin(), states.end(), [](const kp::gpu::CubeSystem::State& s) { return s.asleep; });
-    char text[400];
-    std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (левая на теле — тянуть, вне тела — вращать, R — заново, N/P — следующая/прежняя сцена)",
-                  system.deviceName().c_str(), scene, cubes, int(asleep), substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
+    char text[640];
+    const double physics = t.physics / t.frames, poses = t.poses / t.frames, draw = t.draw / t.frames;
+    std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — %.0f кадров/с: физика %.1f мс + позы %.1f мс + рисование %.1f мс на кадр, %s (левая на теле — тянуть, вне тела — вращать, R — заново, N/P — следующая/прежняя сцена)",
+                  system.deviceName().c_str(), scene, cubes, int(asleep), substeps, t.frames / seconds, physics, poses, draw, paceOf(physics + poses, draw, hertz).c_str());
     glfwSetWindowTitle(window, text);
     t = Timing{};
 }
@@ -593,6 +596,12 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
     const Recording recording = recordingOf();
     const bool paced = recording.prefix.empty() && recording.frames < 0;
     GLFWwindow* window = openWindow(paced);
+#ifdef _WIN32
+    const int screenHertz = 60; // вывод через GDI идёт по 1/60 с (presentFrame)
+#else
+    const GLFWvidmode* screen = glfwGetVideoMode(glfwGetPrimaryMonitor());
+    const int screenHertz = screen ? screen->refreshRate : 60;
+#endif
     Shown shown = firstShown(count, substeps, layers, lift, hertz);
     Renderer renderer = makeRenderer(*shown.system);
     Camera camera;
@@ -630,10 +639,10 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
         draw(renderer, window, camera, position, orientation);
         int width, height;
         glfwGetFramebufferSize(window, &width, &height);
-        recording.keep(number, width, height), timing.draw += since(mark); // ожидание экрана — не рисование
+        glFinish(), recording.keep(number, width, height), timing.draw += since(mark); // с работой карты; ожидание экрана — в presentFrame
         presentFrame(window, true, width, height, paced);
         glfwPollEvents(), ++timing.frames;
-        title(window, timing, system, shown.name.c_str(), shown.scene.cubes, substeps);
+        title(window, timing, system, shown.name.c_str(), shown.scene.cubes, substeps, screenHertz);
     }
     glfwTerminate();
 }

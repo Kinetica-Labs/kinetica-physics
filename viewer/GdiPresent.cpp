@@ -36,7 +36,11 @@ bool presentThroughGdi(GLFWwindow*, int, int) { return false; }
 #endif
 
 void presentFrame(GLFWwindow* window, bool throughGdi, int width, int height, bool paced) {
-    if (!throughGdi || !presentThroughGdi(window, width, height)) return glfwSwapBuffers(window);
+    if (!throughGdi || !presentThroughGdi(window, width, height)) {
+        glfwSwapBuffers(window);
+        if (paced) glFinish(); // ожидание экрана — здесь: иначе оно попадёт в замер рисования следующего кадра
+        return;
+    }
     static std::chrono::steady_clock::time_point next; // срок следующего кадра; опоздавший кадр сдвигает срок, а не копит долг
     if (!paced) return;
     next = std::max(next + std::chrono::microseconds(16667), std::chrono::steady_clock::now());

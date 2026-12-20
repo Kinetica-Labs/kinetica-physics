@@ -157,14 +157,18 @@ void startPanel(GLFWwindow* window) {
 }
 
 // Заголовок окна: кто считает — процессор (CPU) или карта (GPU) — и каким шагом; меняется вместе с кнопками шага.
-void showTitle(GLFWwindow* window, const Viewer& viewer) {
+// Заголовок: шаг и исполнитель, кадров в секунду, мс физики и рисования на кадр и что задаёт темп (FrameRate.h, paceOf).
+void showTitle(GLFWwindow* window, const Viewer& viewer, const FrameRate::Frame& frame, int hertz) {
     static std::string shown;
     const char* way = viewer.massMode == Viewer::Mass::Card        ? "GPU: массовый"
                       : viewer.massMode == Viewer::Mass::Processor ? "CPU: массовый"
                       : !viewer.realtime                           ? "CPU: точный"
                       : viewer.box3d                               ? "CPU: как Box3D"
                                                                    : "CPU: быстрый";
-    if (const std::string title = std::string("kinetica-physics — ") + way; title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
+    char cost[96];
+    std::snprintf(cost, sizeof cost, " — %.0f кадров/с: физика %.2f мс + рисование %.2f мс на кадр, ", frame.rate, frame.physics, frame.draw);
+    const std::string title = std::string("kinetica-physics — ") + way + cost + paceOf(frame.physics, frame.draw, hertz);
+    if (title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
 }
 
 void stopPanel() {
@@ -222,7 +226,9 @@ int main(int argc, char** argv) {
     if (!window) return (std::fprintf(stderr, "не удалось открыть окно OpenGL\n"), glfwTerminate(), 1);
     glfwMakeContextCurrent(window);
     const bool paced = frameLimit == 0 && record.empty(); // запись и кадры по счёту идут без ожидания экрана
-    glfwSwapInterval(paced ? 1 : 0);                      // presentFrame: частота в углу — не выше экрана, цена физики — «счёт шага»
+    glfwSwapInterval(paced ? 1 : 0);                      // presentFrame: частота в углу — не выше экрана, цена кадра — в заголовке
+    const GLFWvidmode* screen = glfwGetVideoMode(glfwGetPrimaryMonitor());
+    const int hertz = throughGdi || !screen ? 60 : screen->refreshRate; // вывод через GDI идёт по 1/60 с
 
     Viewer viewer;
     viewer.realtime = !exact;
@@ -243,10 +249,12 @@ int main(int argc, char** argv) {
 
     PlaybackClock clock(glfwGetTime(), double(Viewer::kFrame));
     FrameRate rate;
+    double physics = 0, draw = 0; // мс прошлого кадра
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
-        showTitle(window, viewer);
-        viewer.frameRate = rate.add(glfwGetTime());
+        const FrameRate::Frame& frame = rate.add(glfwGetTime(), physics, draw);
+        viewer.frameRate = frame.rate;
+        showTitle(window, viewer, frame, hertz);
         ImGui_ImplOpenGL2_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -260,15 +268,17 @@ int main(int argc, char** argv) {
         // за отрисовку, и окно на тысячах тел выглядит зависшим (дождь из 2000 кубов — около 5 кадров в секунду).
         const int behind = clock.steps(glfwGetTime(), viewer.paused, viewer.stepOnce, recording);
         const int steps = viewer.lastStep > 1000 * double(Viewer::kFrame) ? std::min(behind, 1) : behind;
+        physics = 0;
         for (int i = 0; i < steps; ++i) {
             if (hull_events::replaying(viewer.scene)) hull_events::step(viewer, viewer.stepOnce);
             else {
                 if (viewer.frame == blastFrame) viewer.fireAll();
-                viewer.step();
+                viewer.step(), physics += viewer.lastStep;
             }
         }
         viewer.stepOnce = false;
 
+        const double drawStart = glfwGetTime();
         glfwGetFramebufferSize(window, &pixelsWide, &pixelsHigh);
         if (hull_events::active(viewer.scene)) hull_events::panel(viewer, kPanelWidth, width, height);
         const DebugGeometry all = viewer.geometry();
@@ -278,6 +288,7 @@ int main(int argc, char** argv) {
         drawPanel(viewer, all, width, height);
         ImGui::Render();
         ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
+        glFinish(), draw = 1000 * (glfwGetTime() - drawStart); // с работой карты, без ожидания экрана
 
         if (!record.empty()) {
             char name[16];
