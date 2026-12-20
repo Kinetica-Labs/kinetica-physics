@@ -1,6 +1,7 @@
 // Окно просмотра: сцены движка в реальном времени на OpenGL.
 //
 //   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--fast 1|0] [--card 1|cpu] [--stiffer 2] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N] [--map 1]
+//          [--trace след.jsonl] [--variant k]
 //
 // Управление — на панели в окне и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг,
 // R — сцена заново, T — состояние мира в консоль, левая кнопка мыши на теле — взять и тянуть его,
@@ -183,7 +184,8 @@ int main(int argc, char** argv) {
     Viewer::Mass mass = Viewer::Mass::Off;
     bool fill = true;     // --fill 0 — тела только линиями, без закраски
     bool overlays = true; // номера тел и отладочная геометрия (точки контактов и др.); --overlays 0 — только тела
-    std::string screenshot, record;
+    std::string screenshot, record, trace;
+    int variant = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string key = argv[i];
         if (key == "--scene") {
@@ -209,9 +211,12 @@ int main(int argc, char** argv) {
         if (key == "--substeps") substeps = std::atoi(argv[i + 1]);       // подшагов на шаг мира
         if (key == "--updates") updates = std::atoi(argv[i + 1]);         // шагов мира за кадр
         if (key == "--map" && std::atoi(argv[i + 1]) != 0) return printSceneMap(); // карта сцен без окна (SceneMap.cpp)
+        if (key == "--trace") trace = argv[i + 1]; // след сцены без окна: позы по кадрам в пяти шагах (SceneTrace.cpp)
+        if (key == "--variant") variant = std::atoi(argv[i + 1]); // вариант следа: скорости тел сдвинуты на ±1 мм/с
         if (key == "--measured") measured = std::atoi(argv[i + 1]) != 0; // настройки прибора с замерами: кнопка «Считать как прибор»
     }
 
+    if (!trace.empty()) return printSceneTrace(firstScene, frameLimit, trace, variant);
     if (!glfwInit()) return (std::fprintf(stderr, "не удалось запустить GLFW: нет графического экрана?\n"), 1);
     GLFWwindow* window = glfwCreateWindow(1480, 820, "kinetica-physics", nullptr, nullptr);
     if (!window) return (std::fprintf(stderr, "не удалось открыть окно OpenGL\n"), glfwTerminate(), 1);

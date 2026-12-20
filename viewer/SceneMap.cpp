@@ -29,9 +29,6 @@ struct Run {
     std::vector<Vector3> centres;
 };
 
-// Сколько секунд сцены считать: стандартной — до момента проверки, остальным — 3 с.
-double secondsOf(const Scene& scene) { return scene.standard ? scene.standard->checkAt : 3.0; }
-
 // Клетка: «не берёт: …», «улёт», итог проверки или ошибка точного ответа; через « | » — мс на кадр.
 Run run(size_t index, Way way) {
     Viewer viewer;
@@ -40,7 +37,7 @@ Run run(size_t index, Way way) {
     viewer.measure();
     if (way.mass != Viewer::Mass::Off && !viewer.massError.empty()) return {"не берёт: " + viewer.massError, {}};
     const Scene& scene = scenes()[index];
-    const int frames = int(std::ceil(secondsOf(scene) / double(Viewer::kFrame)));
+    const int frames = int(std::ceil(sceneSeconds(scene) / double(Viewer::kFrame)));
     double total = 0;
     for (int i = 0; i < frames; ++i) viewer.step(), total += viewer.lastStep;
     Run result;

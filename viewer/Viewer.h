@@ -115,3 +115,5 @@ std::string learnMassRefusal(size_t scene);
 
 // Карта сцен без окна: каждая сцена в шагах как Box3D, быстрый и на карте — берёт ли, итог проверки, мс на кадр (SceneMap.cpp).
 int printSceneMap();
+// След сцены без окна: позы тел по кадрам в пяти шагах — в файл, отход шагов от точного — в stdout (SceneTrace.cpp).
+int printSceneTrace(size_t scene, int frames, const std::string& path, int variant);

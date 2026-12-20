@@ -48,8 +48,7 @@ void Viewer::loadMass() {
 void Viewer::stepMass() {
     if (!mass) return;
     const auto start = std::chrono::steady_clock::now();
-    const std::vector<gpu::CubeSystem::State>& states = mass->bodies().states();
-    if (grab.body >= 0 && size_t(grab.body) < states.size()) {
+    if (grab.body >= 0 && size_t(grab.body) < mass->bodies().states().size()) {
         const TetherJoint& tether = *grab.tether;
         const Body& held = world.bodies()[size_t(grab.body)];
         const Vector3 point = held.pose().point(tether.anchorB), target = world.bodies()[size_t(tether.a)].pose().point(tether.anchorA);
@@ -57,6 +56,7 @@ void Viewer::stepMass() {
         mass->bodies().applyImpulse(grab.body, gpu::scenes::mouseImpulse(*mass, grab.body, held, local, target, kFrame));
     }
     mass->step(float(kFrame)), mass->finish();
+    const std::vector<gpu::CubeSystem::State>& states = mass->bodies().states(); // после шага: states() читает карту заново
     for (size_t i = 0; i < states.size() && i < world.bodies().size(); ++i) gpu::scenes::copyMotion(states[i], world.body(BodyId(int(i))));
     lastStep = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     slowestStep = std::max(slowestStep, lastStep);

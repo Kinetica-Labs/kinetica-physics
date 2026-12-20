@@ -30,3 +30,5 @@ struct Scene {
 
 const std::vector<Scene>& scenes();
 size_t sceneIndex(const char* selection); // имя --scene или номер, начиная с 1
+// Сколько секунд сцены считать приборам окна: стандартной — до момента проверки, остальным — 3 с.
+inline double sceneSeconds(const Scene& scene) { return scene.standard ? scene.standard->checkAt : 3.0; }
