@@ -7,13 +7,16 @@
 //       -o build-box3d/pull-box3d
 // Запуск: pull-box3d [тело [dx dy dz [секунд_тяги [подшагов [Гц_контакта]]]]] — по умолчанию тело 6, (1, 0, 0) м за 1 с, 4 подшага
 // и 30 Гц, как у Box3D. Тело 0 — пол, как у gpu-pull. KP_POSES=1 — места тел в покое; KP_TRACE_BODY=номер — как у gpu-pull:
-// место тела, наклон его и верхнего куба, скольжение нижней точки по телу под ним. Последняя строка — JSON с теми же именами,
+// место тела, наклон его и верхнего куба, скольжение нижней точки по телу под ним; KP_FORCE_BODY=1 — до 0,6 с
+// окнами по 0,05 с силы опоры и трения снизу на тянутое тело и на столбик над ним, балансом импульса, как у gpu-pull, и центр
+// давления точек контакта Box3D против заднего ребра тела. Последняя строка — JSON с теми же именами,
 // что у gpu-pull («_world_» здесь — Box3D).
 #include <box3d/box3d.h>
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -66,6 +69,66 @@ void traceColumn(const std::vector<b3BodyId>& ids, int body, double t) {
     std::printf("  след %4.1f с  Box3D x %6.3f наклон %6.1f° верх %6.1f° скольжение %+6.3f\n", t, double(position(id).x), leanOf(id), leanOf(ids.back()), slip);
 }
 
+// Силы снизу на тело body и на столбик над ним — как ForceTrace у gpu-pull: F = (ΔP − J) / Δt − M g, P = Σ m v группы тел
+// body..10 или body + 1..10, J — тяга за окно.
+b3Vec3 minus(b3Vec3 a, b3Vec3 b) { return add(a, scale(-1, b)); }
+
+b3Vec3 momentumOf(const std::vector<b3BodyId>& ids, int first) {
+    b3Vec3 p{};
+    for (size_t k = size_t(first); k < ids.size(); ++k) p = add(p, scale(b3Body_GetMass(ids[k]), b3Body_GetLinearVelocity(ids[k])));
+    return p;
+}
+
+float massOf(const std::vector<b3BodyId>& ids, int first) {
+    float m = 0;
+    for (size_t k = size_t(first); k < ids.size(); ++k) m += b3Body_GetMass(ids[k]);
+    return m;
+}
+
+// Плечо изнутри Box3D: центр давления точек контакта тела upper с телом lower по импульсам последнего подшага, по x от центра
+// нижней грани upper, мм; и сколько точек давят. Якоря точек отсчитаны от центра тела в начале шага — centre и face оттуда же.
+std::pair<double, int> pressureOf(b3BodyId upper, b3BodyId lower, b3Vec3 centre, float face) {
+    b3ContactData data[16];
+    const int count = b3Body_GetContactData(upper, data, 16);
+    double sum = 0, moment = 0;
+    int pressing = 0;
+    for (int c = 0; c < count; ++c) {
+        const bool upperIsA = b3Shape_GetBody(data[c].shapeIdA).index1 == upper.index1;
+        if (b3Shape_GetBody(upperIsA ? data[c].shapeIdB : data[c].shapeIdA).index1 != lower.index1) continue;
+        for (int m = 0; m < data[c].manifoldCount; ++m)
+            for (int k = 0; k < data[c].manifolds[m].pointCount; ++k) {
+                const b3ManifoldPoint& point = data[c].manifolds[m].points[k];
+                const double x = double(centre.x) + double(upperIsA ? point.anchorA.x : point.anchorB.x);
+                sum += double(point.normalImpulse), moment += x * double(point.normalImpulse), pressing += point.normalImpulse > 0;
+            }
+    }
+    return {sum > 0 ? 1000 * (moment / sum - double(face)) : 0.0, pressing};
+}
+
+// Поза в начале шага: центры тел body и body + 1, x центров их нижних граней и заднего (−x) верхнего ребра тела body.
+struct StepStart {
+    b3Vec3 lower, upper;
+    float lowerFace, upperFace, edge;
+};
+
+StepStart stepStartOf(const std::vector<b3BodyId>& ids, int body) {
+    const b3BodyId lower = ids[size_t(body)], upper = ids[size_t(body + 1)];
+    return {position(lower), position(upper), float(b3Body_GetWorldPoint(lower, {0, -0.2f, 0}).x), float(b3Body_GetWorldPoint(upper, {0, -0.2f, 0}).x),
+            float(b3Body_GetWorldPoint(lower, {-0.2f, 0.2f, 0}).x)};
+}
+
+void printForces(const std::vector<b3BodyId>& ids, const b3Vec3 opening[2], b3Vec3 pulled, int body, float window, double t, const StepStart& at) {
+    const b3Vec3 below = add(scale(1 / window, minus(minus(momentumOf(ids, body), opening[0]), pulled)), {0, massOf(ids, body) * kGravity, 0});
+    const b3Vec3 column = add(scale(1 / window, minus(momentumOf(ids, body + 1), opening[1])), {0, massOf(ids, body + 1) * kGravity, 0});
+    const auto ratio = [](b3Vec3 f) { return f.y > 0 ? double(std::sqrt(f.x * f.x + f.z * f.z) / f.y) : 0.0; };
+    const auto [belowPoints, belowCount] = pressureOf(ids[size_t(body)], ids[size_t(body - 1)], at.lower, at.lowerFace);
+    const auto [columnPoints, columnCount] = pressureOf(ids[size_t(body + 1)], ids[size_t(body)], at.upper, at.upperFace);
+    std::printf("  силы %4.2f с  %-9s на %d: опора %5.0f трение %+5.0f (%.2f)   на %d: опора %5.0f трение %+5.0f (%.2f)"
+                "   точки Box3D: на %d %+4.0f мм (%d), на %d %+4.0f мм (%d), заднее ребро %d %+4.0f мм\n",
+                t, "Box3D", body, double(below.y), double(below.x), ratio(below), body + 1, double(column.y), double(column.x), ratio(column), body, belowPoints,
+                belowCount, body + 1, columnPoints, columnCount, body, 1000 * double(at.edge - at.upperFace));
+}
+
 bool resting(b3BodyId id) { return length(b3Body_GetLinearVelocity(id)) < 0.01f && length(b3Body_GetAngularVelocity(id)) < 0.1f; }
 
 } // namespace
@@ -85,13 +148,23 @@ int main(int argc, char** argv) {
     const b3BodyId held = ids[size_t(body)];
     const float mass = b3Body_GetMass(held);
     double restAt = -1;
+    const bool forced = std::getenv("KP_FORCE_BODY") != nullptr;
+    const int window = 3;
+    b3Vec3 opening[2] = {momentumOf(ids, body), momentumOf(ids, body + 1)}, pulled{};
     for (int n = 0, quiet = 0; n < int((release + 20) / kFrame) && quiet < 30; ++n) {
         const float t = float(n) * kFrame;
         if (t < release) {
             const b3Vec3 target = add(start[size_t(body)], scale(t < moving ? t / moving : 1, offset));
-            b3Body_ApplyLinearImpulseToCenter(held, pullImpulse(mass, position(held), b3Body_GetLinearVelocity(held), target), true);
+            const b3Vec3 j = pullImpulse(mass, position(held), b3Body_GetLinearVelocity(held), target);
+            b3Body_ApplyLinearImpulseToCenter(held, j, true);
+            pulled = add(pulled, j);
         }
+        const StepStart stepStart = stepStartOf(ids, body);
         b3World_Step(world, kFrame, substeps);
+        if (forced && (n + 1) % window == 0) {
+            if (t < 0.6f) printForces(ids, opening, pulled, body, window * kFrame, double(t + kFrame), stepStart);
+            opening[0] = momentumOf(ids, body), opening[1] = momentumOf(ids, body + 1), pulled = b3Vec3{};
+        }
         if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 6 == 0 && t < release + 0.5f) traceColumn(ids, std::atoi(traced), double(t + kFrame));
         if (t < release) continue;
         bool still = true;

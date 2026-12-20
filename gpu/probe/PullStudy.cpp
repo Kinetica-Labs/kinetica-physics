@@ -14,7 +14,10 @@
 // shockPropagation), KP_DIRECT_ROWS и KP_WORLD_SHOCK=0 у World (SoftStep::directContactRows, World::shockPropagation). Управление сцены идёт только в World: в массовом режиме его нет — об этом строка.
 // KP_POSES=1 — места всех подвижных тел в покое в обоих движках; KP_TRACE_BODY=номер — каждые 0,1 с до 0,5 с после отпускания:
 // место тела, его наклон и наклон последнего тела сцены (верх столбика; градусы, плюс — верх назад, к −x) и скольжение по x
-// нижней точки тела (центр нижней грани куба 0,4 м) относительно тела под ним (номер на один меньше), м/с. Последняя строка — JSON.
+// нижней точки тела (центр нижней грани куба 0,4 м) относительно тела под ним (номер на один меньше), м/с; KP_FORCE_BODY=номер —
+// до 0,6 с окнами по 0,05 с силы опоры и трения снизу на это тело и на столбик над ним (ForceTrace; тяга должна идти к этому
+// телу); при KP_CONTACT_UPDATES=1 (поиск точек раз за кадр) — и центр давления точек World против заднего ребра тела.
+// KP_EXACT=1 — World точным шагом (эталон) вместо быстрого. Последняя строка — JSON.
 
 #include "CubeScenes.h"
 #include "../../examples/scenes/StandardScenes.h"
@@ -24,8 +27,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace kp;
@@ -82,7 +87,8 @@ const StandardScene& sceneNamed(const char* key) {
 
 Engines enginesOf(const StandardScene& shown) {
     Engines e{shown.build(), {}, nullptr, shown.control};
-    e.world.realtime = true;
+    e.world.realtime = std::getenv("KP_EXACT") == nullptr;
+    if (const char* updates = std::getenv("KP_CONTACT_UPDATES")) e.world.soft.contactUpdates = std::atoi(updates);
     if (const char* n = std::getenv("KP_SUBSTEPS")) e.world.soft.substeps = std::atoi(n);
     if (const char* hz = std::getenv("KP_HZ")) e.world.soft.contactHertz = Real(std::atof(hz));
     if (const char* rows = std::getenv("KP_DIRECT_ROWS")) e.world.soft.directContactRows = std::atoi(rows);
@@ -96,16 +102,25 @@ Engines enginesOf(const StandardScene& shown) {
     return e;
 }
 
+// Импульсы тяги за кадр в обоих движках, Н·с.
+struct Pulled {
+    Vector3 world, mass;
+};
+
 // Кадр обоих: тяга (до отпускания), управление сцены (только World), шаг.
-void frame(Engines& e, const Pull& pull, Real t) {
+Pulled frame(Engines& e, const Pull& pull, Real t) {
+    Pulled j;
     if (t < pull.release) {
         Body& held = e.world.body(BodyId(pull.body));
-        applyImpulse(held, pullImpulse(held.mass.inverseMass, held.position, held.linearVelocity(), pull.targetAt(t)), held.position);
+        j.world = pullImpulse(held.mass.inverseMass, held.position, held.linearVelocity(), pull.targetAt(t));
+        applyImpulse(held, j.world, held.position);
         const Motion m = e.massAt(pull.body);
-        e.mass->bodies().applyImpulse(pull.body, {pullImpulse(held.mass.inverseMass, m.position, m.velocity, pull.targetAt(t)), {}});
+        j.mass = pullImpulse(held.mass.inverseMass, m.position, m.velocity, pull.targetAt(t));
+        e.mass->bodies().applyImpulse(pull.body, {j.mass, {}});
     }
     if (e.control) e.control(e.world, double(t));
     e.world.step(kFrame), e.mass->step(float(kFrame));
+    return j;
 }
 
 // Энергия подвижного тела над началом: m g (y − y₀) + ½ m v² + ½ ω·I ω (I — главные моменты тела сцены в его осях), Дж.
@@ -228,13 +243,92 @@ void traceColumn(const Engines& e, int body, int top, double t) {
                 slipOf(m, e.massAt(body - 1)));
 }
 
+// Силы снизу на тянутое тело (от тела body − 1) и на столбик над ним (от body) балансом импульса за окно Δt, одинаково у любого
+// движка (нужны только скорости; у Box3D — pull_box3d): F = (ΔP − J) / Δt − M g, P = Σ m v группы тел body..top или body + 1..top,
+// J — тяга за окно. Верно, пока группа касается снаружи только тела под ней. Плечо из баланса момента импульса не считается:
+// скорости после расслабления не согласованы с позами, и у Box3D оно расходилось с его же точками на 40–110 мм.
+// Центр давления точек пары lower–upper у World по силам последнего подшага, по x от face — центра нижней грани upper, мм; и сколько
+// точек давят. Точки — с последнего поиска кадра, поэтому сравнимы с face из начала кадра только при одном поиске за кадр.
+std::pair<double, int> pressureOf(const World& world, int lower, int upper, Vector3 face) {
+    const ContactForces& forces = StepObserver::cachedContactForces(world);
+    double sum = 0, moment = 0;
+    int pressing = 0;
+    for (const ContactPair& pair : StepObserver::contactPairs(world)) {
+        if (std::min(pair.a, pair.b) != lower || std::max(pair.a, pair.b) != upper) continue;
+        for (int k = 0; k < pair.manifold.count; ++k) {
+            const ContactPoint& point = pair.manifold.points[size_t(k)];
+            const ContactForces::Entry* entry = forces.find({pair.a, pair.b, point.id, pair.partA, pair.partB});
+            if (entry == forces.end() || entry->second.normal <= 0) continue;
+            sum += double(entry->second.normal), moment += 0.5 * double(point.onA.x + point.onB.x) * double(entry->second.normal), ++pressing;
+        }
+    }
+    return {sum > 0 ? 1000 * (moment / sum - double(face.x)) : 0.0, pressing};
+}
+
+class ForceTrace {
+public:
+    ForceTrace(const Engines& e, int body, int top) : m_body(body), m_top(top) { restart(e); }
+    // Нижние грани тел body и body + 1 и заднее (−x) верхнее ребро тела body у World в начале кадра.
+    void before(const Engines& e) {
+        const Motion support = e.worldAt(m_body), column = e.worldAt(m_body + 1);
+        m_faces[0] = support.position + support.orientation.rotate({0, Real(-0.2), 0}), m_faces[1] = column.position + column.orientation.rotate({0, Real(-0.2), 0});
+        m_edge = support.position + support.orientation.rotate({Real(-0.2), Real(0.2), 0});
+    }
+    void after(const Engines& e, const Pulled& j, int frame, Real t) {
+        m_pulledWorld += j.world, m_pulledMass += j.mass;
+        if ((frame + 1) % kWindow != 0) return;
+        if (t < Real(0.6)) print("процессор", e, false, m_pulledWorld, double(t + kFrame)), print("массовый", e, true, m_pulledMass, double(t + kFrame));
+        restart(e);
+    }
+
+private:
+    static constexpr int kWindow = 3;
+    // Импульс группы тел first..top, Н·с.
+    Vector3 momentumOf(const Engines& e, int first, bool mass) const {
+        Vector3 p;
+        for (int k = first; k <= m_top; ++k) p += Real(1 / e.world.bodies()[size_t(k)].mass.inverseMass) * (mass ? e.massAt(k) : e.worldAt(k)).velocity;
+        return p;
+    }
+    Real massOf(const Engines& e, int first) const {
+        Real m = 0;
+        for (int k = first; k <= m_top; ++k) m += 1 / e.world.bodies()[size_t(k)].mass.inverseMass;
+        return m;
+    }
+    void restart(const Engines& e) {
+        m_start[0] = momentumOf(e, m_body, false), m_start[1] = momentumOf(e, m_body + 1, false), m_start[2] = momentumOf(e, m_body, true), m_start[3] = momentumOf(e, m_body + 1, true);
+        m_pulledWorld = m_pulledMass = {};
+    }
+    void print(const char* name, const Engines& e, bool mass, Vector3 pulled, double t) const {
+        const Real window = kWindow * kFrame;
+        const Vector3* start = m_start + (mass ? 2 : 0);
+        const Vector3 below = Real(1 / window) * (momentumOf(e, m_body, mass) - start[0] - pulled) - massOf(e, m_body) * e.world.gravity;
+        const Vector3 column = Real(1 / window) * (momentumOf(e, m_body + 1, mass) - start[1]) - massOf(e, m_body + 1) * e.world.gravity;
+        const auto ratio = [](Vector3 f) { return f.y > 0 ? double(Vector3{f.x, 0, f.z}.length() / f.y) : 0.0; };
+        std::printf("  силы %4.2f с  %-9s на %d: опора %5.0f трение %+5.0f (%.2f)   на %d: опора %5.0f трение %+5.0f (%.2f)", t, name, m_body, double(below.y),
+                    double(below.x), ratio(below), m_body + 1, double(column.y), double(column.x), ratio(column));
+        if (mass || !e.world.realtime || e.world.soft.contactUpdates != 1) return void(std::printf("\n"));
+        const auto [belowPoints, belowCount] = pressureOf(e.world, m_body - 1, m_body, m_faces[0]);
+        const auto [columnPoints, columnCount] = pressureOf(e.world, m_body, m_body + 1, m_faces[1]);
+        std::printf("   точки World: на %d %+4.0f мм (%d), на %d %+4.0f мм (%d), заднее ребро %d %+4.0f мм\n", m_body, belowPoints, belowCount, m_body + 1, columnPoints,
+                    columnCount, m_body, 1000 * double(m_edge.x - m_faces[1].x));
+    }
+    int m_body, m_top;
+    Vector3 m_start[4];          // импульсы групп body.. и body + 1.. в начале окна у процессора, затем у массового режима
+    Vector3 m_faces[2], m_edge;  // у World в начале кадра (before)
+    Vector3 m_pulledWorld, m_pulledMass; // тяга за окно
+};
+
 // Тянет и отпускает; после отпускания шагает, пока оба движка не простоят в покое 0,5 с (или 20 с). Время покоя — в restAt.
 void runUntilRest(Engines& e, const Pull& pull, const std::vector<int>& moving, double& restWorld, double& restMass) {
     const int still = 30, most = int((pull.release + 20) / kFrame);
     int quietWorld = 0, quietMass = 0;
+    std::unique_ptr<ForceTrace> forces;
+    if (const char* forced = std::getenv("KP_FORCE_BODY")) forces = std::make_unique<ForceTrace>(e, std::atoi(forced), moving.back());
     for (int n = 0; n < most && (quietWorld < still || quietMass < still); ++n) {
         const Real t = Real(n) * kFrame;
-        frame(e, pull, t);
+        if (forces) forces->before(e);
+        const Pulled pulled = frame(e, pull, t);
+        if (forces) forces->after(e, pulled, n, t);
         if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 6 == 0 && t < pull.release + Real(0.5))
             traceColumn(e, std::atoi(traced), moving.back(), double(t + kFrame));
         if (t < pull.release) continue;
