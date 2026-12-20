@@ -91,7 +91,7 @@ const Entry kTable[] = {
     KERNEL(cubeSolveOverflow, 0)
     KERNEL(cubeImpacts, 0)
     KERNEL(cubeSolvePairs, 0)
-    KERNEL(cubeSumGroups, 0)
+    KERNEL(cubeSolveGroups, 0)
     KERNEL(cubeIslandReset, 0)
     KERNEL(cubeIslandUnite, 0)
     KERNEL(cubeIslandBodies, 1)

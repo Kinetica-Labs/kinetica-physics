@@ -12,14 +12,14 @@ namespace kp::gpu {
 
 // Память шага — по местам пар; заявки и маски цветов — по подвижным телам. Тождество — номера мест (головы групп, когда группа —
 // пара); что пара сделала бы одна — только у составных тел, иначе одно место: ядру нужен адрес.
-CubeSystem::Buffers::Colors::Colors(const Device& d, int dynamic, int capacity, int pairBytes, int extraBytes, bool compoundBodies)
+CubeSystem::Buffers::Colors::Colors(const Device& d, int dynamic, int capacity, int pairBytes, int extraBytes)
     : list(d, size_t(capacity)), total(d, 1), colored(d, size_t(capacity) * size_t(pairBytes)), coloredExtra(d, size_t(capacity) * size_t(extraBytes)),
       slotOf{{d, size_t(capacity)}, {d, size_t(capacity)}}, pairColor{{d, size_t(capacity)}, {d, size_t(capacity)}}, color(d, size_t(capacity)),
       chosen(d, size_t(capacity)), overflowRank(d, size_t(capacity)), uncolored(d, 1), colorCount(d, 2 * kColorSlots), colorStart(d, 2 * kColorSlots),
       colorFill(d, 2 * kColorSlots), groupFlag(d, size_t(capacity)), groupRank(d, size_t(capacity)), groupHead(d, size_t(capacity)),
       groupLeader(d, size_t(capacity)), groupTotal(d, 1), groupSlots(d, 2 * size_t(capacity)), identity(d, size_t(capacity)),
-      pairOfSlot(d, size_t(capacity)), chain(d, size_t(capacity)), change(d, kChangeFloats * (compoundBodies ? size_t(capacity) : 1)),
-      claim(d, size_t(dynamic)), used(d, size_t(dynamic)), pairSize(size_t(pairBytes)), extraSize(size_t(extraBytes)), compound(compoundBodies) {
+      pairOfSlot(d, size_t(capacity)), chain(d, size_t(capacity)),
+      claim(d, size_t(dynamic)), used(d, size_t(dynamic)), pairSize(size_t(pairBytes)), extraSize(size_t(extraBytes)) {
     std::vector<int> iota(static_cast<size_t>(capacity));
     std::iota(iota.begin(), iota.end(), 0), identity.upload(iota);
 }
@@ -31,7 +31,6 @@ void CubeSystem::Buffers::Colors::grow(size_t capacity) {
     for (int k = 0; k < 2; ++k) slotOf[k].grow(capacity), pairColor[k].grow(capacity);
     for (DeviceArray<int>* one : {&list, &color, &chosen, &overflowRank, &groupFlag, &groupRank, &groupHead, &groupLeader, &identity, &pairOfSlot, &chain})
         one->grow(capacity);
-    if (compound) change.grow(kChangeFloats * capacity);
     std::vector<int> tail(capacity - was);
     std::iota(tail.begin(), tail.end(), int(was)), identity.upload(tail.data(), was, tail.size());
 }

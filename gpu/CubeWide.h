@@ -14,9 +14,9 @@
 namespace kp::gpu {
 
 // Адреса аргументов ядер пачек — поля с адресами массивов CubeSystem, как у Device::launch (живут дольше CubeWide): записи тел, пары
-// по местам и их добавочные записи, признак «пара малого острова», число пар группы у места, приращения пар групп.
+// по местам и их добавочные записи, признак «пара малого острова», число пар группы у места, места групп.
 struct WideArrays {
-    void *rigid, *colored, *coloredExtra, *inIsland, *chain, *change, *groupSlots;
+    void *rigid, *colored, *coloredExtra, *inIsland, *chain, *groupSlots;
 };
 
 class CubeWide {
@@ -34,7 +34,7 @@ public:
     // Фаза 0–2 цвета color пачками; false — у цвета нет пачек (решает cubeSolvePairs).
     bool solve(size_t color, int first, int count, int phase, const void* step);
     // Фаза 0–2 всех цветов с пачками одним запуском, цвет за цветом: потоки идут по цветам по очереди, не засыпая между ними;
-    // суммы групп цвета делает поток, решивший его последний кусок.
+    // группы пар цвета делят между собой потоки его кусков.
     void solveColors(int phase, const void* step);
     bool has(size_t color) const { return color < m_base.size() && m_base[color] >= 0; }
     void keep(); // импульсы пачек — в записи пар: их читают отскок и следующий кадр

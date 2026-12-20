@@ -23,7 +23,6 @@ constexpr int kRigidTurns = 256;                 // шагов жёсткого 
 constexpr int kRowFloats = 40;                   // чисел на пару в жёстком решении — наибольшее kRow (CubeIslandSolver.cu, у процессора)
 constexpr int kStripes = 64, kStripe = 16;       // счётчик площадок без поиска — по полосам (как в CubeManifolds.cu)
 constexpr int kReusedInts = kStripe * (kStripes + 1); // первая строка — общее число, дальше полосы
-constexpr int kChangeFloats = 19;                // чисел в PairChange (CubeSubstep.h)
 
 struct Float3 {
     float x, y, z;
@@ -43,7 +42,7 @@ struct SoftnessF {
     float biasRate, massScale, impulseScale;
 };
 struct StepF {
-    float inverseH, contactSpeed, restitutionThreshold;
+    float inverseH, contactSpeed, restitutionThreshold, backward;
     SoftnessF contact, fixed;
 };
 // Подшаги малого острова.
@@ -60,7 +59,7 @@ struct HostScene; // сцена на процессоре простыми ма�
 struct CubeSystem::Kernels {
     Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, cellRecords, pairCount, pairWrite, sortPairs, manifolds, repeatDepths,
         integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, overflowFlags, copyPairs,
-        solvePairs, sumGroups, solveOverflow, impacts, broken,
+        solvePairs, solveGroups, solveOverflow, impacts, broken,
         islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), placePieces(d.function("cubePlacePieces")), pieceExtent(d.function("cubePieceExtent")),
@@ -74,7 +73,7 @@ struct CubeSystem::Kernels {
           integratePositions(d.function("cubeIntegratePositions")), frameEnd(d.function("cubeFrameEnd")),  compact(d.function("cubeCompact")), inherit(d.function("cubeInheritColors")), clearClaims(d.function("cubeClearClaims")),
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
           colorScatter(d.function("cubeColorScatter")), overflowFlags(d.function("cubeOverflowFlags")), copyPairs(d.function("cubeCopyPairs")),
-          solvePairs(d.function("cubeSolvePairs")), sumGroups(d.function("cubeSumGroups")), solveOverflow(d.function("cubeSolveOverflow")),
+          solvePairs(d.function("cubeSolvePairs")), solveGroups(d.function("cubeSolveGroups")), solveOverflow(d.function("cubeSolveOverflow")),
           impacts(d.function("cubeImpacts")), broken(d.function("cubeBroken")),
           islandReset(d.function("cubeIslandReset")), islandUnite(d.function("cubeIslandUnite")), islandBodies(d.function("cubeIslandBodies")),
           islandPairs(d.function("cubeIslandPairs")), islandSmall(d.function("cubeIslandSmall")), islandSizes(d.function("cubeIslandSizes")),
@@ -134,13 +133,11 @@ struct CubeSystem::Buffers {
         // начало и число пар групп по цветам; тождество — головы групп без составных тел (группа — пара).
         DeviceArray<int> groupFlag, groupRank, groupHead, groupLeader, groupTotal, groupSlots, identity;
         DeviceArray<int> pairOfSlot; // номер пары на каждом месте списка по цветам — порядок пар малого острова
-        DeviceArray<int> chain;      // число пар группы у каждого её места: пару из группы решает solveAlone
-        DeviceArray<float> change;   // что пара группы сделала бы одна (PairChange на место) — только у составных тел
+        DeviceArray<int> chain;      // число пар группы у каждого её места: пару из группы решает cubeSolveGroups
         DeviceArray<int>*head = nullptr, *leader = nullptr; // головы и первые пары групп этого кадра
         DeviceArray<unsigned long long> claim, used; // заявки тел в раунде раскраски и маски их занятых цветов
         size_t pairSize, extraSize; // байт на пару в colored и coloredExtra
-        bool compound;              // есть ли составные тела: без них группа — пара, и change не нужен
-        Colors(const Device& d, int dynamic, int capacity, int pairBytes, int extraBytes, bool compoundBodies);
+        Colors(const Device& d, int dynamic, int capacity, int pairBytes, int extraBytes);
         void grow(size_t capacity);
     };
     // Шаг 4 — острова (CubeSystemIslands.cpp).

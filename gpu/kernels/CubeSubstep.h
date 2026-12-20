@@ -47,9 +47,10 @@ struct Softness {
 };
 
 // Постоянные подшага: 1/h, наибольшая скорость выталкивания, порог скорости отскока, мягкость контакта двух подвижных тел
-// и подвижного с неподвижным (у Box3D вдвое жёстче: тело не продавливается сквозь пол).
+// и подвижного с неподвижным (у Box3D вдвое жёстче: тело не продавливается сквозь пол); backward ≠ 0 — пары групп с конца
+// (нечётный кадр, chainGroup).
 struct SolverStep {
-    kp::Real inverseH, contactSpeed, restitutionThreshold;
+    kp::Real inverseH, contactSpeed, restitutionThreshold, backward;
     Softness contact, fixed;
 };
 
@@ -314,30 +315,6 @@ __device__ void solvePair(const Bodies& bodies, SolverPair& stored, PairExtra* e
     if (phase != 0) keepImpulses(stored, p);
     bodies[p.a].velocity = s.a.velocity, bodies[p.a].spin = s.a.spin;
     if (p.b < bodies.massive) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin;
-}
-
-// Что пара группы сделала бы одна: приращения скоростей двух тел и её импульсов (нормальных по точкам, трения, кручения).
-// Пишет cubeSolvePairs, принимает по очереди cubeSumGroups.
-struct PairChange {
-    kp::Vector3 velocityA, spinA, velocityB, spinB;
-    kp::Real normal[kSolverPoints], friction[2], twist;
-};
-
-// Пара из группы в несколько пар одной пары тел (H139): каждая решается в полную силу от скоростей тел, общих для группы, — все
-// разом, а не цепочкой по очереди. Импульсы пишутся сразу, приращения — в change: какую их долю принять, решит cubeSumGroups.
-template <class Bodies>
-__device__ void solveAlone(const Bodies& bodies, SolverPair& stored, PairExtra* extra, int phase, const SolverStep& step, PairChange& change) {
-    SolverPair p = stored;
-    const bool idle = p.count == 0 || (phase == 3 && p.restitution == 0);
-    PairBodies s{bodies[p.a], bodies[p.b]};
-    const kp::Vector3 velocityA = s.a.velocity, spinA = s.a.spin, velocityB = s.b.velocity, spinB = s.b.spin;
-    if (!idle) solvePhase(s, p, extra, phase, step, p.b >= bodies.dynamic);
-#pragma unroll
-    for (int q = 0; q < kSolverPoints; ++q) change.normal[q] = q < p.count ? p.points[q].normalImpulse - stored.points[q].normalImpulse : kp::Real(0);
-    change.friction[0] = p.frictionImpulse[0] - stored.frictionImpulse[0], change.friction[1] = p.frictionImpulse[1] - stored.frictionImpulse[1];
-    change.twist = p.twistImpulse - stored.twistImpulse;
-    change.velocityA = s.a.velocity - velocityA, change.spinA = s.a.spin - spinA, change.velocityB = s.b.velocity - velocityB, change.spinB = s.b.spin - spinB;
-    if (!idle && phase != 0) keepImpulses(stored, p);
 }
 
 // Скорость тела на подшаге: сила тяжести и вязкое затухание v ← (v + h g) / (1 + h c), скорость не больше maxSpeed — как в Box3D.

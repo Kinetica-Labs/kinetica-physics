@@ -208,7 +208,7 @@ CubeSystem::Buffers::Scene::Scene(const Device& d, const HostScene& s)
 CubeSystem::Buffers::Buffers(const Device& d, const HostScene& s, const ConstantsF& k, int capacity, int pairBytes, int patchBytes, int extraBytes,
                              int rigidPairs)
     : scene(d, s), broad(d, k, s.dynamicPieces, capacity), contacts(d, capacity, pairBytes, patchBytes, extraBytes),
-      colors(d, s.dynamic, capacity, pairBytes, extraBytes, s.bodyOf.size() != s.inverseMass.size()), islands(d, s.dynamic, capacity, rigidPairs),
+      colors(d, s.dynamic, capacity, pairBytes, extraBytes), islands(d, s.dynamic, capacity, rigidPairs),
       blockSums(d, blockSumsFor(size_t(capacity))), broken(d, 1),
       rigid{scene.position.pointer<Vector3>(), scene.orientation.pointer<Quaternion>(), scene.state.pointer<SolverState>(), scene.inverseMass.pointer<Real>(),
             scene.inverseInertia.pointer<Vector3>(), scene.bodyOf.pointer(), scene.firstPiece.pointer(), scene.placement.pointer<Vector3>(),
@@ -268,7 +268,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     if (Buffers& b = *m_buffers; layout.packWidth > 0)
         m_wide = std::make_unique<CubeWide>(m_device, layout.packWidth, layout.packBytes,
                                            WideArrays{&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), b.islands.inIsland.argument(),
-                                                      b.colors.chain.argument(), b.colors.change.argument(), b.colors.groupSlots.argument()});
+                                                      b.colors.chain.argument(), b.colors.groupSlots.argument()});
     attach(bodies, scene.order, scene.filter, joints);
     void* place[] = {&m_buffers->rigid};
     m_device.launch(m_kernels->placePieces, m_pieces, place);

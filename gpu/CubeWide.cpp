@@ -19,7 +19,7 @@ void CubeWide::prepare(const std::vector<int>& starts, const std::vector<int>& c
                        const std::vector<int>& big, int overflow, const void* step) {
     m_base.assign(counts.size(), -1), m_total = 0;
     for (size_t c = 0; c < counts.size(); ++c)
-        if (big[c] > 0 && int(c) != overflow) m_base[c] = m_total, m_total += 2 * packsOf(counts[c]); // пачки пар, за ними пачки пар групп
+        if (big[c] > 0 && int(c) != overflow) m_base[c] = m_total, m_total += packsOf(counts[c]);
     if (size_t(m_total) > m_capacity) {
         m_capacity = size_t(m_total) + size_t(m_total) / 2;
         m_packs = std::make_unique<DeviceArray<std::uint8_t>>(m_device, m_capacity * size_t(m_packBytes) + kPackAlignment);
@@ -45,7 +45,7 @@ bool CubeWide::solve(size_t color, int first, int count, int phase, const void* 
     placeNow();
     int packBase = m_base[color];
     WideArrays& a = m_arrays;
-    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.change, &first, &count, m_packs->argument(), &packBase, &phase, const_cast<void*>(step)};
+    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, &first, &count, m_packs->argument(), &packBase, &phase, const_cast<void*>(step)};
     m_device.launch(m_solve, packsOf(count), args, kBlock);
     return true;
 }
@@ -71,7 +71,7 @@ void CubeWide::solveColors(int phase, const void* step) {
     int runCount = int(m_runs.size()) - 1, fresh = m_stale;
     m_stale = false;
     WideArrays& a = m_arrays;
-    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.change, a.groupSlots, m_packs->argument(), m_runArray->argument(), &runCount, m_claims->argument(), &phase,
+    void* args[] = {a.rigid, a.colored, a.coloredExtra, a.inIsland, a.chain, a.groupSlots, m_packs->argument(), m_runArray->argument(), &runCount, m_claims->argument(), &phase,
                     const_cast<void*>(step), &fresh};
     m_device.launch(m_solveColors, std::min(m_chunks, m_device.multiprocessors()), args, 1);
 }

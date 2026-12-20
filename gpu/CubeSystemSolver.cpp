@@ -23,10 +23,10 @@ SoftnessF softness(float hertz, float zeta, float h) {
 
 } // namespace
 
-// Фаза phase по цветам больших островов, цвет за цветом: пары цвета разом (cubeSolvePairs, у процессора — пачками, CubeWide), затем
-// группа принимает приращения своих пар (cubeSumGroups); step — постоянные подшага (StepF). У процессора все цвета с пачками идут
-// одним запуском (CubeWide::solveColors) — ответ тот же, что у запуска на цвет: переполнение, единственный цвет без пачек, идёт
-// последним и так и так; суммы групп цвета делает там поток, решивший последний кусок цвета, до начала следующего цвета.
+// Фаза phase по цветам больших островов, цвет за цветом: одиночные пары цвета разом (cubeSolvePairs, у процессора — пачками,
+// CubeWide), группы пар составных тел — нить на группу, её пары по очереди (cubeSolveGroups); step — постоянные подшага (StepF). У
+// процессора все цвета с пачками идут одним запуском (CubeWide::solveColors) — ответ тот же, что у запуска на цвет: переполнение,
+// единственный цвет без пачек, идёт последним и так и так; группы цвета там делят между собой потоки его кусков.
 void CubeSystem::solve(int phase, const void* step) {
     Buffers& b = *m_buffers;
     const bool packed = m_wide && phase <= 2, together = packed;
@@ -35,15 +35,15 @@ void CubeSystem::solve(int phase, const void* step) {
         int first = m_colorStart[c], count = m_colorCount[c], firstGroup = m_groupStart[c], groups = m_groupCount[c];
         if (m_bigCount[c] == 0 || (together && m_wide->has(c))) continue;
         void* pairs[] = {&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), b.islands.inIsland.argument(), b.colors.chain.argument(),
-                         b.colors.change.argument(), &first, &count, &phase, const_cast<void*>(step)};
-        void* sums[] = {&b.rigid, b.colors.colored.argument(), b.islands.inIsland.argument(), b.colors.groupSlots.argument(), b.colors.change.argument(),
-                        &firstGroup, &groups, &phase};
+                         &first, &count, &phase, const_cast<void*>(step)};
+        void* chains[] = {&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), b.islands.inIsland.argument(), b.colors.groupSlots.argument(),
+                        &firstGroup, &groups, &phase, const_cast<void*>(step)};
         void* overflow[] = {&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), b.islands.inIsland.argument(), &first, &count, &phase,
                             const_cast<void*>(step)};
         if (c == size_t(kOverflow)) m_device.launch(m_kernels->solveOverflow, 1, overflow, 1);
         else if (!(packed && m_wide->solve(c, first, count, phase, step)))
             m_device.launch(m_kernels->solvePairs, count, pairs);
-        if (c != size_t(kOverflow) && m_pieces != m_count) m_device.launch(m_kernels->sumGroups, groups, sums); // у простых тел групп нет
+        if (c != size_t(kOverflow) && m_pieces != m_count) m_device.launch(m_kernels->solveGroups, groups, chains); // у простых тел групп нет
     }
 }
 
@@ -57,8 +57,9 @@ void CubeSystem::substeps(float dt) {
     const float limit = 0.125f / h, load = (m_settings.contactHertz + 1.5f * m_settings.staticHertz) / 4;
     const float hertz = load > limit ? limit * (m_settings.contactHertz / load) : m_settings.contactHertz;
     const float staticHertz = load > limit ? limit * (m_settings.staticHertz / load) : m_settings.staticHertz;
-    const StepF step{1 / h, m_settings.contactSpeed, m_settings.restitutionThreshold, softness(hertz, m_settings.dampingRatio, h),
-                     softness(staticHertz, m_settings.dampingRatio / 2, h)};
+    // Цепочки групп пар — с конца на нечётном кадре: при одном порядке машинка на составных колёсах уходит вбок (robots.py, car_same).
+    const StepF step{1 / h, m_settings.contactSpeed, m_settings.restitutionThreshold, m_frame % 2 == 1 ? 1.0f : 0.0f,
+                     softness(hertz, m_settings.dampingRatio, h), softness(staticHertz, m_settings.dampingRatio / 2, h)};
     Float3 gravity{m_settings.gravity[0], m_settings.gravity[1], m_settings.gravity[2]};
     void* velocities[] = {&b.rigid, b.islands.islandOf.argument(), &gravity, &h, &m_settings.damping, &m_settings.maxSpeed};
     void* positions[] = {&b.rigid, b.islands.islandOf.argument(), &h};
