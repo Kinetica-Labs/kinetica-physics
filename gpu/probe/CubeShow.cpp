@@ -12,7 +12,7 @@
 // KP_SCENE=cars — машинки на моторных колёсах едут на стенки из кубов, площадки на ползунах ходят вверх и вниз;
 // KP_SCENE=forces — дроны висят на внешних силах, ведомые толкатели и площадки двигают кубы.
 // KP_SCENE=ключ штатной сцены окна процессора (stack, pyramid, heavy, landing, …; StandardScenes.cpp) — её тела, сочленения и
-// ведомые тела в массовом режиме, вид — как у сцены; N — следующая штатная сцена. Сцену с формой или сочленением, которых массовый
+// ведомые тела в массовом режиме, вид — как у сцены; N — следующая штатная сцена, P — прежняя. Сцену с формой или сочленением, которых массовый
 // режим не берёт, окно пропускает и пишет причину в поток ошибок.
 // Стенки ящика не рисуются, чтобы не закрывать вид. Левая кнопка на теле штатной сцены — тянуть его (как в окне процессора),
 // вне тела — вращать вид; колесо — ближе; R — заново. Взрывов от мыши нет: только для записи (KP_BLAST).
@@ -403,7 +403,7 @@ void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, const cha
     const std::vector<kp::gpu::CubeSystem::State>& states = system.bodies().states();
     const auto asleep = std::count_if(states.begin(), states.end(), [](const kp::gpu::CubeSystem::State& s) { return s.asleep; });
     char text[400];
-    std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (левая на теле — тянуть, вне тела — вращать, R — заново, N — сцена)",
+    std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (левая на теле — тянуть, вне тела — вращать, R — заново, N/P — следующая/прежняя сцена)",
                   system.deviceName().c_str(), scene, cubes, int(asleep), substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
     glfwSetWindowTitle(window, text);
     t = Timing{};
@@ -532,15 +532,18 @@ struct Shown {
     std::string name;
 };
 
-// Штатная сцена с номера from и дальше по кругу — первая, которую массовый режим берёт; false — ни одна.
-bool showStandard(Shown& shown, int from, int substeps, float hertz) {
+// Штатная сцена с номера from и дальше по кругу шагом way (+1 — вперёд, −1 — назад) — первая, которую массовый режим берёт;
+// false — ни одна.
+bool showStandard(Shown& shown, int from, int substeps, float hertz, int way = 1) {
     const std::vector<StandardScene>& all = standardScenes();
-    for (size_t k = 0; k < all.size(); ++k) {
-        const StandardScene& next = all[(size_t(from) + k) % all.size()];
+    const int count = int(all.size());
+    for (int k = 0; k < count; ++k) {
+        const int index = ((from + way * k) % count + count) % count;
+        const StandardScene& next = all[size_t(index)];
         try {
             kp::gpu::scenes::Scene scene = standardScene(next, substeps, hertz);
             shown.system = kp::gpu::scenes::systemOf(scene), shown.scene = std::move(scene);
-            shown.standard = int((size_t(from) + k) % all.size()), shown.name = next.key;
+            shown.standard = index, shown.name = next.key;
             return true;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "gpu-show: сцена %s — %s\n", next.key, e.what());
@@ -576,15 +579,16 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
     std::vector<float> position, orientation;
     shown.system->poses(position, orientation), look(camera, shown, position);
     Timing timing;
-    bool heldN = false;
+    bool heldN = false, heldP = false;
     Grab grab;
     int number = 0; // номер кадра сцены: с начала или с кнопки R
     for (Clock::time_point mark = Clock::now(), frame = mark; !glfwWindowShouldClose(window) && number != recording.frames; ++number, mark = Clock::now()) { // заголовок — вне замеров
         if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS) shown.system = kp::gpu::scenes::systemOf(shown.scene), number = 0, camera.holding = false;
-        const bool pressedN = glfwGetKey(window, GLFW_KEY_N) == GLFW_PRESS;
-        if (pressedN && !heldN && showStandard(shown, shown.standard + 1, substeps, hertz))
+        const bool pressedN = glfwGetKey(window, GLFW_KEY_N) == GLFW_PRESS, pressedP = glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS;
+        const int way = pressedN && !heldN ? 1 : pressedP && !heldP ? -1 : 0;
+        if (way != 0 && showStandard(shown, shown.standard + way, substeps, hertz, way))
             release(renderer), renderer = makeRenderer(*shown.system), grab = {}, camera.holding = false, shown.system->poses(position, orientation), look(camera, shown, position), number = 0;
-        heldN = pressedN;
+        heldN = pressedN, heldP = pressedP;
         kp::gpu::CubeSystem& system = *shown.system;
         if (shown.scene.everyFrame) shown.scene.everyFrame(system, number);
         double cursor[2];

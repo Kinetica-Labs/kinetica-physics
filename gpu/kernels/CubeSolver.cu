@@ -34,6 +34,38 @@ extern "C" __global__ void cubeFrameEnd(kp::gpu::RigidArrays b) {
     if (!roundPose(b, i)) b.orientation[i] = (s.turn * b.orientation[i]).unit(); // шар повёрнут на подшагах (integratePosition)
 }
 
+// Удары упругих пар до подшагов (strike) — одна нить: обходы всех пар с отскоком по порядку мест, пока были удары, не больше
+// sweeps; после ударов сближение в начале кадра (PairExtra::relativeVelocity, от него взводится отскок) пересчитывается.
+extern "C" __global__ void cubeImpacts(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, int count, kp::Real dt, kp::Real threshold, int sweeps) {
+    if (threadNumber() != 0) return;
+    SolverPair* pairs = static_cast<SolverPair*>(colored);
+    const MapBodies bodies{b.state, b.dynamic, b.massive};
+    bool struck = true, any = false;
+    for (int sweep = 0; sweep < sweeps && struck; ++sweep) {
+        struck = false;
+        for (int t = 0; t < count; ++t) {
+            const SolverPair& p = pairs[t];
+            if (p.count == 0 || !(p.restitution > 0)) continue;
+            PairBodies s{bodies[p.a], bodies[p.b]};
+            bool hit = false;
+            for (int q = 0; q < p.count; ++q) hit = strike(s, p, p.points[q], dt, threshold) || hit;
+            if (!hit) continue;
+            bodies[p.a].velocity = s.a.velocity, bodies[p.a].spin = s.a.spin;
+            if (p.b < bodies.massive) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin;
+            struck = any = true;
+        }
+    }
+    for (int t = 0; any && t < count; ++t) {
+        const SolverPair& p = pairs[t];
+        if (p.count == 0 || !(p.restitution > 0)) continue;
+        const PairBodies s{bodies[p.a], bodies[p.b]};
+        for (int q = 0; q < p.count; ++q) {
+            const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
+            static_cast<PairExtra*>(coloredExtra)[t].points[q].relativeVelocity = velocityAt(s, r.a, r.b).dot(p.normal);
+        }
+    }
+}
+
 // Фаза пар переполнения — одна нить, пары по очереди (Гаусс — Зейдель): у них общие тела; пары малых и спящих островов
 // (inIsland) — пропуск, как в cubeSolvePairs.
 extern "C" __global__ void cubeSolveOverflow(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, const int* inIsland, int first, int count, int phase,

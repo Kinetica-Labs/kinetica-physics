@@ -262,6 +262,17 @@ __device__ __attribute__((always_inline)) void restitute(PairBodies& s, SolverPa
     }
 }
 
+// Удар в точке до подшагов (как SoftStep::impactSweeps у процессора): если тела пары сойдутся за кадр dt быстрее порога, импульс
+// j = −(1 + e) · vₙ · m вдоль нормали, как удар пары в точном шаге. Возвращает, был ли удар. Подшаги решают касания разом, и в
+// цепочке шаров покоящиеся не взведены на отскок — слипаются; удары по очереди передают их, как в маятнике Ньютона.
+__device__ __attribute__((always_inline)) bool strike(PairBodies& s, const SolverPair& p, const SolverPoint& point, kp::Real dt, kp::Real threshold) {
+    const Arms r = armsOf(s, point.anchorA, point.anchorB);
+    const kp::Real speed = velocityAt(s, r.a, r.b).dot(p.normal), mass = massAlong(s, r.a, r.b, p.normal);
+    if (speed >= -threshold || separationOf(s, p, point) + speed * dt > 0 || mass == 0) return false;
+    apply(s, r.a, r.b, (-(1 + p.restitution) * speed * mass) * p.normal);
+    return true;
+}
+
 // Тела для solvePair: запись тела по номеру, число подвижных (номер не меньше — неподвижное тело: контакт с ним жёстче) и число
 // тел с массой (номер не меньше — тело только читают: ведомому и неподвижному решатель скорость не пишет, поэтому пары разных
 // тел с одним ведомым идут одним цветом).

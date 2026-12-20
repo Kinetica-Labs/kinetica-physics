@@ -60,7 +60,7 @@ struct HostScene; // сцена на процессоре простыми ма�
 struct CubeSystem::Kernels {
     Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, cellRecords, pairCount, pairWrite, sortPairs, manifolds, repeatDepths,
         integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, overflowFlags, copyPairs,
-        solvePairs, sumGroups, solveOverflow, broken,
+        solvePairs, sumGroups, solveOverflow, impacts, broken,
         islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), placePieces(d.function("cubePlacePieces")), pieceExtent(d.function("cubePieceExtent")),
@@ -75,7 +75,7 @@ struct CubeSystem::Kernels {
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
           colorScatter(d.function("cubeColorScatter")), overflowFlags(d.function("cubeOverflowFlags")), copyPairs(d.function("cubeCopyPairs")),
           solvePairs(d.function("cubeSolvePairs")), sumGroups(d.function("cubeSumGroups")), solveOverflow(d.function("cubeSolveOverflow")),
-          broken(d.function("cubeBroken")),
+          impacts(d.function("cubeImpacts")), broken(d.function("cubeBroken")),
           islandReset(d.function("cubeIslandReset")), islandUnite(d.function("cubeIslandUnite")), islandBodies(d.function("cubeIslandBodies")),
           islandPairs(d.function("cubeIslandPairs")), islandSmall(d.function("cubeIslandSmall")), islandSizes(d.function("cubeIslandSizes")),
           islandScatterBodies(d.function("cubeIslandScatterBodies")), islandScatterPairs(d.function("cubeIslandScatterPairs")),

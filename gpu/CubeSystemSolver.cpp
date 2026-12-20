@@ -74,6 +74,10 @@ void CubeSystem::substeps(float dt) {
         if (m_joints) m_joints->solve(&b.rigid, phase, &joint, backward);
         solve(phase, &step);
     };
+    if (m_restitution && m_settings.impactSweeps > 0 && m_touching > 0) { // пары с точками лежат по цветам подряд: m_touching мест
+        void* impacts[] = {&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), &m_touching, &dt, &m_settings.restitutionThreshold, &m_settings.impactSweeps};
+        m_device.launch(m_kernels->impacts, 1, impacts, 1);
+    }
     if (m_islands > 0) solveIslands(&step, h);
     if (m_wide) { // у простых тел групп нет: каждая пара одна у своей пары тел
         const std::vector<int> none(m_groupCount.size(), 0);

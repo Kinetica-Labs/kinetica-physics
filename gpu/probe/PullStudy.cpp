@@ -17,7 +17,8 @@
 // нижней точки тела (центр нижней грани куба 0,4 м) относительно тела под ним (номер на один меньше), м/с; KP_FORCE_BODY=номер —
 // до 0,6 с окнами по 0,05 с силы опоры и трения снизу на это тело и на столбик над ним (ForceTrace; тяга должна идти к этому
 // телу); при KP_CONTACT_UPDATES=1 (поиск точек раз за кадр) — и центр давления точек World против заднего ребра тела.
-// KP_EXACT=1 — World точным шагом (эталон) вместо быстрого. Последняя строка — JSON.
+// KP_IMPACT_SWEEPS — обходов ударов массового режима (Settings::impactSweeps); KP_BOUNCE — порог скорости отскока у обоих, м/с (SoftStep::bounceSpeed, Settings::restitutionThreshold);
+// KP_EXACT=1 — World точным шагом (эталон) вместо быстрого, KP_BOX3D=1 — шагом как Box3D (M, World::box3d); KP_ENERGY=1 — полная энергия обоих каждые 0,5 с. Последняя строка — JSON.
 
 #include "CubeScenes.h"
 #include "../../examples/scenes/StandardScenes.h"
@@ -87,7 +88,7 @@ const StandardScene& sceneNamed(const char* key) {
 
 Engines enginesOf(const StandardScene& shown) {
     Engines e{shown.build(), {}, nullptr, shown.control};
-    e.world.realtime = std::getenv("KP_EXACT") == nullptr;
+    e.world.realtime = std::getenv("KP_EXACT") == nullptr, e.world.box3d = std::getenv("KP_BOX3D") != nullptr;
     if (const char* updates = std::getenv("KP_CONTACT_UPDATES")) e.world.soft.contactUpdates = std::atoi(updates);
     if (const char* n = std::getenv("KP_SUBSTEPS")) e.world.soft.substeps = std::atoi(n);
     if (const char* hz = std::getenv("KP_HZ")) e.world.soft.contactHertz = Real(std::atof(hz));
@@ -98,6 +99,8 @@ Engines enginesOf(const StandardScene& shown) {
     s.substeps = e.world.soft.substeps, s.contactHertz = s.staticHertz = float(e.world.soft.contactHertz), s.dampingRatio = float(e.world.soft.contactDamping);
     s.damping = 0, s.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
     if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) s.rigidPairs = std::atoi(rigid);
+    if (const char* sweeps = std::getenv("KP_IMPACT_SWEEPS")) s.impactSweeps = std::atoi(sweeps);
+    if (const char* bounce = std::getenv("KP_BOUNCE")) e.world.soft.bounceSpeed = Real(std::atof(bounce)), s.restitutionThreshold = float(std::atof(bounce));
     e.mass = gpu::scenes::systemOf(e.scene);
     return e;
 }
@@ -319,7 +322,14 @@ private:
 };
 
 // Тянет и отпускает; после отпускания шагает, пока оба движка не простоят в покое 0,5 с (или 20 с). Время покоя — в restAt.
-void runUntilRest(Engines& e, const Pull& pull, const std::vector<int>& moving, double& restWorld, double& restMass) {
+// Полная энергия подвижных тел обоих движков (над их местами в начале), Дж: без затухания и тяги она обязана стоять.
+void traceEnergy(const Engines& e, const std::vector<int>& moving, const std::vector<Vector3>& start, double t) {
+    const Energy w = restOf(e, moving, start, [&](int b) { return e.worldAt(b); }).energy, m = restOf(e, moving, start, [&](int b) { return e.massAt(b); }).energy;
+    std::printf("  энергия %5.1f с  процессор %+9.3f Дж (движения %8.3f)  массовый %+9.3f Дж (движения %8.3f)\n", t, w.potential + w.kinetic, w.kinetic,
+                m.potential + m.kinetic, m.kinetic);
+}
+
+void runUntilRest(Engines& e, const Pull& pull, const std::vector<int>& moving, const std::vector<Vector3>& start, double& restWorld, double& restMass) {
     const int still = 30, most = int((pull.release + 20) / kFrame);
     int quietWorld = 0, quietMass = 0;
     std::unique_ptr<ForceTrace> forces;
@@ -331,6 +341,7 @@ void runUntilRest(Engines& e, const Pull& pull, const std::vector<int>& moving, 
         if (forces) forces->after(e, pulled, n, t);
         if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 6 == 0 && t < pull.release + Real(0.5))
             traceColumn(e, std::atoi(traced), moving.back(), double(t + kFrame));
+        if (std::getenv("KP_ENERGY") && (n + 1) % 30 == 0) traceEnergy(e, moving, start, double(t + kFrame));
         if (t < pull.release) continue;
         bool w = true, m = true;
         for (int body : moving) w = w && resting(e.worldAt(body)), m = m && resting(e.massAt(body));
@@ -360,7 +371,7 @@ int run(int argc, char** argv) {
                 double(offset.x), double(offset.y), double(offset.z), double(moveFor), e.mass->deviceName().c_str(), e.world.soft.substeps, double(e.world.soft.contactHertz));
     if (shown.control) std::printf("у сцены есть управление — оно идёт только в движке процессора\n");
     double restWorld = -1, restMass = -1;
-    runUntilRest(e, pull, moving, restWorld, restMass);
+    runUntilRest(e, pull, moving, start, restWorld, restMass);
     Rest w = restOf(e, moving, start, [&](int b) { return e.worldAt(b); }), m = restOf(e, moving, start, [&](int b) { return e.massAt(b); });
     w.restAt = restWorld, m.restAt = restMass;
     printPoses(e, moving);

@@ -39,6 +39,8 @@ public:
         float contactSpeed = 3;                     // наибольшая скорость выталкивания, м/с
         float restitutionThreshold = 1;             // отскок — только при сближении быстрее, м/с
         int restitutionIterations = 2;
+        int impactSweeps = 8;                       // обходов ударов упругих пар по очереди до подшагов (cubeImpacts, как
+                                                    // SoftStep::impactSweeps); 0 — как у Box3D: покоящиеся шары цепочки слипаются
         float maxSpeed = 400;                       // м/с
         float damping = 0;                          // 1/с
         float sleepSpeed = 0;                       // сон островов (CubeSleep), м/с: тело покоится, пока не ушло от опорной позы дальше
