@@ -367,6 +367,19 @@ __device__ void islandPhase(const Island& island, const IslandColors& colors, in
 // Подшаги острова и отскок: скорости, тёплый старт, нормали (толкание — или жёсткое решение и выталкивание глубоких точек),
 // позиции, расслабление (у жёсткого острова — только кручение и трение: второе решение нормалей после сдвига низким островам ничего не давало, а колонну из 200 кубов роняло). supports — проход по опорам
 // после толкания, перед сдвигом тел, как у процессора (SoftStep): только у пачки малых островов и только на пружинах.
+#ifdef KP_HOST_KERNELS
+void rigidNormalsWide(const SharedIsland& island, IslandColors& colors, const SolverStep& step, int turns); // host/WideRigid.h
+#endif
+
+// Нормали острова жёстко: у процессора пачка малых островов — на широких числах, ответ тот же.
+template <class Island>
+__device__ void solveRigid(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
+#ifdef KP_HOST_KERNELS
+    if constexpr (std::is_same<Island, SharedIsland>::value) return rigidNormalsWide(island, colors, step, turns);
+#endif
+    rigidNormals(island, colors, step, turns);
+}
+
 template <class Island, class Supports>
 __device__ void stepIsland(const Island& island, IslandColors& colors, const IslandStep& k, Supports&& supports) {
     const auto bodies = island.bodies();
@@ -374,7 +387,7 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
     for (int s = 0; s < k.substeps; ++s) {
         eachBody(island, [&](int body) { integrateVelocity(bodies[body], k.gravity, k.h, k.damping, k.maxSpeed); });
         if (k.warmStart) islandPhase(island, colors, 0, k.step);
-        if (turns > 0) rigidNormals(island, colors, k.step, turns), islandPhase(island, colors, 5, k.step);
+        if (turns > 0) solveRigid(island, colors, k.step, turns), islandPhase(island, colors, 5, k.step);
         else islandPhase(island, colors, 1, k.step), supports();
         eachBody(island, [&](int body) { integratePosition(bodies[body], k.h); });
         if (k.relax && turns > 0) islandPhase(island, colors, 4, k.step);
@@ -385,6 +398,7 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
 
 #ifdef KP_HOST_KERNELS
 #include "../host/WidePairs.h" // stepWide: тот же шаг острова на пружинах, пары цвета — пачками на широких числах
+#include "../host/WideRigid.h" // rigidNormalsWide: жёсткое решение пачки малых островов на широких числах
 #endif
 
 } // namespace
