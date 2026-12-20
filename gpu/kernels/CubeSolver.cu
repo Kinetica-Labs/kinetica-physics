@@ -8,7 +8,7 @@ extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b) {
     const int i = threadNumber();
     if (i >= b.count) return;
     kp::gpu::SolverState& s = b.state[i];
-    s.shift = {}, s.turn = {};
+    s.shift = {}, s.turn = i < b.dynamic && roundPose(b, i) ? kp::Quaternion{-1, 0, 0, 0} : kp::Quaternion{}; // −1 — метка шара (armsOf)
     if (i < b.dynamic && b.asleep && b.asleep[i]) s.inverseMass = 0, s.inverseInertia = {};
     else s.inverseMass = b.inverseMass[i], s.inverseInertia = kp::gpu::worldInertiaOf(b.orientation[i], b.inverseInertia[i]);
 }
@@ -22,7 +22,7 @@ extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, const
 // Позиции подшага (integratePosition) — тела вне малых островов.
 extern "C" __global__ void cubeIntegratePositions(kp::gpu::RigidArrays b, const int* islandOf, kp::Real h) {
     const int i = threadNumber();
-    if (i < b.dynamic && islandOf[i] < 0) integratePosition(b.state[i], h);
+    if (i < b.dynamic && islandOf[i] < 0) integratePosition(b.state[i], h, roundPose(b, i));
 }
 
 // Конец кадра: поза тела — поза начала кадра со сдвигом и поворотом за кадр. Поза спящего тела не меняется ни на бит.
@@ -30,7 +30,8 @@ extern "C" __global__ void cubeFrameEnd(kp::gpu::RigidArrays b) {
     const int i = threadNumber();
     if (i >= b.dynamic || (b.asleep && b.asleep[i])) return;
     const kp::gpu::SolverState& s = b.state[i];
-    b.position[i] += s.shift, b.orientation[i] = (s.turn * b.orientation[i]).unit();
+    b.position[i] += s.shift;
+    if (!roundPose(b, i)) b.orientation[i] = (s.turn * b.orientation[i]).unit(); // шар повёрнут на подшагах (integratePosition)
 }
 
 // Фаза пар переполнения — одна нить, пары по очереди (Гаусс — Зейдель): у них общие тела; пары малых и спящих островов

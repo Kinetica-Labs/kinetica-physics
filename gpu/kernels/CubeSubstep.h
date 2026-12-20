@@ -107,9 +107,14 @@ __device__ __attribute__((always_inline)) FrictionMass frictionMassOf(const Pair
 struct Arms {
     kp::Vector3 a, b;
 };
+// Шар и капсула (поворот кадра −1, RigidArrays::rounded) касаются своей точкой: плоскость под ними её не сдвигает, и расхождение
+// целиком уходит в плечо второго тела. С серединой сила опоры шара, уехавшего за кадр вперёд, проходила позади центра и
+// раскручивала его — катящийся шар разгонялся.
+__device__ __attribute__((always_inline)) bool isRoundTurn(const kp::Quaternion& turn) { return turn.w == -1; }
 __device__ __attribute__((always_inline)) Arms armsOf(const PairBodies& s, kp::Vector3 anchorA, kp::Vector3 anchorB) {
     const kp::Vector3 ra = s.a.turn.rotate(anchorA), rb = s.b.turn.rotate(anchorB);
     const kp::Vector3 apart = kp::Real(0.5) * ((s.b.shift - s.a.shift) + (rb - ra) - (anchorB - anchorA));
+    if (const bool roundA = isRoundTurn(s.a.turn); roundA != isRoundTurn(s.b.turn)) return roundA ? Arms{ra, rb - (apart + apart)} : Arms{ra + (apart + apart), rb};
     return {ra + apart, rb - apart};
 }
 
@@ -334,11 +339,16 @@ __device__ void integrateVelocity(kp::gpu::SolverState& s, kp::Vector3 gravity, 
 }
 
 // Позиции подшага — сдвиг и поворот с начала кадра: Δx ← Δx + h v, Δq ← норм(Δq + h/2 (0, ω) Δq) (Box3D b3IntegrateRotation).
-__device__ void integratePosition(kp::gpu::SolverState& s, kp::Real h) {
+// pose — поза шара или капсулы (RigidArrays::rounded): поворот — в неё, а не в поворот кадра.
+__device__ void integratePosition(kp::gpu::SolverState& s, kp::Real h, kp::Quaternion* pose = nullptr) {
     s.shift += h * s.velocity;
-    const kp::Quaternion q = s.turn, turn = kp::Quaternion{0, s.spin.x, s.spin.y, s.spin.z} * q;
+    kp::Quaternion& turned = pose ? *pose : s.turn;
+    const kp::Quaternion q = turned, turn = kp::Quaternion{0, s.spin.x, s.spin.y, s.spin.z} * q;
     const kp::Real half = h / 2;
-    s.turn = kp::Quaternion{q.w + half * turn.w, q.x + half * turn.x, q.y + half * turn.y, q.z + half * turn.z}.unit();
+    turned = kp::Quaternion{q.w + half * turn.w, q.x + half * turn.x, q.y + half * turn.y, q.z + half * turn.z}.unit();
 }
+
+// Поза тела body, если оно шар или капсула (RigidArrays::rounded), иначе нуль.
+__device__ kp::Quaternion* roundPose(const kp::gpu::RigidArrays& b, int body) { return b.rounded && b.rounded[body] ? b.orientation + body : nullptr; }
 
 } // namespace

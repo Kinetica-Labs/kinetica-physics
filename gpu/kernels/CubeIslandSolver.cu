@@ -186,6 +186,8 @@ struct SharedIsland { // пачка малых островов в общей п
     IslandShared& isle;
     SharedRows& memory;
     PairExtra* extra;
+    const kp::gpu::RigidArrays& rigid;
+    __device__ kp::Quaternion* pose(int body) const { return roundPose(rigid, isle.global[body]); }
     __device__ int pairs() const { return isle.pairs; }
     __device__ SolverPair& pair(int i) const { return isle.pair[isle.order[i]]; }
     __device__ PairExtra* cold(int i) const { return extra + isle.slot[isle.order[i]]; }
@@ -199,6 +201,7 @@ struct SharedIsland { // пачка малых островов в общей п
 };
 
 struct MapIsland { // большой остров: пары и тела — на своих местах в памяти карты
+    const kp::gpu::RigidArrays& rigid;
     kp::gpu::SolverState* state;
     int dynamic;
     SolverPair* colored;
@@ -217,6 +220,7 @@ struct MapIsland { // большой остров: пары и тела — на
     __device__ kp::Real* row(int i) const { return rows + kRow * i; }
     __device__ kp::Vector3& dv(int body) const { return dvOf[body]; }
     __device__ kp::Vector3& dw(int body) const { return dwOf[body]; }
+    __device__ kp::Quaternion* pose(int body) const { return roundPose(rigid, body); }
 };
 
 // Цвета пачки малых островов: пары одного цвета идут подряд (после recolor — по возрастанию цвета).
@@ -389,7 +393,7 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
         if (k.warmStart) islandPhase(island, colors, 0, k.step);
         if (turns > 0) solveRigid(island, colors, k.step, turns), islandPhase(island, colors, 5, k.step);
         else islandPhase(island, colors, 1, k.step), supports();
-        eachBody(island, [&](int body) { integratePosition(bodies[body], k.h); });
+        eachBody(island, [&](int body) { integratePosition(bodies[body], k.h, island.pose(body)); });
         if (k.relax && turns > 0) islandPhase(island, colors, 4, k.step);
         else if (k.relax) islandPhase(island, colors, 2, k.step);
     }
@@ -413,7 +417,7 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
     if (start < 0) {
         IslandShared& isle = *reinterpret_cast<IslandShared*>(raw);
         loadIsland(b, colored, lists, batch, k.recolor != 0, isle);
-        const SharedIsland island{isle, *reinterpret_cast<SharedRows*>(rawRows), coloredExtra};
+        const SharedIsland island{isle, *reinterpret_cast<SharedRows*>(rawRows), coloredExtra, b};
         markColors(island, colors);
         if (k.supportBand > 0 && blockLane() == 0) rankSupports(b, isle, k.gravity);
 #ifdef KP_HOST_KERNELS
@@ -424,7 +428,7 @@ extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* 
         storeIsland(b, colored, isle);
         return;
     }
-    const MapIsland island{b.state, b.dynamic, colored, coloredExtra, lists.bodies + lists.bodyStart[batch], lists.bodyCount[batch], lists.pairCount[batch],
+    const MapIsland island{b, b.state, b.dynamic, colored, coloredExtra, lists.bodies + lists.bodyStart[batch], lists.bodyCount[batch], lists.pairCount[batch],
                            memory.rows + kRow * start, memory.marks + 3 * start, memory.dv, memory.dw};
     orderIsland(island, lists.pairs + lists.pairStart[batch], lists.pairOfSlot, memory.used, colors);
     stepIsland(island, colors, k, [] {});

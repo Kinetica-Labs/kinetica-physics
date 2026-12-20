@@ -242,8 +242,9 @@ struct PlacedW {
 };
 KP_WIDE PlacedW placed(VectorW shift, const QuaternionW& turnA, const QuaternionW& turnB, VectorW anchorA, VectorW anchorB) {
     const VectorW ra = turnA.rotate(anchorA), rb = turnB.rotate(anchorB);
-    const VectorW d = shift + (rb - ra), apart = wide(kp::Real(0.5)) * (d - (anchorB - anchorA));
-    return {{ra + apart, rb - apart}, d};
+    const VectorW d = shift + (rb - ra), apart = wide(kp::Real(0.5)) * (d - (anchorB - anchorA)), both = apart + apart, none{};
+    const MaskW roundA = turnA.w == wide(-1), roundB = turnB.w == wide(-1), onlyA = roundA & ~roundB, onlyB = roundB & ~roundA; // isRoundTurn
+    return {{ra + pick(onlyA, none, pick(onlyB, both, apart)), rb - pick(onlyB, none, pick(onlyA, both, apart))}, d};
 }
 
 // Плечи, зазоры и массы вдоль нормали точек пачки и плечи центра трения — по позам тел: в начале кадра и после каждого сдвига
@@ -461,7 +462,7 @@ void stepWide(const Island& island, const IslandColors& colors, const IslandStep
         eachBody(island, [&](int body) { integrateVelocity(bodies[body], k.gravity, k.h, k.damping, k.maxSpeed); });
         if (k.warmStart) solve(0);
         solve(1);
-        eachBody(island, [&](int body) { integratePosition(bodies[body], k.h); });
+        eachBody(island, [&](int body) { integratePosition(bodies[body], k.h, island.pose(body)); });
         placeAll();
         if (k.relax) solve(2);
     }

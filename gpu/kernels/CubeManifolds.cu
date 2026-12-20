@@ -1,6 +1,8 @@
 // Шаг 2 кадра — площадки пар (Box3D manifold.c, contact.c). Площадка пары, касавшейся в прошлом кадре, переносится в новые позы,
-// пока тела сдвинулись мало (stillValid); иначе её ищет hullContactOf — тот же код, что у CPU. Из площадки — запись пары
+// пока тела сдвинулись мало (stillValid); иначе её ищет hullContactOf — тот же код, что у CPU (у шара и капсулы — roundContactOf). Из площадки — запись пары
 // решателя с импульсами прошлого кадра: тёплый старт между кадрами.
+
+#include "CubeRoundContacts.h"
 
 namespace {
 
@@ -249,7 +251,8 @@ __device__ Patch searchPatch(const kp::gpu::RigidArrays& b, const kp::gpu::HullA
                              const kp::Transform& A, const kp::Transform& B, AxisCache axis, LocalPatch& local) {
     const kp::Real path = k.speculative + dt * approachOf(b, i, j, B.position - A.position), margin = path < k.maxMargin ? path : k.maxMargin;
     kp::gpu::HullContact contact;
-    hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, k.recycle, contact, axis);
+    if (isRound(hulls.shapes[b.shapeOf[i]]) || isRound(hulls.shapes[b.shapeOf[j]])) roundContactOf(hulls, b.shapeOf[i], A, b.shapeOf[j], B, margin, contact), axis = {};
+    else hullContactOf(hullOf(hulls, b.shapeOf[i]), A, hullOf(hulls, b.shapeOf[j]), B, margin, k.touching, k.boundary, k.recycle, contact, axis);
     const Patch patch = patchOf(contact);
     local = localOf(patch, A, B), local.a = i, local.b = j, local.axis = axis;
     return patch;
@@ -272,7 +275,8 @@ extern "C" __global__ void cubeManifolds(kp::gpu::RigidArrays b, kp::gpu::HullAr
     const kp::Transform A{b.piecePosition[i], b.pieceOrientation[i]}, B{b.piecePosition[j], b.pieceOrientation[j]}; // i, j — куски
     LocalPatch& local = out.patches[at];
     const kp::Real reachI = b.halfExtent[i].length(), reachJ = b.halfExtent[j].length();
-    if (touched >= 0 && stillValid(previous.patches[m], A, B, k.recycle, reachI < reachJ ? reachI : reachJ)) { // у каждой ветки своя площадка: перенос — в регистрах
+    const bool rolls = isRound(hulls.shapes[b.shapeOf[i]]) || isRound(hulls.shapes[b.shapeOf[j]]); // точка катящегося шара уходит с телом: площадка — заново
+    if (touched >= 0 && !rolls && stillValid(previous.patches[m], A, B, k.recycle, reachI < reachJ ? reachI : reachJ)) { // у каждой ветки своя площадка: перенос — в регистрах
         __atomic_fetch_add(stripeOf(counters, at), 1, __ATOMIC_RELAXED); // площадок без поиска
         local = previous.patches[m];
         finishPair(b, k, previous, out, at, i, j, touched, worldOf(local, A, B));

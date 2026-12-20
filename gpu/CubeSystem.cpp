@@ -53,18 +53,19 @@ struct HostScene {
     }
 
 private:
-    // Кусок: поза в осях тела, охват — брусок в осях куска, вмещающий вершины оболочки (у бруска — он сам).
+    // Кусок: поза в осях тела, охват — брусок в осях куска, вмещающий форму (у бруска — он сам).
     void addPiece(const Body& part, int body) {
         const ConvexHull* hull = part.shape ? part.shape->hull() : nullptr;
-        if (!hull) throw std::runtime_error("CubeSystem: форма тела — не выпуклая оболочка");
-        const HullView view = viewOf(*hull);
-        if (view.vertexCount > kHullVertices || view.faceCount > kHullFaces) throw std::runtime_error("CubeSystem: оболочка больше, чем берёт ядро");
+        const ShapeData data = part.shape ? part.shape->data() : ShapeData{};
+        const bool round = part.shape && (data.kind == ShapeKind::Point || data.kind == ShapeKind::Segment);
+        if (!hull && !round) throw std::runtime_error("CubeSystem: форма тела — не выпуклая оболочка, не шар и не капсула");
+        if (hull && (viewOf(*hull).vertexCount > kHullVertices || viewOf(*hull).faceCount > kHullFaces)) throw std::runtime_error("CubeSystem: оболочка больше, чем берёт ядро");
         const Transform local = part.placed ? part.placement : Transform{}, world = part.pose();
         for (Real v : {local.position.x, local.position.y, local.position.z}) placement.push_back(float(v));
         for (Real v : {world.position.x, world.position.y, world.position.z}) piecePosition.push_back(float(v));
         for (Real v : {local.orientation.w, local.orientation.x, local.orientation.y, local.orientation.z}) placementTurn.push_back(float(v));
-        Vector3 reach;
-        for (const Vector3& v : hull->vertices()) reach = {std::max(reach.x, std::abs(v.x)), std::max(reach.y, std::abs(v.y)), std::max(reach.z, std::abs(v.z))};
+        Vector3 reach = round ? Vector3{data.radius, data.radius + (data.kind == ShapeKind::Segment ? data.halfLength : 0), data.radius} : Vector3{};
+        for (const Vector3& v : hull ? hull->vertices() : std::vector<Vector3>{}) reach = {std::max(reach.x, std::abs(v.x)), std::max(reach.y, std::abs(v.y)), std::max(reach.z, std::abs(v.z))};
         for (Real v : {reach.x, reach.y, reach.z}) halfExtent.push_back(float(v));
         friction.push_back(float(part.friction)), restitution.push_back(float(part.restitution)), bodyOf.push_back(body), parts.push_back(part);
     }
@@ -258,6 +259,11 @@ void CubeSystem::attach(const std::vector<Body>& bodies, const std::vector<int>&
         m_filters = std::make_unique<DeviceArray<CollisionFilter>>(m_device, filter.size());
         m_filters->upload(filter), rigid.filter = m_filters->pointer();
     }
+    std::vector<int> rounded(size_t(m_dynamic), 0);
+    for (size_t i = 0; i < bodies.size(); ++i)
+        if (order[i] < m_dynamic && bodies[i].partCount() == 1 && bodies[i].part(0).shape && !bodies[i].part(0).shape->hull()) rounded[size_t(order[i])] = 1;
+    if (std::any_of(rounded.begin(), rounded.end(), [](int flag) { return flag != 0; }))
+        m_rounded = std::make_unique<DeviceArray<int>>(m_device, rounded.size()), m_rounded->upload(rounded), rigid.rounded = m_rounded->pointer();
     if (m_settings.sleepSpeed > 0) {
         m_sleep = std::make_unique<CubeSleep>(m_device, m_dynamic, m_settings.sleepSpeed, m_settings.sleepTime, m_settings.wakeDepth);
         rigid.rest = m_sleep->rest().pointer<Real>(), rigid.asleep = m_sleep->asleep().pointer();

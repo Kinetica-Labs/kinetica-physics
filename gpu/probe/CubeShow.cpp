@@ -12,11 +12,10 @@
 // KP_SCENE=cars — машинки на моторных колёсах едут на стенки из кубов, площадки на ползунах ходят вверх и вниз;
 // KP_SCENE=forces — дроны висят на внешних силах, ведомые толкатели и площадки двигают кубы.
 // KP_SCENE=ключ штатной сцены окна процессора (stack, pyramid, heavy, landing, …; StandardScenes.cpp) — её тела, сочленения и
-// ведомые тела в массовом режиме, вид — как у сцены; N — следующая штатная сцена. Сцену с формой, которой массовый режим не берёт
-// (шар, капсула), окно пропускает и пишет причину в поток ошибок.
+// ведомые тела в массовом режиме, вид — как у сцены; N — следующая штатная сцена. Сцену с формой или сочленением, которых массовый
+// режим не берёт, окно пропускает и пишет причину в поток ошибок.
 // Стенки ящика не рисуются, чтобы не закрывать вид. Левая кнопка на теле штатной сцены — тянуть его (как в окне процессора),
-// вне тела — вращать вид; колесо — ближе; щелчок левой вне тела (без сдвига) или правой кнопкой — взрыв у куска под курсором
-// (CubeSystem::blast), R — заново.
+// вне тела — вращать вид; колесо — ближе; R — заново. Взрывов от мыши нет: только для записи (KP_BLAST).
 // Запись для документации, как --record у вьювера: KP_RECORD=префикс — каждый кадр в префикс-0001.ppm, …; KP_FRAMES=N — окно
 // закрывается после N кадров; KP_BLAST=кадр — взрыв посреди вида на этом кадре. Кадр — шаг 1/60 с, и облёт камеры при записи
 // идёт по времени сцены: кадры с частотой 60 в секунду идут как в жизни.
@@ -32,6 +31,7 @@
 #include "Screenshot.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -142,7 +142,29 @@ unsigned program(const Gl& gl) {
 
 // Сетка выпуклой оболочки: грани веером треугольников (обход граней — против часовой стрелки снаружи), у вершины — нормаль
 // грани.
+// Шар и капсула: кольца по широте от низа до верха, у капсулы экватор дважды — внизу и вверху цилиндра; нормаль — от ядра.
+std::vector<float> roundMeshOf(const kp::ShapeData& data) {
+    constexpr int kRings = 12, kSides = 24;
+    const float pi = 3.14159265f, r = float(data.radius), h = data.kind == kp::ShapeKind::Segment ? float(data.halfLength) : 0;
+    std::vector<std::array<float, 3>> latitude; // синус, косинус широты, сдвиг по Y
+    for (int k = 0; k <= kRings; ++k) {
+        const float phi = pi * (float(k) / kRings - 0.5f);
+        latitude.push_back({std::sin(phi), std::cos(phi), k < kRings / 2 ? -h : h});
+        if (k == kRings / 2) latitude.back()[2] = -h, latitude.push_back({0, 1, h});
+    }
+    std::vector<float> mesh;
+    const auto corner = [&](size_t ring, int side) {
+        const float theta = 2 * pi * float(side) / kSides, n[3] = {latitude[ring][1] * std::cos(theta), latitude[ring][0], latitude[ring][1] * std::sin(theta)};
+        mesh.insert(mesh.end(), {r * n[0], r * n[1] + latitude[ring][2], r * n[2], n[0], n[1], n[2]});
+    };
+    for (size_t ring = 0; ring + 1 < latitude.size(); ++ring)
+        for (int side = 0; side < kSides; ++side)
+            corner(ring, side), corner(ring + 1, side), corner(ring + 1, side + 1), corner(ring, side), corner(ring + 1, side + 1), corner(ring, side + 1);
+    return mesh;
+}
+
 std::vector<float> meshOf(const kp::ConvexShape& shape) {
+    if (!shape.hull()) return roundMeshOf(shape.data());
     const kp::HullView view = viewOf(*shape.hull());
     std::vector<float> mesh;
     for (int f = 0; f < view.faceCount; ++f) {
@@ -186,8 +208,8 @@ void bindBatch(const Gl& gl, const Batch& batch, unsigned mesh, const Instances&
 struct Camera {
     float yaw = 0.7f, pitch = 0.42f, distance = 19, target[3] = {0, 1.0f, 0};
     float farthest = 80; // дальше колесо не отводит, м
-    double lastX = 0, lastY = 0, pressX = 0, pressY = 0;
-    bool dragging = false, rightDown = false, touched = false; // touched — мышью уже вращали: облёт сам больше не идёт
+    double lastX = 0, lastY = 0;
+    bool dragging = false, touched = false; // touched — мышью уже вращали: облёт сам больше не идёт
     bool holding = false; // левая кнопка нажата на теле: тянет его, вид не вращает
 };
 
@@ -232,19 +254,15 @@ void viewProjection(const Camera& c, float aspect, float out[16]) {
     multiply(projection, view, out);
 }
 
-// Мышь: перетаскивание левой кнопкой — поворот вида; щелчок левой (сдвиг меньше 4 пикселей) или правой — ответ true, курсор — в
-// click.
-bool steer(GLFWwindow* window, Camera& c, float seconds, double click[2]) {
+// Мышь: перетаскивание левой кнопкой вне тела — поворот вида; пока мышь не трогали — облёт.
+void steer(GLFWwindow* window, Camera& c, float seconds) {
     double x, y;
     glfwGetCursorPos(window, &x, &y);
-    const bool left = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS, right = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
-    if (left && !c.dragging) c.pressX = x, c.pressY = y;
+    const bool left = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
     if (left && c.dragging && !c.holding) c.yaw -= float(x - c.lastX) * 0.005f, c.pitch = std::fmax(0.05f, std::fmin(1.5f, c.pitch + float(y - c.lastY) * 0.005f));
-    c.touched = c.touched || left || right;
+    c.touched = c.touched || left;
     if (!c.touched) c.yaw += 0.08f * seconds;
-    const bool clicked = (!left && c.dragging && !c.holding && std::hypot(x - c.pressX, y - c.pressY) < 4) || (right && !c.rightDown);
-    c.dragging = left, c.rightDown = right, c.lastX = x, c.lastY = y, click[0] = x, click[1] = y;
-    return clicked;
+    c.dragging = left, c.lastX = x, c.lastY = y;
 }
 
 // Куда смотрит курсор (пиксели окна): ближайший к камере куб, центр которого ближе 7 см к лучу (куб дождя с ребром 10 см);
@@ -391,7 +409,7 @@ void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, const cha
     const std::vector<kp::gpu::CubeSystem::State>& states = system.bodies().states();
     const auto asleep = std::count_if(states.begin(), states.end(), [](const kp::gpu::CubeSystem::State& s) { return s.asleep; });
     char text[400];
-    std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (левая на теле — тянуть, правая — взрыв, R — заново, N — сцена)",
+    std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — физика %.1f мс, позы %.1f мс, рисование %.1f мс — %.0f кадров/с (левая на теле — тянуть, вне тела — вращать, R — заново, N — сцена)",
                   system.deviceName().c_str(), scene, cubes, int(asleep), substeps, t.physics / t.frames, t.poses / t.frames, t.draw / t.frames, t.frames / seconds);
     glfwSetWindowTitle(window, text);
     t = Timing{};
@@ -584,7 +602,8 @@ void run(int count, int substeps, int layers, float lift, float hertz) {
         system.poses(position, orientation), timing.poses += since(mark);
         float point[3];
         const float seconds = recording.prefix.empty() ? float(since(frame) / 1000) : 1.0f / 60;
-        if ((steer(window, camera, seconds, cursor) || recording.centre(window, number, cursor)) && aim(window, camera, cursor, position, renderer.cubes, point))
+        steer(window, camera, seconds);
+        if (recording.centre(window, number, cursor) && aim(window, camera, cursor, position, renderer.cubes, point))
             system.bodies().blast({point[0], point[1], point[2]}, 1.5, 8);
         draw(renderer, window, camera, position, orientation);
         int width, height;

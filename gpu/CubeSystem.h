@@ -174,6 +174,7 @@ private:
     std::unique_ptr<CubeBodies> m_bodies; // правки тел между шагами
     std::unique_ptr<CubeWide> m_wide;     // большие острова пачками на широких числах — только у процессора, у карты пусто
     std::unique_ptr<DeviceArray<CollisionFilter>> m_filters; // фильтры столкновений тел на карте; без фильтров в сцене — пусто
+    std::unique_ptr<DeviceArray<int>> m_rounded;             // RigidArrays::rounded; без шаров и капсул в сцене — пусто
 };
 
 } // namespace kp::gpu

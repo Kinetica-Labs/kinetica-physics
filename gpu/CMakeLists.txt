@@ -86,6 +86,10 @@ add_test(NAME mass-mode-bodies COMMAND gpu-bodies)
 add_executable(gpu-sleep probe/SleepCheck.cpp)
 target_link_libraries(gpu-sleep PRIVATE kinetica-gpu)
 add_test(NAME mass-mode-sleep COMMAND gpu-sleep)
+# Шары и капсулы (ядро плюс радиус) против точных ответов: посадка на пол, на куб, на шар, капсула на капсуле, качение.
+add_executable(gpu-round probe/RoundCheck.cpp)
+target_link_libraries(gpu-round PRIVATE kinetica-gpu)
+add_test(NAME mass-mode-round COMMAND gpu-round)
 
 # A1 плана docs/reports/gpu-avbd-plan-2026-11-25.md: решатель AVBD (kernels/BlockDescent.h) на CPU на сценах с точным ответом.
 add_executable(gpu-block probe/BlockStudy.cpp)
