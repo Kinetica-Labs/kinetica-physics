@@ -11,6 +11,7 @@
 #include <joints/HingeJoint.h>
 #include <joints/SliderJoint.h>
 #include <math/math_functions.h>
+#include <world/World.h>
 
 #include <algorithm>
 #include <cmath>
@@ -60,6 +61,17 @@ inline float jitterOf(int i) {
 // gpu-cubes); 1 — как есть.
 inline void liftLayers(Scene& scene, float lift) {
     for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
+}
+
+// Мир движка процессора (штатная сцена окна) в массовом режиме: тела и сочленения как есть, движимые извне тела — ведомые.
+inline Scene sceneOf(const kp::World& world) {
+    Scene scene;
+    scene.bodies = world.bodies(), scene.joints = world.joints();
+    for (size_t i = 0; i < scene.bodies.size(); ++i) {
+        if (kp::isDriven(scene.bodies[i])) scene.led.push_back(int(i));
+        scene.cubes += scene.bodies[i].isStatic() ? 0 : 1;
+    }
+    return scene;
 }
 
 // Дождь: кубы с ребром 10 см решёткой падают в ящик — пол и четыре стенки толщиной 0,5 м. apron — ширина земли вокруг ящика, м,

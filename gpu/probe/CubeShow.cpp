@@ -377,13 +377,7 @@ int standardIndex(const char* key) {
 
 // Штатная сцена в массовом режиме: тела и сочленения мира, ведомые тела — движимые извне; затухание — как у окна процессора.
 kp::gpu::scenes::Scene standardScene(const StandardScene& shown, int substeps, float hertz) {
-    const kp::World world = shown.build();
-    kp::gpu::scenes::Scene scene;
-    scene.bodies = world.bodies(), scene.joints = world.joints();
-    for (size_t i = 0; i < scene.bodies.size(); ++i) {
-        if (kp::isDriven(scene.bodies[i])) scene.led.push_back(int(i));
-        scene.cubes += scene.bodies[i].isStatic() ? 0 : 1;
-    }
+    kp::gpu::scenes::Scene scene = kp::gpu::scenes::sceneOf(shown.build());
     setUp(scene, substeps, hertz, 0.1f);
     return scene;
 }
