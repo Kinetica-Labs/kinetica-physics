@@ -6,8 +6,8 @@
 //   g++ -O2 -std=c++17 -Iresearch/refs/box3d/include validation/engines/pull_box3d.cpp build-box3d/src/libbox3d.a -lpthread
 //       -o build-box3d/pull-box3d
 // Запуск: pull-box3d [тело [dx dy dz [секунд_тяги [подшагов [Гц_контакта]]]]] — по умолчанию тело 6, (1, 0, 0) м за 1 с, 4 подшага
-// и 30 Гц, как у Box3D. Тело 0 — пол, как у gpu-pull. KP_POSES=1 — места тел в покое; KP_TRACE_BODY=номер — место
-// этого тела каждые 0,25 с. Последняя строка — JSON с теми же именами,
+// и 30 Гц, как у Box3D. Тело 0 — пол, как у gpu-pull. KP_POSES=1 — места тел в покое; KP_TRACE_BODY=номер — как у gpu-pull:
+// место тела, наклон его и верхнего куба, скольжение нижней точки по телу под ним. Последняя строка — JSON с теми же именами,
 // что у gpu-pull («_world_» здесь — Box3D).
 #include <box3d/box3d.h>
 
@@ -53,6 +53,19 @@ std::vector<b3BodyId> stackOf(b3WorldId world) {
     return ids;
 }
 
+// Наклон тела вокруг z, градусы: плюс — верх назад, к −x (как у gpu-pull).
+double leanOf(b3BodyId id) {
+    const b3Vec3 up = b3Body_GetWorldVector(id, {0, 1, 0});
+    return std::atan2(-double(up.x), double(up.y)) * 57.29577951308232;
+}
+
+void traceColumn(const std::vector<b3BodyId>& ids, int body, double t) {
+    const b3BodyId id = ids[size_t(body)];
+    const b3Pos point = b3Body_GetWorldPoint(id, {0, -0.2f, 0});
+    const double slip = double(b3Body_GetWorldPointVelocity(id, point).x - b3Body_GetWorldPointVelocity(ids[size_t(body - 1)], point).x);
+    std::printf("  след %4.1f с  Box3D x %6.3f наклон %6.1f° верх %6.1f° скольжение %+6.3f\n", t, double(position(id).x), leanOf(id), leanOf(ids.back()), slip);
+}
+
 bool resting(b3BodyId id) { return length(b3Body_GetLinearVelocity(id)) < 0.01f && length(b3Body_GetAngularVelocity(id)) < 0.1f; }
 
 } // namespace
@@ -79,10 +92,7 @@ int main(int argc, char** argv) {
             b3Body_ApplyLinearImpulseToCenter(held, pullImpulse(mass, position(held), b3Body_GetLinearVelocity(held), target), true);
         }
         b3World_Step(world, kFrame, substeps);
-        if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 15 == 0 && t < release + 2) {
-            const b3Vec3 x = position(ids[size_t(std::atoi(traced))]);
-            std::printf("  след %5.2f с  Box3D (%6.3f %6.3f %6.3f)\n", double(t + kFrame), double(x.x), double(x.y), double(x.z));
-        }
+        if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 6 == 0 && t < release + 0.5f) traceColumn(ids, std::atoi(traced), double(t + kFrame));
         if (t < release) continue;
         bool still = true;
         for (size_t i = 1; i < ids.size(); ++i) still = still && resting(ids[i]);

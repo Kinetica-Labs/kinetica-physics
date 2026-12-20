@@ -10,8 +10,11 @@
 // как у окна карты, не больше 50 весов тела за кадр.
 // Покой: 0,5 с подряд ни одно подвижное тело не быстрее 1 см/с и 0,1 рад/с; ждём не дольше 20 с после отпускания.
 // Шаг: кадр 1/60 с; у обоих подшаги и частота контакта быстрого шага процессора (SoftStep: 8 и 60 Гц), KP_SUBSTEPS и KP_HZ
-// меняют у обоих; затухания и сна нет. Управление сцены идёт только в World: в массовом режиме его нет — об этом строка.
-// KP_POSES=1 — места всех подвижных тел в покое в обоих движках; KP_TRACE_BODY=номер — место этого тела каждые 0,25 с. Последняя строка — JSON.
+// меняют у обоих; затухания и сна нет. Приёмы — для опытов: KP_RIGID_PAIRS и KP_SHOCK=1 у массового режима (Settings::rigidPairs,
+// shockPropagation), KP_DIRECT_ROWS и KP_WORLD_SHOCK=0 у World (SoftStep::directContactRows, World::shockPropagation). Управление сцены идёт только в World: в массовом режиме его нет — об этом строка.
+// KP_POSES=1 — места всех подвижных тел в покое в обоих движках; KP_TRACE_BODY=номер — каждые 0,1 с до 0,5 с после отпускания:
+// место тела, его наклон и наклон последнего тела сцены (верх столбика; градусы, плюс — верх назад, к −x) и скольжение по x
+// нижней точки тела (центр нижней грани куба 0,4 м) относительно тела под ним (номер на один меньше), м/с. Последняя строка — JSON.
 
 #include "CubeScenes.h"
 #include "../../examples/scenes/StandardScenes.h"
@@ -82,10 +85,13 @@ Engines enginesOf(const StandardScene& shown) {
     e.world.realtime = true;
     if (const char* n = std::getenv("KP_SUBSTEPS")) e.world.soft.substeps = std::atoi(n);
     if (const char* hz = std::getenv("KP_HZ")) e.world.soft.contactHertz = Real(std::atof(hz));
+    if (const char* rows = std::getenv("KP_DIRECT_ROWS")) e.world.soft.directContactRows = std::atoi(rows);
+    if (const char* shock = std::getenv("KP_WORLD_SHOCK")) e.world.shockPropagation = std::atoi(shock) != 0;
     e.scene = gpu::scenes::sceneOf(e.world);
     gpu::CubeSystem::Settings& s = e.scene.settings;
     s.substeps = e.world.soft.substeps, s.contactHertz = s.staticHertz = float(e.world.soft.contactHertz), s.dampingRatio = float(e.world.soft.contactDamping);
-    s.damping = 0;
+    s.damping = 0, s.shockPropagation = std::getenv("KP_SHOCK") != nullptr;
+    if (const char* rigid = std::getenv("KP_RIGID_PAIRS")) s.rigidPairs = std::atoi(rigid);
     e.mass = gpu::scenes::systemOf(e.scene);
     return e;
 }
@@ -202,6 +208,26 @@ void printPoses(const Engines& e, const std::vector<int>& moving) {
     }
 }
 
+// Наклон тела вокруг z, градусы: плюс — его верх ушёл назад, к −x.
+double leanOf(const Motion& m) {
+    const Vector3 up = m.orientation.rotate({0, 1, 0});
+    return std::atan2(-double(up.x), double(up.y)) * 57.29577951308232;
+}
+
+// Скорость по x нижней точки тела (центр нижней грани куба 0,4 м) относительно тела под ним, м/с: плюс — тело обгоняет опору.
+double slipOf(const Motion& body, const Motion& support) {
+    const Vector3 point = body.position + body.orientation.rotate({0, Real(-0.2), 0});
+    const Vector3 own = body.velocity + body.spin.cross(point - body.position), under = support.velocity + support.spin.cross(point - support.position);
+    return double(own.x - under.x);
+}
+
+void traceColumn(const Engines& e, int body, int top, double t) {
+    const Motion w = e.worldAt(body), m = e.massAt(body);
+    std::printf("  след %4.1f с  процессор x %6.3f наклон %6.1f° верх %6.1f° скольжение %+6.3f  массовый x %6.3f наклон %6.1f° верх %6.1f° скольжение %+6.3f\n", t,
+                double(w.position.x), leanOf(w), leanOf(e.worldAt(top)), slipOf(w, e.worldAt(body - 1)), double(m.position.x), leanOf(m), leanOf(e.massAt(top)),
+                slipOf(m, e.massAt(body - 1)));
+}
+
 // Тянет и отпускает; после отпускания шагает, пока оба движка не простоят в покое 0,5 с (или 20 с). Время покоя — в restAt.
 void runUntilRest(Engines& e, const Pull& pull, const std::vector<int>& moving, double& restWorld, double& restMass) {
     const int still = 30, most = int((pull.release + 20) / kFrame);
@@ -209,10 +235,8 @@ void runUntilRest(Engines& e, const Pull& pull, const std::vector<int>& moving, 
     for (int n = 0; n < most && (quietWorld < still || quietMass < still); ++n) {
         const Real t = Real(n) * kFrame;
         frame(e, pull, t);
-        if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 15 == 0 && t < pull.release + 2) {
-            const Vector3 w = e.worldAt(std::atoi(traced)).position, m = e.massAt(std::atoi(traced)).position;
-            std::printf("  след %5.2f с  процессор (%6.3f %6.3f %6.3f)  массовый (%6.3f %6.3f %6.3f)\n", double(t + kFrame), double(w.x), double(w.y), double(w.z), double(m.x), double(m.y), double(m.z));
-        }
+        if (const char* traced = std::getenv("KP_TRACE_BODY"); traced && (n + 1) % 6 == 0 && t < pull.release + Real(0.5))
+            traceColumn(e, std::atoi(traced), moving.back(), double(t + kFrame));
         if (t < pull.release) continue;
         bool w = true, m = true;
         for (int body : moving) w = w && resting(e.worldAt(body)), m = m && resting(e.massAt(body));
