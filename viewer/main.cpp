@@ -155,6 +155,17 @@ void startPanel(GLFWwindow* window) {
     ImGui_ImplOpenGL2_Init();
 }
 
+// Заголовок окна: кто считает — процессор (CPU) или карта (GPU) — и каким шагом; меняется вместе с кнопками шага.
+void showTitle(GLFWwindow* window, const Viewer& viewer) {
+    static std::string shown;
+    const char* way = viewer.massMode == Viewer::Mass::Card        ? "GPU: массовый"
+                      : viewer.massMode == Viewer::Mass::Processor ? "CPU: массовый"
+                      : !viewer.realtime                           ? "CPU: точный"
+                      : viewer.box3d                               ? "CPU: как Box3D"
+                                                                   : "CPU: быстрый";
+    if (const std::string title = std::string("kinetica-physics — ") + way; title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
+}
+
 void stopPanel() {
     ImGui_ImplOpenGL2_Shutdown();
     ImGui_ImplGlfw_Shutdown();
@@ -228,6 +239,7 @@ int main(int argc, char** argv) {
     FrameRate rate;
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
+        showTitle(window, viewer);
         viewer.frameRate = rate.add(glfwGetTime());
         ImGui_ImplOpenGL2_NewFrame();
         ImGui_ImplGlfw_NewFrame();
