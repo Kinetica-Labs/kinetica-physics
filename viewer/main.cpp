@@ -165,9 +165,9 @@ void showTitle(GLFWwindow* window, const Viewer& viewer, const FrameRate::Frame&
                       : !viewer.realtime                           ? "CPU: точный"
                       : viewer.box3d                               ? "CPU: как Box3D"
                                                                    : "CPU: быстрый";
-    char cost[96];
+    char cost[160];
     std::snprintf(cost, sizeof cost, " — %.0f кадров/с: физика %.2f мс + рисование %.2f мс на кадр, ", frame.rate, frame.physics, frame.draw);
-    const std::string title = std::string("kinetica-physics — ") + way + cost + paceOf(frame.physics, frame.draw, hertz);
+    const std::string title = std::string("kinetica-physics — ") + way + cost + paceOf(frame.rate, frame.physics, frame.draw, hertz);
     if (title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
 }
 

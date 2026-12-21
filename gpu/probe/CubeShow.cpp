@@ -424,10 +424,10 @@ void title(GLFWwindow* window, Timing& t, kp::gpu::CubeSystem& system, const cha
     if (seconds < 0.5) return;
     const std::vector<kp::gpu::CubeSystem::State>& states = system.bodies().states();
     const auto asleep = std::count_if(states.begin(), states.end(), [](const kp::gpu::CubeSystem::State& s) { return s.asleep; });
-    char text[640];
-    const double physics = t.physics / t.frames, poses = t.poses / t.frames, draw = t.draw / t.frames;
+    char text[768];
+    const double physics = t.physics / t.frames, poses = t.poses / t.frames, draw = t.draw / t.frames, rate = t.frames / seconds;
     std::snprintf(text, sizeof text, "kinetica, %s, %s: %zu тел (спит %d), %d подшагов — %.0f кадров/с: физика %.1f мс + позы %.1f мс + рисование %.1f мс на кадр, %s (левая на теле — тянуть, вне тела — вращать, R — заново, N/P — следующая/прежняя сцена)",
-                  system.deviceName().c_str(), scene, cubes, int(asleep), substeps, t.frames / seconds, physics, poses, draw, paceOf(physics + poses, draw, hertz).c_str());
+                  system.deviceName().c_str(), scene, cubes, int(asleep), substeps, rate, physics, poses, draw, paceOf(rate, physics + poses, draw, hertz).c_str());
     glfwSetWindowTitle(window, text);
     t = Timing{};
 }

@@ -25,11 +25,16 @@ private:
 };
 
 // Что задаёт темп окна: кадр (физика и рисование, мс) против срока экрана 1000 / hertz. Окно не рисует чаще экрана
-// (presentFrame), поэтому при коротком кадре предел — экран, и рядом — сколько кадров дал бы кадр без ожидания.
-inline std::string paceOf(double physics, double draw, int hertz) {
-    char text[96];
-    if (physics + draw < 0.9 * 1000.0 / hertz)
-        std::snprintf(text, sizeof text, "предел — экран %d Гц (без него — до %.0f)", hertz, 1000.0 / (physics + draw > 0.01 ? physics + draw : 0.01));
-    else std::snprintf(text, sizeof text, "предел — %s", physics >= draw ? "физика" : "рисование");
+// (presentFrame), поэтому при коротком кадре предел — экран, и рядом — сколько кадров дал бы кадр без ожидания. Кадр
+// короткий, а кадров меньше экрана — время ушло на ожидание вне физики и рисования (rate — кадров в секунду): так окно на
+// карте ждало, пока карту занимал gpu-show (46 кадров/с при кадре 9,4 мс).
+inline std::string paceOf(double rate, double physics, double draw, int hertz) {
+    char text[256];
+    const double frame = physics + draw;
+    if (rate <= 0) return "";
+    if (frame >= 0.9 * 1000.0 / hertz) std::snprintf(text, sizeof text, "предел — %s", physics >= draw ? "физика" : "рисование");
+    else if (rate < 0.9 * hertz)
+        std::snprintf(text, sizeof text, "предел — ожидание вне физики и рисования, %.1f мс на кадр (карту или процессор занимают другие программы)", 1000.0 / rate - frame);
+    else std::snprintf(text, sizeof text, "предел — экран %d Гц (без него — до %.0f)", hertz, 1000.0 / (frame > 0.01 ? frame : 0.01));
     return text;
 }
