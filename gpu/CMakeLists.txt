@@ -90,6 +90,10 @@ add_test(NAME mass-mode-sleep COMMAND gpu-sleep)
 add_executable(gpu-round probe/RoundCheck.cpp)
 target_link_libraries(gpu-round PRIVATE kinetica-gpu)
 add_test(NAME mass-mode-round COMMAND gpu-round)
+# Трение под тяжёлым грузом: тянут кубик под тонной и саму тонну; допуск 5 мм. Массовый режим его пока не проходит (gpu-tug G).
+add_executable(gpu-tug probe/TugStudy.cpp)
+target_link_libraries(gpu-tug PRIVATE kinetica-gpu kinetica-scenes)
+add_test(NAME friction-under-load COMMAND gpu-tug EKMG)
 # Хаос и покой в двух движках: тело штатной сцены протаскивают сквозь неё в World и в массовом режиме, ждут покоя, сравнивают.
 add_executable(gpu-pull probe/PullStudy.cpp)
 target_link_libraries(gpu-pull PRIVATE kinetica-gpu kinetica-scenes)

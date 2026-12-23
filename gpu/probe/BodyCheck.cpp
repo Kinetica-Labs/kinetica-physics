@@ -18,6 +18,8 @@
 //     поставленный туда сразу, — 10⁻⁶ м (запись позы следов не оставляет); перенесённый после покоя падает и ложится:
 //     высота 0,1 м — 3 мм, место — 20 мм (до прогона стояло 1 мм — не выдержано: посадка плашмя с 0,9 м сама уводит куб на
 //     12 мм, с переносом и без него; запись в данных landing_skid); пол, опущенный на 0,5 м: куб ложится на новом месте — 3 мм;
+//   куб, записанный позой в пол на 20 мм, без тяжести (так его ставит мышь): через 1 с стоит на полу — высота 0,1 м — 0,5 мм,
+//     скорость — 1 мм/с, вращение — 0,01 рад/с: выталкивание жёсткого острова сдвигает позу и скорости не оставляет;
 //   ведомое тело со скоростью 0,5 м/с и вращением 1 рад/с, 2 с при тяжести: путь v t — 10⁻⁴ м, высота прежняя — 10⁻⁶ м,
 //     угол ω t — 10⁻⁴ рад, скорость та же — 10⁻⁷; тело без массы, заданное сразу со скоростью (drivenVelocity), идёт так же;
 //   ведомая площадка идёт вверх 0,2 м/с с кубом на ней, 2 с: куб стоит на площадке — 2 мм, его скорость 0,2 м/с — 1 %;
@@ -297,8 +299,19 @@ void refusals() {
 
 } // namespace
 
+void sunkPose() {
+    Rig rig(false);
+    rig.floor();
+    const int cube = rig.cube({0, 1, 0});
+    rig.start().setPose(cube, {0, 0.08, 0}, {});
+    rig.run(60);
+    expect("куб, записанный в пол на 20 мм, без тяжести: через 1 с высота, м", double(rig.position(cube).y), 0.1, 5e-4);
+    expect("  скорость, м/с", double(rig.velocity(cube).length()), 0, 1e-3);
+    expect("  вращение, рад/с", double(rig.spin(cube).length()), 0, 0.01);
+}
+
 int main() {
-    forceAtCentre(), forceAtPoint(), torqueOnBrick(), hover(), forceOnResting(), impulses(), stateWrites(), ledMotion(), ledCarries(), ledCarriesMany(), ledPushes(), leadToPose(), refusals();
+    forceAtCentre(), forceAtPoint(), torqueOnBrick(), hover(), forceOnResting(), impulses(), stateWrites(), sunkPose(), ledMotion(), ledCarries(), ledCarriesMany(), ledPushes(), leadToPose(), refusals();
     std::printf("тела массового режима: проверок %d, отказов %d\n", kp::test::checks, kp::test::failures);
     return kp::test::failures;
 }

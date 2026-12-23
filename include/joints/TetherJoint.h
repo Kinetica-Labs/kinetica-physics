@@ -18,6 +18,7 @@ public:
     // Привязь стягивает тела, которые друг друга не касаются: столкновений она не отменяет.
     bool collides() const override { return true; }
     bool pushes() const override { return stiffness > 0; }
+    bool holds() const override { return stiffness > 0 || damping > 0; }
 
 protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;

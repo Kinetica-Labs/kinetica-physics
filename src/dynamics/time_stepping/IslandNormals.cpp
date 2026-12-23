@@ -1,5 +1,6 @@
 #include <math/StepMemory.h>
 #include <dynamics/time_stepping/IslandNormals.h>
+#include "SoftGrip.h"
 
 #include <dynamics/event_driven/ActiveSet.h>
 
@@ -33,6 +34,35 @@ void subtractWarmStart(ContactSystem& system, const StepArray<Real>& impulse, St
         }
         free[i] -= kProximal * system.diagonal[i] * impulse[i];
     }
+}
+
+// Σ λ u по точкам равна Δp · v: ноль, когда импульсы держат тела на месте, и M pushSpeed² у тел, вытолкнутых с наибольшей скоростью.
+// Больше двух таких — импульсы бросают тела, и островок начинает с нуля. Проход трения без опоры снимает и накопленное трение.
+template <class Island>
+void startOverIfThrown(const Island& island, StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real pushSpeed) {
+    Real given = 0, mass = 0;
+    for (const auto& at : island.rows) {
+        const SoftContact::NormalRow row = contacts[at.contact].normalRow(at.point);
+        const SolverBody &a = states[size_t(row.a)], &b = states[size_t(row.b)];
+        given += row.impulse * row.normal.dot(b.v + b.w.cross(row.rB) - a.v - a.w.cross(row.rA));
+    }
+    for (const int body : island.members)
+        if (states[size_t(body)].inverseMass != 0) mass += 1 / states[size_t(body)].inverseMass;
+    if (given <= 2 * mass * pushSpeed * pushSpeed) return;
+    for (const auto& at : island.rows) contacts[at.contact].setNormalImpulse(states, at.point, 0);
+    for (const auto& at : island.rows) if (at.point == 0) contacts[at.contact].solveFriction(states, 0, 0);
+}
+
+// Сочленения решаются между тёплым стартом и нормалями и видят скорости, которые дал тёплый старт. Когда площадку заклиненного тела
+// нашли заново, часть точек сменила номера, их импульсы пропали, а оставшиеся бросают тело: привязь отвечала на этот бросок ударом,
+// который нормали уже не снимали. Без сочленений бросок снимают сами нормали, а кучам начинать с нуля хуже и дороже.
+template <class Islands>
+void dropThrowing(const Islands& islands, const JointSet& joints, StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real pushSpeed) {
+    StepArray<char> jointed(states.size(), 0); // подвижные тела с сочленением
+    for (const Joint& joint : joints)
+        for (const int body : {joint.a, joint.b}) jointed[size_t(body)] = states[size_t(body)].inverseMass != 0;
+    for (const auto& island : islands)
+        if (std::any_of(island.members.begin(), island.members.end(), [&](int body) { return jointed[size_t(body)]; })) startOverIfThrown(island, contacts, states, pushSpeed);
 }
 
 } // namespace
@@ -89,24 +119,43 @@ void IslandNormals::choose(const StepArray<SoftContact>& contacts, const std::ve
         Island& island = m_islands[size_t(islandOf[leader])];
         const int a = island.localBody(row.a, bodies, place), b = island.localBody(row.b, bodies, place);
         for (size_t k = 0; k < contacts[c].pointCount(); ++k) island.rows.push_back({c, k, a, b});
+        const Real first = bodies[size_t(row.a)].mass.inverseMass, second = bodies[size_t(row.b)].mass.inverseMass;
+        if (first > 0 && second > 0) island.spread = std::max(island.spread, std::max(first, second) / std::min(first, second));
     }
     for (Island& island : m_islands) island.working.assign(island.rows.size(), kOutside);
     if (!groups.empty() || !springs.empty()) springs.build(contacts, bodies, groups);
 }
 
-void IslandNormals::warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states) {
+void IslandNormals::warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, const JointSet& joints, Real pushSpeed) {
     if (m_methods.size() != contacts.size()) choose(contacts, bodies);
     if (!springs.empty()) springs.warmStart(contacts, states);
     if (springs.size() < contacts.size()) levels.each(contacts, states, [&](size_t c) {
         if (!springs.holds(c)) contacts[c].warmStart(states);
     });
+    if (!joints.empty()) dropThrowing(m_islands, joints, contacts, states, pushSpeed);
 }
 
-void IslandNormals::rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real rollingArm, bool follow) {
-    if (!springs.empty()) springs.solveFriction(contacts, states);
+void IslandNormals::rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real h, Real rollingArm, bool follow) {
+    if (!springs.empty()) springs.solveFriction(contacts, states, h);
     if (springs.size() < contacts.size()) levels.each(contacts, states, [&](size_t c) {
         if (follow) contacts[c].follow(states);
-        if (!springs.holds(c)) contacts[c].solveFriction(states, rollingArm);
+        if (!springs.holds(c)) contacts[c].solveFriction(states, h, rollingArm);
+    });
+}
+
+void IslandNormals::grip(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed, Real ratio) {
+    const auto uneven = [&](const Island& island) { return island.spread >= ratio; };
+    if (ratio <= 0 || !m_separateFriction || m_methods.size() != contacts.size() || std::none_of(m_islands.begin(), m_islands.end(), uneven)) return;
+    const Pass pass{withBias, h, pushSpeed};
+    WorkerPool::shared().run(m_islands.size(), [&](size_t k) {
+        Island& island = m_islands[k];
+        if (!uneven(island)) return;
+        StepArray<SoftGrip::Row> rows;
+        for (const Row& at : island.rows) rows.push_back({at.contact, at.point, at.a, at.b, excess(contacts[at.contact].normalRow(at.point), states, pass)});
+        SoftGrip grip(contacts, states, rows, withBias ? -h / 2 : h / 2);
+        if (!grip.slides()) return;
+        for (size_t i = 0; i < island.members.size(); ++i) island.bodies[i].orientation = bodies[size_t(island.members[i])].orientation;
+        grip.solve(island.bodies, m_iterations);
     });
 }
 

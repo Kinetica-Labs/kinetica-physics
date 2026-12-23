@@ -94,6 +94,7 @@ struct CubeConstants {
     Real boundary;      // допуск границы грани (kOnBoundary)
     Real recycle;       // площадка пары переносится без поиска, пока точки сдвинулись меньше этого (soft.recycleDistance на CPU)
     int carry;          // 1 — импульсы прошлого кадра в тёплый старт; 0 — без них (режим для сравнения)
+    Vector3 gravity;    // ускорение тяжести, м/с²: сближение пары в миг касания (approachAt)
 };
 
 // Цвет запуска решателя пачками (CubeWide::solveColors, ядро cubeWideSolveColors — только у процессора): первая пара, пар, первая

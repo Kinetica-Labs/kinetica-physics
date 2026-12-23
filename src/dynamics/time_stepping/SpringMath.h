@@ -65,6 +65,7 @@ template<int W> struct Vec {
     Vec operator+(Vec b) const { return {x+b.x, y+b.y, z+b.z}; }
     Vec operator-(Vec b) const { return {x-b.x, y-b.y, z-b.z}; }
     Vec operator*(T s) const { return {s*x, s*y, s*z}; }
+    friend Vec operator*(T s, Vec v) { return v * s; }
     T dot(Vec b) const { return x*b.x + y*b.y + z*b.z; }
     Vec cross(Vec b) const { return {y*b.z-z*b.y, z*b.x-x*b.z, x*b.y-y*b.x}; }
     void set(int lane, Vector3 v) { put(x, lane, v.x), put(y, lane, v.y), put(z, lane, v.z); }

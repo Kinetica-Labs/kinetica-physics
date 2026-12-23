@@ -142,6 +142,7 @@ struct IslandStep {
     kp::Real h, damping, maxSpeed;
     kp::Real supportBand; // проход по опорам: отставание сближения точки за подшаг, с которого он её правит, м; 0 — прохода нет
     int substeps, restitutionIterations, warmStart, relax, recolor, rigidTurns;
+    const BodyWrench* wrench; // внешние силы по номерам тел; 0 — их нет
 };
 
 // Числа точки в жёстком решении: градиент, направление шага, отклик на него.
@@ -154,7 +155,7 @@ constexpr bool kKeepArms = true;
 constexpr bool kKeepArms = false;
 #endif
 constexpr int kGradient = 0, kDirection = kSolverPoints, kResponse = 2 * kSolverPoints, kArmA = 3 * kSolverPoints, kArmB = 6 * kSolverPoints,
-              kBias = 9 * kSolverPoints, kRow = (kKeepArms ? 10 : 3) * kSolverPoints;
+              kBias = 9 * kSolverPoints, kRow = kKeepArms ? 10 * kSolverPoints : 27; // 27 — общее решение опоры и трения (CubeGrip.h)
 
 // Память большого острова в памяти карты (CubeSystem отводит её под rigidPairs): по kRow чисел на пару; по три числа на пару —
 // место пары по порядку номеров, её цвет, место по порядку цветов; отклик тел и занятые цвета — по номеру тела; начало памяти
@@ -195,6 +196,7 @@ struct SharedIsland { // пачка малых островов в общей п
     __device__ IslandBodies bodies() const { return {isle.body, isle.bodies, isle.bodies}; }
     __device__ int moving() const { return isle.bodies; }
     __device__ int body(int k) const { return k; }
+    __device__ int global(int body) const { return isle.global[body]; }
     __device__ kp::Real* row(int i) const { return memory.rows[i]; }
     __device__ kp::Vector3& dv(int body) const { return memory.dv[body]; }
     __device__ kp::Vector3& dw(int body) const { return memory.dw[body]; }
@@ -217,6 +219,7 @@ struct MapIsland { // большой остров: пары и тела — на
     __device__ MapBodies bodies() const { return {state, dynamic, dynamic}; } // ведомых тел жёсткое решение не принимает
     __device__ int moving() const { return total; }
     __device__ int body(int k) const { return members[k]; }
+    __device__ int global(int body) const { return body; }
     __device__ kp::Real* row(int i) const { return rows + kRow * i; }
     __device__ kp::Vector3& dv(int body) const { return dvOf[body]; }
     __device__ kp::Vector3& dw(int body) const { return dwOf[body]; }
@@ -292,6 +295,16 @@ __device__ void eachBody(const Island& island, Each&& each) {
     __nvvm_bar_sync(0);
 }
 
+// Скорости подшага: внешняя сила, затем тяжесть и затухание — порядок прохода по карте (cubeApplyForces, cubeIntegrateVelocities).
+template <class Island>
+__device__ void accelerate(const Island& island, const IslandStep& k) {
+    const auto bodies = island.bodies();
+    eachBody(island, [&](int body) {
+        if (k.wrench) pushBody(bodies[body], k.wrench[island.global(body)], k.h);
+        integrateVelocity(bodies[body], k.gravity, k.h, k.damping, k.maxSpeed);
+    });
+}
+
 // Четыре суммы по точкам острова из pairs пар: нить карты копит свои пары (i, i + 32, …), потом нить 0 складывает нити по порядку.
 // Процессор (одна нить) копит так же — пару в частичную сумму её нити, — и ответ бит в бит как у карты. Складывает он только нити с
 // парами: у остальных сумма +0, а её прибавка не меняет ни числа, ни знака нуля.
@@ -330,6 +343,7 @@ __device__ void combine(IslandColors& colors, const LaneSums& sums, kp::Real lea
     __nvvm_bar_sync(0);
 }
 
+#include "CubeGrip.h" // опора и трение вместе — острову с тяжёлым на лёгком
 #include "CubeRigidNormals.h" // нормали острова одной жёсткой задачей (Settings::rigidPairs; по умолчанию — острова до 64 пар)
 
 // На сколько сближение точки отстаёт от цели, м/с (правило SupportNormals.cpp у процессора): цель — сближение не дальше касания
@@ -356,7 +370,7 @@ __device__ void support(PairBodies& s, SolverPair& p, kp::Real inverseH, kp::Rea
 // Проход по опорам пачки малых островов (shock propagation): пары по высоте — от пола вверх и обратно, одна нить: порядок и
 // есть суть прохода, поправка нижней пары доходит до верхней за один ход. Сначала нити разом смотрят, есть ли отстающая точка:
 // без неё проход ничего не меняет, а подряд он стоит 2 × пар решений — кадр стоящих колонн был дольше в 4 раза.
-__device__ void sweepSupports(const SharedIsland& island, kp::Real inverseH, kp::Real band) {
+__device__ __attribute__((always_inline)) void sweepSupports(const SharedIsland& island, kp::Real inverseH, kp::Real band) {
     const IslandBodies bodies = island.bodies();
     const int pairs = island.pairs(), lane = blockLane();
     const kp::Real lag = band * inverseH;
@@ -397,24 +411,39 @@ void rigidNormalsWide(const SharedIsland& island, IslandColors& colors, const So
 
 // Нормали острова жёстко: у процессора пачка малых островов — на широких числах, ответ тот же.
 template <class Island>
-__device__ void solveRigid(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
+__device__ __attribute__((always_inline)) void solveRigid(const Island& island, IslandColors& colors, const SolverStep& step, int turns) {
 #ifdef KP_HOST_KERNELS
     if constexpr (std::is_same<Island, SharedIsland>::value) return rigidNormalsWide(island, colors, step, turns);
 #endif
     rigidNormals(island, colors, step, turns);
 }
 
-template <class Island, class Supports>
+template <bool kGrip, class Island, class Supports>
 __device__ void stepIsland(const Island& island, IslandColors& colors, const IslandStep& k, Supports&& supports) {
     const auto bodies = island.bodies();
     const int turns = k.rigidTurns;
+    bool uneven = false;
+    if constexpr (kGrip) uneven = turns > 0 && gripUneven(island, colors);
     for (int s = 0; s < k.substeps; ++s) {
-        eachBody(island, [&](int body) { integrateVelocity(bodies[body], k.gravity, k.h, k.damping, k.maxSpeed); });
+        accelerate(island, k);
         if (k.warmStart) islandPhase(island, colors, 0, k.step);
-        if (turns > 0) solveRigid(island, colors, k.step, turns), islandPhase(island, colors, 5, k.step);
-        else islandPhase(island, colors, 1, k.step), supports();
-        eachBody(island, [&](int body) { integratePosition(bodies[body], k.h, island.pose(body)); });
-        if (k.relax && turns > 0) islandPhase(island, colors, 4, k.step);
+        if (turns > 0) {
+            // Скорости до выталкивания — в отклик тел жёсткого решения (он больше не нужен): выталкивание сдвигает только позы.
+            solveRigid(island, colors, k.step, turns);
+            if constexpr (kGrip)
+                if (uneven) gripIsland(island, colors, k.step);
+            eachBody(island, [&](int body) { island.dv(body) = bodies[body].velocity, island.dw(body) = bodies[body].spin; });
+            islandPhase(island, colors, 5, k.step);
+        } else islandPhase(island, colors, 1, k.step), supports();
+        eachBody(island, [&](int body) {
+            integratePosition(bodies[body], k.h, island.pose(body));
+            if (turns > 0) bodies[body].velocity = island.dv(body), bodies[body].spin = island.dw(body);
+        });
+        if (k.relax && turns > 0) {
+            islandPhase(island, colors, 4, k.step);
+            if constexpr (kGrip)
+                if (uneven) gripIsland(island, colors, k.step);
+        }
         else if (k.relax) islandPhase(island, colors, 2, k.step);
     }
     for (int r = 0; r < k.restitutionIterations; ++r) islandPhase(island, colors, 3, k.step);
@@ -425,31 +454,43 @@ __device__ void stepIsland(const Island& island, IslandColors& colors, const Isl
 #include "../host/WideRigid.h" // rigidNormalsWide: жёсткое решение пачки малых островов на широких числах
 #endif
 
-} // namespace
-
-// Все подшаги и отскок малого острова — блок из одного варпа на остров, данные — в общей памяти.
-extern "C" __global__ void cubeSolveIslands(kp::gpu::RigidArrays b, SolverPair* colored, PairExtra* coloredExtra, IslandLists lists, IslandStep k,
-                                             IslandMemory memory) {
-    alignas(16) __attribute__((shared)) unsigned char raw[sizeof(IslandShared)];
-    alignas(16) __attribute__((shared)) unsigned char rawRows[sizeof(SharedRows)];
-    __attribute__((shared)) IslandColors colors;
+template <bool kGrip>
+__device__ __attribute__((always_inline)) void solveBatch(const kp::gpu::RigidArrays& b, SolverPair* colored, PairExtra* coloredExtra, const IslandLists& lists,
+                                                          const IslandStep& k, const IslandMemory& memory, IslandShared& isle, SharedRows& rows, IslandColors& colors) {
     const int batch = int(blockIdx.x), start = memory.rowStart[batch];
     if (start < 0) {
-        IslandShared& isle = *reinterpret_cast<IslandShared*>(raw);
         loadIsland(b, colored, lists, batch, k.recolor != 0, isle);
-        const SharedIsland island{isle, *reinterpret_cast<SharedRows*>(rawRows), coloredExtra, b};
+        const SharedIsland island{isle, rows, coloredExtra, b};
         markColors(island, colors);
         if (k.supportBand > 0 && blockLane() == 0) rankSupports(b, isle, k.gravity);
 #ifdef KP_HOST_KERNELS
         if (k.rigidTurns == 0 && k.supportBand <= 0) stepWide(island, colors, k);
         else
 #endif
-            stepIsland(island, colors, k, [&] { if (k.supportBand > 0) sweepSupports(island, k.step.inverseH, k.supportBand); });
+            stepIsland<kGrip>(island, colors, k, [&] { if (k.supportBand > 0) sweepSupports(island, k.step.inverseH, k.supportBand); });
         storeIsland(b, colored, isle);
         return;
     }
     const MapIsland island{b, b.state, b.dynamic, colored, coloredExtra, lists.bodies + lists.bodyStart[batch], lists.bodyCount[batch], lists.pairCount[batch],
                            memory.rows + kRow * start, memory.marks + 3 * start, memory.dv, memory.dw};
     orderIsland(island, lists.pairs + lists.pairStart[batch], lists.pairOfSlot, memory.used, colors);
-    stepIsland(island, colors, k, [] {});
+    stepIsland<kGrip>(island, colors, k, [] {});
 }
+
+} // namespace
+
+// Все подшаги и отскок острова — блок из одного варпа. Малый — в общей памяти блока, большой жёсткий — в памяти карты; kGrip — опора и трение вместе
+// (CubeGrip.h) там, где тяжёлое тело стоит на лёгком. Два ядра, а не одно с проверкой: само присутствие общего решения в ядре замедляло
+// на карте кадр любой сцены на 6–8 %. Какое запускать, известно по массам сцены (CubeSystem::m_uneven).
+// solveRigid и sweepSupports встраиваются принудительно: с двумя ядрами компилятор сделал из них вызовы — ещё 5–7 % кадра.
+#define KP_SOLVE_ISLANDS(name, kGrip)                                                                                                                  \
+    extern "C" __global__ void name(kp::gpu::RigidArrays b, SolverPair* colored, PairExtra* coloredExtra, IslandLists lists, IslandStep k,             \
+                                    IslandMemory memory) {                                                                                             \
+        alignas(16) __attribute__((shared)) unsigned char raw[sizeof(IslandShared)];                                                                   \
+        alignas(16) __attribute__((shared)) unsigned char rawRows[sizeof(SharedRows)];                                                                 \
+        __attribute__((shared)) IslandColors colors;                                                                                                   \
+        solveBatch<kGrip>(b, colored, coloredExtra, lists, k, memory, *reinterpret_cast<IslandShared*>(raw), *reinterpret_cast<SharedRows*>(rawRows), colors); \
+    }
+KP_SOLVE_ISLANDS(cubeSolveIslands, false)
+KP_SOLVE_ISLANDS(cubeSolveUnevenIslands, true)
+#undef KP_SOLVE_ISLANDS

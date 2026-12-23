@@ -23,6 +23,7 @@
 #include <math/StepMemory.h>
 #include <dynamics/event_driven/ContactAssembly.h>
 #include <dynamics/event_driven/CoupledSolve.h>
+#include <dynamics/event_driven/GapDrift.h>
 #include <dynamics/event_driven/ShockPropagation.h>
 #include <dynamics/event_driven/SlidingStopSearch.h>
 #include <dynamics/event_driven/WarmStart.h>
@@ -91,6 +92,7 @@ public:
     // Пересчитывает ускорения точек касания без сил по скоростям тел moving; возвращает наибольшее
     // из них, м/с².
     Real setDrift(const std::vector<Body>& moving) { return m_state.setDrift(moving); }
+    MissedGap measureDrift(const std::vector<Body>& middle, const std::vector<Body>& end, const ContactForces& forces, Real h) { return kp::measureDrift(m_state, middle, end, forces, h); }
 
     // Раздвигание тел, вошедших друг в друга. Решатель вызывается для «теней» тел — копий с
     // нулевыми импульсами — и находит импульсы, после которых каждая перекрывшаяся точка за

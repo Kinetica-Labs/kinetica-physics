@@ -47,7 +47,7 @@ struct DebugGeometry {
 // Весь мир: формы всех тел и контакты касающихся пар; по желанию — узлы дерева поиска пар.
 DebugGeometry debugGeometry(const World& world, bool withTree = false);
 // Формы и сочленения в текущих позах. Просмотрщик отдельно добавляет на них контактные отметки.
-DebugGeometry debugBodyGeometry(const World& world, bool withTree = false);
+DebugGeometry debugBodyGeometry(const World& world, bool withTree = false, bool withMoving = true);
 
 // То же словами, для консоли: по строке на тело, на пару в контакте и на последний шаг.
 std::string debugText(const World& world);

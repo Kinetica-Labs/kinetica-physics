@@ -1,5 +1,6 @@
 #include <collision/shapes/Sphere.h>
 #include <body/CompoundBodyBuilder.h>
+#include <collision/shapes/Facet.h>
 
 #include <body/MassFrame.h>
 #include <body/PrincipalAxes.h>
@@ -159,7 +160,31 @@ Body CompoundBodyBuilder::bucket(Real bottomRadius, Real topRadius, Real height,
     return revolved({{{0, 0}, {bottomRadius, 0}, {innerBottom, wall}, {0, wall}}, {{bottomRadius, 0}, {topRadius, height}, {topRadius - wall, height}, {innerBottom, wall}}}, segments, density, position);
 }
 
+namespace {
+
+// Стороны треугольников рельефа в порядке обхода. Соседний треугольник идёт по общей стороне навстречу.
+class Sides {
+public:
+    explicit Sides(const TriangleMesh& surface) {
+        for (const std::array<int, 3>& t : surface.triangles)
+            for (size_t k = 0; k < 3; ++k) m_sides.push_back({t[k], t[(k + 1) % 3], t[(k + 2) % 3]});
+        std::sort(m_sides.begin(), m_sides.end());
+    }
+    // Третья вершина треугольника за стороной from → to или −1.
+    int across(int from, int to) const {
+        const auto at = std::lower_bound(m_sides.begin(), m_sides.end(), Side{to, from, -1});
+        return at != m_sides.end() && (*at)[0] == to && (*at)[1] == from ? (*at)[2] : -1;
+    }
+
+private:
+    using Side = std::array<int, 3>; // откуда, куда, третья вершина
+    std::vector<Side> m_sides;
+};
+
+} // namespace
+
 Body CompoundBodyBuilder::ground(const TriangleMesh& surface, Real thickness) {
+    const Sides sides(surface);
     std::vector<Body> pieces;
     for (const std::array<int, 3>& t : surface.triangles) {
         const Vector3 a = surface.vertices[size_t(t[0])], b = surface.vertices[size_t(t[1])], c = surface.vertices[size_t(t[2])];
@@ -172,6 +197,17 @@ Body CompoundBodyBuilder::ground(const TriangleMesh& surface, Real thickness) {
         const Vector3 outward = piece.pose().localDirection(normal);
         for (size_t f = 0; f < prism->faces().size(); ++f)
             if (prism->outerFace < 0 || prism->faces()[f].normal.dot(outward) > prism->faces()[size_t(prism->outerFace)].normal.dot(outward)) prism->outerFace = int(f);
+        const ConvexHull::Face& outer = prism->faces()[size_t(prism->outerFace)];
+        Vector3 corners[3], across[3];
+        for (size_t k = 0; k < 3; ++k) {
+            corners[k] = prism->vertices()[size_t(outer.loop[k])];
+            const Vector3 at = piece.pose().point(corners[k]);
+            const auto far = [&](int v) { return (surface.vertices[size_t(v)] - at).lengthSquare(); };
+            const size_t from = size_t(std::min_element(t.begin(), t.end(), [&](int p, int q) { return far(p) < far(q); }) - t.begin());
+            const int beyond = sides.across(t[from], t[(from + 1) % 3]);
+            across[k] = piece.pose().localPoint(beyond < 0 ? at + inward : surface.vertices[size_t(beyond)]);
+        }
+        prism->facet = std::make_shared<Facet>(HullFace{outer.normal, outer.offset}, corners, across, thickness);
         piece.shape = prism;
         pieces.push_back(piece);
     }

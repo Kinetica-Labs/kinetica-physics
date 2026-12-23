@@ -32,6 +32,14 @@ struct ClosestPoints {
     Vector3 axis;
 };
 
+// Симплекс прошлого кадра номерами опорных точек обеих форм. За кадр тела сдвигаются мало, и ближайшие точки обычно лежат на тех же
+// чертах: спуск с него кончается за один-два шага вместо десятка (Box3D, b3SimplexCache). Ответ от него не зависит: любые точки форм —
+// законное начало спуска.
+struct SimplexCache {
+    static constexpr SupportId kNone = 0xffff;
+    SupportId a[3] = {kNone, kNone, kNone}, b[3] = {kNone, kNone, kNone};
+};
+
 namespace gjk {
 
 // Вершина симплекса: точка разности w = a − b и породившие её точки тел.
@@ -117,13 +125,14 @@ inline bool solve(Simplex& s) {
     // всегда, иначе шум объявляет перекрытием зазор в сантиметр.
     const int faces[4][4] = {{0, 1, 2, 3}, {0, 3, 1, 2}, {0, 2, 3, 1}, {1, 3, 2, 0}};
     const Vector3 p[4] = {a, b, c, d};
-    Real extent = 0;
-    for (const Vector3& vertex : p) extent = std::max(extent, vertex.length());
+    Real extent = 0; // квадрат наибольшего расстояния вершины до начала координат
+    for (const Vector3& vertex : p) extent = std::max(extent, vertex.lengthSquare());
     Real bestDistance = -1, best[4] = {0, 0, 0, 0};
     for (const int* f : faces) {
-        const Vector3 normal = (p[f[1]] - p[f[0]]).cross(p[f[2]] - p[f[0]]);
+        const Vector3 ab = p[f[1]] - p[f[0]], ac = p[f[2]] - p[f[0]], normal = ab.cross(ac);
         const Real origin = -p[f[0]].dot(normal), opposite = (p[f[3]] - p[f[0]]).dot(normal);
-        const bool flat = abs(opposite) <= 64 * kEpsilon * normal.length() * extent;
+        // Округление нормали — от рёбер, а не от неё самой: у грани-иглы она много короче их произведения.
+        const bool flat = opposite * opposite <= (64 * kEpsilon) * (64 * kEpsilon) * ab.lengthSquare() * ac.lengthSquare() * extent;
         if (!flat && origin * opposite > 0) continue; // начало с той же стороны, что и противоположная вершина
         Real candidate[4] = {0, 0, 0, 0};
         closestOnTriangle(p[f[0]], p[f[1]], p[f[2]], candidate[f[0]], candidate[f[1]], candidate[f[2]]);
@@ -144,6 +153,46 @@ inline bool solve(Simplex& s) {
 // порядка 1e-13 м, поэтому пара, отвергнутая по границе, отвергается и полным счётом.
 constexpr Real kBeyondMargin = Real(1e-9);
 
+// Новая опорная точка next — в симплекс; v — ближайшая к началу точка. Ложь — расстояние не убыло, симплекс прежний.
+// overlap — начало координат внутри тетраэдра: ядра перекрылись.
+inline bool grow(Simplex& simplex, const Vertex& next, Vector3& v, bool& overlap) {
+    for (int i = 0; i < simplex.count; ++i)
+        if (next.w.x == simplex.vertex[i].w.x && next.w.y == simplex.vertex[i].w.y && next.w.z == simplex.vertex[i].w.z) return false;
+    // Вершины до сжатия (reduce) не меняются: чтобы вернуть прежний симплекс, достаточно помнить их число и веса.
+    const int count = simplex.count;
+    const Real weight[4] = {simplex.weight[0], simplex.weight[1], simplex.weight[2], simplex.weight[3]};
+    simplex.vertex[simplex.count++] = next;
+    if (!solve(simplex)) return overlap = true;
+    const Vector3 closer = simplex.closest();
+    if (closer.dot(closer) >= v.dot(v)) {
+        simplex.count = count;
+        for (int i = 0; i < 4; ++i) simplex.weight[i] = weight[i];
+        return false;
+    }
+    simplex.reduce();
+    v = closer;
+    return true;
+}
+
+// Симплекс застрял: у кромки цилиндра опорные точки соседние, треугольник из них — игла, и округление портит его веса. Точка v —
+// выпуклая сумма вершин, сама точка разности, а на отрезке от неё к next расстояние убывает, пока v·v > v·w. Спуск продолжается с него.
+inline bool restart(Simplex& simplex, const Vertex& next, Vector3& v) {
+    Simplex pair;
+    pair.vertex[0].w = v, pair.vertex[1] = next, pair.count = 2;
+    for (int i = 0; i < simplex.count; ++i)
+        pair.vertex[0].a += simplex.weight[i] * simplex.vertex[i].a, pair.vertex[0].b += simplex.weight[i] * simplex.vertex[i].b;
+    closestOnSegment(v, next.w, pair.weight[0], pair.weight[1]);
+    const Vector3 closer = pair.closest();
+    if (closer.dot(closer) >= v.dot(v)) return false;
+    pair.reduce();
+    simplex = pair;
+    v = closer;
+    return true;
+}
+
+// Предел шагов спуска. У кромки цилиндра в десятке микрон от другого тела их нужно до сотни; при 64 нормаль не досчитывалась.
+constexpr int kDescentLimit = 128;
+
 // Спуск GJK: симплекс и ближайшая к началу координат точка v разности ядер. Ложь — ядра перекрылись.
 // apart — расстояние между ядрами, дальше которого точный ответ не нужен; result.beyond — оно превышено, а result.distance —
 // нижняя граница расстояния между ядрами, по которой это доказано.
@@ -151,11 +200,15 @@ constexpr Real kBeyondMargin = Real(1e-9);
 // Опорная точка w = support(−v) даёт нижнюю границу расстояния: вся разность ядер лежит по ту сторону
 // плоскости через w с нормалью v, то есть не ближе v·w / |v| к началу координат (van den Bergen, «Collision
 // Detection in Interactive 3D Environments», 2003, раздел 4.3.4).
+//
+// enough — доля v·v, продвижение меньше которой — конец: на гладкой кромке цилиндра спуск сходится постепенно, и последние знаки стоят
+// половины шагов.
 template <class Support>
-bool descend(Support&& support, Simplex& simplex, Vector3& v, ClosestPoints& result, Real apart) {
+bool descend(Support&& support, Simplex& simplex, Vector3& v, ClosestPoints& result, Real apart, Real enough = 64 * kEpsilon) {
     // Квадрат длины, ниже которого v считается нулём: относительно размера самой разности.
     Real scale = v.dot(v);
-    for (result.iterations = 1; result.iterations <= 64; ++result.iterations) {
+    for (int i = 0; i < simplex.count; ++i) scale = std::max(scale, simplex.vertex[i].w.dot(simplex.vertex[i].w));
+    for (result.iterations = 1; result.iterations <= kDescentLimit; ++result.iterations) {
         if (v.dot(v) <= kEpsilon * kEpsilon * scale) return false;
         const Vertex next = support(-v);
         const Real along = v.dot(next.w);
@@ -163,28 +216,15 @@ bool descend(Support&& support, Simplex& simplex, Vector3& v, ClosestPoints& res
         scale = std::max(scale, next.w.dot(next.w));
         // v·v − v·w — насколько новая опорная точка ближе к началу вдоль v. Если продвижения
         // нет, v уже ближайшая точка разности.
-        if (v.dot(v) - v.dot(next.w) <= 64 * kEpsilon * v.dot(v)) break;
-        // Опорная точка, которая уже есть в симплексе, ничего не добавит: дальше только цикл.
-        bool repeated = false;
-        for (int i = 0; i < simplex.count; ++i)
-            repeated = repeated || (next.w.x == simplex.vertex[i].w.x && next.w.y == simplex.vertex[i].w.y &&
-                                    next.w.z == simplex.vertex[i].w.z);
-        if (repeated) break;
-        // Прежний симплекс понадобится, только если расстояние не убудет. Вершины до сжатия (reduce) не
-        // меняются, поэтому помнить достаточно их число и веса, а не копировать симплекс на каждом шаге.
-        const int count = simplex.count;
-        const Real weight[4] = {simplex.weight[0], simplex.weight[1], simplex.weight[2], simplex.weight[3]};
-        simplex.vertex[simplex.count++] = next;
-        if (!solve(simplex)) return false;
-        const Vector3 closer = simplex.closest();
-        // Расстояние обязано убывать. Если из-за округления оно не убыло, лучший ответ — прежний.
-        if (closer.dot(closer) >= v.dot(v)) {
-            simplex.count = count;
-            for (int i = 0; i < 4; ++i) simplex.weight[i] = weight[i];
-            break;
+        const Real advance = v.dot(v) - v.dot(next.w);
+        if (advance <= enough * v.dot(v)) break;
+        bool overlap = false;
+        if (grow(simplex, next, v, overlap)) {
+            if (overlap) return false;
+            continue;
         }
-        simplex.reduce();
-        v = closer;
+        // Расстояние не убыло. Продвижение мельче округления v·w — ответ найден; иначе врёт симплекс, а не граница.
+        if (advance <= 64 * kEpsilon * sqrt(v.dot(v) * scale) || !restart(simplex, next, v)) break;
     }
     return true;
 }
@@ -219,8 +259,43 @@ inline ClosestPoints pointCoreGap(const ShapeData& a, Vector3 ca, const ShapeDat
     return result;
 }
 
+// Номер точки p формы — той, что вернул supportOf.
+inline SupportId supportId(const ShapeData& shape, const Vector3* vertices, Vector3 p) {
+    switch (shape.kind) {
+    case ShapeKind::Segment: return p.y < 0 ? 0 : 1;
+    case ShapeKind::Cylinder: return rimId(p);
+    case ShapeKind::Hull: {
+        int nearest = 0;
+        for (int i = 1; i < shape.vertexCount; ++i)
+            if ((vertices[shape.firstVertex + i] - p).lengthSquare() < (vertices[shape.firstVertex + nearest] - p).lengthSquare()) nearest = i;
+        return SupportId(nearest);
+    }
+    default: return 0;
+    }
+}
+
+inline void remember(SimplexCache& cache, const Simplex& simplex, const ShapeData& a, const Vector3* va, const ShapeData& b, const Vector3* vb, const Transform& toB) {
+    cache = {};
+    for (int i = 0; i < std::min(simplex.count, 3); ++i)
+        cache.a[i] = supportId(a, va, simplex.vertex[i].a), cache.b[i] = supportId(b, vb, toB.localPoint(simplex.vertex[i].b));
+}
+
+// Симплекс из памяти в нынешних позах и ближайшая к началу точка v; ложь — память пуста или симплекс выродился.
+inline bool recall(const SimplexCache& cache, Simplex& simplex, Vector3& v, const ShapeData& a, const Vector3* va, const ShapeData& b, const Vector3* vb, const Transform& toB) {
+    for (simplex.count = 0; simplex.count < 3 && cache.a[simplex.count] != SimplexCache::kNone; ++simplex.count) {
+        const Vector3 onA = supportAt(a, va, cache.a[simplex.count]), onB = toB.point(supportAt(b, vb, cache.b[simplex.count]));
+        simplex.vertex[simplex.count] = {onA - onB, onA, onB};
+    }
+    if (simplex.count == 0) return false;
+    solve(simplex);
+    v = simplex.closest();
+    simplex.reduce();
+    return simplex.count > 0 && isFinite(v.x) && isFinite(v.y) && isFinite(v.z);
+}
+
 // Расстояние между ядрами как они есть; farther — предел расстояния между поверхностями (closestPoints).
-inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const Transform& poseA, const ShapeData& b, const Vector3* vb, const Transform& poseB, Real farther) {
+inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const Transform& poseA, const ShapeData& b, const Vector3* vb, const Transform& poseB, Real farther,
+                                  SimplexCache* cache = nullptr) {
     // Вся работа идёт в осях тела A: там числа порядка размеров тел, а не их удалённости от
     // начала координат. В мир переводится только ответ.
     const Transform toB = poseA.relative(poseB);
@@ -234,16 +309,20 @@ inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const T
     };
 
     Simplex simplex;
-    simplex.vertex[0] = support(toB.position);
-    simplex.weight[0] = 1;
-    simplex.count = 1;
-    Vector3 v = simplex.vertex[0].w;
+    Vector3 v;
+    if (!cache || !recall(*cache, simplex, v, a, va, b, vb, toB)) {
+        simplex.vertex[0] = support(toB.position);
+        simplex.weight[0] = 1;
+        simplex.count = 1;
+        v = simplex.vertex[0].w;
+    }
     const Real squared = v.lengthSquare();
     if ((squared < std::numeric_limits<Real>::min() || !isFinite(squared)) && hasPointCore(a, va) && hasPointCore(b, vb))
         return pointCoreGap(a, poseA.position, b, poseB.position, farther);
 
     ClosestPoints result;
     if (!descend(support, simplex, v, result, farther + a.radius + b.radius + kBeyondMargin)) return result.coresOverlap = true, result;
+    if (cache) remember(*cache, simplex, a, va, b, vb, toB);
     if (result.beyond) return result.distance -= a.radius + b.radius, result;
 
     const Real coreDistance = v.length();
@@ -263,17 +342,29 @@ inline ClosestPoints betweenCores(const ShapeData& a, const Vector3* va, const T
 
 constexpr Real kCoreShrink = Real(1e-6); // м: первое ужатие, допуск перекрытия
 
+// Ответ для ужатых форм — на настоящих: у кромки ужатая форма отстоит от настоящей, и её зазор бывал положительным при
+// перекрытии в миллиметр. Зазор вдоль n между опорными плоскостями настоящих форм не больше расстояния между ними.
+inline void measureOnSurfaces(ClosestPoints& result, const ShapeData& a, const Vector3* va, const Transform& poseA, const ShapeData& b, const Vector3* vb, const Transform& poseB) {
+    const Vector3 n = result.normal;
+    const auto outward = [&](const ShapeData& shape, const Vector3* vertices, const Transform& pose, Vector3 d, Vector3 on) {
+        return d.dot(pose.point(supportOf(shape, vertices, pose.localDirection(d))) - on) + shape.radius;
+    };
+    result.onA += outward(a, va, poseA, n, result.onA) * n;
+    result.onB -= outward(b, vb, poseB, -1 * n, result.onB) * n;
+    result.distance = n.dot(result.onB - result.onA);
+}
+
 } // namespace gjk
 
 // У цилиндра ядро — он сам или почти он сам, поэтому его ядро перекрывается с другим телом при
 // первом же касании, и глубина пропадает именно тогда, когда она нужна: острый цилиндр, лежащий
 // на грани, «перекрыт» всегда. Глубину возвращает то же ядро, ужатое на shrink: ужатый цилиндр со
 // скруглением на shrink больше — та же форма, кроме кромки, которая скруглена сильнее. Пока
-// перекрытие мельче shrink, ужатые ядра разделены и расстояние между ними известно; отличие от
-// настоящей формы — не больше 0,41 shrink и только у кромки. Если мало — ужатие растёт.
+// перекрытие мельче shrink, ужатые ядра разделены и нормаль между ними известна; глубина вдоль неё
+// меряется уже на настоящих формах (measureOnSurfaces). Если мало — ужатие растёт.
 inline ClosestPoints closestPointsOf(const ShapeData& a, const Vector3* va, const Transform& poseA, const ShapeData& b, const Vector3* vb, const Transform& poseB,
-                                     Real farther) {
-    ClosestPoints result = gjk::betweenCores(a, va, poseA, b, vb, poseB, farther);
+                                     Real farther, SimplexCache* cache = nullptr) {
+    ClosestPoints result = gjk::betweenCores(a, va, poseA, b, vb, poseB, farther, cache);
     const bool cylinderA = a.kind == ShapeKind::Cylinder, cylinderB = b.kind == ShapeKind::Cylinder;
     if (!result.coresOverlap || (!cylinderA && !cylinderB)) return result;
     // Ужать ядро можно не больше чем до девяти десятых его меньшего размера.
@@ -283,8 +374,10 @@ inline ClosestPoints closestPointsOf(const ShapeData& a, const Vector3* va, cons
         const Real byA = std::min(shrink, limit(a, cylinderA)), byB = std::min(shrink, limit(b, cylinderB));
         const ShapeData smallerA = cylinderA ? shrunk(a, byA) : a, smallerB = cylinderB ? shrunk(b, byB) : b;
         const int spent = result.iterations;
-        result = gjk::betweenCores(smallerA, va, poseA, smallerB, vb, poseB, farther);
+        // Без предела: ужатая форма дальше настоящей, и «дальше предела» о ней ничего не доказывает.
+        result = gjk::betweenCores(smallerA, va, poseA, smallerB, vb, poseB, std::numeric_limits<Real>::infinity(), cache);
         result.iterations += spent;
+        if (!result.coresOverlap) gjk::measureOnSurfaces(result, a, va, poseA, b, vb, poseB);
         if (!result.coresOverlap || (shrink >= limit(a, cylinderA) && shrink >= limit(b, cylinderB))) return result;
     }
 }

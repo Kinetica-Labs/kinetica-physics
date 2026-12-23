@@ -33,6 +33,9 @@ public:
     // Ключи соединённых пар тел по возрастанию (RigidArrays::joined) и их число: поиск пар такие тела пропускает.
     const long long* joined() const { return m_joined.pointer(); }
     int joinedCount() const { return m_pairs; }
+    // Номера подвижных тел с сочленениями по возрастанию (аргумент ядра) и их число.
+    void* jointed() { return m_jointed.argument(); }
+    int jointedCount() const { return m_bodies; }
 
 private:
     const Device& m_device;

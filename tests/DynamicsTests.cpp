@@ -1060,11 +1060,11 @@ void boxStepJointsHold() {
     CHECK(worst < 5e-3, "шаг как Box3D: разрыв сочленений за 2 с — %.1f мм", 1e3 * worst);
 }
 
-// Ящик едет на поворотном столе. Площадка пары живёт, пока тела повернулись меньше 10°; её плечи обязаны идти за телами.
-double turntableDrift(Real anchorTurn) {
+// Ящик едет на поворотном столе: плечи его площадки обязаны поворачиваться со столом, иначе он уходит к краю (у Box3D уходит).
+void boxStepTurntableCarries() {
     World world;
     world.realtime = world.box3d = true;
-    world.soft.substeps = 8, world.soft.contactHertz = 60, world.soft.anchorTurn = anchorTurn;
+    world.soft.substeps = 8, world.soft.contactHertz = 60;
     world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
     Body table = Body::box({0.8, 0.05, 0.8}, 0, {0, 0.05, 0});
     table.drivenSpin = {0, 1, 0};
@@ -1075,37 +1075,42 @@ double turntableDrift(Real anchorTurn) {
     const BodyId id = world.addBody(rider);
     for (int frame = 0; frame < 240; ++frame) world.step(Real(1) / 60);
     const Vector3 at = world.body(id).position;
-    return std::sqrt(double(at.x * at.x + at.z * at.z)) - 0.5;
-}
-void boxStepTurntableCarries() {
-    const double followed = turntableDrift(Real(2e-3)), still = turntableDrift(std::numeric_limits<Real>::infinity());
-    CHECK(std::fabs(followed) < 0.03, "шаг как Box3D: ящик ушёл с поворотного стола на %.3f м", followed);
-    // Без поворота плеч площадку с ведомым столом держит поиск заново после поворота (Recycle.cpp): у Box3D ящик уходит.
-    CHECK(std::fabs(still) < 0.03, "шаг как Box3D без поворота плеч: ящик ушёл с поворотного стола на %.3f м", still);
+    const double away = std::sqrt(double(at.x * at.x + at.z * at.z)) - 0.5;
+    CHECK(std::fabs(away) < 1e-3, "шаг как Box3D: ящик ушёл с поворотного стола на %.2f мм", 1e3 * away);
 }
 
-// Пара, которую решатель держит контактом, связывает остров, даже если её зазор в списке шага шире полосы касания: у шага
-// как Box3D зазор переиспользованной площадки — оценка по якорям (в куче 0,79 мм при свежем нуле), а её точки в списке не лежат
-// (recycledIndex). Без связи кубы засыпали двумя островами, и бодрствующий сосед будил уснувшего касанием — сон перебрасывался
-// каждые 2 с, а поиск пробуждения шёл каждый шаг.
-void contactsLinkIsland() {
-    for (const bool recycled : {false, true}) {
-        std::vector<Body> bodies{Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), Body::box({0.125, 0.125, 0.125}, 64, {0, 0.125, 0}),
-                                 Body::box({0.125, 0.125, 0.125}, 64, {0.25, 0.125, 0})};
-        ContactPair side;
-        side.a = 1, side.b = 2, side.distance = Real(7.9e-4);
-        side.manifold.normal = {1, 0, 0};
-        if (recycled) side.recycledIndex = 0;
-        else side.manifold.add({{0.125, 0.1, 0}, {0.125, 0.1, 0}, Real(7.9e-4), {}});
-        const std::vector<ContactPair> touching{side};
-        IslandSleep sleep;
-        sleep.track(bodies.size());
-        sleep.settle(bodies, JointSet(), {0, -9.81, 0}, Real(0.01), Real(0.05), Real(0.005), &touching);
-        CHECK(sleep.count() == 2, "уснуло %d тел из 2", sleep.count());
-        sleep.wake(bodies, 1);
-        CHECK(sleep.count() == 0, "%s: пробуждение куба оставило спать соседа по контакту: спят %d",
-              recycled ? "переиспользованная площадка" : "точки в списке", sleep.count());
+// Свободный куб без тяжести вращается со 100 рад/с: шаг как Box3D срезает его до π/4 за кадр (47,12 рад/с при 60 Гц), а с
+// allowFastRotation не трогает, как b3_allowFastRotation у Box3D.
+void boxStepFastRotation() {
+    for (const bool fast : {false, true}) {
+        World world;
+        world.realtime = world.box3d = true, world.gravity = {};
+        Body wheel = Body::box({0.1, 0.1, 0.1}, 1000);
+        wheel.angularMomentum = {0, 0, Real(100) / wheel.mass.inverseInertia.z};
+        wheel.allowFastRotation = fast;
+        world.addBody(wheel);
+        for (int frame = 0; frame < 10; ++frame) world.step(Real(1) / 60);
+        const double spin = double(world.bodies()[0].angularVelocity().length()), expected = fast ? 100 : 0.25 * double(kPi) * 60;
+        CHECK(std::fabs(spin - expected) < 1e-3 * expected, "шаг как Box3D, allowFastRotation %d: %.3f рад/с вместо %.3f", int(fast), spin, expected);
     }
+}
+
+// Пара, которую решатель держит контактом, связывает остров, даже если её зазор шире полосы касания. Без связи кубы засыпали двумя
+// островами, и бодрствующий сосед будил уснувшего касанием — сон перебрасывался каждые 2 с, а поиск пробуждения шёл каждый шаг.
+void contactsLinkIsland() {
+    std::vector<Body> bodies{Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), Body::box({0.125, 0.125, 0.125}, 64, {0, 0.125, 0}),
+                             Body::box({0.125, 0.125, 0.125}, 64, {0.25, 0.125, 0})};
+    ContactPair side;
+    side.a = 1, side.b = 2, side.distance = Real(7.9e-4);
+    side.manifold.normal = {1, 0, 0};
+    side.manifold.add({{0.125, 0.1, 0}, {0.125, 0.1, 0}, Real(7.9e-4), {}});
+    const std::vector<ContactPair> touching{side};
+    IslandSleep sleep;
+    sleep.track(bodies.size());
+    sleep.settle(bodies, JointSet(), {0, -9.81, 0}, Real(0.01), Real(0.05), Real(0.005), &touching);
+    CHECK(sleep.count() == 2, "уснуло %d тел из 2", sleep.count());
+    sleep.wake(bodies, 1);
+    CHECK(sleep.count() == 0, "пробуждение куба оставило спать соседа по контакту: спят %d", sleep.count());
 }
 
 // Сон островов: покоящаяся стопка засыпает и просыпается, когда её трогают.
@@ -1280,6 +1285,65 @@ void rayAndTether() {
 
 // Шаг с постоянной ценой кадра (World::realtime, dynamics/time_stepping/SoftStep.h): покой, стопка, быстрое
 // тело и тонкая стена.
+struct StepMode {
+    const char* name;
+    bool realtime, box3d;
+};
+constexpr StepMode kStepModes[] = {{"точный", false, false}, {"K", true, false}, {"M", true, true}};
+
+// Плечо 0,5 м на приводе скорости «ноль» с конечной силой стоит в каждом шаге: прогиб за 2 с меньше 1 мм. K решал привод
+// после запертых связей шарнира и раскачивал плечо: за 2 с оно опускалось на 16 см (2026-12-21).
+void motorHoldsArmInEveryStep() {
+    for (const StepMode& mode : kStepModes)
+        for (const Real strength : {Real(100), Real(1000)}) {
+            World world;
+            world.realtime = mode.realtime, world.box3d = mode.box3d;
+            Body support;
+            support.position = {0, 2, 0};
+            const BodyId anchor = world.addBody(support);
+            const BodyId arm = world.addBody(Body::box({0.1, 0.1, 0.1}, 500, {0.5, 2, 0}));
+            HingeJoint& hinge = addHinge(world, anchor, arm, {0, 2, 0}, {0, 0, 1});
+            hinge.holdSpeed = true, hinge.driveStrength = strength;
+            for (int i = 0; i < 120; ++i) world.step(Real(1) / 60);
+            const double sag = 2 - double(world.body(arm).position.y);
+            CHECK(sag < 1e-3, "%s, привод %.0f Н·м: плечо опустилось на %.4f м", mode.name, double(strength), sag);
+        }
+}
+
+// Постоянный момент привода τ = 0,5 Н·м раскручивает шар на оси за 1 с до ω = τ t / I, I = 2/5 m r², в каждом шаге. M его
+// не прикладывал вовсе (2026-12-21).
+void driveForceSpinsInEveryStep() {
+    for (const StepMode& mode : kStepModes) {
+        World world;
+        world.realtime = mode.realtime, world.box3d = mode.box3d;
+        Body support;
+        support.position = {0, 2, 0};
+        const BodyId anchor = world.addBody(support);
+        const BodyId wheel = world.addBody(Body::sphere(0.1, 1000, {0, 2, 0}));
+        addHinge(world, anchor, wheel, {0, 2, 0}, {0, 0, 1}).driveForce = Real(0.5);
+        for (int i = 0; i < 60; ++i) world.step(Real(1) / 60);
+        const double inertia = 0.4 / double(world.body(wheel).mass.inverseMass) * 0.01, spin = 0.5 / inertia;
+        const double got = double(world.body(wheel).angularVelocity().z);
+        CHECK(std::fabs(got - spin) <= 0.01 * spin, "постоянный привод, %s: ω = %.4f рад/с, ждали %.4f", mode.name, got, spin);
+    }
+}
+
+// Быстрый шаг делает ровно soft.substeps подшагов при любом их числе: обновлений контактов — наибольший делитель числа
+// подшагов, не больше contactUpdates. Было updates · max(1, substeps / updates): 1 → 4, 6 → 4, 7 → 4 (записка редактора, J1).
+void softStepCountsSubsteps() {
+    for (int substeps = 1; substeps <= 16; ++substeps) {
+        World world;
+        world.realtime = true, world.box3d = false;
+        world.soft.substeps = substeps;
+        world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
+        Body cube = Body::box({0.2, 0.2, 0.2}, 1000, {0, 1, 0});
+        cube.linearMomentum = {0, -2 / cube.mass.inverseMass, 0}; // 2 м/с: кадр не тихий, обновлений contactUpdates
+        world.addBody(cube);
+        world.step(Real(1) / 60);
+        CHECK(world.report().segments == substeps, "просили %d подшагов, шаг сделал %d", substeps, world.report().segments);
+    }
+}
+
 void realtimeStep() {
     for (int count : {1, 3}) {
         World world;
@@ -1802,11 +1866,15 @@ void dynamicsTests() {
     compoundBodies();
     triangleGround();
     boxStepJointsHold();
+    boxStepFastRotation();
     boxStepTurntableCarries();
     contactsLinkIsland();
     islandsSleepAndWake();
     jointsResistMotion();
     realtimeStep();
+    softStepCountsSubsteps();
+    motorHoldsArmInEveryStep();
+    driveForceSpinsInEveryStep();
     rayAndTether();
     filterLetsBodiesThrough();
     collisionFilter();

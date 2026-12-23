@@ -34,9 +34,14 @@ void CentreFriction::setTangent(SolverBody& a, SolverBody& b, const Frame& at, V
     m_rub = rub;
 }
 
+void CentreFriction::add(SolverBody& a, SolverBody& b, const Frame& at, Vector2 rub, Real twist) {
+    SolverBody::push(a, b, at.centreA, at.centreB, rub.x * at.tangent1 + rub.y * at.tangent2), SolverBody::twist(a, b, twist * at.normal);
+    m_rub = {m_rub.x + rub.x, m_rub.y + rub.y}, m_twistImpulse += twist;
+}
+
 void CentreFriction::solve(SolverBody& a, SolverBody& b, const Frame& at, Real load, Real leverLoad, Real rollingArm) {
     solveTwist(a, b, at, leverLoad);
-    const Vector3 slip = b.v + b.w.cross(at.centreB) - a.v - a.w.cross(at.centreA);
+    const Vector3 slip = at.slip(a, b);
     const Real s1 = slip.dot(at.tangent1), s2 = slip.dot(at.tangent2);
     setTangent(a, b, at, m_rub - m_tangentMass * Vector2{s1, s2}, load);
     m_rolling.solve(a, b, at.tangent1, at.tangent2, rollingArm, load);

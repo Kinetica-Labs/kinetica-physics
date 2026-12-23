@@ -44,9 +44,11 @@ ConvexHull ConvexHull::box(Vector3 h) {
     // Номер вершины — три бита: x, y, z; единица означает положительную сторону.
     std::vector<Vector3> vertices;
     for (int i = 0; i < 8; ++i) vertices.push_back({i & 1 ? h.x : -h.x, i & 2 ? h.y : -h.y, i & 4 ? h.z : -h.z});
-    return ConvexHull(std::move(vertices), {{0, 4, 6, 2}, {1, 3, 7, 5},   // −x, +x
-                                          {0, 1, 5, 4}, {2, 6, 7, 3},   // −y, +y
-                                          {0, 2, 3, 1}, {4, 5, 7, 6}}); // −z, +z
+    ConvexHull hull(std::move(vertices), {{0, 4, 6, 2}, {1, 3, 7, 5},   // −x, +x
+                                         {0, 1, 5, 4}, {2, 6, 7, 3},   // −y, +y
+                                         {0, 2, 3, 1}, {4, 5, 7, 6}}); // −z, +z
+    hull.m_isBox = h.x > 0 && h.y > 0 && h.z > 0;
+    return hull;
 }
 
 // Перебор вершин. При равенстве остаётся вершина с меньшим номером — выбор не зависит ни от чего,

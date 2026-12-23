@@ -28,24 +28,38 @@ struct LocalPatch {
     AxisCache axis;                                     // ось, по которой площадку нашёл поиск (Box3D b3SATCache)
 };
 
-// Четыре точки площадки из многих: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе стороны —
-// наибольшая площадь, как у манифольда Bullet (btPersistentManifold) и PhysX (contactReduction.cuh).
+// Точка k заслонена, если у более близкой к опоре точки она дальше вдоль нормали, чем вдоль плоскости касания: опоры она
+// не коснётся раньше той. При запасе больше ребра в поиск попадает задняя вершина куба, и без этой проверки отбор брал её
+// вместо ближнего угла (mass-yawed-cube-wall). Box3D до отбора отбрасывает точки дальше запаса (b3ClipPolygons).
+__device__ bool hidden(const kp::gpu::HullContact& c, int n, int k) {
+    for (int j = 0; j < n; ++j) {
+        const kp::Real behind = c.separation[k] - c.separation[j];
+        const kp::Vector3 d = c.onA[k] - c.onA[j], along = d - d.dot(c.normal) * c.normal;
+        if (behind > 0 && along.lengthSquare() < behind * behind) return true;
+    }
+    return false;
+}
+
+// Четыре точки площадки из многих незаслонённых: самая глубокая, самая далёкая от неё, самые далёкие от их прямой по обе
+// стороны — наибольшая площадь, как у манифольда Bullet (btPersistentManifold) и PhysX (contactReduction.cuh).
 __device__ Patch patchOf(const kp::gpu::HullContact& c) {
     Patch patch;
     const int n = c.count < kp::gpu::HullContact::kPoints ? c.count : kp::gpu::HullContact::kPoints;
-    int chosen[kSolverPoints];
-    if (n <= kSolverPoints)
-        for (int k = 0; k < n; ++k) chosen[patch.count++] = k;
+    int chosen[kSolverPoints], open[kp::gpu::HullContact::kPoints], m = 0;
+    for (int k = 0; k < n; ++k)
+        if (n <= kSolverPoints || !hidden(c, n, k)) open[m++] = k;
+    if (m <= kSolverPoints)
+        for (int q = 0; q < m; ++q) chosen[patch.count++] = open[q];
     else {
-        int deepest = 0, far = 0, left = -1, right = -1;
-        for (int k = 1; k < n; ++k) deepest = c.separation[k] < c.separation[deepest] ? k : deepest;
+        int deepest = open[0], far = open[0], left = -1, right = -1;
+        for (int q = 1; q < m; ++q) deepest = c.separation[open[q]] < c.separation[deepest] ? open[q] : deepest;
         const kp::Vector3 origin = c.onA[deepest];
-        for (int k = 1; k < n; ++k) far = (c.onA[k] - origin).lengthSquare() > (c.onA[far] - origin).lengthSquare() ? k : far;
+        for (int q = 1; q < m; ++q) far = (c.onA[open[q]] - origin).lengthSquare() > (c.onA[far] - origin).lengthSquare() ? open[q] : far;
         kp::Real most = 0, least = 0;
-        for (int k = 0; k < n; ++k) {
-            const kp::Real area = (c.onA[k] - origin).cross(c.onA[far] - origin).dot(c.normal);
-            if (area > most) most = area, left = k;
-            if (area < least) least = area, right = k;
+        for (int q = 0; q < m; ++q) {
+            const kp::Real area = (c.onA[open[q]] - origin).cross(c.onA[far] - origin).dot(c.normal);
+            if (area > most) most = area, left = open[q];
+            if (area < least) least = area, right = open[q];
         }
         for (int k : {deepest, far, left, right})
             if (k >= 0 && (patch.count == 0 || chosen[patch.count - 1] != k)) chosen[patch.count++] = k;
@@ -118,12 +132,13 @@ __device__ __attribute__((always_inline)) kp::Real depthOf(const SolverPair& pai
     return -pair.points[q].baseSeparation - pair.normal.dot(pair.points[q].anchorB - pair.points[q].anchorA);
 }
 
-// Точки пары из площадки c: плечи, скорость сближения в начале кадра (холодная запись); перекрытия — в счёт отчёта
+// Точки пары из площадки c: плечи, сближение в миг касания (холодная запись, approachAt); перекрытия — в счёт отчёта
 // (noteDepth). Центр трения — среднее плеч с
 // весом clamp(2 − s / τ, 1e-10, 1): точки дальше двух запасов почти не сдвигают его (Box3D, «C0 friction center decay»).
-__device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 xA, kp::Vector3 xB, kp::Real tau, SolverPair& p,
-                                                              PairExtra& extra, unsigned* deepest) {
+__device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s, const Patch& c, kp::Vector3 xA, kp::Vector3 xB, kp::Real tau, kp::Vector3 gravity,
+                                                              SolverPair& p, PairExtra& extra, unsigned* deepest) {
     kp::Real total = 0;
+    const kp::Real pull = pullOf(s, p.normal, gravity);
     p.centerA = p.centerB = {};
 #pragma unroll
     for (int q = 0; q < kSolverPoints; ++q) {
@@ -132,7 +147,7 @@ __device__ __attribute__((always_inline)) void preparePoints(const PairBodies& s
         PointExtra& cold = extra.points[q];
         point.anchorA = c.onA[q] - xA, point.anchorB = c.onB[q] - xB;
         point.baseSeparation = c.separation[q] - p.normal.dot(point.anchorB - point.anchorA);
-        cold.relativeVelocity = velocityAt(s, point.anchorA, point.anchorB).dot(p.normal);
+        cold.relativeVelocity = approachAt(velocityAt(s, point.anchorA, point.anchorB).dot(p.normal), c.separation[q], pull);
         point.normalImpulse = cold.totalNormalImpulse = cold.restitutionImpulse = 0, cold.id = c.id[q];
         const kp::Real raw = 2 - c.separation[q] / tau, weight = raw > 1 ? kp::Real(1) : raw < kp::Real(1e-10) ? kp::Real(1e-10) : raw;
         p.centerA += weight * point.anchorA, p.centerB += weight * point.anchorB, total += weight;
@@ -152,7 +167,7 @@ __device__ __attribute__((always_inline)) void preparePair(const kp::gpu::RigidA
     if (p.count == 0) return;
     p.normal = c.normal;
     const PairBodies s{b.state[bodyA], b.state[bodyB]};
-    preparePoints(s, c, b.position[bodyA], b.position[bodyB], k.speculative, p, extra, deepest);
+    preparePoints(s, c, b.position[bodyA], b.position[bodyB], k.speculative, k.gravity, p, extra, deepest);
 }
 
 // Пара кусков (i, j) прошлого кадра: пары тела куска i в нём — номера first … first + count (пары пишет тело с меньшим

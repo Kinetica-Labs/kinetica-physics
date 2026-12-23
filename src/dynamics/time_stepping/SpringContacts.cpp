@@ -165,7 +165,7 @@ void SpringContacts::solveNormals(StepArray<SoftContact>& contacts, StepArray<So
     });
 }
 
-void SpringContacts::solveFriction(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states) {
-    apply(contacts, states, [&](auto& packet) { return packet.solveFriction(contacts); });
+void SpringContacts::solveFriction(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real h) {
+    apply(contacts, states, [&](auto& packet) { return packet.solveFriction(contacts, Fast(h)); });
 }
 } // namespace kp

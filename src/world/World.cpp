@@ -29,21 +29,24 @@ void World::step(Real dt) {
     const StepMemory memory; // рабочие массивы шага — из запаса потока (math/StepMemory.h)
     m_report = {};
     m_sleep.track(m_bodies.size());
-    m_sleep.wakeTouched(m_bodies, m_joints, gravity, dt, sleeping);
+    const bool boxed = realtime && box3d; // у шага M сон свой (RestingIslands)
+    m_sleep.wakeTouched(m_bodies, m_joints, gravity, dt, sleeping && !boxed);
     const StageObserver watch = observer ? StageObserver([this](StepStage stage) { observer->after(stage, *this); }) : StageObserver();
     selectStepMemory();
-    if (realtime && box3d) {
-        m_boxStep.runFrame(m_bodies, m_joints, gravity, dt, soft, m_pairs, watch);
+    if (boxed) {
+        m_boxStep.run(m_bodies, m_joints, gravity, dt, soft, sleeping ? SleepRule{sleepSpeed, sleepTime} : SleepRule{}, watch);
         m_report.segments = dt > 0 ? std::max(1,soft.substeps) : 0;
     } else if (realtime) {
         SoftStep part = soft;
         part.observer = watch;
         m_manifolds.tolerance = soft.recycleDistance;
-        // В тихом кадре контакты ищутся один раз: четыре поиска нужны при ударах, а в покое не меняют ни
-        // осадку, ни перекрытие и стоят трети кадра (замер H69).
-        const int updates = (soft.contactUpdates == 1 || quiet(dt)) ? 1 : soft.contactUpdates;
+        // Обновлений контактов — наибольший делитель числа подшагов, не больше contactUpdates; в тихом кадре — одно: в покое
+        // поиск не меняет ни осадки, ни перекрытия и стоит трети кадра (замер H69).
+        const int substeps = std::max(1, soft.substeps);
+        int updates = (soft.contactUpdates <= 1 || quiet(dt)) ? 1 : std::min(soft.contactUpdates, substeps);
+        while (substeps % updates != 0) --updates;
         part.restSpeed = soft.contactDrift / dt; // тело стоит, если его точка не пройдёт за кадр больше допуска
-        part.substeps = std::max(1, soft.substeps / updates);
+        part.substeps = substeps / updates;
         for (int update = 0; update < updates; ++update) {
             PairFinder finder(m_bodies, gravity);
             finder.boundary = soft.edgeSlop, finder.memory = &m_manifolds, finder.remembered = &m_candidates;
@@ -58,9 +61,31 @@ void World::step(Real dt) {
         exact.observer = watch;
         exact.run(dt);
     }
+    collectReactions(dt);
     for (Body& body : m_bodies) body.force = body.torque = {}; // приложенная сила действует один шаг (Body::force)
-    if (sleeping) m_sleep.settle(m_bodies, m_joints, gravity, dt, sleepSpeed, sleepTime, realtime ? &m_pairs : nullptr);
-    m_report.asleep = m_sleep.count();
+    if (sleeping && !boxed) m_sleep.settle(m_bodies, m_joints, gravity, dt, sleepSpeed, sleepTime, realtime ? &m_pairs : nullptr);
+    m_report.asleep = m_sleep.count() + m_boxStep.m_resting.asleep();
+}
+
+// Реакции сочленений за шаг: M считает их сам (BoxStep), K — здесь, по импульсам связей последнего подшага; точный шаг их
+// не считает.
+void World::collectReactions(Real dt) {
+    const bool fromRows = realtime && !box3d;
+    if (realtime && box3d) m_reactions = m_boxStep.m_reactions;
+    m_reactions.resize(m_joints.size());
+    static thread_local std::vector<Bond> rows;
+    for (size_t j = 0; j < m_joints.size(); ++j) {
+        JointReaction& reaction = m_reactions[j];
+        if (fromRows && j < m_jointImpulses.size()) {
+            m_joints[j].writeBonds(m_bodies, m_bodies, rows);
+            reaction = rowReaction(rows, m_jointImpulses[j], std::max(1, soft.substeps));
+        } else if (!(realtime && box3d)) {
+            reaction = {};
+        }
+        reaction.known = reaction.known && dt > 0;
+        addDrive(m_joints[j], m_bodies, dt, reaction);
+        reaction.point = m_bodies[size_t(m_joints[j].a)].position, reaction.duration = dt;
+    }
 }
 
 } // namespace kp

@@ -31,11 +31,9 @@ public:
     // касательные поворачиваются с телом, которому принадлежит грань контакта; у пары рёбер — со средним
     // поворотом двух тел; у двух круглых тел нормаль — по линии их ядер. Плечо точки поворачивается со
     // своим телом; у круглого тела с телом идёт ядро, а точка касания — на радиус от него вдоль нормали.
-    // Точки двух тел за шаг расходятся; импульс прикладывается к обоим в одной общей точке — в точке
-    // тела, лежащего на грани другого, — иначе пара импульсов ±J создаёт момент: в куче без тяжести
-    // момент импульса системы уходил на 0,24 % за 5 с.
-    // С контактом, замороженным на шаг мира, сила опоры качающегося тела шла по устаревшей нормали и
-    // толкала его вдоль движения: цепь из торов, отведённая на 45°, за 30 с набирала 54 → 141 Дж.
+    // Точки двух тел за шаг расходятся; импульс прикладывается к обоим в одной общей точке — в точке тела, лежащего на
+    // грани другого, — иначе пара импульсов ±J создаёт момент. С контактом, замороженным на шаг мира, сила опоры
+    // качающегося тела толкала бы его вдоль движения: цепь из торов набирала энергию.
     void follow(const StepArray<SolverBody>& states);
     void warmStart(StepArray<SolverBody>& states) const;
     // Нормальные импульсы всех точек — одной задачей дополнительности (math/Complementarity.h), а не
@@ -45,7 +43,6 @@ public:
     // (b3PushContacts): Δλ = −Kᵢᵢ⁻¹ (massScale v + bias) − impulseScale λ, massScale + impulseScale = 1.
     // Мягкость только на диагонали K была бы ошибкой: соседние точки толкали бы жёстко, со скоростью
     // pushSpeed / massScale.
-    // Нынешний зазор точки — по смещению и повороту тел с начала кадра.
     void solveNormals(StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed);
     // То же, когда нормали всех контактов решаются одной задачей (IslandNormals): строка нормали
     // точки k и её новый импульс — разница прикладывается к телам.
@@ -58,13 +55,11 @@ public:
     NormalRow normalRow(size_t k) const { return {m_a, m_b, m_normal, m_points[k].rA, m_points[k].rB, m_points[k].gap, m_points[k].impulse}; }
     void setNormalImpulse(StepArray<SolverBody>& states, size_t k, Real impulse);
     // Момент вокруг нормали в пределах μ Σ λ r, сила в пределах μ Σ λ; затем трение качения с
-    // плечом rollingArm (RollingFriction).
-    void solveFriction(StepArray<SolverBody>& states, Real rollingArm);
-    // Для контакта, созданного по позе после пробного сдвига, когда тела возвращены в начало подшага h
-    // (MissedContacts). Строка решателя линейна по скорости, а путь точки вращающегося тела — дуга:
-    // при 90 рад/с линейный прогноз зазора расходится с настоящим на 2–3 мм за подшаг. Настоящий
-    // зазор после сдвига контакт знает — с ним он создан; разница с прогнозом g + h v_n при тех же
-    // скоростях добавляется к зазору точки.
+    // плечом rollingArm (RollingFriction). Вызывается после сдвига тел на подшаг h.
+    void solveFriction(StepArray<SolverBody>& states, Real h, Real rollingArm);
+    // Для контакта, созданного по позе после пробного сдвига, когда тела возвращены в начало подшага h (MissedContacts). Путь точки
+    // вращающегося тела — дуга, а строка решателя линейна по скорости: разница настоящего зазора после сдвига и прогноза
+    // g + h v_n добавляется к зазору точки.
     void matchTrial(const StepArray<SolverBody>& states, Real h);
     // Отскок: точка, которая при создании контакта сближалась быстрее bounceSpeed, коснулась и приняла
     // удар, расходится со скоростью e · (скорость сближения). Вызывается сразу после решения
@@ -72,16 +67,15 @@ public:
     // в конце шага для всех разом, давал не тот ответ (маятник Ньютона).
     void bounce(StepArray<SolverBody>& states, Real bounceSpeed);
     void remember(ContactForces& memory, Real h) const;
-    // Подкачка памяти впереди прохода по контактам: сам контакт far (его адрес известен заранее) и точки
-    // и тела контакта near (их адреса лежат в контакте, к этому времени уже подкачанном); проход зовёт
-    // её перед контактом, до которого от near kNear шагов, а от far — kFar. Номер за концом списка
-    // пропускается. Аппаратная подкачка останавливается на границе страницы, и первый доступ на каждой
-    // странице ждал основную память: 13,5 % тактов кадра пирамиды из 1 015 кубов. Ответ от неё не зависит.
-    static constexpr size_t kNear = 4, kFar = 8, kPrefetchFrom = 1024; // 2 и 4, 8 и 16 дают то же; контактов меньше — не подкачивать
+    // Подкачка памяти впереди прохода: контакт far целиком и точки и тела контакта near (их адреса лежат в нём, уже подкачанном).
+    // Аппаратная подкачка останавливается на границе страницы. Ответ от неё не зависит, номер за концом списка пропускается.
+    static constexpr size_t kNear = 4, kFar = 8, kPrefetchFrom = 1024; // контактов меньше kPrefetchFrom — не подкачивать
     static void prefetch(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far) { if (contacts.size() >= kPrefetchFrom) fetchAhead(contacts, states, near, far); }
 
 private:
     friend class CoupledFriction;
+    friend struct Impacts;
+    friend class SoftGrip;
     template<int Width> friend struct SpringPacket;
     static void fetchAhead(const StepArray<SoftContact>& contacts, const StepArray<SolverBody>& states, size_t near, size_t far);
     CentreFriction::Carried takePoints(const ContactPair& pair, Vector3 xA, Vector3 xB, const SolverBody& a, const SolverBody& b, Span<ContactForces::Entry> known, Real h, bool fourPoints);
@@ -108,6 +102,9 @@ private:
     Vector3 m_apart;  // от центра масс a к центру масс b в начале кадра
     BodyMotion m_createdA, m_createdB; // смещения и повороты тел (SolverBody) в момент создания контакта
     Real m_roundA = 0, m_roundB = 0;
+    // Чьей точке принадлежит место касания: 1 — тела b, 0 — тела a (тело лежит на грани другого), у рёбер и двух круглых — посередине.
+    Real shareOfB() const { return m_edges || (m_roundA > 0 && m_roundB > 0) ? Real(0.5) : m_faceOnB ? Real(0) : Real(1); }
+    TouchMotion<Vector3, Real> touch() const { return {m_centreA - m_roundA * m_normal, m_centreB + m_roundB * m_normal, shareOfB()}; }
     // Слежение за формами: у двух круглых тел и у круглого тела с многогранником при одной точке.
     TrackedShapes m_shapes;
     bool m_faceOnB = false, m_edges = false;

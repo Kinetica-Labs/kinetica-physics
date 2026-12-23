@@ -27,12 +27,6 @@
 
 namespace kp {
 
-// χ = 2 sin(θ/2) — удвоенная длина векторной части кватерниона поворота now · thenᵀ: на столько метров на метр радиуса сместилась точка.
-inline Real rotationChord(const Quaternion& now, const Quaternion& then) {
-    const Quaternion turn = now * then.conjugate();
-    return 2 * Vector3{turn.x, turn.y, turn.z}.length();
-}
-
 class SeparationMemory {
 public:
     using Key = std::array<int, 4>; // тело a, тело b, часть a, часть b

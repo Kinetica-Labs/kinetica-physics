@@ -119,7 +119,7 @@ bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witn
     }
     ContactPair& pair = answer.emplace();
     pair.reach = reach, pair.distance = std::max(Real(0), gap);
-    pair.manifold.faceOnB = b.isStatic();
+    pair.manifold.onFace = true, pair.manifold.faceOnB = b.isStatic();
     pair.manifold.normal = b.isStatic() ? -normal : normal;
     if (gap <= margin) verticesOnPlane<adjacent>(pair.manifold, *incident, pose, local, height, margin);
     return true;
@@ -174,12 +174,12 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
 }
 
 template <bool adjacent>
-static std::optional<ContactPair> examineWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime) {
+static std::optional<ContactPair> examineWithin(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated, Real band, Real witnessTime, SimplexCache* simplex = nullptr) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     if (spheresApart(a, b, reach)) return std::nullopt;
     std::optional<ContactPair> plane;
     if (band > 0 && againstPlane<adjacent>(a, b, reach, band, witnessTime, separated, plane)) return plane;
-    const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance);
+    const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose(), reach + kContactDistance, simplex);
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
     if (gap.beyond || distance > reach + kContactDistance) {
         if (separated) *separated = gap.beyond ? FarBound{distance, gap.axis} : FarBound{distance - gjk::kBeyondMargin, {}}; // у beyond distance — доказанная нижняя граница
@@ -212,34 +212,50 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     return examineWithin<true>(a, b, reach, boundary, separated, band, witnessTime);
 }
 
-// Box3D be8c73189, convex_manifold.c:1295–1451. Направление старого признака
-// строится заново. Даже для ребра проверяем опоры ОБОИХ тел в сегодняшней позе.
-static Vector3 firstAxis(const BoxAxisCache& old, const ConvexHull& a, const ConvexHull& b,
-                         const Transform& pa, const Transform& pb) {
-    if (old.valid()) {
-        if (old.kind==BoxAxisCache::Kind::FaceA && size_t(old.a)<a.faces().size())
-            return pa.direction(a.faces()[old.a].normal);
-        if (old.kind==BoxAxisCache::Kind::FaceB && size_t(old.b)<b.faces().size())
-            return -pb.direction(b.faces()[old.b].normal);
-        if (old.kind==BoxAxisCache::Kind::EdgePair && size_t(old.a)<a.edges().size() && size_t(old.b)<b.edges().size()) {
-            const auto i=a.edges()[old.a], j=b.edges()[old.b];
-            const Vector3 x=pa.direction(a.vertices()[i.head]-a.vertices()[i.tail]);
-            const Vector3 y=pb.direction(b.vertices()[j.head]-b.vertices()[j.tail]);
-            const auto n=x.cross(y);
-            if (n.lengthSquare()>1e-12*x.lengthSquare()*y.lengthSquare())
-                return n.dot(pb.position-pa.position)<0 ? -n : n;
-        }
+// Зазор по признаку прошлого кадра, как у Box3D (be8c73189, convex_manifold.c:1295–1451): всё в осях A, B задан позой
+// relative в них. У грани — её плоскость и одна опорная точка другого тела; у ребра и без признака — опоры обоих тел
+// вдоль оси. Ответ — зазор, м, и ось границы в осях A (FarBound); оси нет — зазор −∞.
+static FarBound priorSeparation(const BoxAxisCache& old, const ConvexHull& a, const ConvexHull& b, const Transform& relative) {
+    const Vector3 *va = a.vertices().data(), *vb = b.vertices().data();
+    const int na = int(a.vertices().size()), nb = int(b.vertices().size());
+    if (old.kind==BoxAxisCache::Kind::FaceA && old.valid() && size_t(old.a)<a.faces().size()) {
+        const auto& face = a.faces()[size_t(old.a)];
+        const Vector3 deepest = relative.point(hullSupport(vb,nb,relative.localDirection(-face.normal)));
+        return {face.normal.dot(deepest)-face.offset, -face.normal};
     }
-    return pb.position-pa.position;
+    if (old.kind==BoxAxisCache::Kind::FaceB && old.valid() && size_t(old.b)<b.faces().size()) {
+        const auto& face = b.faces()[size_t(old.b)];
+        const Vector3 normal = relative.direction(face.normal);
+        const Vector3 deepest = relative.localPoint(hullSupport(va,na,-normal));
+        return {face.normal.dot(deepest)-face.offset, normal};
+    }
+    Vector3 n = relative.position;
+    if (old.kind==BoxAxisCache::Kind::EdgePair && old.valid() && size_t(old.a)<a.edges().size() && size_t(old.b)<b.edges().size()) {
+        const auto i=a.edges()[size_t(old.a)], j=b.edges()[size_t(old.b)];
+        const Vector3 x=va[i.head]-va[i.tail], y=relative.direction(vb[j.head]-vb[j.tail]), cross=x.cross(y);
+        if (cross.lengthSquare()>1e-12*x.lengthSquare()*y.lengthSquare()) n = cross.dot(relative.position)<0 ? -cross : cross;
+    }
+    const Real length = n.length();
+    if (!(length > 0)) return {-std::numeric_limits<Real>::infinity(), {}};
+    n = (1/length)*n;
+    const Vector3 onB = relative.point(hullSupport(vb,nb,relative.localDirection(-n)));
+    return {n.dot(onB-hullSupport(va,na,n)), -n};
+}
+
+Real PairMotion::needed(Vector3 n) const {
+    constexpr Real kTurned = Real(0.5); // доля сдвига поперёк оси, которую поворот оси за кадр может обратить в сближение
+    const Real along = -n.dot(shift);
+    return near + turn + std::max(Real(0), along + kTurned * (shift.length() - along));
 }
 
 std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary, FarBound* separated,
-                                               Real band, BoxAxisCache* axisCache) {
+                                               Real band, BoxAxisCache* axisCache, SimplexCache* simplex, const PairMotion* motion) {
     if (!a.shape || !b.shape || (a.isStatic() && b.isStatic())) return std::nullopt;
     const auto* hullA = a.shape->hull();
     const auto* hullB = b.shape->hull();
-    if (!hullA || !hullB || hasSeams(*hullA) || hasSeams(*hullB) || hullA->radius || hullB->radius || band <= 0 || reach != band)
-        return examineWithin<false>(a,b,reach,boundary,separated,band,0);
+    if (!hullA || !hullB || hullA->outerFace >= 0 || hullB->outerFace >= 0 || hullA->radius || hullB->radius || band <= 0 || reach != band) {
+        return examineWithin<false>(a,b,reach,boundary,separated,band,0,simplex);
+    }
     // Для двух острых оболочек Box3D строит площадку сразу по SAT
     // (b3CollideHullsAtWidth). К полосе в м добавляется запас касания.
     std::optional<ContactPair> plane;
@@ -248,21 +264,19 @@ std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Rea
     const auto poseA = a.pose(), poseB = b.pose();
     BoxAxisCache empty;
     auto& prior=axisCache ? *axisCache : empty;
-    const Vector3 axis = firstAxis(prior,*hullA,*hullB,poseA,poseB);
-    const Real length = axis.length();
-    if (length > 0) {
-        const Vector3 n = (1 / length) * axis;
-        const Real gap = gapAlong(a,b,n);
-        if (gap > band) {
-            if (separated) *separated = {gap,poseA.localDirection(-n)};
-            return std::nullopt;
-        }
+    const auto apart = [&](Real distance, Vector3 n) { return motion && distance > motion->needed(poseA.direction(n)) + kContactDistance; };
+    if (const FarBound far = priorSeparation(prior,*hullA,*hullB,poseA.relative(poseB)); far.distance > band) {
+        if (separated) *separated = far;
+        return std::nullopt;
+    } else if (apart(far.distance, -far.axis)) {
+        if (separated) *separated = far;
+        return std::nullopt;
     }
     SeparatingAxis best;
     ContactPair pair;
     pair.manifold = HullVsHullAlgorithm::incidentPatch(*hullA,poseA,*hullB,poseB,band,best,prior);
     prior.save(best);
-    if (best.separation > band) {
+    if (best.separation > band || apart(best.separation, best.normal)) {
         if (separated) *separated = {best.separation,-best.normal};
         return std::nullopt;
     }

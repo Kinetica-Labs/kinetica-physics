@@ -3,7 +3,8 @@
 //   study-standard-scenes [scenes.jsonl [предел времени на сцену, с [имя сцены]]]
 // С переменной окружения KP_SLEEP=1 сцены считаются со сном островов (World::sleeping);
 // KP_DIRECT_ROWS=N — предел числа точек для общего решения нормалей (SoftStep::directContactRows); KP_RECYCLE=м и KP_RECHECK=м —
-// допуск переноса площадки и глубина перепроверки быстрого шага (SoftStep::recycleDistance, recheckDepth).
+// допуск переноса площадки и глубина перепроверки быстрого шага (SoftStep::recycleDistance, recheckDepth); KP_BOX3D=1 — шаг как
+// Box3D (World::box3d, M; вместе с KP_REALTIME=1), KP_CONES=точек — предел острова, который M решает точно (SoftStep::conePoints).
 // Мерки те же, что в таблице случаев (CaseTable.cpp):
 //   перекрытие — наибольшая глубина, на которую тела вошли друг в друга, по всем кадрам;
 //   энергия    — наибольший подъём механической энергии над уже достигнутым низшим уровнем, доля
@@ -92,6 +93,8 @@ int main(int argc, char** argv) {
         World world = scene.build();
         world.sleeping = std::getenv("KP_SLEEP") != nullptr;
         world.realtime = std::getenv("KP_REALTIME") != nullptr;
+        world.box3d = std::getenv("KP_BOX3D") != nullptr;
+        if (const char* points = std::getenv("KP_CONES")) world.soft.conePoints = std::atoi(points);
         if (const char* rows = std::getenv("KP_DIRECT_ROWS")) world.soft.directContactRows = std::atoi(rows);
         if (const char* recycle = std::getenv("KP_RECYCLE")) world.soft.recycleDistance = Real(std::atof(recycle));
         if (const char* recheck = std::getenv("KP_RECHECK")) world.soft.recheckDepth = Real(std::atof(recheck));

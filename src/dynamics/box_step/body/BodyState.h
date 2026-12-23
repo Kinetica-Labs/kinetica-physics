@@ -1,9 +1,10 @@
 #pragma once
 // Тело в шаге M: состояние в подшаге, свойства на кадр и их путь — от Body в начале кадра обратно в Body в конце.
 
-#include "../lanes/Lanes.h"
+#include <dynamics/box_step/Lanes.h>
 #include <dynamics/box_step/BoxStep.h>
 
+#include <limits>
 #include <type_traits>
 
 namespace kp::boxstep {
@@ -28,7 +29,12 @@ struct BodySolverData {
     F3 dv, dw, principal;
     float dampW{};
     bool dynamic{}, moving{}, gyro{}, island{}; // island — тело решает задание острова, а не общий подшаг
+    bool flight{}; // ни касаний, ни сочленений в кадре: положение по параболе, а не по скорости конца подшага
+    bool fastRotation{}; // Body::allowFastRotation: предела поворота за кадр нет
 };
+
+// Предел угловой скорости тела, рад/с: maxSpin шага или никакого (b3_allowFastRotation у Box3D).
+inline float spinLimit(const BodySolverData& data, float maxSpin) { return data.fastRotation ? std::numeric_limits<float>::infinity() : maxSpin; }
 
 // Motion.cpp
 BodySolverData properties(const Body& b, Vector3 gravity, float h);

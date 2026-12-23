@@ -1,5 +1,7 @@
 #include "Check.h"
 #include <dynamics/time_stepping/IslandNormals.h>
+#include <joints/TetherJoint.h>
+#include <tuple>
 #ifdef __SSE2__
 #include <xmmintrin.h>
 #endif
@@ -13,9 +15,10 @@ struct Floor {
     std::vector<Body> bodies;
     StepArray<SolverBody> states;
     StepArray<SoftContact> contacts;
-    IslandNormals solver{0, 0, 0};
+    IslandNormals solver;
 
-    explicit Floor(int count) : bodies(count + 1), states(count + 1) {
+    // directRows — предел точек островка, решаемого напрямую; ноль — всё на пружинах.
+    explicit Floor(int count, int directRows = 0) : bodies(count + 1), states(count + 1), solver(directRows, 0, 0) {
         for (int i = 1; i <= count; ++i) {
             bodies[i].mass.inverseMass = states[i].inverseMass = 1;
             states[i].inverseInertia = Matrix3x3::diagonal({1, 1, 1});
@@ -50,9 +53,25 @@ struct Floor {
         rows.warmStart(contacts, states);
         rows.solveNormals(contacts, states, true, h, 3, nullptr);
         rows.solveNormals(contacts, states, false, h, 3, nullptr);
-        rows.solveFriction(contacts, states);
+        rows.solveFriction(contacts, states, h);
     }
 };
+
+// Тело с сочленением: опора, которая держит его или выталкивает не быстрее pushSpeed, остаётся; та, что бросает его на 100 м/с,
+// снимается вся. Без сочленения бросок остаётся решателю нормалей.
+void staleWarmStart() {
+    constexpr Real pushSpeed = 3, fall = Real(9.81) * h;
+    for (const auto& [tethered, load, kept] : {std::tuple<bool, Real, bool>{true, fall, true}, {true, fall + pushSpeed, true}, {true, 100, false}, {false, 100, true}}) {
+        Floor f(1, 512);
+        JointSet joints;
+        if (tethered) joints.add(TetherJoint(0, f.bodies[0], 1, f.bodies[1], {}, {}, 1, 1));
+        f.states[1].v = {0, -fall, 0};
+        f.add(0, 1, 1, load);
+        f.solver.warmStart(f.contacts, f.bodies, f.states, joints, pushSpeed);
+        CHECK_NEAR(f.contacts[0].normalRow(0).impulse, kept ? load : 0, 1e-12);
+        CHECK_NEAR(f.states[1].v.y, kept ? load - fall : -fall, 1e-12);
+    }
+}
 
 // Удар через центр без отскока. За 1 м/с сближения нужна 1 Н·с, трение снимет до 0,5 м/с.
 // Разлетающаяся пара должна снять прежние 0,25 Н·с без трения. Девятая пара проверяет остаток.
@@ -137,7 +156,7 @@ void partialRelaxation() {
 void narrowChain() {
     Floor f(9);
     for (int i = 1; i <= 9; ++i) f.add(i - 1, i, 1);
-    f.solver.warmStart(f.contacts, f.bodies, f.states);
+    f.solver.warmStart(f.contacts, f.bodies, f.states, {}, 3);
     CHECK(f.solver.springs.empty(), "цепочка перешла в Fast");
 }
 
@@ -175,6 +194,7 @@ void forkOrder() {
 } // namespace
 
 void springTests() {
+    staleWarmStart();
     impactAndSlip();
     squareAndTail();
     symmetricLoad();

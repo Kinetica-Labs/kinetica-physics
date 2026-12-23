@@ -27,8 +27,12 @@ public:
     static Response inverted(const Response& m);
     Slip slip(const Pair& pair) const;
     void applyFriction(const Pair& pair, const Slip& impulse, bool toA, bool toB);
-    Slip frictionImpulse(const Pair& pair, const StepArray<Real>& goal, const Response& inverse) const;
+    Slip frictionImpulse(const Pair& pair, const StepArray<Real>& goal) const;
+    // Наименьшее ½ xᵀ K x − pullᵀ x при |(x₀, x₁)|²/limit² + x₂²/twistLimit² <= 1.
+    static Slip withinLimit(const Response& k, const Slip& pull, Real limit, Real twistLimit);
     Real solveFriction(Pair& pair, const StepArray<Real>& goal);
+    // Трение скользящих пар системы по очереди, вперёд и назад; возвращает наибольшую поправку скорости.
+    Real solveSliding(const System& system, const StepArray<Real>& goal);
 
 private:
     ContactRows& m_state;

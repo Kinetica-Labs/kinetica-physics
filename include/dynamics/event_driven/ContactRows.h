@@ -42,8 +42,9 @@ struct ContactRows {
         Vector3 normal, tangent1, tangent2, centre;
         Real friction;
         Real roundA, roundB; // радиусы качения тел в месте контакта (ContactManifold)
+        bool curved;         // ускорение зазора меряется (hasCurvedGap)
         Real reach;         // среднее расстояние точек от центра, м: переводит вращение вокруг нормали в скорость
-        Response inverse;   // обратная матрица отклика: какой импульс гасит единичное скольжение
+        Response coupling;  // матрица отклика целиком: касательные и вращение вокруг нормали связаны
         Slip response;      // диагональ матрицы отклика: скольжение от единичного импульса
         Slip startSlip;     // скольжение при создании решателя, до действия сил
         Slip drift;         // ускорение скольжения без всяких сил: то же, что Row::drift, для трения

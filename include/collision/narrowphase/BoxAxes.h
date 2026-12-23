@@ -16,6 +16,7 @@ namespace boxaxes {
 // Оба многогранника заданы в осях A. Величины по нормали в метрах.
 bool supported(const HullView& a, const HullView& b);
 SeparatingAxis faces(const TransformedView& a, const TransformedView& b, Real margin, const BoxAxisCache& prior);
-SeparatingAxis edges(const TransformedView& a, const TransformedView& b, SeparatingAxis face, Real floor, Real margin);
+// prior — пара рёбер прошлого кадра: перебор начинается с неё, и отсев оставляет только рёбра, способные её превзойти.
+SeparatingAxis edges(const TransformedView& a, const TransformedView& b, SeparatingAxis face, Real floor, Real margin, const BoxAxisCache& prior);
 } // namespace boxaxes
 } // namespace kp

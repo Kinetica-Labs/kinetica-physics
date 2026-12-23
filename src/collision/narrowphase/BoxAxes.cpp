@@ -188,27 +188,31 @@ SeparatingAxis faces(const TransformedView& a,const TransformedView& b,Real marg
     const auto fa=bestFace(a,b,prior.kind==Kind::FaceA ? prior.a : -1,margin,bound);
     if (fa.gap>margin) return {Kind::FaceA,fa.gap,a.normals[fa.face],fa.face,0};
     const auto fb=bestFace(b,a,prior.kind==Kind::FaceB ? prior.b : -1,margin,bound);
-    if (fa.gap>fb.gap) return {Kind::FaceA,fa.gap,a.normals[fa.face],fa.face,0};
+    // Равны в пределах округления — грань A, как у referenceFace.
+    if (fa.gap>=fb.gap-sat::axisRoundoff(a,b)) return {Kind::FaceA,fa.gap,a.normals[fa.face],fa.face,0};
     return {Kind::FaceB,fb.gap,-b.normals[fb.face],0,fb.face};
 }
 
-SeparatingAxis edges(const TransformedView& a,const TransformedView& b,SeparatingAxis face,Real floor,Real margin) {
+SeparatingAxis edges(const TransformedView& a,const TransformedView& b,SeparatingAxis face,Real floor,Real margin,const BoxAxisCache& prior) {
     const Real tie=sat::axisRoundoff(a,b);
     const Real ra=sat::innerRadius(a.shape), rb=sat::innerRadius(b.shape);
     const Real distance=(b.centre-a.centre).length();
     const Real size=distance+a.shape.boundingRadius+b.shape.boundingRadius;
-    const Real slack=slop+0.001*(distance+ra+rb);
+    const Real slack=1e-4*size;
     CandidateEdges x,y;
-    const Real bound=std::min(floor,margin);
+    auto best=face;
+    best.separation=std::min(floor,margin);
+    if (prior.kind==Kind::EdgePair && prior.valid() && prior.a<a.shape.edgeCount && prior.b<b.shape.edgeCount) {
+        consider(a,b,prior.a,prior.b,best,tie);
+        if (best.separation>margin) return best;
+    }
+    const Real bound=best.separation;
     x.keep(a,b.centre,bound+rb-slack,false);
     y.keep(b,a.centre,bound+ra-slack,false);
     if (y.count*((x.count+3)/4)>=10) {
-        const Real probe=bound-0.1*slop-0.001*size;
-        x.keep(a,b.support(-face.normal),probe,true);
-        y.keep(b,a.support(face.normal),probe,true);
+        x.keep(a,b.support(-best.normal),bound-slack,true);
+        y.keep(b,a.support(best.normal),bound-slack,true);
     }
-    auto best=face;
-    best.separation=bound;
     if (!y.count) return best;
     for (int k=0;k<x.count;k+=8) {
         Batch group;

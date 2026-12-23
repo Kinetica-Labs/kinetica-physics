@@ -1,5 +1,6 @@
 #include <collision/narrowphase/Sat.h>
 
+#include <collision/narrowphase/BoxAxes.h>
 #include <collision/narrowphase/HullCore.h>
 #include <collision/narrowphase/TransformedHull.h>
 #include <math/StepMemory.h>
@@ -52,12 +53,17 @@ SeparatingAxis findFaceAxis(const TransformedHull& A, const TransformedHull& B, 
     return sat::bestFaceInA(A.view, B.view, preference, sat::axisRoundoff(A.view, B.view), maximum);
 }
 
-SeparatingAxis findEdgeAbove(const TransformedHull& A, const TransformedHull& B, SeparatingAxis face, Real floor, Real margin) {
+SeparatingAxis findEdgeAbove(const TransformedHull& A, const TransformedHull& B, SeparatingAxis face, Real floor, Real margin, const BoxAxisCache* prior) {
+    Real maximum = face.separation;
+    face.separation = floor;
+    if (prior && prior->kind == SeparatingAxis::Kind::EdgePair && prior->valid() && prior->a < A.view.shape.edgeCount && prior->b < B.view.shape.edgeCount) {
+        SeparatingAxis held;
+        if (sat::edgePairHolds(A.view, B.view, prior->a, prior->b, held) && held.separation > floor) face = held, maximum = std::max(maximum, held.separation);
+        if (maximum > margin) return face;
+    }
     ArcTables tables(A.view, B.view);
     const auto sidesA = tables.sides(A.view, B.view, -1, tables.ofA, tables.keptA);
     const auto sidesB = tables.sides(B.view, A.view, 1, tables.ofB, tables.keptB);
-    Real maximum = face.separation;
-    face.separation = floor;
     return sat::bestEdgePair(A.view, B.view, face, 0, sat::axisRoundoff(A.view, B.view), maximum, sidesA, sidesB, margin);
 }
 

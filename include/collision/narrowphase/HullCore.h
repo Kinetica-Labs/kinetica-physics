@@ -261,6 +261,26 @@ inline void edgesMayBeat(const TransformedView& of, const TransformedView& other
     for (int k = mask.next(scalar); k >= 0; k = mask.next(k + 1)) sides.fill(k);
 }
 
+// Ось пары рёбер i тела A и j тела B; почти параллельные оси не задают — такой случай покрыт осями граней: false.
+inline bool edgePairAxis(const TransformedView& A, const TransformedView& B, int i, int j, SeparatingAxis& to) {
+    const HullEdge &ea = A.shape.edges[i], &eb = B.shape.edges[j];
+    const Vector3 tailA = A.vertices[ea.tail], tailB = B.vertices[eb.tail], directionA = A.vertices[ea.head] - tailA, directionB = B.vertices[eb.head] - tailB;
+    const Vector3 axis = directionA.cross(directionB);
+    const Real axisLength = axis.length();
+    if (axisLength <= 64 * kEpsilon * directionA.length() * directionB.length()) return false;
+    // Ось направляется наружу тела A — от его центра к ребру.
+    const Vector3 normal = (axis.dot(tailA - A.centre) < 0 ? -1 / axisLength : 1 / axisLength) * axis;
+    to = {SeparatingAxis::Kind::EdgePair, normal.dot(tailB - tailA), normal, i, j};
+    return true;
+}
+
+// Та же ось, если пара и теперь — грань разности Минковского.
+inline bool edgePairHolds(const TransformedView& A, const TransformedView& B, int i, int j, SeparatingAxis& to) {
+    const HullEdge &ea = A.shape.edges[i], &eb = B.shape.edges[j];
+    return formsMinkowskiFace(arcSide(A, ea, B.normals[eb.left], -1), arcSide(A, ea, B.normals[eb.right], -1), arcSide(B, eb, A.normals[ea.left], 1),
+                              arcSide(B, eb, A.normals[ea.right], 1)) && edgePairAxis(A, B, i, j, to);
+}
+
 // Оси пар рёбер: лучше оси best — заменяют её. sidesA — рёбра A против граней B (знак −1), sidesB — наоборот (+1). Зазор больше
 // stop — перебор окончен, ответ — ось, которая это показала (тела разделены; её запоминает массовый режим). Рёбра, ось которых не
 // может быть лучше best с запасом (edgesMayBeat; у двух кубов в касании остаётся по 2–4 ребра из 12), не перебираются: их зазор
@@ -275,22 +295,14 @@ inline SeparatingAxis bestEdgePair(const TransformedView& A, const TransformedVi
     edgesMayBeat(A, B, rB, B.support(-1 * best.normal), sidesA, floor, keptA), edgesMayBeat(B, A, rA, A.support(best.normal), sidesB, floor, keptB);
     for (int i = keptA.next(0); i >= 0; i = keptA.next(i + 1)) {
         const HullEdge& ea = A.shape.edges[i];
-        const Vector3 tailA = A.vertices[ea.tail], directionA = A.vertices[ea.head] - tailA;
         for (int j = keptB.next(0); j >= 0; j = keptB.next(j + 1)) {
             const HullEdge& eb = B.shape.edges[j];
             if (!formsMinkowskiFace(sidesA.at(i, eb.left), sidesA.at(i, eb.right), sidesB.at(j, ea.left), sidesB.at(j, ea.right))) continue;
-            const Vector3 tailB = B.vertices[eb.tail], directionB = B.vertices[eb.head] - tailB;
-            const Vector3 axis = directionA.cross(directionB);
-            const Real axisLength = axis.length();
-            // Почти параллельные рёбра оси не задают; такой случай покрыт осями граней.
-            if (axisLength <= 64 * kEpsilon * directionA.length() * directionB.length()) continue;
-            // Ось направляется наружу тела A — от его центра к ребру.
-            const Vector3 normal = (axis.dot(tailA - A.centre) < 0 ? -1 / axisLength : 1 / axisLength) * axis;
-            const Real s = normal.dot(tailB - tailA);
-            maximum = std::max(maximum, s);
-            if (maximum > stop) return {SeparatingAxis::Kind::EdgePair, s, normal, i, j};
-            if (s > best.separation + (best.kind == SeparatingAxis::Kind::EdgePair ? tie : preference))
-                best = {SeparatingAxis::Kind::EdgePair, s, normal, i, j};
+            SeparatingAxis found;
+            if (!edgePairAxis(A, B, i, j, found)) continue;
+            maximum = std::max(maximum, found.separation);
+            if (maximum > stop) return found;
+            if (found.separation > best.separation + (best.kind == SeparatingAxis::Kind::EdgePair ? tie : preference)) best = found;
         }
     }
     return best;

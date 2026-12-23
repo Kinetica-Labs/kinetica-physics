@@ -46,10 +46,10 @@ public:
     // Дальше — для шага системы (CubeSystem::step). Начало шага: силы уходят на карту; ответ — меняли ли позы с прошлого
     // шага (кускам нужны новые места).
     bool begin();
-    // Остров тела под силой — большой: малый считает подшаги сам и силы не видит. Вызывается, как CubeJoints::pinIslands.
-    void pinIslands(void* parent, void* touched, void* pairsIn, int limit);
-    // Сила и момент за подшаг h, с, — перед тяжестью.
-    void push(float h);
+    // Сила и момент за подшаг h, с, — перед тяжестью; телам малых островов (islandOf ≥ 0) их прикладывает ядро острова.
+    void push(void* islandOf, float h);
+    // Силы и моменты тел на карте (аргумент ядра, шесть чисел на тело) или нулевой адрес, если на этот шаг сил нет.
+    void* wrenches() { return m_forced ? m_onDevice->argument() : &m_none; }
     // Конец шага: силы сняты, зеркало устарело.
     void end();
 
@@ -60,7 +60,7 @@ private:
     const Device& m_device;
     Arrays m_arrays;
     void* m_rigid;
-    Function m_apply, m_pin, m_blast;
+    Function m_apply, m_blast;
     std::vector<int> m_order;                       // место тела сцены среди тел на карте
     std::vector<Real> m_inverseMass;                // по телам сцены; у ведомых и неподвижных — 0
     std::vector<Vector3> m_inverseInertia;          // диагональ в главных осях
@@ -70,6 +70,7 @@ private:
     bool m_moved = false;                           // позы меняли после прошлого шага
     std::vector<float> m_wrench;                    // сила и момент каждого тела ряда подвижных, шесть чисел; пусто, пока сил не было
     bool m_forced = false;                          // на ближайший шаг приложена сила
+    Address m_none = 0;                             // нулевой адрес — аргумент ядра без сил
     std::unique_ptr<DeviceArray<float>> m_onDevice; // они же на карте
 };
 

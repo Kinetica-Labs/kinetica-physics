@@ -17,10 +17,24 @@ using namespace kp;
 namespace {
 enum class Mode { M, K, exact };
 
+// KP_SPLIT=n — кадр n полными шагами мира (с поиском касаний в каждом), подшаги делятся между ними: порядок Jolt (collision steps).
+int splitOf()
+{
+    const char* split = std::getenv("KP_SPLIT");
+    return split ? std::max(1, std::atoi(split)) : 1;
+}
+
+void frameStep(World& world, Real dt)
+{
+    for (int part = 0, parts = splitOf(); part < parts; ++part) world.step(dt / Real(parts));
+}
+
 void configure(World& world, Mode mode)
 {
     world.realtime = mode != Mode::exact, world.box3d = mode == Mode::M, world.sleeping = false;
-    world.soft.substeps = 8, world.soft.contactUpdates = 4;
+    world.soft.substeps = std::max(1, 8 / splitOf()), world.soft.contactUpdates = 4;
+    if (const char* substeps = std::getenv("KP_SUBSTEPS")) world.soft.substeps = std::atoi(substeps); // на один шаг мира
+    if (const char* passes = std::getenv("KP_RELAX")) world.soft.relaxIterations = std::atoi(passes); // проходов расслабления M за подшаг
     // KP_DIRECT=0 — K без жёсткого решения островков (все пары на пружинах): опыт «что защищает K».
     if (const char* rows = std::getenv("KP_DIRECT")) world.soft.directContactRows = std::atoi(rows);
     if (mode == Mode::M) world.soft.contactHertz = Real(60), world.soft.jointHertz = Real(120);
@@ -121,7 +135,7 @@ Drag tethered(const StandardScene& scene, Mode mode, int held, double size, Curs
     World world = scene.build();
     configure(world, mode);
     const Real dt = Real(1) / 60;
-    for (int frame = 0; frame < 120; ++frame) world.step(dt);
+    for (int frame = 0; frame < 120; ++frame) frameStep(world, dt);
     int hand = 0;
     while (!world.bodies()[size_t(hand)].isStatic()) ++hand;
     const Body& body = world.bodies()[size_t(held)];
@@ -142,7 +156,7 @@ Drag tethered(const StandardScene& scene, Mode mode, int held, double size, Curs
         const Vector3 held3 = world.bodies()[size_t(held)].position, pull = target - held3;
         if (double(pull.length()) > reachLimit) target = held3 + Real(reachLimit / double(pull.length())) * pull;
         tether.anchorA = world.body(BodyId(hand)).pose().localPoint(target);
-        world.step(dt);
+        frameStep(world, dt);
         const double depth = bucketDepth(world);
         if (drag.halfFrame < 0 && depth > 0.005) drag.halfFrame = frame, drag.before = last, drag.at = depth;
         if (drag.halfFrame < 0 && depth > 0.0025) ++drag.firmFrames; // кадры в жёсткой полосе 2,5…5 мм до перехода
@@ -153,7 +167,7 @@ Drag tethered(const StandardScene& scene, Mode mode, int held, double size, Curs
         before = now;
     }
     tether.stiffness = tether.damping = 0;
-    for (int frame = 0; frame < 120; ++frame) world.step(dt);
+    for (int frame = 0; frame < 120; ++frame) frameStep(world, dt);
     drag.crossings = crossings, drag.stuck = bucketDepth(world);
     return drag;
 }
@@ -171,7 +185,9 @@ int main()
             int stuck = 0, total = 0;
             // KP_SWEEP_SET=2 — проверочный набор, которого правки не видели: вынос 0,12/0,17/0,22 м, вниз 0,5…2,1 м.
             const bool second = std::getenv("KP_SWEEP_SET") && std::atoi(std::getenv("KP_SWEEP_SET")) == 2;
-            const double shift = second ? 0.02 : 0.0, lower = second ? 0.5 : 0.4;
+            // KP_SWEEP_SHIFT=м — сдвиг выноса: новые движения, на которых правка не выбиралась.
+            const char* moved = std::getenv("KP_SWEEP_SHIFT");
+            const double shift = (second ? 0.02 : 0.0) + (moved ? std::atof(moved) : 0), lower = second ? 0.5 : 0.4;
             for (int held : {2, 3})
                 for (double aside : {0.10 + shift, 0.15 + shift, 0.20 + shift})
                     for (int step = 0; step < 9; ++step) {
@@ -179,7 +195,7 @@ int main()
                         const double down = lower + 0.2 * step;
                         const Drag drag = tethered(scene, mode, held, down, overRim);
                         ++total, stuck += drag.stuck > 0.005;
-                        if (drag.stuck > 0.005) std::printf("  застряли: ведро %d, вбок %.2f м, вниз %.1f м, %.1f мм; половина толщины на кадре %d: %.1f → %.1f мм, кадров в 2,5…5 мм %d, глубже всего %.1f мм\n",
+                        if (drag.stuck > 0.005) std::printf("  застряли: ведро %d, вбок %.4f м, вниз %.1f м, %.1f мм; половина толщины на кадре %d: %.1f → %.1f мм, кадров в 2,5…5 мм %d, глубже всего %.1f мм\n",
                                                             held, aside, down, 1e3 * drag.stuck, drag.halfFrame, 1e3 * drag.before, 1e3 * drag.at, drag.firmFrames, 1e3 * drag.deepest);
                     }
             std::printf("%s: застряли %d из %d\n", sweep, stuck, total);

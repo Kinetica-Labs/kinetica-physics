@@ -20,7 +20,8 @@ CubeSystem::Buffers::Islands::Islands(const Device& d, int dynamic, int capacity
       smallStart(d, size_t(dynamic)), islandRoot(d, size_t(dynamic)), islandTotal(d, 1), bodyCount(d, size_t(dynamic)), pairCountIsland(d, size_t(dynamic)),
       bodyStart(d, size_t(dynamic)), pairStartIsland(d, size_t(dynamic)), bodyFill(d, size_t(dynamic)), pairFill(d, size_t(dynamic)),
       islandOf(d, size_t(dynamic)), islandBodies(d, size_t(dynamic)), islandPairs(d, size_t(capacity)), inIsland(d, size_t(capacity)),
-      slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 5 * size_t(dynamic)), rigidRows(d, size_t(kRowFloats) * size_t(rigidPairs)),
+      slotColor(d, size_t(capacity)), bigCount(d, kColorSlots), batches(d, 5 * size_t(dynamic)), flight(d, size_t(dynamic)),
+      rigidRows(d, size_t(kRowFloats) * size_t(rigidPairs)),
       rigidDv(d, rigidPairs > 1 ? 3 * size_t(dynamic) : 3), rigidDw(d, rigidPairs > 1 ? 3 * size_t(dynamic) : 3), rigidMarks(d, 3 * size_t(rigidPairs)),
       rigidUsed(d, rigidPairs > 1 ? size_t(dynamic) : 1) {
     islandOf.upload(std::vector<int>(size_t(dynamic), -1)), inIsland.upload(std::vector<int>(size_t(capacity), 0));
@@ -35,8 +36,7 @@ void CubeSystem::Buffers::Islands::grow(size_t capacity) {
 }
 
 // Острова кадра (A2a): корни тел — объединением по парам с точками, тела и пары каждого корня, признак малого острова; остров
-// тела с сочленением или под внешней силой — большой (CubeJoints::pinIslands, CubeBodies::pinIslands). По ним же решается, какие
-// острова кадра спят (CubeSleep::decide): спящий — не малый и не большой.
+// тела с сочленением — большой (CubeJoints::pinIslands). По ним же решается, какие острова кадра спят (CubeSleep::decide): спящий — не малый и не большой.
 void CubeSystem::uniteIslands(int active) {
     Buffers& b = *m_buffers;
     void* reset[] = {b.islands.parent.argument(), b.islands.touched.argument(), b.islands.bodiesIn.argument(), b.islands.pairsIn.argument(),
@@ -54,7 +54,6 @@ void CubeSystem::uniteIslands(int active) {
     if (m_joints)
         m_joints->pinIslands(b.islands.parent.argument(), b.islands.touched.argument(), b.islands.pairsIn.argument(), limit,
                             m_sleep ? m_sleep->rest().argument() : &awake);
-    m_bodies->pinIslands(b.islands.parent.argument(), b.islands.touched.argument(), b.islands.pairsIn.argument(), limit);
     if (m_sleep)
         m_sleep->decide(&b.rigid, b.islands.parent.argument(), b.islands.touched.argument(), b.islands.islandOf.argument(), b.colors.colored.argument(), active);
     void* small[] = {b.islands.bodiesIn.argument(), b.islands.pairsIn.argument(), &m_dynamic, &limit, m_sleep ? m_sleep->asleep().argument() : &awake,
@@ -122,7 +121,7 @@ void CubeSystem::solveIslands(const void* step, float h) {
     IslandStepF k{*static_cast<const StepF*>(step), {m_settings.gravity[0], m_settings.gravity[1], m_settings.gravity[2]}, h, m_settings.damping, m_settings.maxSpeed,
                   m_settings.shockPropagation ? b.constants.touching : 0,
                   m_settings.substeps, m_restitution ? m_settings.restitutionIterations : 0, m_settings.warmStart ? 1 : 0, m_settings.relax ? 1 : 0,
-                  m_settings.islandColors ? 1 : 0, m_settings.rigidPairs > 0 ? kRigidTurns : 0};
+                  m_settings.islandColors ? 1 : 0, m_settings.rigidPairs > 0 ? kRigidTurns : 0, *static_cast<const Address*>(m_bodies->wrenches())};
     // Списки пачек лежат в batches подряд по m_batches чисел (packIslands): начала и числа тел, начала и числа пар, начала памяти.
     const auto list = [&](int k) { return b.islands.batches.address() + Address(k) * Address(m_batches) * sizeof(int); };
     struct {
@@ -134,7 +133,7 @@ void CubeSystem::solveIslands(const void* step, float h) {
     } memory{b.islands.rigidRows.address(), b.islands.rigidMarks.address(), b.islands.rigidDv.address(), b.islands.rigidDw.address(),
              b.islands.rigidUsed.address(), list(4)};
     void* args[] = {&b.rigid, b.colors.colored.argument(), b.colors.coloredExtra.argument(), &lists, &k, &memory};
-    m_device.launch(m_kernels->solveIslands, m_batches * 32, args, 32);
+    m_device.launch(m_uneven ? m_kernels->solveUneven : m_kernels->solveIslands, m_batches * 32, args, 32);
 }
 
 } // namespace kp::gpu

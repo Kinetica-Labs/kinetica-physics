@@ -17,6 +17,7 @@ template<int W> struct SpringPacket {
     int count;
     BodyData a, b;
     V n, t1, t2, centreA, centreB;
+    TouchMotion<V, T> touch;
     spring::Point<W> points[4];
     T rate, massScale, friction, twistMass, m11, m12, m22;
     T rubX, rubY, twist;
@@ -47,6 +48,8 @@ template<int W> struct SpringPacket {
             inertia(a, i, states[left[i]]), inertia(b, i, states[right[i]]);
             n.set(i, c.m_normal), t1.set(i, c.m_tangent1), t2.set(i, c.m_tangent2);
             centreA.set(i, c.m_centreA), centreB.set(i, c.m_centreB);
+            const auto moving = c.touch();
+            touch.armA.set(i, moving.armA), touch.armB.set(i, moving.armB), spring::put(touch.shareB, i, moving.shareB);
             for (int k = 0; k < count; ++k) {
                 const auto& p = c.m_points[k];
                 points[k].rA.set(i, p.rA), points[k].rB.set(i, p.rB);
@@ -85,7 +88,7 @@ template<int W> struct SpringPacket {
     }
 
     // Центр трения. |τ| ≤ μ Σ rᵢ λᵢ (Н·м·с), |P| ≤ μ Σ λᵢ (Н·с).
-    bool solveFriction(StepArray<SoftContact>& contacts) {
+    bool solveFriction(StepArray<SoftContact>& contacts, Fast h) {
         using spring::select;
         if (idle()) return false;
         T load{}, lever{};
@@ -96,7 +99,7 @@ template<int W> struct SpringPacket {
         const T cap = friction * lever, trial = twist - twistMass * n.dot(b.w - a.w);
         const T next = select(trial < -cap, -cap, select(trial > cap, cap, trial));
         turn(next - twist), twist = next;
-        const V slip = b.v + b.w.cross(centreB) - a.v - a.w.cross(centreA);
+        const V slip = b.v + b.w.cross(centreB) - a.v - a.w.cross(centreA) - touch.slipChange(a, b, T{} + h / 2);
         const T x = slip.dot(t1), y = slip.dot(t2);
         T u = rubX - (m11*x + m12*y), v = rubY - (m12*x + m22*y);
         const T length = spring::root(u*u + v*v), limit = friction * load;

@@ -99,14 +99,13 @@ World nudged(World world, unsigned variant) {
 
 void configure(World& world) {
     world.realtime = true, world.box3d = true, world.sleeping = false;
-    world.soft.substeps = 8, world.soft.contactUpdates = 4, world.soft.islands = false;
+    world.soft.substeps = 8, world.soft.contactUpdates = 4, world.soft.conePoints = 0; // остров точного решателя проходит все подшаги разом
     world.soft.contactHertz = Real(60), world.soft.jointHertz = Real(120);
     const auto knob = [](const char* name, auto& value) {
         if (const char* text = std::getenv(name)) value = decltype(value + 0)(std::atof(text));
     };
     knob("KP_SUBSTEPS", world.soft.substeps), knob("KP_HERTZ", world.soft.contactHertz), knob("KP_PUSH", world.soft.pushSpeed);
     knob("KP_RELAX", world.soft.relaxIterations), knob("KP_IMPACTS", world.soft.impactSweeps);
-    knob("KP_RECYCLE", world.soft.recycleDistance), knob("KP_ANCHOR", world.soft.anchorTurn);
     if (const char* friction = std::getenv("KP_FRICTION"))
         for (size_t i = 0; i < world.bodies().size(); ++i) world.body(BodyId(int(i))).friction = Real(std::atof(friction));
 }

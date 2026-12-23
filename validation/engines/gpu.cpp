@@ -12,6 +12,7 @@
 
 #include "CubeBodies.h"
 
+#include <joints/BallAndSocketJoint.h>
 #include <joints/FixedJoint.h>
 #include <joints/HingeJoint.h>
 #include <joints/SliderJoint.h>
@@ -44,6 +45,7 @@ kp::JointSet jointsOf(const SceneSpec& s, const std::vector<kp::Body>& bodies) {
         const kp::Vector3 anchor{j.anchor.x, j.anchor.y, j.anchor.z}, axis{j.axis.x, j.axis.y, j.axis.z};
         if (j.link == Link::Weld) joints.add(kp::FixedJoint(j.a, a, j.b, b, anchor));
         else if (j.link == Link::Slider) drive(joints.add(kp::SliderJoint(j.a, a, j.b, b, anchor, axis)), j);
+        else if (j.link == Link::Ball) joints.add(kp::BallAndSocketJoint(j.a, a, j.b, b, anchor));
         else drive(joints.add(kp::HingeJoint(j.a, a, j.b, b, anchor, axis)), j);
     }
     return joints;
@@ -61,6 +63,8 @@ int main(int argc, char** argv) {
     const std::string engine = "gpu " + std::to_string(settings.substeps) + " " + std::to_string(int(settings.contactHertz)) + " и " + std::to_string(int(settings.staticHertz)) + " Гц";
     compare(engine, [&](const SceneSpec& s, const Play& play) {
         std::vector<CubeSystem::Box> boxes;
+        if (std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return b.group != 0; }))
+            throw std::runtime_error("compare-gpu: группы столкновений не описаны");
         for (const BoxSpec& b : s.boxes) {
             CubeSystem::Box box;
             box.half[0] = float(b.half.x), box.half[1] = float(b.half.y), box.half[2] = float(b.half.z);

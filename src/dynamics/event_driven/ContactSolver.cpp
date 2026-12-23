@@ -1,5 +1,6 @@
 #include <math/StepMemory.h>
 #include <dynamics/event_driven/ContactSolver.h>
+#include <dynamics/event_driven/FrictionMixing.h>
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@ namespace kp {
 namespace {
 
 constexpr int kMaxIterations = 200; // чередований «нормали — трение»
+constexpr int kMaxStalled = 25;     // чередований, за которые поправка не убыла вдвое; с 12 карточный домик у предела трения падает
 constexpr Real kIdle = ContactRows::kIdle;
 
 } // namespace
@@ -92,25 +94,32 @@ void ContactSolver::solve(const StepArray<Real>& goal) {
     // могут меняться от круга к кругу, не меняя скоростей: у пирамиды из 36 кубов круги шли до
     // правила «не убывают» при скоростях, выполненных с первого круга, а импульс ненагруженной
     // точки рос на одну и ту же величину каждый круг.
+    //
+    // В той же вырожденной задаче цели лишних точек расходятся на допуск прошлого решения, добавка kProximal делит его на себя, и силы
+    // ползут с каждым кругом. Поэтому центр добавки едет за силами, только пока поправка убывает.
+    FrictionMixing mixing(m_state, m_friction, s);
+    StepArray<Real> centre;
     Real best = std::numeric_limits<Real>::infinity();
     int stalled = 0;
     for (m_state.iterations = 1; m_state.iterations <= kMaxIterations; ++m_state.iterations) {
-        Real worst = m_coupled.solveTogether(s, goal), rubbing = 0;
-        for (size_t p = 0; p < s.pairs.size(); ++p)
-            if (!m_state.stuck[s.pairs[p]]) rubbing = std::max(rubbing, m_friction.solveFriction(m_state.pairs[s.pairs[p]], goal));
-        for (size_t p = s.pairs.size(); p-- > 0;)
-            if (!m_state.stuck[s.pairs[p]]) rubbing = std::max(rubbing, m_friction.solveFriction(m_state.pairs[s.pairs[p]], goal));
+        Real worst = m_coupled.solveTogether(s, goal, centre);
+        mixing.start();
+        const Real rubbing = m_friction.solveSliding(s, goal);
         if (rubbing < kSolved && m_coupled.residual(s, goal) < kSolved) return;
         worst = std::max(worst, rubbing);
         if (worst < kSolved) return;
-        if (worst < best / 2) best = worst, stalled = 0;
-        else if (++stalled == 5) break;
+        if (worst < best / 2) best = worst, stalled = 0, centre.clear();
+        else if (++stalled == kMaxStalled) break;
+        mixing.mix(worst);
     }
+    mixing.restoreBest();
     // Чередование не сошлось, а последним был обход трения: он мог оставить точки сближающимися.
     // Нормали решаются ещё раз — невыполненным остаётся закон трения, а не непроникание. Одно
     // решение оставляет невязку от добавки kProximal (10⁻⁶ от поправки), повторное её убирает.
-    for (int pass = 0; pass < 4; ++pass)
-        if (m_coupled.solveTogether(s, goal) < kSolved) break;
+    for (int pass = 0; pass < 4; ++pass) {
+        centre.clear();
+        if (m_coupled.solveTogether(s, goal, centre) < kSolved) break;
+    }
 }
 
 void ContactSolver::solveImpacts() {

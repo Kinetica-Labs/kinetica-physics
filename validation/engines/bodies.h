@@ -19,7 +19,7 @@ class BodyMaker {
 public:
     kp::Body operator()(const BoxSpec& b) {
         kp::Body body = shaped(b);
-        body.friction = b.friction, body.restitution = b.restitution;
+        body.friction = b.friction, body.restitution = b.restitution, body.filter.group = b.group;
         return body;
     }
 

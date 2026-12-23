@@ -96,10 +96,12 @@ inline void liftLayers(Scene& scene, float lift) {
     for (size_t i = 0; i < scene.boxes.size() && i < scene.cubes; ++i) scene.boxes[i].position[1] = 0.06f + lift * (scene.boxes[i].position[1] - 0.06f);
 }
 
-// Мир движка процессора (штатная сцена окна) в массовом режиме: тела и сочленения как есть, движимые извне тела — ведомые.
+// Мир движка процессора (штатная сцена окна) в массовом режиме: тела, сочленения и тяжесть как есть, движимые извне тела — ведомые.
 inline Scene sceneOf(const kp::World& world) {
     Scene scene;
     scene.bodies = world.bodies(), scene.joints = world.joints();
+    float* gravity = scene.settings.gravity;
+    gravity[0] = float(world.gravity.x), gravity[1] = float(world.gravity.y), gravity[2] = float(world.gravity.z);
     for (size_t i = 0; i < scene.bodies.size(); ++i) {
         if (kp::isDriven(scene.bodies[i])) scene.led.push_back(int(i));
         scene.cubes += scene.bodies[i].isStatic() ? 0 : 1;
@@ -184,8 +186,9 @@ inline Body torus() {
 }
 
 // Дождь сложных тел: count тел четырёх видов по очереди — табурет, ёж, уголок, тор — решёткой с шагом 55 см в layers слоёв,
-// каждое повёрнуто по-своему; падают в ящик, как кубы дождя. Копии одного тела делят формы кусков.
-inline Scene shapes(int count, int layers) {
+// каждое повёрнуто по-своему; падают в ящик, как кубы дождя. Копии одного тела делят формы кусков. seed — другой набор
+// поворотов: у куч с близким числом тел решётка общая и первые тела лежат одинаково, разброс дают зёрна, а не числа тел.
+inline Scene shapes(int count, int layers, int seed = 0) {
     const Body kinds[] = {stool(), jack(), corner(), torus()};
     Scene scene;
     const int side = int(std::ceil(std::sqrt(double(count) / layers)));
@@ -194,7 +197,8 @@ inline Scene shapes(int count, int layers) {
         const int x = i % side, z = i / side % side, y = i / (side * side);
         Body body = kinds[i % 4];
         body.position = {pitch * Real(x - side / 2), Real(0.4) + pitch * Real(y), pitch * Real(z - side / 2)};
-        body.orientation = Quaternion::fromRotationVector({Real(0.37) * Real(i % 7), Real(0.61) * Real(i % 11), Real(0.23) * Real(i % 5)}) * body.orientation;
+        const int t = i + 1009 * seed;
+        body.orientation = Quaternion::fromRotationVector({Real(0.37) * Real(t % 7), Real(0.61) * Real(t % 11), Real(0.23) * Real(t % 5)}) * body.orientation;
         scene.bodies.push_back(body);
     }
     scene.cubes = scene.bodies.size();

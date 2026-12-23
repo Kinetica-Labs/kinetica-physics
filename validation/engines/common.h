@@ -9,6 +9,7 @@
 // вокруг вертикали до ±0,2°. Начальных перекрытий возмущения не создают.
 #pragma once
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -45,12 +46,13 @@ struct BoxSpec {
     std::vector<std::vector<V3>> hulls;
     std::vector<std::pair<V3, double>> balls;
     double friction = 0.5, restitution = 0;
+    int group = 0; // тела одной положительной группы друг с другом не сталкиваются (CollisionFilter::group; у Box3D groupIndex = −group)
 };
 inline bool compound(const BoxSpec& b) { return !b.hulls.empty() || !b.balls.empty(); }
-// Сочленение: шарнир вокруг axis, жёсткое или ползун вдоль axis (ось — в мире, в начале сцены). Привод по свободе держит скорость
+// Сочленение: шарнир вокруг axis, жёсткое, ползун вдоль axis или шаровое (ось — в мире, в начале сцены). Привод по свободе держит скорость
 // speed тела b относительно a, рад/с или м/с, моментом или силой до strength, Н·м или Н (0 — привода нет); пределы хода
 // lower…upper, рад или м, действуют при lower < upper.
-enum class Link { Hinge, Weld, Slider };
+enum class Link { Hinge, Weld, Slider, Ball };
 struct JointSpec { int a, b; V3 anchor; Link link; V3 axis{0, 0, 1}; double speed = 0, strength = 0, lower = 0, upper = 0; };
 // settle — с какой секунды сцена обязана стоять: с неё меряется дрожь.
 // Сила в центре масс и момент, мир, Н и Н·м: прикладываются телу body перед каждым шагом, всю сцену.
@@ -400,6 +402,25 @@ inline SceneSpec landing(double speed) {
     return scene;
 }
 
+// Кладка: 5 × 5 столбиков по 8 брусков разной высоты летит на пол со скоростью speed, м/с (BRICKS=м/с), и касается его в разные
+// мгновения. Верхние бруски не вправе войти в нижние: точный ответ — перекрытия нет. BRICKS_GAP_MM — зазор между брусками столбика
+// (по умолчанию 1 мм: соседи уже в касании; 30 мм — касания ещё нет).
+inline SceneSpec fallingBricks(double speed) {
+    const char* given = std::getenv("BRICKS_GAP_MM");
+    const double gap = given ? 0.001 * std::atof(given) : 0.001;
+    SceneSpec scene{"bricks", "кладка падает на пол", {BoxSpec{{5, 0.5, 5}, {0, -0.5, 0}, 0}}, {}, 3};
+    Noise noise{13};
+    for (int column = 0; column < 25; ++column) {
+        double top = 0.325 + 0.025 * noise.uniform();
+        for (int k = 0; k < 8; ++k) {
+            const double half = 0.04 + 0.01 * noise.uniform();
+            scene.boxes.push_back({{0.05, half, 0.05}, {0.101 * (column % 5 - 2), top + half, 0.101 * (column / 5 - 2)}, 1000, {}, {0, -speed, 0}});
+            top += 2 * half + gap;
+        }
+    }
+    return scene;
+}
+
 // Тяжёлое на лёгком, как сцена окна heavy: пять кубов 0,4 м по килограмму и сверху куб в тонну (HEAVY=1). Итог — позы тел
 // (POSES_OUT): мягкие проходы вес тонны до пола не доносят, и столбик проседает или рушится.
 inline SceneSpec heavyOnLight() {
@@ -536,8 +557,11 @@ inline SceneSpec carrier(const char* key, V3 velocity, int count) {
 
 // Ведомый толкатель идёт над полом на 0,3 м/с и через 5 см упирается в куб 8 кг. Точный ответ: куб идёт перед ним с его скоростью.
 inline SceneSpec pusher() {
+    const char* speed = std::getenv("PUSHER_SPEED"); // м/с толкателя (по умолчанию 0,3)
+    const char* gap = std::getenv("PUSHER_GAP");     // м от толкателя до куба (по умолчанию 0,05)
     return {"pusher", "ведомый толкатель и куб на полу",
-            {BoxSpec{{0.1, 0.1, 0.1}, {0, 0.11, 0}, 0, {}, {0.3, 0, 0}}, BoxSpec{{0.1, 0.1, 0.1}, {0.25, 0.1, 0}}, BoxSpec{{4, 0.25, 2}, {2, -0.25, 0}, 0}}, {}, 3};
+            {BoxSpec{{0.1, 0.1, 0.1}, {0, 0.11, 0}, 0, {}, {speed ? std::atof(speed) : 0.3, 0, 0}}, BoxSpec{{0.1, 0.1, 0.1}, {0.2 + (gap ? std::atof(gap) : 0.05), 0.1, 0}},
+             BoxSpec{{4, 0.25, 2}, {2, -0.25, 0}, 0}}, {}, 3};
 }
 
 // Поле машинок: count машинок (car, 1 м/с, колёса зеркальны) на дорожках через 1,1 м, рядами через 6 м вдоль x, на общем полу;
@@ -877,6 +901,8 @@ inline std::vector<V3> extremePoints(const std::vector<V3>& points, int directio
 // `body N position x y z orientation w x y z inverse_mass m inverse_inertia ix iy iz friction μ restitution e density ρ`, затем части —
 // `part sphere radius r` или `part hull vertices n radius r` и n строк `x y z` (вершины в осях формы; скругления у оболочек окна нет),
 // за каждой частью — `placement x y z w x y z` (поза формы в осях тела). Тело — составное из частей, как у фасада; масса — по плотности.
+// Сочленение — `joint hinge|weld|slider|ball a b anchor x y z axis x y z speed с strength F` (мир, начало сцены; editor_scene.py);
+// `group g` в строке тела — группа без взаимных столкновений. Незнакомое слово — ошибка: прежний разбор молча пропускал строки joint.
 inline SceneSpec editorScene(const char* path) {
     SceneSpec scene{"editor", "сцена окна", {}, {}, 3};
     std::FILE* file = std::fopen(path, "r");
@@ -886,6 +912,26 @@ inline SceneSpec editorScene(const char* path) {
     const auto turn = [&] { // в выгрузке шесть знаков: длину возвращаем к единице
         const double w = number(), x = number(), y = number(), z = number(), n = std::sqrt(w * w + x * x + y * y + z * z);
         return Q{w / n, x / n, y / n, z / n};
+    };
+    const auto fail = [&](const char* word, const char* what) {
+        std::fprintf(stderr, "%s: в строке joint %s «%s»\n", path, what, word), std::exit(2);
+    };
+    const auto expect = [&](const char* word) {
+        char label[16] = "";
+        if (std::fscanf(file, "%15s", label) != 1 || std::strcmp(label, word) != 0) fail(word, "нет слова");
+    };
+    const auto joint = [&] {
+        char kind[16] = "";
+        if (std::fscanf(file, "%15s", kind) != 1) fail("", "нет вида");
+        JointSpec j{int(number()), int(number()), {}, Link::Hinge};
+        expect("anchor"), j.anchor = vector();
+        expect("axis"), j.axis = vector();
+        expect("speed"), j.speed = number();
+        expect("strength"), j.strength = number();
+        const std::string name = kind;
+        if (name != "hinge" && name != "weld" && name != "slider" && name != "ball") fail(kind, "незнакомый вид");
+        j.link = name == "weld" ? Link::Weld : name == "slider" ? Link::Slider : name == "ball" ? Link::Ball : Link::Hinge;
+        return j;
     };
     std::vector<V3> points;
     double radius = 0;
@@ -899,6 +945,8 @@ inline SceneSpec editorScene(const char* path) {
         else if (w == "friction") body.friction = number();
         else if (w == "restitution") body.restitution = number();
         else if (w == "density") body.density = number();
+        else if (w == "group") body.group = int(number());
+        else if (w == "joint") scene.joints.push_back(joint());
         else if (w == "sphere") vertices = -1;
         else if (w == "vertices") vertices = int(number());
         else if (w == "radius") for (radius = number(); vertices > 0; --vertices) points.push_back(vector());
@@ -909,6 +957,8 @@ inline SceneSpec editorScene(const char* path) {
             if (vertices < 0) body.balls.push_back({at, radius});
             else body.hulls.push_back(points);
             points.clear(), vertices = 0;
+        } else if (w != "body" && w != "part" && w != "hull" && w != "inverse_mass" && w != "inverse_inertia" && !std::isdigit(static_cast<unsigned char>(w.back()))) {
+            std::fprintf(stderr, "%s: незнакомое слово «%s»\n", path, word), std::exit(2);
         }
     }
     std::fclose(file);
@@ -999,6 +1049,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
     const SceneSpec scene = moved(given);
     simulate(scene, [&](const Step& step, const Read& read) {
         std::FILE* poses = std::getenv("POSES_OUT") ? std::fopen(std::getenv("POSES_OUT"), "w") : nullptr;
+        std::FILE* sleep = std::getenv("SLEEP_OUT") ? std::fopen(std::getenv("SLEEP_OUT"), "w") : nullptr;
         double total = 0, worst = 0;
         std::vector<double> times; // время каждого кадра, мс: медиана и 95-й процентиль рядом со средним
         for (int frame = 0; frame < frames; ++frame) {
@@ -1011,9 +1062,16 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
                 for (const State& state : read()) std::fprintf(poses, "%.17g %.17g %.17g %.17g %.17g %.17g %.17g ", state.at.x, state.at.y, state.at.z, state.turn.w, state.turn.x, state.turn.y, state.turn.z);
                 std::fputc('\n', poses);
             }
+            if (sleep) { // сон подвижных тел этого кадра: спит ли (0/1), |v| мм/с, |ω| рад/с — строка на кадр
+                const std::vector<State> now = read();
+                for (size_t i = 0; i < scene.boxes.size(); ++i)
+                    if (scene.boxes[i].density != 0) std::fprintf(sleep, "%d %.4g %.4g ", int(now[i].asleep), 1e3 * len(now[i].v), len(now[i].w));
+                std::fputc('\n', sleep);
+            }
         }
         writeFrameTimes(times);
         if (poses) std::fclose(poses);
+        if (sleep) std::fclose(sleep);
         const std::vector<State> st = read();
         int bodies = 0, moved = 0;
         for (size_t i = 0; i < scene.boxes.size(); ++i)
@@ -1031,7 +1089,7 @@ inline void benchmark(const std::string& engine, const Simulate& simulate, const
 // SCENE=ключ в окружении — прогнать одну сцену (быстрая проверка; табло гоняет все).
 // BENCH=сторона — вместо табло замер скорости на трёхмерной пирамиде (benchmark, 60 кадров); RAIN=кубов — на дожде (180 кадров:
 // слои падают, оседают и стоят); SHAPES=тел — на дожде сложных тел из выпуклых оболочек (180 кадров); RINGS=звеньев — на цепи колец
-// сцены окна «цепь и чайники» (ringChain); TORUS_CHAIN=секунд — цепь из торов сцены chain (torusChainRun); EDITOR_SCENE=файл — на сцене, выгруженной фасадом окна (editorScene); POSES_OUT=файл —
+// сцены окна «цепь и чайники» (ringChain); TORUS_CHAIN=секунд — цепь из торов сцены chain (torusChainRun); EDITOR_SCENE=файл — на сцене, выгруженной фасадом окна (editorScene); SLEEP_OUT=файл — сон и скорость подвижных тел по кадрам; POSES_OUT=файл —
 // позы тел каждого кадра замера (время кадра тогда не в счёт). FRAMES=кадров — другая
 // длина замера дождя; TRACE=1 — строка следа на каждый кадр (printTrace); LEDGE=вылет_мм — куб у края уступа (ledge);
 // VARIANT=номер вместе со SCENE — тот же замер на одном варианте сцены табло; YAW_DEG — размах поворота его слоёв;
@@ -1052,6 +1110,7 @@ inline void compare(const std::string& engine, const Simulate& simulate) {
     if (const char* count = std::getenv("FREE")) return benchmark(engine, simulate, swarm(std::atoi(count)), frames);
     if (const char* count = std::getenv("CHAINS")) return benchmark(engine, simulate, chains(std::atoi(count)), frames);
     if (const char* speed = std::getenv("LANDING")) return benchmark(engine, simulate, landing(std::atof(speed)), frames);
+    if (const char* speed = std::getenv("BRICKS")) return benchmark(engine, simulate, fallingBricks(std::atof(speed)), frames);
     if (std::getenv("HEAVY")) return benchmark(engine, simulate, heavyOnLight(), frames);
     if (const char* name = std::getenv("ROBOT")) return robotRun(engine, simulate, robot(name), frames);
     const char* only = std::getenv("SCENE");

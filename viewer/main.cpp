@@ -29,9 +29,15 @@
 #include <math/WorkerPool.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 using namespace kp;
 
@@ -163,12 +169,28 @@ void showTitle(GLFWwindow* window, const Viewer& viewer, const FrameRate::Frame&
     const char* way = viewer.massMode == Viewer::Mass::Card        ? "GPU: массовый"
                       : viewer.massMode == Viewer::Mass::Processor ? "CPU: массовый"
                       : !viewer.realtime                           ? "CPU: точный"
-                      : viewer.box3d                               ? "CPU: как Box3D"
+                      : viewer.box3d                               ? (std::getenv("KP_LABEL") ? std::getenv("KP_LABEL") : std::getenv("KP_CONE") ? "НОВЫЙ РЕШАТЕЛЬ ТРЕНИЯ, шаг как Box3D" : "CPU: как Box3D")
                                                                    : "CPU: быстрый";
     char cost[160];
     std::snprintf(cost, sizeof cost, " — %.0f кадров/с: физика %.2f мс + рисование %.2f мс на кадр, ", frame.rate, frame.physics, frame.draw);
     const std::string title = std::string("kinetica-physics — ") + way + cost + paceOf(frame.rate, frame.physics, frame.draw, hertz);
     if (title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
+}
+
+// Физика занимает малую долю кадра, и ядро Linux (schedutil) сбрасывает частоту процессора: тот же шаг идёт в два с половиной раза дольше. Программа
+// вправе попросить полную частоту для своих потоков (utilization clamping); потоки, созданные позже, её наследуют.
+void askFullSpeed() {
+#ifdef __linux__
+    struct { // sched_attr, linux/sched/types.h
+        std::uint32_t size = 56, policy = 0;
+        std::uint64_t flags = 0x08 | 0x10 | 0x20; // KEEP_POLICY, KEEP_PARAMS, UTIL_CLAMP_MIN
+        std::int32_t nice = 0;
+        std::uint32_t priority = 0;
+        std::uint64_t runtime = 0, deadline = 0, period = 0;
+        std::uint32_t least = 1024, most = 0; // доли полной частоты, 1024 — вся
+    } want;
+    syscall(SYS_sched_setattr, 0, &want, 0); // старое ядро откажет: останется прежняя частота
+#endif
 }
 
 void stopPanel() {
@@ -180,11 +202,12 @@ void stopPanel() {
 } // namespace
 
 int main(int argc, char** argv) {
+    askFullSpeed();
     if (const char* threads = std::getenv("KP_THREADS")) kp::WorkerPool::shared().resize(std::max(1, std::atoi(threads)));
     size_t firstScene = 0;
     int frameLimit = 0, blastFrame = -1, directRows = -1, substeps = 0, updates = 0, stiffer = 0;
     bool exact = false, measured = false, throughGdi = false;
-    int fast = -1; // -1 — как задала сборка (KP_FAST_STEP)
+    int fast = -1; // -1 — как Box3D (Viewer::box3d)
     Viewer::Mass mass = Viewer::Mass::Off;
     bool fill = true;     // --fill 0 — тела только линиями, без закраски
     bool overlays = true; // номера тел и отладочная геометрия (точки контактов и др.); --overlays 0 — только тела
@@ -204,7 +227,7 @@ int main(int argc, char** argv) {
         if (key == "--exact") exact = std::atoi(argv[i + 1]) != 0;
         if (key == "--fill") fill = std::atoi(argv[i + 1]) != 0;
         if (key == "--overlays") overlays = std::atoi(argv[i + 1]) != 0;
-        if (key == "--fast") fast = std::atoi(argv[i + 1]) != 0; // шаг как Box3D (World::box3d)
+        if (key == "--fast") fast = std::atoi(argv[i + 1]) != 0; // 1 — шаг как Box3D (World::box3d), 0 — SoftStep
         if (key == "--card") mass = std::string(argv[i + 1]) == "cpu" ? Viewer::Mass::Processor : std::atoi(argv[i + 1]) ? Viewer::Mass::Card : Viewer::Mass::Off; // массовый режим (Viewer::massMode)
         if (key == "--stiffer") stiffer = std::atoi(argv[i + 1]);       // во сколько раз больше подшагов шага как Box3D
         if (key == "--screenshot") screenshot = argv[i + 1];
@@ -247,14 +270,14 @@ int main(int argc, char** argv) {
     installInput(window, input);
     startPanel(window);
 
-    PlaybackClock clock(glfwGetTime(), double(Viewer::kFrame));
+    PlaybackClock clock(glfwGetTime(), double(Viewer::kFrame), 1.0 / hertz);
     FrameRate rate;
     double physics = 0, draw = 0; // мс прошлого кадра
+    int steps = 0;                // шагов мира в нём
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
-        const FrameRate::Frame& frame = rate.add(glfwGetTime(), physics, draw);
-        viewer.frameRate = frame.rate;
-        showTitle(window, viewer, frame, hertz);
+        viewer.pace = rate.add(glfwGetTime(), physics, draw, steps);
+        showTitle(window, viewer, viewer.pace, hertz);
         ImGui_ImplOpenGL2_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -263,20 +286,6 @@ int main(int argc, char** argv) {
         glfwGetWindowSize(window, &width, &height);
         pointer(window, width, height);
         if (scenes()[viewer.scene].vehicle) viewer.drive = driveInput(window);
-        const bool recording = frameLimit > 0 || !record.empty();
-        // Физика медленнее реального времени — после каждого её кадра рисуем: иначе часы догоняют по четыре кадра
-        // за отрисовку, и окно на тысячах тел выглядит зависшим (дождь из 2000 кубов — около 5 кадров в секунду).
-        const int behind = clock.steps(glfwGetTime(), viewer.paused, viewer.stepOnce, recording);
-        const int steps = viewer.lastStep > 1000 * double(Viewer::kFrame) ? std::min(behind, 1) : behind;
-        physics = 0;
-        for (int i = 0; i < steps; ++i) {
-            if (hull_events::replaying(viewer.scene)) hull_events::step(viewer, viewer.stepOnce);
-            else {
-                if (viewer.frame == blastFrame) viewer.fireAll();
-                viewer.step(), physics += viewer.lastStep;
-            }
-        }
-        viewer.stepOnce = false;
 
         const double drawStart = glfwGetTime();
         glfwGetFramebufferSize(window, &pixelsWide, &pixelsHigh);
@@ -288,7 +297,6 @@ int main(int argc, char** argv) {
         drawPanel(viewer, all, width, height);
         ImGui::Render();
         ImGui_ImplOpenGL2_RenderDrawData(ImGui::GetDrawData());
-        glFinish(), draw = 1000 * (glfwGetTime() - drawStart); // с работой карты, без ожидания экрана
 
         if (!record.empty()) {
             char name[16];
@@ -301,6 +309,23 @@ int main(int argc, char** argv) {
                         viewer.frame, viewer.slowestStep, viewer.mostSegments);
             break;
         }
+
+        // Карта рисует этот кадр, а процессор тем временем считает следующий: частота кадров падает, только когда один из них не успевает к сроку.
+        glFlush();
+        const double stepStart = glfwGetTime();
+        const bool recording = frameLimit > 0 || !record.empty();
+        steps = clock.steps(glfwGetTime(), viewer.paused, viewer.stepOnce, recording, viewer.lastStep / 1000, draw / 1000);
+        physics = 0;
+        for (int i = 0; i < steps; ++i) {
+            if (hull_events::replaying(viewer.scene)) hull_events::step(viewer, viewer.stepOnce);
+            else {
+                if (viewer.frame == blastFrame) viewer.fireAll();
+                viewer.step(), physics += viewer.lastStep;
+            }
+        }
+        viewer.stepOnce = false;
+        const double stepEnd = glfwGetTime();
+        glFinish(), draw = 1000 * (stepStart - drawStart + glfwGetTime() - stepEnd); // сколько рисование прибавило к физике, без ожидания экрана
         presentFrame(window, throughGdi, pixelsWide, pixelsHigh, paced);
     }
     stopPanel();

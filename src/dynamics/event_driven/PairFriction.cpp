@@ -1,6 +1,8 @@
 #include <math/StepMemory.h>
 #include <dynamics/event_driven/PairFriction.h>
 
+#include <dynamics/event_driven/GapDrift.h>
+
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -10,6 +12,7 @@ namespace {
 
 constexpr Real kIdle = ContactRows::kIdle;
 constexpr Real kSliding = ContactRows::kSliding;
+constexpr int kMaxLimitSteps = 32; // обычно хватает четырёх
 
 // Два единичных вектора, перпендикулярных n и друг другу. Выбор зависит только от n.
 void tangents(Vector3 n, Vector3& t1, Vector3& t2) {
@@ -39,6 +42,7 @@ PairFriction::Pair PairFriction::frictionOf(const ContactPair& contact, size_t f
     tangents(pair.normal, pair.tangent1, pair.tangent2);
     pair.friction = sqrt(m_state.bodies[size_t(pair.a)].friction * m_state.bodies[size_t(pair.b)].friction);
     pair.roundA = contact.manifold.roundA, pair.roundB = contact.manifold.roundB;
+    pair.curved = hasCurvedGap(contact, m_state.bodies);
     // Центр — центр давления касающихся точек; если давление неизвестно — их среднее; если
     // касающихся точек нет — среднее всех точек пары.
     bool anyTouching = false;
@@ -55,9 +59,8 @@ PairFriction::Pair PairFriction::frictionOf(const ContactPair& contact, size_t f
     for (size_t i = first; i < last; ++i) pair.centre += (weight[i - first] / total) * m_state.rows[i].point;
     for (size_t i = first; i < last; ++i) pair.reach += (weight[i - first] / total) * (m_state.rows[i].point - pair.centre).length();
 
-    const Response response = frictionResponse(pair, true, true);
-    for (int k = 0; k < 3; ++k) pair.response[size_t(k)] = response[size_t(k)][size_t(k)];
-    pair.inverse = inverted(response);
+    pair.coupling = frictionResponse(pair, true, true);
+    for (size_t k = 0; k < 3; ++k) pair.response[k] = pair.coupling[k][k];
     pair.startSlip = slip(pair);
     pair.drift = {};
     return pair;
@@ -111,9 +114,36 @@ void PairFriction::applyFriction(const Pair& pair, const Slip& impulse, bool toA
     if (toA && !a.isStatic()) applyImpulse(a, -force, pair.centre), a.angularMomentum += (-impulse[2]) * pair.normal;
 }
 
-// Импульс трения, который гасит скольжение пары, в пределах закона Кулона. response и inverse —
-// матрица отклика и обратная к ней; возвращает новый накопленный импульс.
-PairFriction::Slip PairFriction::frictionImpulse(const Pair& pair, const StepArray<Real>& goal, const Response& inverse) const {
+// Импульс трения x = (сила в центре, момент вокруг нормали), который гасил бы скольжение, — решение K x = pull; пределы —
+// limit и twistLimit. Они связаны: у пары, которая быстро вертится, трение в точках направлено поперёк сноса и сам снос
+// держит слабо. Предел — эллипсоид |x₀₁|²/limit² + x₂²/twistLimit² <= 1 (R. D. Howe, M. R. Cutkosky, Int. J. Robotics
+// Research 15, 1996). На нём ищется наименьшее ½ xᵀ K x − pullᵀ x: остаток скольжения перпендикулярен поверхности предела,
+// и работа трения всегда отрицательна. В долях предела y это задача в шаре |y| <= 1: (A + λ I) y = b; λ — методом Ньютона
+// для 1/|y(λ)|, от нуля он идёт к корню с одной стороны (J. J. Moré, D. C. Sorensen, SIAM J. Sci. Stat. Comput. 4, 1983).
+PairFriction::Slip PairFriction::withinLimit(const Response& k, const Slip& pull, Real limit, Real twistLimit) {
+    if (limit <= 0) return {};
+    const Slip scale = {limit, limit, twistLimit};
+    Response a{};
+    for (size_t i = 0; i < 3; ++i)
+        for (size_t j = 0; j < 3; ++j) a[i][j] = scale[i] * k[i][j] * scale[j];
+    if (twistLimit <= 0) a[2][2] = a[0][0]; // момента нет: y₂ = 0 при любой диагонали
+    const auto times = [](const Response& m, const Slip& v) { return Slip{m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]}; };
+    const auto dot = [](const Slip& u, const Slip& v) { return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; };
+    const Slip b = {scale[0] * pull[0], scale[1] * pull[1], scale[2] * pull[2]};
+    Response inverse = inverted(a);
+    Slip y = times(inverse, b);
+    Real size = sqrt(dot(y, y));
+    for (int step = 0; step < kMaxLimitSteps && size > 1 + 4 * kEpsilon; ++step) {
+        const Real push = size * size * (size - 1) / dot(y, times(inverse, y));
+        for (size_t i = 0; i < 3; ++i) a[i][i] += push;
+        inverse = inverted(a), y = times(inverse, b), size = sqrt(dot(y, y));
+    }
+    const Real inside = std::max(size, Real(1));
+    return {scale[0] * y[0] / inside, scale[1] * y[1] / inside, scale[2] * y[2] / inside};
+}
+
+// Импульс трения, который гасит скольжение пары, в пределах закона Кулона; возвращает новый накопленный импульс.
+PairFriction::Slip PairFriction::frictionImpulse(const Pair& pair, const StepArray<Real>& goal) const {
     // Предел силы — μ Σ λn; предел момента — μ Σ λn rᵢ, где rᵢ — расстояние точки от центра.
     Real load = 0, leverLoad = 0;
     for (size_t i = pair.first; i < pair.last; ++i) {
@@ -121,10 +151,14 @@ PairFriction::Slip PairFriction::frictionImpulse(const Pair& pair, const StepArr
         load += m_state.sum[i];
         leverLoad += m_state.sum[i] * (m_state.rows[i].point - pair.centre).length();
     }
+    const Real limit = pair.friction * load, twistLimit = pair.friction * leverLoad;
     const Slip now = slip(pair);
-    Slip x = pair.impulse;
-    for (size_t k = 0; k < 3; ++k)
-        for (size_t j = 0; j < 3; ++j) x[k] -= inverse[k][j] * now[j];
+    Slip pull{};
+    for (size_t k = 0; k < 3; ++k) {
+        pull[k] = -now[k];
+        for (size_t j = 0; j < 3; ++j) pull[k] += pair.coupling[k][j] * pair.impulse[j];
+    }
+    Slip x = withinLimit(pair.coupling, pull, limit, twistLimit);
     // На отрезке трение не толкает пару туда, куда она скользила в его начале. Работа постоянного
     // импульса равна x · (s₀ + s₁) / 2; импульс, гасящий конечное скольжение s₁, против него и
     // направлен, а без этого запрета он мог бы быть направлен вдоль s₀ — когда прочие силы сами
@@ -137,9 +171,9 @@ PairFriction::Slip PairFriction::frictionImpulse(const Pair& pair, const StepArr
         x[1] -= power * start[1] / speed;
         x[2] -= power * pair.reach * pair.reach * start[2] / speed;
     }
-    const Real limit = pair.friction * load, size = sqrt(x[0] * x[0] + x[1] * x[1]);
+    const Real size = sqrt(x[0] * x[0] + x[1] * x[1]);
     if (size > limit) x[0] *= limit / size, x[1] *= limit / size;
-    x[2] = std::max(-pair.friction * leverLoad, std::min(pair.friction * leverLoad, x[2]));
+    x[2] = std::max(-twistLimit, std::min(twistLimit, x[2]));
     return x;
 }
 
@@ -148,12 +182,20 @@ Real PairFriction::solveFriction(Pair& pair, const StepArray<Real>& goal) {
     bool active = false;
     for (size_t i = pair.first; i < pair.last; ++i) active = active || goal[i] != kIdle;
     if (!active) return 0;
-    const Slip x = frictionImpulse(pair, goal, pair.inverse);
+    const Slip x = frictionImpulse(pair, goal);
     const Slip change = {x[0] - pair.impulse[0], x[1] - pair.impulse[1], x[2] - pair.impulse[2]};
     applyFriction(pair, change, true, true);
     pair.impulse = x;
     return std::max({abs(change[0]) * pair.response[0], abs(change[1]) * pair.response[1],
                      abs(change[2]) * pair.response[2] * pair.reach});
+}
+
+Real PairFriction::solveSliding(const System& s, const StepArray<Real>& goal) {
+    Real worst = 0;
+    const auto rub = [&](size_t p) { if (!m_state.stuck[p]) worst = std::max(worst, solveFriction(m_state.pairs[p], goal)); };
+    for (size_t p : s.pairs) rub(p);
+    for (size_t p = s.pairs.size(); p-- > 0;) rub(s.pairs[p]);
+    return worst;
 }
 
 } // namespace kp

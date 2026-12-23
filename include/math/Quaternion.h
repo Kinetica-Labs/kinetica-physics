@@ -50,4 +50,10 @@ inline Quaternion operator*(Quaternion a, Quaternion b) {
             a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w};
 }
 
+// χ = 2 sin(θ/2) — удвоенная длина векторной части кватерниона поворота now · thenᵀ: на столько метров на метр радиуса сместилась точка.
+inline Real rotationChord(const Quaternion& now, const Quaternion& then) {
+    const Quaternion turn = now * then.conjugate();
+    return 2 * Vector3{turn.x, turn.y, turn.z}.length();
+}
+
 } // namespace kp

@@ -94,13 +94,16 @@ DebugGeometry& DebugGeometry::add(const DynamicTree& tree) {
     return *this;
 }
 
-DebugGeometry debugBodyGeometry(const World& world, bool withTree) {
+DebugGeometry debugBodyGeometry(const World& world, bool withTree, bool withMoving) {
     DebugGeometry geometry;
     if (withTree) geometry.add(PairFinder(world.bodies(), world.gravity).tree(0));
-    for (const Body& body : world.bodies()) {
+    for (size_t k = 0; k < world.bodies().size(); ++k) {
+        const Body& body = world.bodies()[k];
+        const bool fixed = body.isStatic() && !isDriven(body);
+        if (!withMoving && (!fixed || world.asleep(BodyId(int(k))))) continue; // у спящего масса снята, но оно подвижно
         for (int i = 0; body.shape && i < body.partCount(); ++i) {
             const Body part = body.part(i);
-            geometry.add(*part.shape, part.pose(), body.isStatic() && !isDriven(body) ? DebugKind::StaticShape : DebugKind::Shape);
+            geometry.add(*part.shape, part.pose(), fixed ? DebugKind::StaticShape : DebugKind::Shape);
         }
     }
     // Кривые сочленений по траектории — ломаной, шестнадцать звеньев на отрезок сплайна.

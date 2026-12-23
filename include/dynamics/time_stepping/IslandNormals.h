@@ -26,6 +26,7 @@
 #include <dynamics/event_driven/SetFactor.h>
 #include <dynamics/time_stepping/ContactLevels.h>
 #include <dynamics/time_stepping/SpringContacts.h>
+#include <joints/JointSet.h>
 
 #include <vector>
 
@@ -36,8 +37,12 @@ public:
     // iterations — SoftStep::directIterations: шагов перебора набора на островок за одно решение, не больше; ноль — без предела.
     IslandNormals(int rowLimit, Real biasRate, int iterations, Real rollingArm = 0, bool coupled = false)
         : m_rowLimit(rowLimit), m_iterations(iterations), m_biasRate(biasRate), m_separateFriction(rollingArm == 0 && !coupled) {}
-    void warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states);
-    void rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real rollingArm, bool follow);
+    // Островок с сочленением, чьи тела накопленные импульсы не держат, а бросают, начинает с нуля (dropThrowing).
+    void warmStart(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, const JointSet& joints, Real pushSpeed);
+    void rub(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real h, Real rollingArm, bool follow);
+    // Опора и трение одной системой (IslandGrip) — островкам, где касаются подвижные тела с отношением масс от ratio, а площадки, которым
+    // хватает трения, всё равно скользят. Ноль — никому.
+    void grip(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed, Real ratio);
     SpringContacts springs;
     // moving — по телам: решаются только контакты и островки, где движется хоть одно тело; nullptr — все.
     void solve(StepArray<SoftContact>& contacts, const std::vector<Body>& bodies, StepArray<SolverBody>& states, bool withBias, Real h, Real pushSpeed,
@@ -76,6 +81,7 @@ private:
         SetFactor factor{0};
         StepArray<size_t> listed;
         bool kept = false; // разложение держит ровно давящие строки
+        Real spread = 1;   // наибольшее отношение масс подвижных тел в касании
         int localBody(int body, const std::vector<Body>& world, StepArray<int>& place);
     };
     struct Pass {

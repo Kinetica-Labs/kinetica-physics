@@ -40,6 +40,12 @@ struct CellRecord {
 };
 static_assert(sizeof(kp::Real) != 4 || sizeof(CellRecord) == 32, "запись ячейки — 8 слов (CubeSystem отводит под неё столько)");
 
+// Обе сетки кадра: начала и счёт ячеек, записи кусков по порядку ячеек.
+struct CellGrid {
+    const int *start, *count;
+    const CellRecord* cells;
+};
+
 // Крупный ли кусок: брусок раздут путём за кадр больше порога (CubeSystem::fitGrid) — он в крупной сетке.
 __device__ __attribute__((always_inline)) bool isLarge(kp::Vector3 e, const kp::gpu::CubeConstants& k) {
     return e.x > k.split || e.y > k.split || e.z > k.split;

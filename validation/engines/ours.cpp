@@ -2,8 +2,8 @@
 //
 //   compare-ours [realtime ПОДШАГОВ | exact] [sleep] [--shock-on|--shock-off] [--hertz=Гц] [--updates=N] [--recycle=м] [--sleep-speed=м/с]
 //   realtime 32 --box3d — решатель сравнения в float, 240 Гц контакты и 480 Гц сочленения.
-//   --direct-rows=N, --recheck=м, --relax=N, --anchor=рад, --impacts=N — SoftStep::directContactRows, recheckDepth, relaxIterations, anchorTurn и
-//   impactSweeps; KP_FRAME_STAGES=файл — время стадий шага по кадрам
+//   --direct-rows=N, --recheck=м, --relax=N, --impacts=N, --cone-points=N — SoftStep::directContactRows, recheckDepth, relaxIterations,
+//   impactSweeps и conePoints; KP_FRAME_STAGES=файл — время стадий шага по кадрам
 //   --hertz — частота контакта быстрого шага (World::soft.contactHertz; у окна редактора 240 при 32 подшагах); --updates — поисков
 //   точек за кадр (soft.contactUpdates, 4); --recycle — допуск переноса площадки за телами (soft.recycleDistance, 1 мм);
 //   --sleep-speed — порог сна при sleep (World::sleepSpeed; по умолчанию 0,05 м/с, как у Box3D; у мира — 10⁻⁴)
@@ -35,13 +35,13 @@ using namespace kp;
 namespace {
 
 // KP_FRAME_STAGES=файл: строка на кадр — время стадий шага (StepStage, мс; время с прошлой стадии идёт на счёт наступившей),
-// затем пары с точками и точки контакта после кадра. Из неё видно, из чего состоят дорогие кадры.
+// затем пары с точками и точки контакта после кадра и время после последней стадии до конца шага (мс: реакции, сон островов).
+// Первая стадия кадра несёт и начало World::step (будильник сна, выбор памяти шага). Из строки видно, из чего состоят дорогие кадры.
 struct StageLog : StepObserver {
     std::FILE* file = nullptr;
     std::FILE* detail = nullptr;
     std::FILE* watch = nullptr;
     std::FILE* packing = nullptr;
-    std::vector<PairFinder::Key> previousEmpty, currentEmpty;
     std::array<int, 4> watched{};
     int frame = -1;
     std::array<double, size_t(StepStage::Memory) + 1> spent{};
@@ -60,7 +60,7 @@ struct StageLog : StepObserver {
         const char* key = std::getenv("KP_WATCH_PAIR");
         packing=output("KP_BOX_COUNTS");
         if ((!file && (detail || watch || key || packing)) || (packing && !world.box3d)) throw std::runtime_error("step observer options require the matching mode and KP_FRAME_STAGES");
-        if (packing) std::fputs("frame,patches,rows,wide_patches,scalar_patches,recycled,empty,empty_again,empty_then_points,recycled_empty,reused_schedule,world_points_ms\n",packing);
+        if (packing) std::fputs("frame,patches,rows,wide_patches,other_patches,reused_schedule\n",packing);
         if (watch || key) {
             char extra;
             if (!watch || !key || std::sscanf(key, "%d,%d,%d,%d%c", &watched[0], &watched[1], &watched[2], &watched[3], &extra) != 4)
@@ -108,27 +108,13 @@ struct StageLog : StepObserver {
     }
     void start() { ++frame, spent.fill(0), discover = missed = 0, trials = accepted = 0, last = std::chrono::steady_clock::now(); }
     void writePacking(const World& world) {
-        const auto& step=boxStep(world);
-        const int patches=step.solvedContacts(), rows=step.solvedPoints();
-        int recycled=0, again=0, nowWithPoints=0;
-        size_t cursor=0;
-        currentEmpty.clear();
-        const auto start=std::chrono::steady_clock::now();
-        const auto& pairs=contactPairs(world);
-        const double worldPointsMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
-        for (const auto& p:pairs) {
-            const PairFinder::Key key{p.a,p.b,p.partA,p.partB};
-            while (cursor<previousEmpty.size() && previousEmpty[cursor]<key) ++cursor;
-            const bool wasEmpty=cursor<previousEmpty.size() && previousEmpty[cursor]==key;
-            if (p.manifold.count==0) { currentEmpty.push_back(key); again+=wasEmpty; }
-            else { recycled+=p.recycledIndex>=0; nowWithPoints+=wasEmpty; }
-        }
-        previousEmpty.swap(currentEmpty);
-        const int wide = step.wideContacts();
-        std::fprintf(packing,"%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d,%.6f\n",frame,patches,rows,wide,patches-wide,recycled,
-                     previousEmpty.size(),again,nowWithPoints,step.recycledEmpty(),int(step.reusedSchedule()),worldPointsMs);
+        const auto& step = boxStep(world);
+        const int patches = step.solvedContacts(), wide = step.wideContacts();
+        std::fprintf(packing, "%d,%d,%d,%d,%d,%d\n", frame, patches, step.solvedPoints(), wide, patches - wide, int(step.reusedSchedule()));
     }
     void finish(const World& world) {
+        // после последней стадии до конца шага — реакции сочленений и сон островов
+        const double tail = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - last).count();
         if (packing) writePacking(world);
         int pairs = 0, points = 0;
         double depth = 0;
@@ -141,7 +127,7 @@ struct StageLog : StepObserver {
             if (d > depth) depth = d, key = {pair.a, pair.b, pair.partA, pair.partB};
         }
         for (double ms : spent) std::fprintf(file, "%.4f ", ms);
-        std::fprintf(file, "%d %d\n", pairs, points);
+        std::fprintf(file, "%d %d %.4f\n", pairs, points, tail);
         if (detail) std::fprintf(detail, "%.4f %.4f %d %d %.8f %d %d %d %d\n", discover, missed, trials, accepted, 1000 * depth, key[0], key[1], key[2], key[3]);
     }
 };
@@ -157,8 +143,8 @@ int main(int argc, char** argv) {
     int updates = SoftStep{}.contactUpdates, directRows = SoftStep{}.directContactRows;
     Real recheck = SoftStep{}.recheckDepth;
     int relax = SoftStep{}.relaxIterations;
-    Real anchor = SoftStep{}.anchorTurn;
     int impacts = SoftStep{}.impactSweeps;
+    int conePoints = SoftStep{}.conePoints;
     Real sleepSpeed = Real(0.05); // порог окна, как у Box3D
     for (int i = mode == "exact" ? 2 : 3; i < argc; ++i) {
         const std::string option = argv[i];
@@ -173,8 +159,8 @@ int main(int argc, char** argv) {
         else if (option.rfind("--direct-rows=", 0) == 0) directRows = std::atoi(option.c_str() + 14);
         else if (option.rfind("--recheck=", 0) == 0) recheck = Real(std::atof(option.c_str() + 10));
         else if (option.rfind("--relax=", 0) == 0) relax = std::atoi(option.c_str() + 8);
-        else if (option.rfind("--anchor=", 0) == 0) anchor = Real(std::atof(option.c_str() + 9));
         else if (option.rfind("--impacts=", 0) == 0) impacts = std::atoi(option.c_str() + 10);
+        else if (option.rfind("--cone-points=", 0) == 0) conePoints = std::atoi(option.c_str() + 14);
         else { std::fprintf(stderr, "unknown option: %s\n", argv[i]); return 2; }
     }
     if (const char* threads = std::getenv("KP_THREADS")) WorkerPool::shared().resize(std::atoi(threads));
@@ -190,7 +176,7 @@ int main(int argc, char** argv) {
         world.soft.substeps = substeps, world.soft.contactHertz = hertz.value_or(box3d ? Real(240) : world.soft.contactHertz);
         world.soft.contactUpdates = updates, world.soft.recycleDistance = recycle;
         world.soft.directContactRows = directRows, world.soft.recheckDepth = recheck, world.soft.relaxIterations = relax;
-        world.soft.anchorTurn = anchor, world.soft.impactSweeps = impacts;
+        world.soft.impactSweeps = impacts, world.soft.conePoints = conePoints;
         if (stressRun) {
             world.soft.contactUpdates = 1;
             world.soft.coupledFriction = world.soft.reuseEquilibrium = true;
@@ -224,6 +210,7 @@ int main(int argc, char** argv) {
             const Vector3 at{j.anchor.x, j.anchor.y, j.anchor.z}, axis{j.axis.x, j.axis.y, j.axis.z};
             if (j.link == Link::Weld) addWeld(world, BodyId(j.a), BodyId(j.b), at);
             else if (j.link == Link::Slider) drive(addSlider(world, BodyId(j.a), BodyId(j.b), at, axis), j);
+            else if (j.link == Link::Ball) addBallJoint(world, BodyId(j.a), BodyId(j.b), at);
             else drive(addHinge(world, BodyId(j.a), BodyId(j.b), at, axis), j);
         }
         const bool overlaps = std::getenv("KP_OVERLAP") != nullptr;

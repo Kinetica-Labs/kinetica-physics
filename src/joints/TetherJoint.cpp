@@ -8,7 +8,7 @@ TetherJoint::TetherJoint(int m_a, const Body& bodyA, int m_b, const Body& bodyB,
 }
 
 void TetherJoint::build(const Motion& m, std::vector<Bond>& bonds) const {
-    if (!(stiffness > 0 || damping > 0)) return;
+    if (!holds()) return;
     for (int k = 0; k < 3; ++k) {
         Bond spring = travelLine(m, k);
         spring.soft = true, spring.stiffness = stiffness, spring.damping = damping;

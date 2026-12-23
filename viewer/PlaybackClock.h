@@ -1,12 +1,14 @@
 #pragma once
 #include <algorithm>
+#include <cmath>
 
 // Шаг мира фиксирован. Частота экрана определяет только число перерисовок.
 class PlaybackClock {
 public:
-    PlaybackClock(double now, double step) : m_previous(now), m_step(step) {}
+    PlaybackClock(double now, double step, double refresh) : m_previous(now), m_step(step), m_refresh(refresh) {}
 
-    int steps(double now, bool paused, bool singleStep, bool recording) {
+    // physics и draw — сколько, с, заняли прошлый шаг мира и прошлое рисование.
+    int steps(double now, bool paused, bool singleStep, bool recording, double physics, double draw) {
         const double elapsed = now - m_previous;
         m_previous = now;
         if (paused || recording) {
@@ -14,11 +16,21 @@ public:
             return paused ? int(singleStep) : 1;
         }
         // После остановки отладчиком или сворачивания окно остаётся отзывчивым.
-        m_pending = std::min(m_pending + elapsed, 4 * m_step);
-        const int count = int(m_pending / m_step);
+        m_pending = std::min(m_pending + elapsed, kMost * m_step);
+        const int count = std::min(int(m_pending / m_step), needed(physics, draw));
         m_pending -= count * m_step;
         return count;
     }
 private:
-    double m_previous, m_step, m_pending = 0;
+    // Наименьшее число шагов за кадр, с которым окно идёт в ногу с часами: кадр — шаги и рисование — ждёт срока экрана. Догонять сразу всё нельзя:
+    // после одной заминки кадр из двух шагов опаздывает сам, и окно застревает на половине частоты, хотя один шаг в срок укладывается.
+    // Физика медленнее часов — по шагу за кадр: картина замедляется, но окно отзывчиво.
+    int needed(double physics, double draw) const {
+        for (int n = 1; n <= kMost; ++n)
+            if (std::max(1.0, std::ceil((n * physics + draw) / m_refresh)) * m_refresh < 1.05 * n * m_step) return n; // 5 % — экран на 59 Гц
+        return 1;
+    }
+
+    static constexpr int kMost = 4; // шагов мира за кадр
+    double m_previous, m_step, m_refresh, m_pending = 0;
 };

@@ -9,7 +9,7 @@
 // стадиям, а для одной названной сцены — ещё и доли кадра. «пары» — поиск пар вместе с точками
 // контакта; «прочее» — сон островов и всё, что вне стадий. KP_THREADS — число потоков пула; KP_SLEEP=1 — сон островов
 // включён (порог 0,05 м/с, как у sleep программы compare-ours): на что уходит кадр, когда сцена спит. KP_SUBSTEPS и KP_HERTZ —
-// подшаги и частота контакта быстрого шага (у окна редактора 32 и 240 Гц).
+// подшаги и частота контакта быстрого шага (у окна редактора 32 и 240 Гц). KP_BOX3D=1 — шаг как Box3D (World::box3d, M).
 
 #include "bodies.h"
 #include <math/WorkerPool.h>
@@ -92,6 +92,7 @@ int main(int argc, char** argv) {
         World world = scene.build();
         StageClock clock;
         world.realtime = true, world.observer = &clock;
+        world.box3d = std::getenv("KP_BOX3D") != nullptr;
         if (std::getenv("KP_SLEEP")) world.sleeping = true, world.sleepSpeed = Real(0.05);
         if (const char* substeps = std::getenv("KP_SUBSTEPS")) world.soft.substeps = std::atoi(substeps);
         if (const char* hertz = std::getenv("KP_HERTZ")) world.soft.contactHertz = Real(std::atof(hertz));

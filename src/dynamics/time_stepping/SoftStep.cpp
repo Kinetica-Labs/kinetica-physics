@@ -1,6 +1,7 @@
 #include <math/StepMemory.h>
 #include <dynamics/time_stepping/SoftStep.h>
 #include "EquilibriumStep.h"
+#include "Impacts.h"
 #include "StepForces.h"
 #include "StepKinematics.h"
 
@@ -166,9 +167,11 @@ struct JointRows {
         locked.warmStart(states);
         for (const SoftJoint& link : links) link.warmStart(states);
     }
+    // Свободы — привод, пружина, предел, трение — до запертых связей, как b3SolveRevoluteJoint у Box3D: последним идёт прямое
+    // решение, и скорости подшага держат точку сочленения. В обратном порядке привод с конечной силой раскачивал плечо.
     void solve(StepArray<SolverBody>& states, bool withBias, Real correction, Real h, const Softness& soft, Real pushSpeed) {
-        locked.solve(states, withBias ? correction : 0, h);
         for (SoftJoint& link : links) link.solve(states, withBias, h, soft, pushSpeed);
+        locked.solve(states, withBias ? correction : 0, h);
     }
 };
 
@@ -188,6 +191,8 @@ struct LiveContacts {
     Vector3 gravity;
     bool supports;
     bool bounces; // есть ли тело с отскоком: без него проход отскока по контактам не нужен
+    int impactSweeps;
+    Real supportRatio;
     const StepArray<IslandNormals::Reach>& arms;
     bool stale = false; // после последнего сдвига тел контакты за ними ещё не шли (SoftContact::follow)
 
@@ -202,9 +207,21 @@ struct LiveContacts {
         }
         return added;
     }
+    // Удары упругих пар — перед каждым решением нормалей: оно останавливает и тела, которые сойдутся лишь за следующий подшаг, а
+    // отскок остановленной пары терялся, если на этом кончалось обновление контактов.
+    void strikeInTurn(Moving& moving, Real h) {
+        if (bounces) Impacts{h, bounceSpeed, impactSweeps}.propagate(contacts, moving.states);
+    }
+    // Трение, которое не держит проход по парам, — вместе с опорой и до сдвига тел: иначе рывок уносит лёгкое тело раньше, чем
+    // трение его остановит, а накопленный импульс толкает обратно.
+    void grip(Moving& moving, bool withBias, Real h) {
+        normals.grip(contacts, moving.bodies, moving.states, withBias, h, pushSpeed, supportRatio);
+    }
     // Нормали с поправкой положения и отскок точек, принявших удар.
     void impact(Moving& moving, Real h) {
+        strikeInTurn(moving, h);
         normals.solve(contacts, moving.bodies, moving.states, true, h, pushSpeed);
+        grip(moving, true, h);
         if (!bounces) return;
         for (SoftContact& contact : contacts) contact.bounce(moving.states, bounceSpeed);
     }
@@ -216,21 +233,21 @@ struct LiveContacts {
     // После сдвига снимаем скорость выталкивания. Нулевой порог включает все тела.
     void relaxNormals(Moving& moving, Real h, Real restSpeed) {
         if (restSpeed == 0) {
-            catchUp(moving), normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed);
+            catchUp(moving), strikeInTurn(moving, h), normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed);
             return;
         }
         const auto stirred = moving.stirred(restSpeed);
         if (std::find(stirred.begin(), stirred.end(), 1) != stirred.end())
-            catchUp(moving), normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed, restSpeed > 0 ? &stirred : nullptr);
+            catchUp(moving), strikeInTurn(moving, h), normals.solve(contacts, moving.bodies, moving.states, false, h, pushSpeed, restSpeed > 0 ? &stirred : nullptr);
     }
     // Трение пар. Контакт, который после сдвига ещё не шёл за телами, идёт за ними здесь же, перед своим трением: follow читает
     // только сдвиги и повороты тел и пишет в свой контакт, трение их не меняет, поэтому ответ тот же, что у двух проходов, а
     // память контактов читается один раз. Так идёт проход одним потоком; потоками follow идёт своим проходом, как прежде.
-    void rub(Moving& moving, Real rollingArm) {
+    void rub(Moving& moving, Real h, Real rollingArm) {
         const bool together = stale && normals.springs.empty() && (WorkerPool::shared().threads() == 1 || (contacts.size() + kChunk - 1) / kChunk < kParallelChunks);
         if (!together) catchUp(moving);
         stale = false;
-        normals.rub(contacts, moving.states, rollingArm, together);
+        normals.rub(contacts, moving.states, h, rollingArm, together);
     }
     // Нормали с поправкой положения и сдвиг тел на h; remaining — время до конца обновления. Сдвиг
     // пробный: если после него нашлись пропущенные контакты, тела возвращаются и нормали решаются
@@ -299,13 +316,13 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
     rows.build(joints, bodies, states, jointMemory, directJoints);
     IslandNormals normals(directContactRows, soft.biasRate, directIterations, rollingResistance, coupledFriction);
     LiveContacts live{contacts, normals, missed, reach, maker, joints, pushSpeed, bounceSpeed, edgeSlop, observer, gravity, shockPropagation,
-                      std::any_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.restitution != 0; }), arms};
+                      std::any_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.restitution != 0; }), impactSweeps, supportRatio, arms};
     notify(observer, StepStage::Contacts);
     for (int substep = 0; substep < substeps; ++substep) {
         step_motion::applyForces(states, bodies, gravity, h);
         // Тёплый старт: накопленные импульсы прикладываются к новым скоростям.
         rows.warmStart(states);
-        normals.warmStart(contacts, bodies, states);
+        normals.warmStart(contacts, bodies, states, joints, pushSpeed);
         notify(observer, StepStage::WarmStart);
         rows.solve(states, true, jointCorrection, h, jointSoft, pushSpeed), notify(observer, StepStage::Joints);
         live.solveAndMove(moving, h, (substeps - substep) * h);
@@ -313,7 +330,7 @@ void SoftStep::step(std::vector<Body>& bodies, const std::vector<ContactPair>& p
         rows.solve(states, false, jointCorrection, h, jointSoft, pushSpeed), notify(observer, StepStage::Joints);
         live.relaxNormals(moving, h, restSpeed), notify(observer, StepStage::Normals);
         if (coupledFriction) live.catchUp(moving), solveFrictionIslands(contacts, states, rows.locked, rows.links, normals.levels, h, rollingResistance);
-        else live.rub(moving, rollingResistance);
+        else live.rub(moving, h, rollingResistance), live.grip(moving, false, h);
         notify(observer, StepStage::Friction);
     }
     finish(bodies, states, contacts, contactMemory, h), notify(observer, StepStage::Memory);

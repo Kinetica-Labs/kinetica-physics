@@ -22,6 +22,17 @@ void prepareFriction(Patch<T>& patch)
     patch.twistMass = inversePositive(patch.normal.dot(patch.inverseInertiaA.apply(patch.normal) + patch.inverseInertiaB.apply(patch.normal)));
 }
 
+// Масса качения — обратная к сумме обратных инерций тел, кг·м²; вырожденная сумма массы не даёт.
+template<class T>
+void prepareRolling(Patch<T>& patch)
+{
+    const auto &a = patch.inverseInertiaA, &b = patch.inverseInertiaB;
+    const T xx = a.xx + b.xx, xy = a.xy + b.xy, xz = a.xz + b.xz, yy = a.yy + b.yy, yz = a.yz + b.yz, zz = a.zz + b.zz;
+    const T cxx = yy * zz - yz * yz, cxy = xz * yz - xy * zz, cxz = xy * yz - xz * yy;
+    const T inverse = inversePositive(xx * cxx + xy * cxy + xz * cxz);
+    patch.rollingMass = {inverse * cxx, inverse * cxy, inverse * cxz, inverse * (xx * zz - xz * xz), inverse * (xy * xz - xx * yz), inverse * (xx * yy - xy * xy)};
+}
+
 // Одна точка каждой из восьми площадок; count — число точек в каждой полосе. Обратная нормальная масса точки (1/кг) —
 // mA⁻¹ + mB⁻¹ + Σ (r × n)·I⁻¹(r × n). Центр площадки — среднее точек с весом 1 до зазора 20 мм и до нуля к 40 мм:
 // дальние точки ещё не касаются и не должны тянуть центр трения к себе.
@@ -33,14 +44,13 @@ void prepareMasses(Patch<T>& patch, T counts, int maxCount)
         Point<T>& point = patch.points[i];
         const auto live = counts > splat<T>(float(i));
         const auto armA = point.a.cross(patch.normal), armB = point.b.cross(patch.normal);
-        point.responseA = patch.inverseInertiaA.apply(armA), point.responseB = patch.inverseInertiaB.apply(armB);
-        const T inverseMass = patch.invMassA + patch.invMassB + armA.dot(point.responseA) + armB.dot(point.responseB);
+        const T inverseMass = patch.invMassA + patch.invMassB + armA.dot(patch.inverseInertiaA.apply(armA)) + armB.dot(patch.inverseInertiaB.apply(armB));
         const T weight = smaller(splat<T>(1), larger(splat<T>(1e-10f), splat<T>(2) - point.separation / splat<T>(0.02f)));
         const T liveWeight = choose(live, weight, T{});
         weights += liveWeight;
         patch.centerA = patch.centerA + liveWeight * point.a, patch.centerB = patch.centerB + liveWeight * point.b;
         point.mass = choose(live, inversePositive(inverseMass), T{});
-        // Зазор отсчитывается от плеч: Placement::gap прибавляет к нему сдвиг тел вдоль нормали.
+        // Зазор отсчитывается от плеч: gapsOf прибавляет к нему сдвиг тел вдоль нормали.
         point.separation -= (point.b - point.a).dot(patch.normal);
     }
     const T inverseWeight = inversePositive(weights);

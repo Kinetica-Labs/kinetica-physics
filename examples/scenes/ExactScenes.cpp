@@ -97,6 +97,7 @@ World gyroscope() {
     Body disc = Body::cylinder(Real(0.03), Real(kGyroRadius), 1000, kPivot + Vector3{Real(kGyroArm), 0, 0});
     disc.orientation = Quaternion::fromRotationVector({0, 0, Real(-kPiD / 2)}); // ось диска — вдоль x
     spin(disc, {Real(kGyroSpin), Real(kGyroTurn), 0}, kPivot);
+    disc.allowFastRotation = true; // 60 рад/с — больше предела шага как Box3D
     addBallJoint(world, base, world.addBody(disc), kPivot);
     return world;
 }

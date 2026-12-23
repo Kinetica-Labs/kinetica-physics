@@ -7,11 +7,12 @@
 #include <world/World.h>
 #include <world/VehicleConstraint.h>
 
+#include <functional>
 #include <vector>
 
 struct Scene {
     const char* title;
-    kp::World (*build)();
+    std::function<kp::World()> build;
     kp::Vector3 lookAt; // точка сцены в середине экрана
     double distance;       // расстояние камеры до неё, м
     // Управление приводами по ходу сцены: вызывается перед каждым шагом. Обычно отсутствует.
@@ -26,6 +27,7 @@ struct Scene {
     void (*drawReference)(const kp::World&) = nullptr;
     bool singleSubstep = false; // один поиск контактов и один подшаг за каждый вызов World::step
     const kp::VehicleConstraint* vehicle = nullptr;
+    bool controlled() const { return control || vehicle; } // мир правят снаружи перед каждым шагом
 };
 
 const std::vector<Scene>& scenes();

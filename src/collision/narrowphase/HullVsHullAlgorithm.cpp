@@ -1,6 +1,6 @@
 #include <collision/narrowphase/HullVsHullAlgorithm.h>
 
-#include <collision/narrowphase/HullClip.h>
+#include <collision/narrowphase/ClipBuffers.h>
 #include <collision/narrowphase/BoxAxes.h>
 #include <collision/narrowphase/Sat.h>
 #include <collision/narrowphase/TransformedHull.h>
@@ -8,29 +8,6 @@
 
 namespace kp {
 namespace {
-
-// Рабочий массив отсечения из запаса шага без заполнения: его пишет само отсечение, а нули в двух массивах точек и двух массивах номеров
-// (по три вершины самой крупной оболочки на точку — у оболочек в 86 вершин 22 КБ) стоили на каждой паре заметной доли её поиска.
-template <class T> class Uninitialized {
-public:
-    explicit Uninitialized(size_t count) : m_data(static_cast<T*>(StepMemory::take(count * sizeof(T)))) {}
-    ~Uninitialized() { StepMemory::give(m_data); }
-    Uninitialized(const Uninitialized&) = delete;
-    Uninitialized& operator=(const Uninitialized&) = delete;
-    T* data() const { return m_data; }
-
-private:
-    T* m_data;
-};
-
-class ClipBuffers {
-    Uninitialized<ContactCandidate> m_first, m_second;
-    Uninitialized<int> m_idsA, m_idsB;
-public:
-    explicit ClipBuffers(int count) : m_first(count), m_second(count), m_idsA(count), m_idsB(count),
-        scratch{{m_first.data(), m_second.data()}, {m_idsA.data(), m_idsB.data()}, count} {}
-    const ClipScratch scratch;
-};
 
 // Тела вошли друг в друга глубже запаса boundary (на столько ось грани предпочитается паре рёбер и обрезка терпит совпадающие рёбра),
 // а обрезка по контуру опорной грани не оставила точек: контакт у края грани, где ось выбрана гранью. Без точки такая пара не
@@ -57,12 +34,13 @@ void addDeepestVertex(const TransformedView& A, const TransformedView& B, const 
     }
 }
 
+// При равенстве зазоров в пределах округления — грань A: иначе у зеркальных пар частей оси разные, и ровный удар закручивает тело.
 SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b, Real margin) {
     const Real tie = sat::axisRoundoff(a, b);
     const auto fa = sat::faceAxis(a, b, tie);
     if (fa.gap > margin) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
     const auto fb = sat::faceAxis(b, a, tie);
-    if (fa.gap > fb.gap) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
+    if (fa.gap >= fb.gap - tie) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
     return {SeparatingAxis::Kind::FaceB, fb.gap, -b.normals[fb.face], 0, fb.face};
 }
 
@@ -74,7 +52,7 @@ void finiteEdgeContact(const TransformedView& a, const TransformedView& b, const
     if (!clip::closestWithinEdges(p, a.vertices[ea.head] - p, q, b.vertices[eb.head] - q, onA, onB)) return;
     manifold.points.clear();
     manifold.normal = pose.direction(edge.normal);
-    manifold.faceOnB = false;
+    manifold.onFace = manifold.faceOnB = false;
     const auto id = 0xc0000000u | (std::uint32_t(edge.featureA) << 12) | std::uint32_t(edge.featureB);
     manifold.add({pose.point(onA), pose.point(onB), edge.normal.dot(onB - onA), id});
 }
@@ -94,9 +72,9 @@ struct AxisSearch {
     }
     SeparatingAxis edges(SeparatingAxis face,Real floor,Real margin) const {
 #ifdef KP_BOX_AXES
-        if (wide) return boxaxes::edges(a.view,b.view,face,floor,margin);
+        if (wide) return boxaxes::edges(a.view,b.view,face,floor,margin,*prior);
 #endif
-        return findEdgeAbove(a,b,face,floor,margin);
+        return findEdgeAbove(a,b,face,floor,margin,prior);
     }
 };
 
@@ -108,10 +86,11 @@ ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, 
     ContactManifold manifold;
     if (face.separation > margin) return manifold;
     manifold.normal = pose.direction(face.normal);
-    manifold.faceOnB = face.kind == SeparatingAxis::Kind::FaceB;
+    manifold.onFace = true, manifold.faceOnB = face.kind == SeparatingAxis::Kind::FaceB;
     const ClipBuffers buffers(clipCapacity(a.view.shape, b.view.shape));
     Real least = std::numeric_limits<Real>::infinity();
-    clip::contactPoints<false>(a.view, b.view, face, margin, 0, 0, buffers.scratch, [&](Vector3 p, Vector3 q, Real gap, std::uint32_t id) {
+    constexpr Real kOnEdge = Real(1e-6); // доля радиуса меньшего тела: вершина ближе к краю чужой грани — на нём
+    clip::contactPoints<false>(a.view, b.view, face, margin, 0, kOnEdge * std::min(a.view.shape.boundingRadius, b.view.shape.boundingRadius), buffers.scratch, [&](Vector3 p, Vector3 q, Real gap, std::uint32_t id) {
         manifold.add({pose.point(p), pose.point(q), gap, id});
         least = std::min(least, gap);
     });
@@ -156,7 +135,7 @@ ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& 
     const ClipScratch& scratch = buffers.scratch;
     if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch, &faces)) return manifold;
     manifold.normal = poseA.direction(axis.normal);
-    manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
+    manifold.onFace = axis.kind != SeparatingAxis::Kind::EdgePair, manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
     clip::contactPoints<adjacent>(A.view, B.view, axis, margin, touching, boundary, scratch, [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
         manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
     });

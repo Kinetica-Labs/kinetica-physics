@@ -137,7 +137,7 @@ ConstantsF constantsOf(const HostScene& scene, const CubeSystem::Settings& s) {
     const float maxMargin = 2.5f * radius, cell = 2 * widest + s.speculative, pad = 1 + 2 * (2 * radius + maxMargin);
     const auto cellsAlong = [&](int a) { return int(std::ceil((high[a] - low[a] + 2 * pad) / cell)); };
     return {{low[0] - pad, low[1] - pad, low[2] - pad}, cell, cellsAlong(0), cellsAlong(1), cellsAlong(2), cell / 2, cell, 0, 0, 0, maxMargin, s.speculative,
-            float(kContactDistance), float(kOnBoundary), s.recycleDistance, s.carryImpulses ? 1 : 0};
+            float(kContactDistance), float(kOnBoundary), s.recycleDistance, s.carryImpulses ? 1 : 0, {s.gravity[0], s.gravity[1], s.gravity[2]}};
 }
 
 // Настройки, с которыми кадр не идёт.
@@ -248,6 +248,20 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const Settings& settings
           return motion;
       }(), settings, joints, led) {}
 
+namespace {
+
+// Есть ли в сцене подвижные тела с отношением масс, при котором опору и трение острова ищут вместе (kGripRatio в kernels/CubeGrip.h —
+// по касающимся парам; здесь — по всей сцене).
+bool unevenMasses(const HostScene& scene) {
+    constexpr float kUnevenMasses = 50;
+    float lightest = 0, heaviest = 0; // обратные массы
+    for (const float inverse : scene.inverseMass)
+        if (inverse > 0) lightest = std::max(lightest, inverse), heaviest = heaviest > 0 ? std::min(heaviest, inverse) : inverse;
+    return lightest >= kUnevenMasses * heaviest && heaviest > 0;
+}
+
+} // namespace
+
 CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion>& motion, const Settings& settings, const JointSet& joints,
                        const std::vector<int>& led)
     : m_device(kKernelsFloatPtx, settings.onProcessor ? CudaDriver::host() : CudaDriver::shared()), m_settings(settings), m_kernels(std::make_unique<Kernels>(m_device)) {
@@ -263,6 +277,7 @@ CubeSystem::CubeSystem(const std::vector<Body>& bodies, const std::vector<Motion
     m_cells = constants.nx * constants.ny * constants.nz, m_smallestCell = constants.cell, m_gridCells[0] = constants.nx, m_gridCells[1] = constants.ny, m_gridCells[2] = constants.nz;
     m_pairWords = layout.pairBytes / int(sizeof(unsigned)), m_extraWords = layout.extraBytes / int(sizeof(unsigned));
     m_restitution = std::any_of(scene.restitution.begin(), scene.restitution.end(), [](float e) { return e > 0; });
+    m_uneven = unevenMasses(scene);
     m_rigidMemory = m_settings.rigidPairs > 0 ? 64 * m_settings.rigidPairs : 1; // не от m_capacity: места пар растут по ходу
     m_buffers = std::make_unique<Buffers>(m_device, scene, constants, m_capacity, layout.pairBytes, layout.patchBytes, layout.extraBytes, m_rigidMemory);
     if (Buffers& b = *m_buffers; layout.packWidth > 0)
@@ -335,7 +350,9 @@ void CubeSystem::step(float dt, const std::function<void(Stage)>& after) {
     mark(Stage::Coloring);
     m_still = !live, m_repeated += !fresh;
     substeps(dt);
-    m_device.launch(m_kernels->frameEnd, m_dynamic, bodies), m_device.launch(m_kernels->placePieces, m_pieces, bodies);
+    void* grid[] = {b.broad.start.pointer(), b.broad.cellCount.pointer(), b.broad.cellRecords.pointer()}; // CellGrid ядра
+    void* ends[] = {&b.rigid, &b.constants, grid};
+    m_device.launch(m_kernels->frameEnd, m_dynamic, ends), m_device.launch(m_kernels->placePieces, m_pieces, bodies);
     if (m_sleep) m_sleep->count(&b.rigid, dt);
     m_bodies->end();
     mark(Stage::Solve);

@@ -18,8 +18,9 @@
 namespace kp {
 
 // farther — предел, дальше которого расстояние вызывающему не нужно: поиск пар отвергает девять пар
-// частей из десяти именно так, а доказать «дальше предела» можно за шаг-два спуска вместо пяти-шести.
+// частей из десяти именно так, а доказать «дальше предела» можно за шаг-два спуска вместо пяти-шести. cache — симплекс прошлого кадра
+// этой пары, если он есть: спуск начинается с него, и нынешний остаётся в нём.
 ClosestPoints closestPoints(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB,
-                            Real farther = std::numeric_limits<Real>::infinity());
+                            Real farther = std::numeric_limits<Real>::infinity(), SimplexCache* cache = nullptr);
 
 } // namespace kp

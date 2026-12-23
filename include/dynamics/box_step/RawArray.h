@@ -7,13 +7,15 @@
 #include <type_traits>
 
 namespace kp::boxstep {
-template<class T> class RawArray {
+template<class T> using HeapArray = std::vector<T>; // место держится между кадрами
+
+template<class T, template<class> class Array = StepArray> class RawArray {
     static_assert(std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>);
     struct alignas(T) Cell {
         unsigned char bytes[sizeof(T)];
         Cell() {} // пустой конструктор: vector не обнуляет ячейку
     };
-    StepArray<Cell> m_cells;
+    Array<Cell> m_cells;
 
 public:
     RawArray() = default;
@@ -29,6 +31,12 @@ public:
         return make(m_cells.size()-1);
     }
     void pop_back() { m_cells.pop_back(); }
+    void clear() { m_cells.clear(); }
+    void swap(RawArray& other) { m_cells.swap(other.m_cells); }
+    T* begin() { return reinterpret_cast<T*>(m_cells.data()); }
+    T* end() { return begin() + size(); }
+    const T* begin() const { return reinterpret_cast<const T*>(m_cells.data()); }
+    const T* end() const { return begin() + size(); }
     T& operator[](size_t i) { return *std::launder(reinterpret_cast<T*>(m_cells[i].bytes)); }
     const T& operator[](size_t i) const { return *std::launder(reinterpret_cast<const T*>(m_cells[i].bytes)); }
 };

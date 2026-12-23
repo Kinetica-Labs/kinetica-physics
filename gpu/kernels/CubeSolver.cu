@@ -12,10 +12,40 @@ extern "C" __global__ void cubeFrameStart(kp::gpu::RigidArrays b) {
     else s.inverseMass = b.inverseMass[i], s.inverseInertia = kp::gpu::worldInertiaOf(b.orientation[i], b.inverseInertia[i]);
 }
 
-// Скорости подшага (integrateVelocity) — тела вне малых островов: те считает cubeSolveIslands (islandOf ≥ 0).
-extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, const int* islandOf, kp::Vector3 gravity, kp::Real h, kp::Real damping, kp::Real maxSpeed) {
+// Полёт кадра (flight = 1): у тела нет пар с точками, сочленений и внешней силы — подшаги меняют его скорость только тяжестью и
+// затуханием. Шаг 1, по телам: летят все, кроме тел под силой (wrench — шесть чисел на тело, CubeBodies; без сил — нуль).
+extern "C" __global__ void cubeFlightStart(const kp::Real* wrench, int dynamic, int* flight) {
     const int i = threadNumber();
-    if (i < b.dynamic && islandOf[i] < 0) integrateVelocity(b.state[i], gravity, h, damping, maxSpeed);
+    if (i >= dynamic) return;
+    bool pushed = false;
+    for (int k = 0; wrench && k < 6; ++k) pushed = pushed || wrench[6 * i + k] != 0;
+    flight[i] = !pushed;
+}
+
+// Шаг 2: тела пар с точками (первые touching мест colored) и тела сочленений (jointed, CubeJoints) не летят.
+extern "C" __global__ void cubeFlightGrounded(const SolverPair* colored, int touching, const int* jointed, int held, int dynamic, int* flight) {
+    const int k = threadNumber();
+    if (k < touching) {
+        __atomic_store_n(&flight[colored[k].a], 0, __ATOMIC_RELAXED);
+        if (colored[k].b < dynamic) __atomic_store_n(&flight[colored[k].b], 0, __ATOMIC_RELAXED);
+    } else if (k < touching + held) __atomic_store_n(&flight[jointed[k - touching]], 0, __ATOMIC_RELAXED);
+}
+
+// Скорости подшага (integrateVelocity, гироскопический момент) — тела вне малых островов: те считает cubeSolveIslands (islandOf ≥ 0). Летящее тело
+// сдвигается за подшаг со средней скоростью подшага: Δx = h (v₀ + v) / 2 — парабола, а не h v. Сдвиг h v полунеявного Эйлера
+// терял h v / 2 высоты на подъёме и на падении: мяч Зенона отскакивал на 2 % ниже при 8 подшагах.
+extern "C" __global__ void cubeIntegrateVelocities(kp::gpu::RigidArrays b, const int* islandOf, const int* flight, kp::Vector3 gravity, kp::Real h, kp::Real damping,
+                                                   kp::Real maxSpeed) {
+    const int i = threadNumber();
+    if (i >= b.dynamic || islandOf[i] >= 0) return;
+    kp::gpu::SolverState& s = b.state[i];
+    const kp::Vector3 before = s.velocity;
+    integrateVelocity(s, gravity, h, damping, maxSpeed);
+    if (s.inverseMass > 0) {
+        const kp::Quaternion* pose = roundPose(b, i);
+        s.spin = gyroscopic(s.spin, pose ? *pose : s.turn * b.orientation[i], b.inverseInertia[i], h);
+    }
+    if (flight[i]) s.shift = s.shift - (h / 2) * (s.velocity - before);
 }
 
 // Позиции подшага (integratePosition) — тела вне малых островов.
@@ -24,18 +54,95 @@ extern "C" __global__ void cubeIntegratePositions(kp::gpu::RigidArrays b, const 
     if (i < b.dynamic && islandOf[i] < 0) integratePosition(b.state[i], h, roundPose(b, i));
 }
 
-// Конец кадра: поза тела — поза начала кадра со сдвигом и поворотом за кадр. Поза спящего тела не меняется ни на бит.
-extern "C" __global__ void cubeFrameEnd(kp::gpu::RigidArrays b) {
+// Составляющая a вектора v (0 — x, 1 — y, 2 — z).
+__device__ kp::Real component(kp::Vector3 v, int a) { return a == 0 ? v.x : a == 1 ? v.y : v.z; }
+
+// Доля пути shift (сдвиг куска q за вычетом сдвига куска p), на которой брусок q впервые касается бруска p. Оба бруска — в осях p:
+// полуразмер p плюс брусок q вдоль оси, Σ |axis · R eₖ| hₖ. 1 — не касается за кадр или касался уже в начале: это дело точек.
+__device__ kp::Real sweepHit(const kp::gpu::RigidArrays& b, int q, int p, kp::Vector3 shift) {
+    const kp::Quaternion turn = b.pieceOrientation[p];
+    const kp::Vector3 start = turn.rotateInverse(b.piecePosition[q] - b.piecePosition[p]), path = turn.rotateInverse(shift);
+    kp::Real enter = -1, leave = 1;
+    for (int a = 0; a < 3; ++a) {
+        const kp::Vector3 axis = turn.rotate({kp::Real(a == 0), kp::Real(a == 1), kp::Real(a == 2)}), own = b.pieceOrientation[q].rotateInverse(axis);
+        const kp::Vector3 h = b.halfExtent[q];
+        const kp::Real reach = (own.x < 0 ? -own.x : own.x) * h.x + (own.y < 0 ? -own.y : own.y) * h.y + (own.z < 0 ? -own.z : own.z) * h.z;
+        const kp::Real half = component(b.halfExtent[p], a) + reach, o = component(start, a), d = component(path, a);
+        if (d == 0) {
+            if (o < -half || o > half) return 1;
+            continue;
+        }
+        const kp::Real one = (-half - o) / d, other = (half - o) / d, first = one < other ? one : other, last = one < other ? other : one;
+        enter = enter > first ? enter : first, leave = leave < last ? leave : last;
+    }
+    return enter > 0 && enter <= leave ? enter : 1;
+}
+
+// Подвижные куски из сеток начала кадра, чьи центры ближе reach (и половины ячейки) к отрезку от from до from + path:
+// visit(запись); один кусок может встретиться дважды. Отрезок идёт частями не длиннее ячейки (частей не больше kPathParts):
+// брусок всего косого пути накрыл бы куб ячеек, а не их цепочку.
+constexpr int kPathParts = 64;
+template <class Visit>
+__device__ void alongPath(const kp::gpu::CubeConstants& k, const CellGrid& grid, kp::Vector3 from, kp::Vector3 path, kp::Vector3 reach, Visit&& visit) {
+    const kp::Real length = path.length();
+    const auto walk = [&](kp::Real cell, int nx, int ny, int nz, int first) {
+        const int parts = length < cell * (kPathParts - 1) ? int(length / cell) + 1 : kPathParts;
+        const kp::Vector3 half = (kp::Real(0.5) / parts) * path;
+        const kp::Real pad = cell / 2 + cell / 64;
+        const kp::Vector3 room{(half.x < 0 ? -half.x : half.x) + reach.x + pad, (half.y < 0 ? -half.y : half.y) + reach.y + pad, (half.z < 0 ? -half.z : half.z) + reach.z + pad};
+        for (int part = 0; part < parts; ++part) {
+            const kp::Vector3 centre = from + kp::Real(2 * part + 1) * half;
+            const GridCell low = cellAt(centre - room, k.lower, cell, nx, ny, nz), high = cellAt(centre + room, k.lower, cell, nx, ny, nz);
+            for (int z = low.z; z <= high.z; ++z)
+                for (int y = low.y; y <= high.y; ++y) {
+                    const int row = first + (z * ny + y) * nx;
+                    for (int m = grid.start[row + low.x]; m < grid.start[row + high.x] + grid.count[row + high.x]; ++m) visit(grid.cells[m]);
+                }
+        }
+    };
+    walk(k.cell, k.nx, k.ny, k.nz, 0);
+    if (k.nxLarge > 0) walk(k.cellLarge, k.nxLarge, k.nyLarge, k.nzLarge, k.nx * k.ny * k.nz);
+}
+
+// Путь тела с массой за кадр против неподвижных и подвижных кусков: тело, ушедшее дальше, чем сетка ищет пары
+// (longest = (maxMargin − speculative) / 2), встаёт там, где брусок его куска впервые касается чужого, — доля t. Путь считается
+// относительно препятствия (Mirtich 1996; Catto, GDC 2013), его поза — начала кадра. Остаток кадра тело едет с медленным
+// препятствием, (1 − t) его сдвига: иначе куб, идущий навстречу, наехал бы на пулю. Скорость прежняя — удар примет упреждающая
+// точка следующего кадра; поворот за кадр не учтён. Два быстрых тела, чьи пути скрещиваются вдали от начал, друг друга не видят.
+__device__ kp::Vector3 sweptShift(const kp::gpu::RigidArrays& b, const kp::gpu::CubeConstants& k, const CellGrid& grid, int body, kp::Vector3 shift) {
+    const kp::Real longest = (k.maxMargin - k.speculative) / 2;
+    if (body >= b.massive || shift.lengthSquare() <= longest * longest) return shift;
+    kp::Real fraction = 1;
+    int hit = b.pieces; // кусок, до которого путь короче всех; при равенстве — меньший номер: ответ не зависит от порядка обхода
+    kp::Vector3 carried{};
+    piecesOf(b, body, [&](int q) {
+        const auto meet = [&](int p, int other, kp::Vector3 moved) {
+            const kp::Real t = mayPair(b, body, other) ? sweepHit(b, q, p, shift - moved) : 1;
+            if (t > fraction || t == 1 || (t == fraction && p >= hit)) return;
+            fraction = t, hit = p, carried = moved.lengthSquare() <= longest * longest ? moved : kp::Vector3{};
+        };
+        for (int p = b.dynamicPieces; p < b.pieces; ++p) meet(p, b.bodyOf[p], {});
+        alongPath(k, grid, b.piecePosition[q], shift, b.extent[q], [&](const CellRecord& r) {
+            if (r.body != body) meet(r.piece, r.body, b.state[r.body].shift);
+        });
+    });
+    return fraction < 1 ? fraction * shift + (1 - fraction) * carried : shift;
+}
+
+// Конец кадра: поза тела — поза начала кадра со сдвигом и поворотом за кадр (быстрое тело — до куска на пути,
+// sweptShift). Поза спящего тела не меняется ни на бит.
+extern "C" __global__ void cubeFrameEnd(kp::gpu::RigidArrays b, kp::gpu::CubeConstants k, CellGrid grid) {
     const int i = threadNumber();
     if (i >= b.dynamic || (b.asleep && b.asleep[i])) return;
     const kp::gpu::SolverState& s = b.state[i];
-    b.position[i] += s.shift;
+    b.position[i] += sweptShift(b, k, grid, i, s.shift);
     if (!roundPose(b, i)) b.orientation[i] = (s.turn * b.orientation[i]).unit(); // шар повёрнут на подшагах (integratePosition)
 }
 
-// Удары упругих пар до подшагов (strike) — одна нить: обходы всех пар с отскоком по порядку мест, пока были удары, не больше
-// sweeps; после ударов сближение в начале кадра (PairExtra::relativeVelocity, от него взводится отскок) пересчитывается.
-extern "C" __global__ void cubeImpacts(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, int count, kp::Real dt, kp::Real threshold, int sweeps) {
+// Удары упругих пар до подшагов (strike; поза начала кадра ударенного тела сдвигается) — одна нить: обходы всех пар с отскоком по порядку мест, пока были удары, не больше
+// sweeps; после ударов сближение в миг касания (PairExtra::relativeVelocity, от него взводится отскок) пересчитывается.
+extern "C" __global__ void cubeImpacts(kp::gpu::RigidArrays b, void* colored, void* coloredExtra, int count, kp::Real dt, kp::Real threshold, int sweeps,
+                                       kp::Vector3 gravity) {
     if (threadNumber() != 0) return;
     SolverPair* pairs = static_cast<SolverPair*>(colored);
     const MapBodies bodies{b.state, b.dynamic, b.massive};
@@ -46,11 +153,12 @@ extern "C" __global__ void cubeImpacts(kp::gpu::RigidArrays b, void* colored, vo
             const SolverPair& p = pairs[t];
             if (p.count == 0 || !(p.restitution > 0)) continue;
             PairBodies s{bodies[p.a], bodies[p.b]};
+            kp::Vector3 moved[2] = {};
             bool hit = false;
-            for (int q = 0; q < p.count; ++q) hit = strike(s, p, p.points[q], dt, threshold) || hit;
+            for (int q = 0; q < p.count; ++q) hit = strike(s, p, p.points[q], dt, threshold, gravity, moved) || hit;
             if (!hit) continue;
-            bodies[p.a].velocity = s.a.velocity, bodies[p.a].spin = s.a.spin;
-            if (p.b < bodies.massive) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin;
+            bodies[p.a].velocity = s.a.velocity, bodies[p.a].spin = s.a.spin, b.position[p.a] += moved[0];
+            if (p.b < bodies.massive) bodies[p.b].velocity = s.b.velocity, bodies[p.b].spin = s.b.spin, b.position[p.b] += moved[1];
             struck = any = true;
         }
     }
@@ -60,7 +168,8 @@ extern "C" __global__ void cubeImpacts(kp::gpu::RigidArrays b, void* colored, vo
         const PairBodies s{bodies[p.a], bodies[p.b]};
         for (int q = 0; q < p.count; ++q) {
             const Arms r = armsOf(s, p.points[q].anchorA, p.points[q].anchorB);
-            static_cast<PairExtra*>(coloredExtra)[t].points[q].relativeVelocity = velocityAt(s, r.a, r.b).dot(p.normal);
+            const kp::Real speed = velocityAt(s, r.a, r.b).dot(p.normal);
+            static_cast<PairExtra*>(coloredExtra)[t].points[q].relativeVelocity = approachAt(speed, separationOf(s, p, p.points[q]), pullOf(s, p.normal, gravity));
         }
     }
 }

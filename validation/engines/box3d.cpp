@@ -37,6 +37,13 @@ static void printCounters(const std::vector<b3Counters>& frames) {
     const double n = frames.empty() ? 1 : double(frames.size());
     std::printf("счётчики Box3D за кадр: контактов %.0f, в проходе точек %.0f, без поиска %.0f, поисков оси %.0f, из них по кэшу %.0f\n", contacts / n, awake / n,
                 recycled / n, sat / n, hits / n);
+    std::printf("цвета Box3D за кадр (касаний и сочленений; последний — переполнение):");
+    for (int color = 0; color < 24; ++color) {
+        double sum = 0;
+        for (const b3Counters& c : frames) sum += c.colorCounts[color];
+        std::printf(" %.0f", sum / n);
+    }
+    std::printf("\n");
 }
 
 // Стадии кадра Box3D, мс на кадр в среднем по кадрам frames (B3_PROFILE). Части решателя Box3D меряет своим главным потоком.
@@ -110,7 +117,7 @@ static b3Vec3 toBox3d(V3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 static b3Transform frameOf(const BoxSpec& body, const JointSpec& j) {
     const b3Quat turn{{float(body.turn.x), float(body.turn.y), float(body.turn.z)}, float(body.turn.w)};
     const b3Vec3 main = j.link == Link::Slider ? b3Vec3{1, 0, 0} : b3Vec3{0, 0, 1};
-    const b3Quat frame = j.link == Link::Weld ? b3Quat_identity : b3ComputeQuatBetweenUnitVectors(main, toBox3d(j.axis));
+    const b3Quat frame = j.link == Link::Weld || j.link == Link::Ball ? b3Quat_identity : b3ComputeQuatBetweenUnitVectors(main, toBox3d(j.axis));
     return {toBox3d(unrotate(body.turn, j.anchor - body.at)), b3InvMulQuat(turn, frame)};
 }
 
@@ -126,6 +133,10 @@ static void addJoint(b3WorldId world, const std::vector<b3BodyId>& ids, const Sc
         b3WeldJointDef d = b3DefaultWeldJointDef();
         d.base = baseOf(d.base, ids, s, j, hertz);
         b3CreateWeldJoint(world, &d);
+    } else if (j.link == Link::Ball) {
+        b3SphericalJointDef d = b3DefaultSphericalJointDef();
+        d.base = baseOf(d.base, ids, s, j, hertz);
+        b3CreateSphericalJoint(world, &d);
     } else if (j.link == Link::Slider) {
         b3PrismaticJointDef d = b3DefaultPrismaticJointDef();
         d.base = baseOf(d.base, ids, s, j, hertz);
@@ -172,6 +183,7 @@ int main(int argc, char** argv) {
             b3ShapeDef sd = b3DefaultShapeDef();
             sd.density = float(b.density == 0 ? 1000 : b.density);
             sd.baseMaterial.friction = float(b.friction);
+            sd.filter.groupIndex = -b.group; // у Box3D одинаковая отрицательная группа не сталкивается, как наша положительная
             if (stressRun) sd.baseMaterial.restitution = 0;
             if (b.restitution != 0) sd.baseMaterial.restitution = float(b.restitution);
             b3BoxHull box = b3MakeBoxHull(float(b.half.x), float(b.half.y), float(b.half.z));

@@ -19,13 +19,11 @@ Real innerRadius(const ConvexShape& shape, const ShapeData& data) {
 
 bool ShapePairSearch::Extent::update(const ConvexShape* next, const Transform& placement) {
     const ShapeData data = next ? next->data() : ShapeData{};
-    const bool resized = shape != next || radius != data.radius || halfLength != data.halfLength || coreRadius != data.coreRadius;
-    if (!resized && samePose(local,placement)) return false;
-    local = placement;
-    shape = next;
-    radius = data.radius;
-    halfLength = data.halfLength;
-    coreRadius = data.coreRadius;
+    const ConvexHull* hull = next ? next->hull() : nullptr;
+    const boxstep::PartCore form{hull, hull ? hull->facet.get() : nullptr, data.halfLength, data.coreRadius, data.radius};
+    if (shape == next && core == form && samePose(local,placement)) return false;
+    local = placement, shape = next, core = form;
+    const Real radius = data.radius;
     if (!shape) { bounds = {}; inner = outer = 0; return true; }
     inner = innerRadius(*shape,data);
     outer = local.position.length()+data.boundingRadius+radius;
@@ -33,5 +31,18 @@ bool ShapePairSearch::Extent::update(const ConvexShape* next, const Transform& p
     bounds = {std::max(support({1,0,0}),support({-1,0,0})),std::max(support({0,1,0}),support({0,-1,0})),
               std::max(support({0,0,1}),support({0,0,-1}))};
     return true;
+}
+
+bool ShapePairSearch::Fixture::holds(const Body& body) const
+{
+    return shape == body.shape && parts == body.parts && samePose(pose, frameOf(body)) && placed == body.placed && samePose(placement, body.placement) &&
+           filter.marks == body.filter.marks && filter.ignores == body.filter.ignores && filter.group == body.filter.group && friction == body.friction &&
+           restitution == body.restitution;
+}
+
+void ShapePairSearch::Fixture::take(const Body& body)
+{
+    shape = body.shape, parts = body.parts, pose = frameOf(body), placement = body.placement, placed = body.placed, filter = body.filter;
+    friction = body.friction, restitution = body.restitution;
 }
 } // namespace kp

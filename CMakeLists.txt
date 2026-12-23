@@ -13,7 +13,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64|amd64)$" AND NOT (MINGW AND CM
 endif()
 option(KP_HOST_AVX2 "Ядра процессора — с командами AVX2" ${kp_avx2_default})
 # Быстрый шаг по умолчанию: OFF — «точно» (SoftStep, эталон хэша и CI), ON — «быстро» (как Box3D, World::box3d).
-# Выбор во время работы — World::box3d; в окне — переключатель шага или ключ --fast.
+# Выбор во время работы — World::box3d; окно от этого ключа не зависит: в нём по умолчанию шаг как Box3D, --fast 0 — SoftStep.
 option(KP_FAST_STEP "Быстрый шаг по умолчанию — как Box3D" OFF)
 
 add_subdirectory(src)                # библиотека libkinetica-physics.a

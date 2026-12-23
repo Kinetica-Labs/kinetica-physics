@@ -1,220 +1,165 @@
-// Расписание касаний на кадр: раскраска графа, порядок обхода и пачки по восемь для широкого решателя.
-// Касания одного цвета не делят подвижных тел, поэтому их решают в любом порядке и любым числом потоков.
+// Расписание касаний на кадр: чья область и какая в ней пачка. Раскраски графа, как у Box3D, нет: цвет — одно ожидание всех потоков на
+// каждом проходе, а область ждёт только конца уровня.
 
 #include "../solver/ContactConstraint.h"
-#include "../threads/Parallel.h"
-#include "Islands.h"
+#include "../threads/ColorPass.h"
 
 #include <algorithm>
-#include <cstdint>
 
 namespace kp::boxstep {
 namespace {
 
-// Цвета как у Box3D (B3_GRAPH_COLOR_COUNT, B3_DYNAMIC_COLOR_COUNT): касания двух подвижных тел берут младшие цвета,
-// касания со статикой — старшие сверху вниз, а не нашедшие цвета уходят в переполнение.
-constexpr int kGraphColorCount = 24;
-constexpr int kOverflowColor = kGraphColorCount - 1;
-constexpr int kDynamicColorCount = 20;
-constexpr int kNoColor = -1;
-constexpr int kBatchWidth = 8;
+constexpr int kSpan = 2;              // бит номера: области уровня выше — по четыре соседних
+constexpr size_t kLanes = 8, kWindow = 64; // касаний в пачке; пачек, среди которых ищется место
+constexpr int kLeastWide = 4;         // касаний: короче — поштучно
 
-bool hasGraphColor(int color) { return color >= 0 && color < kOverflowColor; }
+// Касания, разложенные по областям всех уровней; у областей одного уровня общих подвижных тел нет.
+struct Bins {
+    StepArray<int> items;
+    StepArray<size_t> end;    // конец области в items
+    StepArray<size_t> level;  // первая область каждого уровня и конец
+    size_t begin(size_t bin) const { return bin ? end[bin - 1] : 0; }
+};
 
-// Обход по ключу пары идёт по кругу стенок составного тела, и проход с одной итерацией копит перекос: вложенное
-// ведро проваливалось в 5 случаях из 20. Box3D обходит по номерам касаний, порядок вразброс; здесь вразброс — по ключу.
-std::uint64_t scatter(const PairFinder::Key& key)
+Bins sortByRegion(const EdgeArray& edges, const ShapePairSearch& geometry)
 {
-    std::uint64_t hash = 0;
-    for (int part : key) {
-        hash = (hash ^ std::uint32_t(part)) * 0x9E3779B97F4A7C15ull;
-        hash ^= hash >> 29;
+    Bins bins;
+    bins.level.push_back(0);
+    for (size_t count = geometry.regions();; count = ((count - 1) >> kSpan) + 1) {
+        bins.level.push_back(bins.level.back() + count);
+        if (count <= 1) break;
     }
-    return hash;
+    const auto binOf = [&](const ContactEdge& edge) {
+        int a = geometry.region(edge.dynamicA ? edge.a : edge.b), b = edge.dynamicB ? geometry.region(edge.b) : a;
+        size_t level = 0;
+        for (; a != b; ++level) a >>= kSpan, b >>= kSpan;
+        return bins.level[level] + size_t(a);
+    };
+    StepArray<int> binned(edges.size(), -1);
+    bins.end.assign(bins.level.back(), 0);
+    for (size_t c = 0; c < edges.size(); ++c)
+        if (edges[c].passed && edges[c].solved()) ++bins.end[size_t(binned[c] = int(binOf(edges[c])))];
+    for (size_t bin = 1; bin < bins.end.size(); ++bin) bins.end[bin] += bins.end[bin - 1];
+    bins.items.resize(bins.end.back());
+    for (size_t c = edges.size(); c-- > 0;)
+        if (binned[c] >= 0) bins.items[--bins.end[size_t(binned[c])]] = int(c);
+    for (size_t bin = 0; bin + 1 < bins.end.size(); ++bin) bins.end[bin] = bins.end[bin + 1];
+    bins.end.back() = bins.items.size();
+    return bins;
 }
 
-template<class KeyOf> void sortScattered(int* begin, int* end, KeyOf keyOf)
-{
-    std::sort(begin, end, [&](int x, int y) {
-        const std::uint64_t hashX = scatter(keyOf(x)), hashY = scatter(keyOf(y));
-        return hashX < hashY || (hashX == hashY && x < y);
-    });
-}
-
-// Цвета, занятые каждым подвижным телом. У статической опоры записи скорости нет, и цвет ей не мешает.
-class ColorOccupancy {
+// Пачки одной области. used — по телам: в каких пачках окна тело уже есть; после раскладки — снова нули.
+class Packer {
 public:
-    explicit ColorOccupancy(const StepArray<BodySolverData>& bodies) : m_bodies(bodies), m_used(bodies.size(), 0) {}
+    Packer(const EdgeArray& edges, std::uint64_t* used, StepArray<Batch>& batches) : m_edges(edges), m_used(used), m_batches(batches) {}
 
-    unsigned taken(const ContactConstraint& contact) const { return usedBy(contact.a) | usedBy(contact.b); }
-
-    void occupy(const ContactConstraint& contact, int color)
+    // Касания с импульсом, затем без него: пачка целиком без импульса пропускает тёплый старт и расслабление (Packet::idle).
+    void pack(const int* begin, const int* end)
     {
-        if (m_bodies[contact.a].dynamic) m_used[contact.a] |= 1u << color;
-        if (m_bodies[contact.b].dynamic) m_used[contact.b] |= 1u << color;
-    }
-
-    // Первый свободный цвет; не нашлось — переполнение.
-    int firstFree(const ContactConstraint& contact) const
-    {
-        const unsigned taken = this->taken(contact);
-        const bool bothDynamic = m_bodies[contact.a].dynamic && m_bodies[contact.b].dynamic;
-        if (bothDynamic) {
-            for (int color = 0; color < kDynamicColorCount; ++color)
-                if (!(taken & (1u << color))) return color;
-        } else {
-            for (int color = kOverflowColor - 1; color >= 1; --color)
-                if (!(taken & (1u << color))) return color;
-        }
-        return kOverflowColor;
+        StepArray<int> pressed, free;
+        for (const int* c = begin; c < end; ++c) (m_edges[size_t(*c)].pressed ? pressed : free).push_back(*c);
+        fill(pressed), fill(free);
     }
 
 private:
-    unsigned usedBy(int body) const { return m_bodies[body].dynamic ? m_used[body] : 0u; }
+    // Место касания — первая пачка окна без его тел, считая от случайной; нет такой — новая, а окно полно — следующее окно.
+    void fill(StepArray<int>& contacts)
+    {
+        StepArray<int> later;
+        while (!contacts.empty()) {
+            const size_t first = m_batches.size();
+            size_t packs = std::min(kWindow, (contacts.size() + kLanes - 1) / kLanes);
+            m_batches.resize(first + packs);
+            std::uint64_t open = ~std::uint64_t(0) >> (kWindow - packs);
+            for (const int c : contacts) {
+                const ContactEdge& edge = m_edges[size_t(c)];
+                std::uint64_t spare = open & ~busy(edge);
+                if (!spare && packs == kWindow) {
+                    later.push_back(c);
+                    continue;
+                }
+                if (!spare) m_batches.emplace_back(), spare = std::uint64_t(1) << packs++, open |= spare;
+                const int place = nextBit(spare, int(edge.scatter % packs));
+                Batch& batch = m_batches[first + size_t(place)];
+                batch.contact[size_t(batch.count++)] = c;
+                if (batch.count == int(kLanes)) open &= ~(std::uint64_t(1) << place);
+                occupy(edge, std::uint64_t(1) << place);
+            }
+            for (const int c : contacts) release(m_edges[size_t(c)]);
+            contacts.swap(later), later.clear();
+        }
+    }
 
-    const StepArray<BodySolverData>& m_bodies;
-    StepArray<unsigned> m_used;
+    static int nextBit(std::uint64_t bits, int from)
+    {
+        const std::uint64_t above = bits & (~std::uint64_t(0) << from);
+        return __builtin_ctzll(above ? above : bits);
+    }
+    std::uint64_t busy(const ContactEdge& e) const { return (e.dynamicA ? m_used[e.a] : 0) | (e.dynamicB ? m_used[e.b] : 0); }
+    void occupy(const ContactEdge& e, std::uint64_t bit)
+    {
+        if (e.dynamicA) m_used[e.a] |= bit;
+        if (e.dynamicB) m_used[e.b] |= bit;
+    }
+    void release(const ContactEdge& e)
+    {
+        if (e.dynamicA) m_used[e.a] = 0;
+        if (e.dynamicB) m_used[e.b] = 0;
+    }
+
+    const EdgeArray& m_edges;
+    std::uint64_t* m_used;
+    StepArray<Batch>& m_batches;
 };
 
-// Касание сохраняет прошлый цвет, пока тот свободен; новые и потерявшие цвет красятся после всех, вразброс.
-void color(const PairList& list, const StepArray<BodySolverData>& bodies, std::vector<ContactMemory>& memory)
-{
-    ColorOccupancy occupancy(bodies);
-    StepArray<int> uncolored;
-    for (size_t i = 0; i < list.contacts.size(); ++i) {
-        const ContactConstraint& contact = list.contacts[i];
-        int& color = memory[size_t(contact.memorySlot)].color;
-        if (hasGraphColor(color) && (occupancy.taken(contact) & (1u << color))) color = kNoColor;
-        if (color == kNoColor) uncolored.push_back(int(i));
-        else occupancy.occupy(contact, color);
-    }
-    sortScattered(uncolored.data(), uncolored.data() + uncolored.size(),
-                  [&](int i) { return memory[size_t(list.contacts[size_t(i)].memorySlot)].key; });
-    for (int i : uncolored) {
-        const ContactConstraint& contact = list.contacts[size_t(i)];
-        int& color = memory[size_t(contact.memorySlot)].color;
-        color = occupancy.firstFree(contact);
-        occupancy.occupy(contact, color);
-    }
-}
-
-// Порядок обхода: переполнение первым, как в исходном решателе, затем цвета 0–22. Внутри цвета — по ключу пары,
-// в переполнении — вразброс.
-void orderByColor(std::vector<int>& order, const std::vector<ContactMemory>& contacts)
-{
-    const auto bucket = [](int color) { return color == kOverflowColor ? 0 : color + 1; };
-    std::array<size_t, kGraphColorCount> start{};
-    for (const auto& contact : contacts) ++start[size_t(bucket(contact.color))];
-    size_t offset = 0;
-    for (auto& count : start) {
-        const size_t end = offset + count;
-        count = offset;
-        offset = end;
-    }
-    order.resize(contacts.size());
-    for (size_t i = 0; i < contacts.size(); ++i) order[start[size_t(bucket(contacts[i].color))]++] = int(i);
-    const size_t overflowEnd = start[0];
-    sortScattered(order.data(), order.data() + overflowEnd, [&](int i) { return contacts[size_t(i)].key; });
-}
-
-// Пачки — восьмёрки подряд из списка цвета, как широкие ограничения b3PrepareContacts_Convex у Box3D
-// (solver.c, be8c73189, MIT): у последней пачки цвета пустые полосы, пачка цвета не смешивает.
-void packByColor(std::vector<Batch>& batches, const int* order, size_t count, const std::vector<ContactMemory>& memory)
-{
-    const auto colorAt = [&](size_t i) { return memory[size_t(order[i])].color; };
-    for (size_t i = 0; i < count;) {
-        Batch& batch = batches.emplace_back();
-        batch.color = colorAt(i);
-        while (i < count && batch.count < kBatchWidth && colorAt(i) == batch.color) batch.contact[size_t(batch.count++)] = order[i++];
-    }
-}
-
-// Сначала общие касания по цветам — их решают стадии цветов всеми потоками; затем группы островов, у каждой свои
-// пачки и свои тела — группу решает одно задание целиком.
-void packSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodySolverData>& bodies,
-                  const std::vector<ContactMemory>& memory, bool islands)
-{
-    schedule.batches.clear(), schedule.islands.clear(), schedule.islandBodies.clear();
-    const auto packAllShared = [&] {
-        packByColor(schedule.batches, schedule.scalarOrder.data(), schedule.scalarOrder.size(), memory);
-        schedule.sharedBatches = schedule.batches.size();
-    };
-    if (!islands) return packAllShared();
-    const IslandGroups groups(list, bodies);
-    if (!groups.count()) return packAllShared();
-
-    const size_t sharedBucket = groups.count();
-    const Buckets contacts(schedule.scalarOrder, sharedBucket + 1, [&](int contact) {
-        const int group = groups.ofContact(contact);
-        return group == kShared ? int(sharedBucket) : group;
-    });
-    packByColor(schedule.batches, contacts.begin(sharedBucket), contacts.size(sharedBucket), memory);
-    schedule.sharedBatches = schedule.batches.size();
-
-    std::vector<int> everyBody(bodies.size());
-    std::iota(everyBody.begin(), everyBody.end(), 0);
-    Buckets members(everyBody, groups.count(), [&](int body) { return groups.ofBody(body); });
-    for (size_t group = 0; group < groups.count(); ++group) {
-        packByColor(schedule.batches, contacts.begin(group), contacts.size(group), memory);
-        schedule.islands.push_back({members.end(group), schedule.batches.size()});
-    }
-    schedule.islandBodies = members.release();
-}
-
-// Стадии — отрезки одного цвета, которые решаются параллельно с зерном grain. Переполнение и серии короче minimum
-// сливаются в последовательные отрезки (grain = 0).
-template<class ColorOf>
-void splitStages(std::vector<ColorStage>& stages, size_t count, size_t minimum, size_t grain, ColorOf colorOf)
-{
-    stages.clear();
-    if (count < minimum) return;
-    for (size_t begin = 0; begin < count;) {
-        const int color = colorOf(begin);
-        size_t end = begin + 1;
-        while (end < count && colorOf(end) == color) ++end;
-        const bool parallel = hasGraphColor(color) && end - begin >= minimum;
-        const bool extendSerial = !parallel && !stages.empty() && !stages.back().grain;
-        if (parallel) stages.push_back({end, grain});
-        else if (extendSerial) stages.back().end = end;
-        else stages.push_back({end, 0});
-        begin = end;
-    }
-    if (stages.size() == 1 && !stages.front().grain) stages.clear();
-}
-
-// Пачка из четырёх и больше касаний одного цвета идёт широким решателем; переполнение может делить тело,
-// поэтому оно, как у Box3D, решается поштучно.
+// Пачка из kLeastWide касаний и больше — широкому решателю, короче — поштучно.
 void assignSolvers(ContactSchedule& schedule)
 {
-    schedule.packets = schedule.scalars = 0;
-    for (Batch& batch : schedule.batches) {
-        if (batch.count >= 4 && batch.color != kOverflowColor) {
-            batch.packet = int(schedule.packets++);
-        } else {
-            batch.scalar = int(schedule.scalars);
-            schedule.scalars += size_t(batch.count);
+    schedule.packets = schedule.scalars = schedule.wideContacts = 0;
+    for (Batch& batch : schedule.batches)
+        if (batch.count >= kLeastWide) batch.packet = int(schedule.packets++), schedule.wideContacts += size_t(batch.count);
+        else batch.scalar = int(schedule.scalars), schedule.scalars += size_t(batch.count);
+}
+
+void pack(ContactSchedule& schedule, PairList& list, const Bins& bins)
+{
+    const size_t levels = bins.level.size() - 1, bodies = list.data.size();
+    StepArray<StepArray<Batch>> packed(bins.end.size());
+    StepArray<std::uint64_t> used(bodies * levels, 0);
+    const auto job = [&](size_t bin) {
+        size_t level = 0;
+        while (bin >= bins.level[level + 1]) ++level;
+        Packer(list.edges, &used[bodies * level], packed[bin]).pack(bins.items.data() + bins.begin(bin), bins.items.data() + bins.end[bin]);
+    };
+    if (bins.items.size() >= kParallelContacts) ColorPass{list.task}.jobs(FrameStage::batches, packed.size(), job);
+    else for (size_t bin = 0; bin < packed.size(); ++bin) job(bin);
+    schedule.batches.clear(), schedule.regions.clear(), schedule.levels.clear();
+    for (size_t level = 0; level < levels; ++level) {
+        for (size_t bin = bins.level[level]; bin < bins.level[level + 1]; ++bin) {
+            if (packed[bin].empty()) continue;
+            schedule.batches.insert(schedule.batches.end(), packed[bin].begin(), packed[bin].end());
+            schedule.regions.push_back(schedule.batches.size());
         }
+        if (schedule.regions.size() > (schedule.levels.empty() ? 0 : schedule.levels.back())) schedule.levels.push_back(schedule.regions.size());
     }
 }
 
 } // namespace
 
-void updateSchedule(ContactSchedule& schedule, const PairList& list, const StepArray<BodySolverData>& bodies,
-                    std::vector<ContactMemory>& memory, bool islands)
+void updateSchedule(ContactSchedule& schedule, PairList& list, const ShapePairSearch& geometry, const ContactPlan& plan)
 {
-    schedule.reused = schedule.initialized && list.sameTopology && schedule.islandMode == islands;
-    if (schedule.reused) return;
-
-    color(list, bodies, memory);
-    orderByColor(schedule.scalarOrder, memory);
-    packSchedule(schedule, list, bodies, memory, islands);
+    bool same = schedule.initialized && list.sameTopology;
+    for (size_t c = 0; c < list.edges.size(); ++c) {
+        ContactEdge& edge = list.edges[c];
+        if (!edge.solved()) continue; // спит или стоит: кто его решал, вспомнится, когда проснётся
+        const bool passed = plan.passes(c);
+        same &= passed == edge.passed, edge.passed = passed;
+    }
+    schedule.reused = same;
+    if (same) return;
+    Bins bins = sortByRegion(list.edges, geometry);
+    pack(schedule, list, bins);
     assignSolvers(schedule);
-    schedule.islandMode = islands;
-
-    splitStages(schedule.scalarStages, schedule.scalarOrder.size(), kParallelContacts, 16,
-                [&](size_t i) { return memory[size_t(schedule.scalarOrder[i])].color; });
-    splitStages(schedule.packetStages, schedule.sharedBatches, kColorPackets, 8,
-                [&](size_t i) { return schedule.batches[i].color; });
     schedule.initialized = true;
 }
 

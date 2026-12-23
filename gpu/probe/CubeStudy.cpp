@@ -3,7 +3,7 @@
 //   по умолчанию — N кубов с ребром 10 см падают решёткой в ящик и ложатся кучей;
 //   BENCH=сторона — трёхмерная пирамида кубов с ребром 40 см, как у сравнения с Box3D (validation/engines/common.h);
 //   KP_SCENE=column — одна колонна из N кубов дождя на полу: падает ли она без соседей;
-//   KP_SCENE=shapes — дождь N сложных тел (табурет, ёж, уголок, тор — составные из выпуклых кусков, CubeScenes.h);
+//   KP_SCENE=shapes — дождь N сложных тел (табурет, ёж, уголок, тор — составные из выпуклых кусков, CubeScenes.h), KP_SEED=k — их k-й набор поворотов;
 //   KP_SCENE=chains — N звеньев цепей на шарнирах под потолком; KP_SCENE=cars — N тел: машинки на моторных колёсах и площадки
 //   на ползунах, приводы переключаются на ходу; KP_SCENE=forces — N тел: дроны на внешних силах, ведомые толкатели и площадки.
 // KP_JITTER_MM — размах начального сдвига кубов дождя и колонны вбок (по умолчанию 5 мм). KP_LIFT — зазор между слоями в столько
@@ -284,7 +284,7 @@ int main(int argc, char** argv) {
     const char* kind = std::getenv("KP_SCENE");
     const auto is = [&](const char* name) { return !bench && kind && std::strcmp(kind, name) == 0; };
     const int layers = argc > 4 ? std::atoi(argv[4]) : int(std::ceil(std::cbrt(double(count))));
-    Scene scene = bench ? pyramid(std::atoi(bench)) : is("column") ? column(count) : is("shapes") ? shapes(count, layers) : is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : rain(count, layers, std::getenv("KP_BLAST") ? 30.0f : 0.0f);
+    Scene scene = bench ? pyramid(std::atoi(bench)) : is("column") ? column(count) : is("shapes") ? shapes(count, layers, std::getenv("KP_SEED") ? std::atoi(std::getenv("KP_SEED")) : 0) : is("chains") ? chains(count) : is("cars") ? cars(count) : is("forces") ? forces(count) : rain(count, layers, std::getenv("KP_BLAST") ? 30.0f : 0.0f);
     if (const char* lift = std::getenv("KP_LIFT")) liftLayers(scene, float(std::atof(lift)));
     const char* name = bench ? "pyramid" : is("column") || is("shapes") || is("chains") || is("cars") || is("forces") ? kind : "rain";
     CubeSystem::Settings& s = scene.settings;

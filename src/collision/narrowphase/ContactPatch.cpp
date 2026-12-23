@@ -209,7 +209,7 @@ std::optional<ContactPatch> ContactPatch::on(const ConvexShape& reference, const
 
 ContactManifold ContactPatch::manifold(bool onReferenceB, Real margin, Real touching) const {
     ContactManifold manifold;
-    manifold.faceOnB = onReferenceB;
+    manifold.onFace = true, manifold.faceOnB = onReferenceB;
     manifold.normal = (onReferenceB ? Real(-1) : Real(1)) * flat.normal;
     StepArray<ContactPoint> found;
     ContactCandidates candidates;

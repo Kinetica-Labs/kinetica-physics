@@ -25,7 +25,7 @@ Vector3 turnBetween(Quaternion from, Quaternion to) {
 } // namespace
 
 CubeBodies::CubeBodies(const Device& device, Arrays arrays, void* rigid, const std::vector<Body>& bodies, const std::vector<int>& order, int dynamic)
-    : m_device(device), m_arrays(arrays), m_rigid(rigid), m_apply(device.function("cubeApplyForces")), m_pin(device.function("cubeForcePin")),
+    : m_device(device), m_arrays(arrays), m_rigid(rigid), m_apply(device.function("cubeApplyForces")),
       m_blast(device.function("cubeBlast")), m_order(order), m_dynamic(dynamic) {
     for (const Body& body : bodies) m_inverseMass.push_back(body.mass.inverseMass), m_inverseInertia.push_back(body.mass.inverseInertia);
 }
@@ -117,15 +117,9 @@ bool CubeBodies::begin() {
     return std::exchange(m_moved, false);
 }
 
-void CubeBodies::pinIslands(void* parent, void* touched, void* pairsIn, int limit) {
+void CubeBodies::push(void* islandOf, float h) {
     if (!m_forced) return;
-    void* arguments[] = {m_onDevice->argument(), &m_dynamic, parent, touched, pairsIn, &limit};
-    m_device.launch(m_pin, m_dynamic, arguments);
-}
-
-void CubeBodies::push(float h) {
-    if (!m_forced) return;
-    void* arguments[] = {m_rigid, m_onDevice->argument(), &h};
+    void* arguments[] = {m_rigid, m_onDevice->argument(), islandOf, &h};
     m_device.launch(m_apply, m_dynamic, arguments);
 }
 

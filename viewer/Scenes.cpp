@@ -7,6 +7,7 @@
 
 #include "../examples/scenes/FloatingBox.h"
 #include "../examples/scenes/GearTrain.h"
+#include "../examples/scenes/HardScenes.h"
 #include "../examples/scenes/RackDrive.h"
 #include "../examples/scenes/RigidRod.h"
 #include "../examples/scenes/WheelBench.h"
@@ -253,21 +254,23 @@ const std::vector<Scene>& scenes() {
       list.push_back({"наклонное ведро на кромке", bucketsOnRim, {0, 0.33, 0}, 1.1,
                       nullptr, nullptr, nullptr, "проверка контактов", "bucket-rim"});
       list.push_back({"обрушение пирамиды из 1000 кубов", [] { return stressCubes(false); }, {0,1,0}, 9,
-                      nullptr, nullptr, nullptr, "контакт и равновесие", "pyramid1000", 8, nullptr, true});
+                      nullptr, nullptr, nullptr, "контакт и равновесие", "pyramid1000"});
       list.push_back({"падение решётки из 1000 кубов", [] { return stressCubes(true); }, {0,2,0}, 11,
-                      nullptr, nullptr, nullptr, "контакт и равновесие", "rain1000", 8, nullptr, true});
+                      nullptr, nullptr, nullptr, "контакт и равновесие", "rain1000"});
       list.push_back({"дождь из 2000 кубов", cubeRain2000, {0,2,0}, 14,
-                      nullptr, nullptr, nullptr, "контакт и равновесие", "rain2000", 8, nullptr, true});
+                      nullptr, nullptr, nullptr, "контакт и равновесие", "rain2000"});
       list.push_back({"весы — равные грузы", [] { return support_scene::beam(1,1); }, {0,.13,0}, 2.6,
-                      nullptr, nullptr, nullptr, "контакт и равновесие", "beam-equal", 8, nullptr, true});
+                      nullptr, nullptr, nullptr, "контакт и равновесие", "beam-equal"});
       list.push_back({"весы — справа двойной груз", [] { return support_scene::beam(1,2); }, {0,.13,0}, 2.6,
-                      nullptr, nullptr, nullptr, "контакт и равновесие", "beam-right", 8, nullptr, true});
-      list.push_back({rod.title, rod.build, rod.lookAt, rod.distance, nullptr, &rod, nullptr, "вода и механизмы", rod.key});
-      list.push_back({rack.title, rack.build, rack.lookAt, rack.distance, rack_drive::drive, &rack, nullptr, "вода и механизмы", rack.key});
+                      nullptr, nullptr, nullptr, "контакт и равновесие", "beam-right"});
+      list.push_back({rod.title, rod.build, rod.lookAt, rod.distance, nullptr, &rod, nullptr, "механизмы и машины", rod.key});
+      list.push_back({rack.title, rack.build, rack.lookAt, rack.distance, rack_drive::drive, &rack, nullptr, "механизмы и машины", rack.key});
       list.push_back({suspension.title, suspension.build, suspension.lookAt, suspension.distance, wheel_bench::load,
-                      &suspension, nullptr, "вода и механизмы", suspension.key, 8});
+                      &suspension, nullptr, "механизмы и машины", suspension.key, 8});
       list.push_back({"машина на четырёх колёсах", vehicle_demo::build, {0, .36, 0}, 4.5,
-                      nullptr, nullptr, nullptr, "вода и механизмы", "vehicle", 8, nullptr, true, &vehicle_demo::car()});
+                      nullptr, nullptr, nullptr, "механизмы и машины", "vehicle", 8, nullptr, true, &vehicle_demo::car()});
+      // Постройки с запасом 10 % до точного предела: каждая обязана стоять.
+      for (const HardScene& scene : hardScenes()) list.push_back({scene.title, [&scene] { return scene.build(1.1); }, scene.lookAt, scene.distance, nullptr, nullptr, nullptr, "на пределе устойчивости", scene.key});
       return list;
     }();
     return all;

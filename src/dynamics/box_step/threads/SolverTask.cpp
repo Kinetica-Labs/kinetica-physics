@@ -32,33 +32,18 @@ void SolverTask::initBlocks(Stage& stage,size_t first,size_t count,size_t minimu
     }
 }
 
-// Номера блоков одного цвета общие у прогрева, решения, релаксации и отскока.
-// Смешанные пачки и переполнение имеют только один блок.
-void SolverTask::initColorStages(const std::vector<ColorStage>& colors) {
-    StepArray<Stage>(4*colors.size()).swap(m_colors);
-    size_t first=0;
-    for (size_t i=0;i<colors.size();++i) {
-        const size_t count=colors[i].end-first;
-        initBlocks(m_colors[i],first,count,colors[i].grain ? colors[i].grain : count);
-        for (size_t pass=1;pass<4;++pass) {
-            auto& stage=m_colors[pass*colors.size()+i];
-            stage.blocks=m_colors[i].blocks;
-            stage.blockCount=m_colors[i].blockCount;
-        }
-        first=colors[i].end;
-    }
-}
-
-void SolverTask::executeStage(Stage& stage,uint64_t syncIndex,int worker) {
+// Блоки по кругу от своего первого; first меньше нуля — участник лишний.
+void SolverTask::executeStage(Stage& stage,uint64_t syncIndex,int first) {
+    if (first<0) return;
     const int count=stage.blockCount;
-    int index=workerStartIndex(worker,count,m_workers);
-    if (index<0) return;
-    int completed=0;
+    int index=first, completed=0;
     for (int i=0;i<count;++i) {
         auto& block=stage.blocks[index];
         uint64_t previous=syncIndex-1;
-        if (block.syncIndex.compare_exchange_strong(previous,syncIndex,std::memory_order_relaxed)) {
-            m_executeBlock(m_context,block.block);
+        // Занятый блок виден чтением: его строка кэша остаётся у того, кто его считает.
+        if (block.syncIndex.load(std::memory_order_relaxed)==previous &&
+            block.syncIndex.compare_exchange_strong(previous,syncIndex,std::memory_order_relaxed)) {
+            stage.execute(stage.context,block.block);
             ++completed;
         }
         if (++index==count) index=0;
@@ -66,19 +51,28 @@ void SolverTask::executeStage(Stage& stage,uint64_t syncIndex,int worker) {
     if (completed) stage.completionCount.fetch_add(completed,std::memory_order_release);
 }
 
-// 33 бита на 3·INT_MAX + 2 прохода по цветам, 31 бит на номер стадии.
+// 33 бита на номер прохода, 31 бит на номер стадии.
 // Публикация открывает чтение данных. Счётчик закрывает все записи стадии.
 void SolverTask::publish(Stage& stage,size_t index,uint64_t syncIndex) {
     m_syncBits.store((syncIndex<<31)|index,std::memory_order_release);
+    complete(stage,syncIndex);
+}
+
+void SolverTask::complete(Stage& stage,uint64_t syncIndex) {
     executeStage(stage,syncIndex,0);
     for (long spins=0;stage.completionCount.load(std::memory_order_acquire)!=stage.blockCount;++spins)
         relax(spins);
     stage.completionCount.store(0,std::memory_order_relaxed);
 }
 
+void SolverTask::join() {
+    Stage& stage=*m_posted.load(std::memory_order_relaxed);
+    complete(stage,stage.syncIndex);
+    m_posted.store(nullptr,std::memory_order_relaxed);
+}
+
 void SolverTask::wait(int worker) {
     uint64_t last=0;
-    bool solving=false;
     for (;;) {
         uint64_t bits;
         int spins=0;
@@ -90,15 +84,10 @@ void SolverTask::wait(int worker) {
         }
         if (bits==UINT64_MAX) return;
         last=bits;
+        if (Stage* posted=m_posted.load(std::memory_order_acquire)) executeStage(*posted,posted->syncIndex,(worker-1)%posted->blockCount);
         const auto index=uint32_t(bits)&0x7fffffffu;
-        // Поиск идёт в режиме вызывающего. Граница с решателем
-        // проходится один раз, даже если участник пропустил несколько стадий.
-        if (!solving && index>=size_t(FrameStage::properties)) {
-            FloatControl::read().flush().write();
-            solving=true;
-        }
-        auto& stage=index<m_stages.size() ? m_stages[index] : m_colors[index-m_stages.size()];
-        executeStage(stage,bits>>31,worker);
+        auto& stage=m_stages[index];
+        executeStage(stage,bits>>31,workerStartIndex(worker,stage.blockCount,m_workers));
     }
 }
 

@@ -5,7 +5,8 @@
 // одном прогоне при медиане 12 мм и наибольшем 31 мм по шестнадцати). Поэтому сцена считается в
 // нескольких вариантах — нулевой без возмущения, остальные с добавкой к скорости каждого тела до
 // 1 мм/с по каждой оси, — и печатаются медиана и наибольшее. Шаг быстрый (World::realtime);
-// KP_UPDATES и KP_SUBSTEPS задают SoftStep::contactUpdates и substeps.
+// KP_UPDATES и KP_SUBSTEPS задают SoftStep::contactUpdates и substeps; KP_BOX3D=1 — шаг как Box3D (World::box3d, M),
+// KP_CONES=точек — предел острова, который он решает точно (SoftStep::conePoints).
 
 #include <collision/PairFinder.h>
 #include "../../examples/scenes/StandardScenes.h"
@@ -36,6 +37,8 @@ struct Random {
 World variantOf(const StandardScene& scene, int variant) {
     World world = scene.build();
     world.realtime = true;
+    world.box3d = std::getenv("KP_BOX3D") != nullptr;
+    if (const char* points = std::getenv("KP_CONES")) world.soft.conePoints = std::atoi(points);
     if (const char* updates = std::getenv("KP_UPDATES")) world.soft.contactUpdates = std::atoi(updates);
     if (const char* substeps = std::getenv("KP_SUBSTEPS")) world.soft.substeps = std::atoi(substeps);
     Random random{1000 + std::uint64_t(variant)};

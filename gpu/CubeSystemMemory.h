@@ -37,6 +37,7 @@ struct ConstantsF {
     int nxLarge, nyLarge, nzLarge;
     float maxMargin, speculative, touching, boundary, recycle;
     int carry;
+    Float3 gravity;
 };
 struct SoftnessF {
     float biasRate, massScale, impulseScale;
@@ -51,6 +52,7 @@ struct IslandStepF {
     Float3 gravity;
     float h, damping, maxSpeed, supportBand;
     int substeps, restitutionIterations, warmStart, relax, recolor, rigidTurns;
+    Address wrench;
 };
 
 struct HostScene; // сцена на процессоре простыми массивами (CubeSystem.cpp)
@@ -59,8 +61,8 @@ struct HostScene; // сцена на процессоре простыми ма�
 struct CubeSystem::Kernels {
     Function frameStart, placePieces, pieceExtent, groupStarts, groupLeaders, gridClear, gridCount, scanBlocks, scanSums, addOffsets, gridScatter, gridSortRanges, cellRecords, pairCount, pairWrite, sortPairs, manifolds, repeatDepths,
         integrateVelocities, integratePositions, frameEnd, compact, inherit, clearClaims, claim, takeColor, colorCount, colorScatter, overflowFlags, copyPairs,
-        solvePairs, solveGroups, solveOverflow, impacts, broken,
-        islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands;
+        solvePairs, solveGroups, solveOverflow, impacts, broken, flightStart, flightGrounded,
+        islandReset, islandUnite, islandBodies, islandPairs, islandSmall, islandSizes, islandScatterBodies, islandScatterPairs, solveIslands, solveUneven;
     explicit Kernels(const Device& d)
         : frameStart(d.function("cubeFrameStart")), placePieces(d.function("cubePlacePieces")), pieceExtent(d.function("cubePieceExtent")),
           groupStarts(d.function("cubeGroupStarts")), groupLeaders(d.function("cubeGroupLeaders")),
@@ -74,11 +76,12 @@ struct CubeSystem::Kernels {
           claim(d.function("cubeClaim")), takeColor(d.function("cubeTakeColor")), colorCount(d.function("cubeColorCount")),
           colorScatter(d.function("cubeColorScatter")), overflowFlags(d.function("cubeOverflowFlags")), copyPairs(d.function("cubeCopyPairs")),
           solvePairs(d.function("cubeSolvePairs")), solveGroups(d.function("cubeSolveGroups")), solveOverflow(d.function("cubeSolveOverflow")),
-          impacts(d.function("cubeImpacts")), broken(d.function("cubeBroken")),
+          impacts(d.function("cubeImpacts")), broken(d.function("cubeBroken")), flightStart(d.function("cubeFlightStart")),
+          flightGrounded(d.function("cubeFlightGrounded")),
           islandReset(d.function("cubeIslandReset")), islandUnite(d.function("cubeIslandUnite")), islandBodies(d.function("cubeIslandBodies")),
           islandPairs(d.function("cubeIslandPairs")), islandSmall(d.function("cubeIslandSmall")), islandSizes(d.function("cubeIslandSizes")),
           islandScatterBodies(d.function("cubeIslandScatterBodies")), islandScatterPairs(d.function("cubeIslandScatterPairs")),
-          solveIslands(d.function("cubeSolveIslands")) {}
+          solveIslands(d.function("cubeSolveIslands")), solveUneven(d.function("cubeSolveUnevenIslands")) {}
 };
 
 // Массивы на карте по шагам кадра. Каждая группа отводит свои при создании (конструктор — в файле своего шага), а места пар
@@ -143,9 +146,9 @@ struct CubeSystem::Buffers {
     // Шаг 4 — острова (CubeSystemIslands.cpp).
     struct Islands {
         // Корни и признаки тел, тела и пары каждого корня; малые острова подряд — корни, размеры, начала, заполнение; тела и места
-        // пар островов подряд; по местам пар — решается ли островом и цвет; пар больших островов по цветам.
+        // пар островов подряд; по местам пар — решается ли островом и цвет; пар больших островов по цветам; полёт тел (cubeFlightStart).
         DeviceArray<int> parent, touched, bodiesIn, pairsIn, small, smallStart, islandRoot, islandTotal, bodyCount, pairCountIsland, bodyStart, pairStartIsland,
-            bodyFill, pairFill, islandOf, islandBodies, islandPairs, inIsland, slotColor, bigCount, batches;
+            bodyFill, pairFill, islandOf, islandBodies, islandPairs, inIsland, slotColor, bigCount, batches, flight;
         // Память больших жёстких островов (IslandMemory в CubeIslandSolver.cu): числа решения и места пар — под rigidPairs пар,
         // отклик и цвета — по телам.
         DeviceArray<float> rigidRows, rigidDv, rigidDw;

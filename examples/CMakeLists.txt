@@ -1,7 +1,7 @@
 # Примеры идут по слоям движка снизу вверх: каталог — слой, файл — одна возможность.
 # Начинать с 05_world/FallingBox; остальные показывают, из чего мир собран.
 # Стандартный набор сцен — общий для окна просмотра и прибора с замерами.
-add_library(kinetica-scenes STATIC scenes/StandardScenes.cpp scenes/ExactScenes.cpp)
+add_library(kinetica-scenes STATIC scenes/StandardScenes.cpp scenes/ExactScenes.cpp scenes/HardScenes.cpp)
 target_link_libraries(kinetica-scenes PUBLIC kinetica-physics)
 target_compile_options(kinetica-scenes PRIVATE -Wall -Wextra)
 

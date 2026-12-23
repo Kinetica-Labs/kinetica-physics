@@ -9,6 +9,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <memory>
 #include <vector>
 
 using namespace kp;
@@ -88,9 +90,23 @@ void drawShape(const ConvexShape& shape) {
     }
 }
 
-// Тело закрашенным, в его осях: клетка cell метров.
-void drawBody(const Body& body, double cell) {
-    useChecker(cell);
+// Форма — списком команд карты: вызовов на тело — один вместо сотни. Список держит форму, и адрес её другой не достанется.
+void callShape(const std::shared_ptr<const ConvexShape>& shape) {
+    static std::map<std::shared_ptr<const ConvexShape>, GLuint> lists;
+    if (lists.size() > 20000) {
+        for (const auto& item : lists) glDeleteLists(item.second, 1);
+        lists.clear();
+    }
+    GLuint& list = lists[shape];
+    if (!list) {
+        list = glGenLists(1);
+        glNewList(list, GL_COMPILE), drawShape(*shape), glEndList();
+    }
+    glCallList(list);
+}
+
+// Тело закрашенным, в его осях.
+void drawBody(const Body& body) {
     for (int k = 0; body.shape && k < body.partCount(); ++k) {
         const Body part = body.part(k);
         const Transform pose = part.pose();
@@ -98,7 +114,7 @@ void drawBody(const Body& body, double cell) {
         const double matrix[16] = {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, p.x, p.y, p.z, 1};
         glPushMatrix();
         glMultMatrixd(matrix);
-        drawShape(*part.shape);
+        callShape(part.shape);
         glPopMatrix();
     }
 }
@@ -114,16 +130,18 @@ void drawFilled(const World& world) {
     glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, 1);
     glLightfv(GL_LIGHT0, GL_POSITION, direction), glLightfv(GL_LIGHT0, GL_AMBIENT, ambient), glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
     const auto fixed = [&](size_t i) { return world.bodies()[i].isStatic() && !world.asleep(BodyId(int(i))) && !isDriven(world.bodies()[i]); };
+    useChecker(0.1);
     for (size_t i = 0; i < world.bodies().size(); ++i) {
         if (fixed(i)) continue;
         const float shade = world.asleep(BodyId(int(i))) ? 0.6f : 1;
         glColor3f(shade * palette[i % 6][0], shade * palette[i % 6][1], shade * palette[i % 6][2]);
-        drawBody(world.bodies()[i], 0.1);
+        drawBody(world.bodies()[i]);
     }
     glEnable(GL_BLEND), glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA), glDepthMask(GL_FALSE);
     glColor4f(0.55f, 0.55f, 0.60f, 0.45f);
+    useChecker(1);
     for (size_t i = 0; i < world.bodies().size(); ++i)
-        if (fixed(i)) drawBody(world.bodies()[i], 1);
+        if (fixed(i)) drawBody(world.bodies()[i]);
     glDisable(GL_BLEND), glDepthMask(GL_TRUE);
     glDisable(GL_LIGHTING), glDisable(GL_COLOR_MATERIAL), glDisable(GL_TEXTURE_2D), glDisable(GL_TEXTURE_GEN_S), glDisable(GL_TEXTURE_GEN_T), glDisable(GL_POLYGON_OFFSET_FILL);
 }

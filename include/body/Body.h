@@ -59,6 +59,9 @@ struct Body : MotionState {
     // со скоростью и покоя не создаёт: тело в неустойчивом равновесии всё равно упадёт.
     Real linearDamping = 0;
     Real angularDamping = 0;
+    // Шаг как Box3D (World::box3d) не даёт телу повернуться больше чем на π/4 за кадр (47 рад/с при 60 Гц): так вытянутое
+    // тело не разгоняется неустойчивостью. Колесу, винту, гироскопу предел не нужен — как b3BodyDef::allowFastRotation.
+    bool allowFastRotation = false;
     // Внешние сила в центре масс, Н, и момент, Н·м, в мировых осях: действуют постоянными весь следующий
     // шаг мира и после него обнуляются, как в ReactPhysics3D, Jolt и Box3D. Тому, кто держит силу
     // постоянно, — прикладывать её перед каждым шагом (applyForce, applyTorque).
@@ -134,6 +137,7 @@ struct Body : MotionState {
         static_cast<MotionState&>(copy) = *this;
         copy.friction = friction, copy.restitution = restitution, copy.filter = filter;
         copy.linearDamping = linearDamping, copy.angularDamping = angularDamping, copy.force = force, copy.torque = torque;
+        copy.allowFastRotation = allowFastRotation;
         return copy;
     }
     // Радиус шара с центром в центре масс, охватывающего форму; у тела без формы — ноль.

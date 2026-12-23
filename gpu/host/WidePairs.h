@@ -455,7 +455,7 @@ void stepWide(const Island& island, const IslandColors& colors, const IslandStep
     };
     placeAll();
     for (int s = 0; s < k.substeps; ++s) {
-        eachBody(island, [&](int body) { integrateVelocity(bodies[body], k.gravity, k.h, k.damping, k.maxSpeed); });
+        accelerate(island, k);
         if (k.warmStart) solve(0);
         solve(1);
         eachBody(island, [&](int body) { integratePosition(bodies[body], k.h, island.pose(body)); });

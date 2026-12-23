@@ -32,7 +32,7 @@ static_assert(sizeof(kp::Real) != 4 || sizeof(SolverPair) / 4 % 2 == 1, "шаг 
 
 // Холодная часть точки: начало кадра (номер — для тёплого старта) и отскок.
 struct PointExtra {
-    kp::Real relativeVelocity;     // скорость сближения в начале кадра — от неё отскок
+    kp::Real relativeVelocity;     // скорость сближения в миг касания (approachAt) — от неё отскок
     kp::Real restitutionImpulse;   // импульс отскока за кадр
     kp::Real totalNormalImpulse;   // сумма импульсов расслабления за кадр — сжатие; копится только у пар с отскоком
     std::uint32_t id;              // номер точки (HullContact::id): тот же у того же касания на соседних кадрах
@@ -181,21 +181,21 @@ __device__ __attribute__((always_inline)) void centralFriction(PairBodies& s, So
     p.frictionImpulse[0] = f1, p.frictionImpulse[1] = f2;
 }
 
-// Выталкивание глубоких точек после жёсткого решения нормалей острова: точка глубже kRigidDepth получает скорость расхождения
-// β · лишняя глубина, не больше contactSpeed. Расслабление подшага снимет её со скоростей, позиции уже сдвинутся.
+// Выталкивание глубоких точек после жёсткого решения нормалей острова — псевдоскоростью: точка глубже kRigidDepth расходится со
+// скоростью β · лишняя глубина, не больше contactSpeed; в нормальный импульс точки выталкивание не входит. Скорости тел до него остров
+// возвращает после сдвига поз (stepIsland): тело выходит к поверхности и не получает скорости.
 constexpr kp::Real kRigidDepth = kp::Real(0.0001); // м
-__device__ __attribute__((always_inline)) void pushOut(PairBodies& s, SolverPair& p, Softness soft, kp::Real contactSpeed) {
+__device__ __attribute__((always_inline)) void pushOut(PairBodies& s, const SolverPair& p, Softness soft, kp::Real contactSpeed) {
 #pragma unroll
     for (int q = 0; q < kSolverPoints; ++q) {
         if (q >= p.count) continue;
-        SolverPoint& point = p.points[q];
+        const SolverPoint& point = p.points[q];
         const kp::Real excess = separationOf(s, p, point) + kRigidDepth;
         if (excess >= 0) continue;
         const kp::Real bias = soft.biasRate * excess > -contactSpeed ? soft.biasRate * excess : -contactSpeed;
         const Arms r = armsOf(s, point.anchorA, point.anchorB);
-        const kp::Real raw = point.normalImpulse - massAlong(s, r.a, r.b, p.normal) * (velocityAt(s, r.a, r.b).dot(p.normal) + bias), total = raw > 0 ? raw : kp::Real(0);
-        apply(s, r.a, r.b, (total - point.normalImpulse) * p.normal);
-        point.normalImpulse = total;
+        const kp::Real push = -massAlong(s, r.a, r.b, p.normal) * (velocityAt(s, r.a, r.b).dot(p.normal) + bias);
+        if (push > 0) apply(s, r.a, r.b, push * p.normal);
     }
 }
 
@@ -263,14 +263,34 @@ __device__ __attribute__((always_inline)) void restitute(PairBodies& s, SolverPa
     }
 }
 
-// Удар в точке до подшагов (как SoftStep::impactSweeps у процессора): если тела пары сойдутся за кадр dt быстрее порога, импульс
-// j = −(1 + e) · vₙ · m вдоль нормали, как удар пары в точном шаге. Возвращает, был ли удар. Подшаги решают касания разом, и в
-// цепочке шаров покоящиеся не взведены на отскок — слипаются; удары по очереди передают их, как в маятнике Ньютона.
-__device__ __attribute__((always_inline)) bool strike(PairBodies& s, const SolverPair& p, const SolverPoint& point, kp::Real dt, kp::Real threshold) {
+// Ускорение сближения точки от тяжести вдоль нормали, м/с² (тяжесть действует на тела с массой); меньше нуля — сближает.
+__device__ __attribute__((always_inline)) kp::Real pullOf(const PairBodies& s, kp::Vector3 normal, kp::Vector3 gravity) {
+    return normal.dot((s.b.inverseMass > 0 ? gravity : kp::Vector3{}) - (s.a.inverseMass > 0 ? gravity : kp::Vector3{}));
+}
+
+// Сближение в миг касания: на пути до опоры (зазор gap > 0) тяжесть разгоняет его, vₙ² − 2 aₙ s — скорость удара точного шага
+// в момент события. Со сближением начала кадра отскок терял до g · dt скорости.
+__device__ __attribute__((always_inline)) kp::Real approachAt(kp::Real speed, kp::Real gap, kp::Real pull) {
+    return speed < 0 && gap > 0 && pull < 0 ? -kp::sqrt(speed * speed - 2 * pull * gap) : speed;
+}
+
+// Удар в точке до подшагов (как SoftStep::impactSweeps у процессора): если тела пары сойдутся за кадр dt быстрее порога — удар,
+// как у пары в точном шаге, в миг касания t₁ = 2 s / (v + v_c) (s — зазор, v и v_c — сближение сейчас и в миг касания, approachAt).
+// Импульс даётся в начале кадра так, будто удар был в t₁: расхождение после него — e v_c + a t₁ (a — разгон сближения тяжестью), а
+// начало пути каждого тела отодвигается на −Δv t₁ (moved — к позе начала кадра): к концу кадра тела там же и с той же скоростью,
+// что после удара в t₁. Без поправки отскок опережал касание на долю кадра — мяч Зенона приходил в третью вершину на 4 кадра раньше.
+// Возвращает, был ли удар. Подшаги решают касания разом, и в цепочке шаров покоящиеся не взведены на отскок — слипаются; удары
+// по очереди передают их, как в маятнике Ньютона.
+__device__ __attribute__((always_inline)) bool strike(PairBodies& s, const SolverPair& p, const SolverPoint& point, kp::Real dt, kp::Real threshold, kp::Vector3 gravity,
+                                                       kp::Vector3 (&moved)[2]) {
     const Arms r = armsOf(s, point.anchorA, point.anchorB);
-    const kp::Real speed = velocityAt(s, r.a, r.b).dot(p.normal), mass = massAlong(s, r.a, r.b, p.normal);
-    if (speed >= -threshold || separationOf(s, p, point) + speed * dt > 0 || mass == 0) return false;
-    apply(s, r.a, r.b, (-(1 + p.restitution) * speed * mass) * p.normal);
+    const kp::Real speed = velocityAt(s, r.a, r.b).dot(p.normal), mass = massAlong(s, r.a, r.b, p.normal), separation = separationOf(s, p, point);
+    if (speed >= -threshold || separation + speed * dt > 0 || mass == 0) return false;
+    const kp::Real gap = separation > 0 ? separation : kp::Real(0), pull = pullOf(s, p.normal, gravity), contact = approachAt(speed, gap, pull);
+    const kp::Real early = -2 * gap / (speed + contact), gain = pull < 0 ? -pull * early : kp::Real(0);
+    const kp::Vector3 va = s.a.velocity, vb = s.b.velocity;
+    apply(s, r.a, r.b, ((gain - p.restitution * contact) - speed) * mass * p.normal);
+    moved[0] -= early * (s.a.velocity - va), moved[1] -= early * (s.b.velocity - vb);
     return true;
 }
 
@@ -324,6 +344,24 @@ __device__ void integrateVelocity(kp::gpu::SolverState& s, kp::Vector3 gravity, 
     const kp::Real keep = 1 / (1 + h * damping);
     s.velocity = keep * (s.velocity + h * gravity), s.spin = keep * s.spin;
     if (const kp::Real squared = s.velocity.lengthSquare(); squared > maxSpeed * maxSpeed) s.velocity = (maxSpeed / kp::sqrt(squared)) * s.velocity;
+}
+
+// Неявный гироскопический момент за подшаг h: одна поправка Ньютона к I(ω₂ − ω₁) + h ω₂ × Iω₂ = 0 в главных осях (Box3D
+// b3IntegrateVelocitiesTask; так же шаг M, box_step/body/Motion.cpp). q — поза тела сейчас, d — диагональ обратной инерции в его
+// осях, 1/(кг·м²). Тело с почти равными главными моментами (отклонение от среднего до 20 %, куб и шар) — без него, как у M.
+__device__ kp::Vector3 gyroscopic(kp::Vector3 spin, kp::Quaternion q, kp::Vector3 d, kp::Real h) {
+    if (d.x <= 0 || d.y <= 0 || d.z <= 0) return spin;
+    const kp::Vector3 i{1 / d.x, 1 / d.y, 1 / d.z}, w = q.rotateInverse(spin);
+    const kp::Real mean = (i.x + i.y + i.z) / 3;
+    const kp::Vector3 deviation{i.x - mean, i.y - mean, i.z - mean};
+    if (2 * deviation.dot(deviation) <= 3 * kp::Real(0.04) * mean * mean) return spin;
+    const kp::Vector3 residual = h * w.cross({i.x * w.x, i.y * w.y, i.z * w.z});
+    const kp::Vector3 x{i.x, h * (i.x - i.z) * w.z, h * (i.y - i.x) * w.y}, y{h * (i.z - i.y) * w.z, i.y, h * (i.y - i.x) * w.x},
+                      z{h * (i.z - i.y) * w.y, h * (i.x - i.z) * w.x, i.z};
+    const kp::Real determinant = x.dot(y.cross(z));
+    if (determinant == 0) return spin;
+    const kp::Vector3 correction{residual.dot(y.cross(z)), x.dot(residual.cross(z)), x.dot(y.cross(residual))}; // правило Крамера
+    return q.rotate(w - (1 / determinant) * correction);
 }
 
 // Позиции подшага — сдвиг и поворот с начала кадра: Δx ← Δx + h v, Δq ← норм(Δq + h/2 (0, ω) Δq) (Box3D b3IntegrateRotation).

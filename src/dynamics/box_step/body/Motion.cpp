@@ -6,16 +6,18 @@
 namespace kp::boxstep {
 namespace {
 
-// Одна поправка Ньютона к I(ω₂ − ω₁) + h ω₂ × Iω₂ = 0 в главных осях: неявный гироскопический момент, как
-// b3IntegrateVelocitiesTask у Box3D (solver.c). inertia — главные моменты, кг·м²; ω — в главных осях, рад/с.
+// Одна поправка Ньютона от ω₂ = ω₁ к I(ω₂ − ω₁) + h ω̄ × Iω̄ = 0, ω̄ = (ω₁ + ω₂)/2, в главных осях: неявная средняя точка
+// (у Box3D, b3IntegrateVelocitiesTask, — неявный Эйлер с якобианом по h: он гасит прецессию гироскопа). inertia — главные
+// моменты, кг·м²; ω — в главных осях, рад/с.
 F3 solveGyroscopic(F3 omega, F3 inertia, float h)
 {
     const F3& i = inertia;
     const F3 angularMomentum{i.x * omega.x, i.y * omega.y, i.z * omega.z};
     const F3 residual = h * omega.cross(angularMomentum);
-    const F3 x{i.x, h * (i.x - i.z) * omega.z, h * (i.y - i.x) * omega.y};
-    const F3 y{h * (i.z - i.y) * omega.z, i.y, h * (i.y - i.x) * omega.x};
-    const F3 z{h * (i.z - i.y) * omega.y, h * (i.x - i.z) * omega.x, i.z};
+    const float half = 0.5f * h;
+    const F3 x{i.x, half * (i.x - i.z) * omega.z, half * (i.y - i.x) * omega.y};
+    const F3 y{half * (i.z - i.y) * omega.z, i.y, half * (i.y - i.x) * omega.x};
+    const F3 z{half * (i.z - i.y) * omega.y, half * (i.x - i.z) * omega.x, i.z};
     const float determinant = x.dot(y.cross(z));
     if (determinant == 0) return omega;
     // Правило Крамера для якобиана [x y z].
@@ -54,6 +56,7 @@ BodySolverData properties(const Body& body, Vector3 gravity, float h)
     const F3 inverse = narrow(body.mass.inverseInertia);
     data.principal = {reciprocal(inverse.x), reciprocal(inverse.y), reciprocal(inverse.z)};
     data.gyro = needsGyroscopic(data.principal);
+    data.fastRotation = body.allowFastRotation;
     return data;
 }
 
@@ -61,6 +64,8 @@ void integrateVelocity(BodyState& state, const BodySolverData& data, const Body&
 {
     state.v = data.dv + data.dampV * state.v;
     state.w = data.dw + data.dampW * state.w;
+    // x += h·v₀ + h²a/2, а сдвиг подшага — h·(v₀ + h·a): без поправки полёт теряет h·v/2 высоты на каждом подъёме.
+    if (data.flight) state.deltaPosition = state.deltaPosition - (0.5f * h) * data.dv;
     if (data.gyro) {
         const auto orientation = product(state.deltaRotation, narrow(body.orientation));
         state.w = orientation.rotate(solveGyroscopic(orientation.inverse(state.w), data.principal, h));
@@ -83,8 +88,11 @@ void restrictMotion(BodyState& state, float fraction, F3 gravityDt)
 // Итог кадра — в Body: поза, импульс и момент импульса (L = I ω в главных осях).
 void publish(Body& body, const BodyState& state)
 {
-    const auto orientation = normalized(product(state.deltaRotation, narrow(body.orientation)));
-    body.orientation = {orientation.w, orientation.v.x, orientation.v.y, orientation.v.z};
+    const auto& turn = state.deltaRotation;
+    if (turn.w != 1 || turn.v.dot(turn.v) > 0) { // не повернулось — поза прежняя до бита
+        const auto orientation = normalized(product(turn, narrow(body.orientation)));
+        body.orientation = {orientation.w, orientation.v.x, orientation.v.y, orientation.v.z};
+    }
     body.position += real(state.deltaPosition);
     if (body.isStatic()) return;
     body.linearMomentum = (1 / body.mass.inverseMass) * real(state.v);

@@ -1,9 +1,10 @@
-// Решатель касаний пачками по восемь, как contact_solver_wide.inl у Box3D: восемь площадок одного цвета — одна пачка
+// Решатель касаний пачками по восемь, как contact_solver_wide.inl у Box3D: восемь площадок без общих тел — одна пачка
 // (Packet), у каждого числа площадки своя полоса AVX2. Тела собираются в полосы и возвращаются обратно
 // транспонированием 8 × 8 (b3GatherBodies, b3ScatterBodies); формулы — ContactKernel.h, общие с поштучным решателем.
 
 #include "ContactKernel.h"
 #include "ContactMasses.h"
+#include "EnergyGuard.h"
 #include "../body/PoseIntegration.h"
 #include "../threads/ColorPass.h"
 
@@ -88,43 +89,22 @@ KP_CONTACT_INLINE void scatterBodies(StepArray<BodyState>& states, const LaneBod
         if (writeMask & (1u << lane)) store(lane);
 }
 
+KP_CONTACT_INLINE void scatterPoses(StepArray<BodyState>& states, const LaneBodies& ids, const State<FloatLane8>& lanes, unsigned writeMask)
+{
+    const Tile rows = transpose({lanes.deltaPosition.x, lanes.deltaPosition.y, lanes.deltaPosition.z, FloatLane8{},
+                                 lanes.deltaRotation.v.x, lanes.deltaRotation.v.y, lanes.deltaRotation.v.z, lanes.deltaRotation.w});
+    for (int lane = 0; lane < 8; ++lane)
+        if (writeMask & (1u << lane)) std::memcpy(reinterpret_cast<unsigned char*>(&states[ids[lane]]) + offsetof(BodyState, deltaPosition), &rows[lane], sizeof(FloatLane8));
+}
+
 // Восемь соседних тел двигаются независимо, в порядке номеров.
 void advanceEightPoses(StepArray<BodyState>& states, int first, float h, float maxSpin)
 {
     const LaneBodies ids{first, first + 1, first + 2, first + 3, first + 4, first + 5, first + 6, first + 7};
     auto lanes = gatherBodies<true>(states, ids);
     if (advancePose(lanes, h, maxSpin)) scatterBodies(states, ids, lanes, 255);
-    const Tile pose = transpose({lanes.deltaPosition.x, lanes.deltaPosition.y, lanes.deltaPosition.z, FloatLane8{},
-                                 lanes.deltaRotation.v.x, lanes.deltaRotation.v.y, lanes.deltaRotation.v.z, lanes.deltaRotation.w});
-    for (int lane = 0; lane < 8; ++lane) {
-        auto* bytes = reinterpret_cast<unsigned char*>(&states[first + lane]);
-        std::memcpy(bytes + offsetof(BodyState, deltaPosition), &pose[lane], sizeof(FloatLane8));
-    }
+    scatterPoses(states, ids, lanes, 255);
 }
-
-// Восемь структур из float — в одну структуру из полос: поле k-й структуры уходит в полосу k.
-template<class Scalar, class Wide>
-void packLanes(Wide& to, const std::array<const Scalar*, 8>& from)
-{
-    static_assert(std::is_trivially_copyable_v<Scalar> && std::is_trivially_copyable_v<Wide> && sizeof(Wide) == 8 * sizeof(Scalar));
-    static_assert(sizeof(Scalar) % sizeof(float) == 0 && sizeof(Tile) == 8 * sizeof(FloatLane8));
-    auto* bytes = reinterpret_cast<unsigned char*>(&to);
-    size_t offset = 0;
-    for (; offset + sizeof(FloatLane8) <= sizeof(Scalar); offset += sizeof(FloatLane8)) {
-        Tile rows;
-        for (int k = 0; k < 8; ++k)
-            std::memcpy(&rows[k], reinterpret_cast<const unsigned char*>(from[k]) + offset, sizeof(FloatLane8));
-        const Tile columns = transpose(rows);
-        std::memcpy(bytes + 8 * offset, columns.data(), sizeof(columns));
-    }
-    for (; offset < sizeof(Scalar); offset += sizeof(float)) {
-        std::array<float, 8> column;
-        for (int k = 0; k < 8; ++k)
-            std::memcpy(&column[k], reinterpret_cast<const unsigned char*>(from[k]) + offset, sizeof(float));
-        std::memcpy(bytes + 8 * offset, column.data(), sizeof(column));
-    }
-}
-static_assert(sizeof(PatchMaterial<float>) == 23 * sizeof(float) && sizeof(WarmLoad<float>) == 10 * sizeof(float));
 
 // Обратная инерция и масса тел полос; ответ — маска полос с телом, у которого есть масса.
 unsigned packBodies(Symmetric<FloatLane8>& inverseInertia, FloatLane8& invMass, const LaneBodies& ids, const BodySolverData* data)
@@ -138,73 +118,109 @@ unsigned packBodies(Symmetric<FloatLane8>& inverseInertia, FloatLane8& invMass, 
     return unsigned(_mm256_movemask_ps(_mm256_cmp_ps(invMass, _mm256_setzero_ps(), _CMP_GT_OQ)));
 }
 
-void packPoint(Point<FloatLane8>& out, const std::array<const ContactConstraint*, 8>& contacts, int index)
+// Восемь касаний: по 32 байта записи с места offset — в восемь столбцов.
+template<size_t offset>
+KP_CONTACT_INLINE Tile columnsOf(const std::array<const Contact*, 8>& contacts)
 {
+    static_assert(offset % sizeof(FloatLane8) == 0 && offset + sizeof(FloatLane8) <= sizeof(Contact));
     Tile rows;
-    for (int k = 0; k < 8; ++k) {
-        const auto point = contacts[k]->point(index);
-        static_assert(std::is_trivially_copyable_v<decltype(point)> && sizeof(point) == sizeof(FloatLane8));
-        std::memcpy(&rows[k], &point, sizeof(point));
-    }
-    const Tile columns = transpose(rows);
+    for (int k = 0; k < 8; ++k) std::memcpy(&rows[k], reinterpret_cast<const unsigned char*>(contacts[k]) + offset, sizeof(FloatLane8));
+    return transpose(rows);
+}
+static_assert(offsetof(Contact, friction) == 44 && offsetof(Contact, restitution) == 48 && sizeof(PointInput<float>) == sizeof(FloatLane8));
+static_assert(offsetof(StoredLoad, tangent) == 16 && offsetof(StoredLoad, twist) == 28 && sizeof(StoredLoad) == sizeof(FloatLane8));
+
+template<int index>
+KP_CONTACT_INLINE void packPoint(Point<FloatLane8>& out, const std::array<const Contact*, 8>& contacts)
+{
+    const Tile columns = columnsOf<offsetof(Contact, points) + index * sizeof(PointInput<float>)>(contacts);
     out.a = {columns[0], columns[1], columns[2]}, out.b = {columns[3], columns[4], columns[5]};
     out.separation = columns[6], out.approach = columns[7];
 }
 
-// Пачка из восьми площадок одного цвета: ни одно подвижное тело не встречается в ней дважды.
+// Пачка из восьми площадок: ни одно подвижное тело не встречается в ней дважды.
 struct Packet {
     Patch<FloatLane8> patch;
     Load<FloatLane8> load;
     LaneBodies a{}, b{}, contactIds{};
     unsigned writeMaskA{}, writeMaskB{};
     int pointCount{}, liveLanes{};
+    bool idle{}; // ни у одной площадки нет импульса: тёплый старт пуст, а расслаблять нечего
 
-    void prepare(const Batch& batch, const PairList& list)
+    void prepare(const Batch& batch, const PairList& list, const Step& step)
     {
         liveLanes = batch.count;
         contactIds = batch.contact;
         // Заполняем остаток допустимым входом. Из повторных полос ничего не записываем.
         std::fill(contactIds.begin() + liveLanes, contactIds.end(), contactIds[liveLanes - 1]);
-        std::array<const ContactConstraint*, 8> inputs;
-        std::array<const PatchMaterial<float>*, 8> materials;
-        std::array<const WarmLoad<float>*, 8> loads;
+        std::array<const Contact*, 8> contacts;
         FloatLane8 counts;
         for (int k = 0; k < 8; ++k) {
-            const ContactConstraint& contact = list.contacts[contactIds[k]];
-            a[k] = contact.a, b[k] = contact.b;
-            pointCount = std::max(pointCount, contact.count), counts[k] = float(contact.count);
-            inputs[k] = &contact, materials[k] = &contact.patch, loads[k] = &contact.load;
+            const Contact& contact = list.contacts[size_t(contactIds[k])];
+            contacts[k] = &contact, a[k] = contact.a(), b[k] = contact.b();
+            pointCount = std::max(pointCount, int(contact.count)), counts[k] = float(contact.count);
         }
-        writeMaskA = packBodies(patch.inverseInertiaA, patch.invMassA, a, list.bodies), writeMaskB = packBodies(patch.inverseInertiaB, patch.invMassB, b, list.bodies);
         const unsigned live = (1u << liveLanes) - 1;
-        writeMaskA &= live, writeMaskB &= live;
-        packLanes(static_cast<PatchMaterial<FloatLane8>&>(patch), materials);
-        for (int i = 0; i < pointCount; ++i) packPoint(patch.points[i], inputs, i);
-        packLanes(static_cast<WarmLoad<FloatLane8>&>(load), loads);
+        writeMaskA = live & packBodies(patch.inverseInertiaA, patch.invMassA, a, list.data.data());
+        writeMaskB = live & packBodies(patch.inverseInertiaB, patch.invMassB, b, list.data.data());
+        takeMaterial(contacts);
+        packPoint<0>(patch.points[0], contacts), packPoint<1>(patch.points[1], contacts);
+        if (pointCount > 2) packPoint<2>(patch.points[2], contacts), packPoint<3>(patch.points[3], contacts);
         prepareMasses(patch, counts, pointCount);
+        if (step.rolling > 0) prepareRolling(patch);
+        takeLoad(contacts, step.rolling > 0);
+        idle = empty();
     }
 
-    // Импульсы для тёплого старта следующего кадра — обратно в площадки, только живые полосы.
-    void store(PairList& list) const
+    void takeMaterial(const std::array<const Contact*, 8>& contacts)
     {
-        const auto* from = reinterpret_cast<const unsigned char*>(static_cast<const WarmLoad<FloatLane8>*>(&load));
-        Tile columns;
-        std::memcpy(columns.data(), from, sizeof(columns));
-        const Tile rows = transpose(columns);
+        const Tile surface = columnsOf<offsetof(Contact, normal)>(contacts);
+        patch.normal = {surface[0], surface[1], surface[2]}, patch.friction = surface[3], patch.restitution = surface[4];
+        patch.t1 = tangentOf(patch.normal), patch.t2 = patch.t1.cross(patch.normal);
+    }
+
+    // Касательный импульс хранится вектором в мире: новые касательные площадки берут его проекции.
+    void takeLoad(const std::array<const Contact*, 8>& contacts, bool rolling)
+    {
+        const Tile stored = columnsOf<offsetof(Contact, load)>(contacts);
+        const Vec<FloatLane8> tangent{stored[4], stored[5], stored[6]};
+        for (int i = 0; i < 4; ++i) load.normal[size_t(i)] = stored[size_t(i)];
+        load.tangent1 = patch.t1.dot(tangent), load.tangent2 = patch.t2.dot(tangent), load.twist = stored[7];
+        if (!rolling) return;
+        const Tile last = columnsOf<offsetof(Contact, rolling)>(contacts);
+        load.rolling = {last[0], last[1], last[2]};
+    }
+
+    bool empty() const
+    {
+        std::array<__m256, sizeof(WarmLoad<float>) / sizeof(float)> rows;
+        std::memcpy(rows.data(), static_cast<const WarmLoad<FloatLane8>*>(&load), sizeof(rows));
+        __m256 all = rows[0];
+        for (size_t k = 1; k < rows.size(); ++k) all = _mm256_or_ps(all, rows[k]);
+        return _mm256_movemask_ps(_mm256_cmp_ps(all, _mm256_setzero_ps(), _CMP_NEQ_UQ)) == 0;
+    }
+
+    // Импульсы для следующего кадра — обратно в касания, только живые полосы.
+    void store(PairList& list, bool rolling) const
+    {
+        const auto tangent = load.tangent1 * patch.t1 + load.tangent2 * patch.t2;
+        const Tile rows = transpose({load.normal[0], load.normal[1], load.normal[2], load.normal[3], tangent.x, tangent.y, tangent.z, load.twist});
         for (int k = 0; k < liveLanes; ++k) {
-            auto* to = reinterpret_cast<unsigned char*>(&list.contacts[contactIds[k]].load);
-            std::memcpy(to, &rows[k], sizeof(FloatLane8));
-            for (size_t j = sizeof(FloatLane8); j < sizeof(WarmLoad<float>); j += sizeof(float))
-                std::memcpy(to + j, from + 8 * j + k * sizeof(float), sizeof(float));
+            Contact& contact = list.contacts[size_t(contactIds[k])];
+            std::memcpy(static_cast<void*>(&contact.load), &rows[k], sizeof(FloatLane8));
+            if (rolling) contact.rolling = {load.rolling.x[k], load.rolling.y[k], load.rolling.z[k]};
         }
     }
 
     template<Pass pass>
     void solve(StepArray<BodyState>& states, const Step& step)
     {
+        if ((pass == Pass::warm || pass == Pass::relax) && idle) return;
         auto lanesA = gatherBodies<pass != Pass::warm>(states, a), lanesB = gatherBodies<pass != Pass::warm>(states, b);
-        kernel<pass>(patch, load, lanesA, lanesB, step, pointCount);
+        const unsigned parted = kernel<pass>(patch, load, lanesA, lanesB, step, pointCount);
         scatterBodies(states, a, lanesA, writeMaskA), scatterBodies(states, b, lanesB, writeMaskB);
+        if (parted) scatterPoses(states, a, lanesA, writeMaskA & parted), scatterPoses(states, b, lanesB, writeMaskB & parted);
+        if (pass != Pass::warm) idle = empty();
     }
 };
 
@@ -222,16 +238,16 @@ void forPass(Pass pass, const Act& act)
 
 class PacketSolver final : public WideSolver {
 public:
-    PacketSolver(PairList& list, const ContactSchedule& graph) : m_packets(graph.packets), m_graph(graph)
+    PacketSolver(PairList& list, const ContactSchedule& graph, const Step& step)
+        : m_wideContacts(int(graph.wideContacts)), m_rolling(step.rolling > 0), m_packets(graph.packets), m_graph(graph)
     {
-        m_wideContacts = int(list.contacts.size() - graph.scalars);
         list.scalar.resize(graph.scalars);
         const auto minimum = list.contacts.size() < kParallelContacts ? graph.batches.size() + 1 : kParallelPackets;
         ColorPass{list.task}.run(FrameStage::pack, graph.batches.size(), minimum, 4, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
                 const Batch& batch = graph.batches[i];
-                if (batch.packet >= 0) m_packets.make(size_t(batch.packet)).prepare(batch, list);
-                else for (int k = 0; k < batch.count; ++k) prepareScalar(list, batch.contact[k], batch.scalar + k);
+                if (batch.packet >= 0) m_packets.make(size_t(batch.packet)).prepare(batch, list, step);
+                else for (int k = 0; k < batch.count; ++k) prepareScalar(list, step, batch.contact[size_t(k)], batch.scalar + k);
             }
         });
     }
@@ -241,15 +257,10 @@ public:
     void run(PairList& list, StepArray<BodyState>& states, const Step& step, Pass pass, ColorPass& round) override
     {
         forPass(pass, [&](auto phase) {
-            round.contacts(phase, m_graph.packetStages, m_graph.sharedBatches, [&](size_t begin, size_t end) {
+            round.contacts(m_graph, [&](size_t begin, size_t end) {
                 solveBatches<decltype(phase)::value>(list, states, step, begin, end);
             });
         });
-    }
-
-    void solveRange(PairList& list, StepArray<BodyState>& states, const Step& step, Pass pass, size_t begin, size_t end) override
-    {
-        forPass(pass, [&](auto phase) { solveBatches<decltype(phase)::value>(list, states, step, begin, end); });
     }
 
     // Подвижные тела подряд — по восемь, остаток поштучно; тела островов сдвигают их задания.
@@ -258,8 +269,9 @@ public:
         round.move(data.size(), [&](size_t i, size_t last) {
             while (i < last) {
                 if (!data[i].moving || data[i].island) { ++i; continue; }
+                if (data[i].fastRotation) { integratePosition(states[i], h, spinLimit(data[i], maxSpin)); ++i; continue; }
                 size_t end = i + 1;
-                while (end < last && data[end].moving && !data[end].island) ++end;
+                while (end < last && data[end].moving && !data[end].island && !data[end].fastRotation) ++end;
                 for (; i + 8 <= end; i += 8) advanceEightPoses(states, int(i), h, maxSpin);
                 for (; i < end; ++i) integratePosition(states[i], h, maxSpin);
             }
@@ -270,8 +282,18 @@ public:
     {
         const auto minimum = list.contacts.size() < kParallelContacts ? m_packets.size() + 1 : kParallelPackets;
         ColorPass{list.task}.run(FrameStage::unpack, m_packets.size(), minimum, 8, [&](size_t begin, size_t end) {
-            for (size_t i = begin; i < end; ++i) m_packets[i].store(list);
+            for (size_t i = begin; i < end; ++i) m_packets[i].store(list, m_rolling);
         });
+        for (const ScalarContactConstraint& constraint : list.scalar) storeScalar(list, constraint);
+    }
+
+    void lessen(const PairList& list, const EnergyGuard& guard) override
+    {
+        for (size_t i = 0; i < m_packets.size(); ++i) {
+            FloatLane8 share;
+            for (int k = 0; k < 8; ++k) share[k] = guard.share(list.edges[size_t(m_packets[i].contactIds[size_t(k)])]);
+            m_packets[i].load.scale(share);
+        }
     }
 
 private:
@@ -285,16 +307,17 @@ private:
         }
     }
 
-    int m_wideContacts{};
+    int m_wideContacts = 0;
+    bool m_rolling = false;
     RawArray<Packet> m_packets;
     const ContactSchedule& m_graph;
 };
 
 } // namespace
 
-std::unique_ptr<WideSolver> makeWide(PairList& list, const ContactSchedule& graph)
+std::unique_ptr<WideSolver> makeWide(PairList& list, const ContactSchedule& graph, const Step& step)
 {
-    return std::make_unique<PacketSolver>(list, graph);
+    return std::make_unique<PacketSolver>(list, graph, step);
 }
 
 } // namespace kp::boxstep

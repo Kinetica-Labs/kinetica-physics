@@ -3,6 +3,8 @@
 
 #include <collision/PairFinder.h>
 #include <dynamics/Integrator.h>
+#include <dynamics/event_driven/ContactLever.h>
+#include <dynamics/event_driven/EdgeLine.h>
 #include <dynamics/event_driven/OverlapSeparation.h>
 
 #include <algorithm>
@@ -13,17 +15,19 @@ namespace kp {
 namespace {
 
 // Сколько раз отрезок укорачивается до ближайшего события — удара или остановки скольжения.
-constexpr std::uint32_t kEdgePair = 0xC0000000u; // номер точки пары рёбер (HullVsHullAlgorithm::clipFaces)
 constexpr int kMaxRefinements = 8;
 
 // На сколько радиан тело, которое чего-то касается, может повернуться за один отрезок. Силы
 // контакта на отрезке постоянны и найдены по геометрии его начала; для тела, успевающего
 // провернуться, они теряют смысл. Стержень, после удара на 10 км/с вращающийся со скоростью
-// 10⁵ рад/с, получал на отрезке в 1/60 с «угловую скорость» 3·10¹¹ рад/с.
-constexpr Real kMaxContactTurn = 1;
+// 10⁵ рад/с, получал на отрезке в 1/60 с «угловую скорость» 3·10¹¹ рад/с. При пределе 1 тело, которое перекатывается через ребро,
+// за отрезок получало лишнего до 10 % энергии; при 0,25 — не больше 2 %.
+constexpr Real kMaxContactTurn = Real(0.25);
 
 // Поправка скорости от вращения тел, ниже которой второй проход расчёта сил не нужен, м/с.
 constexpr Real kDriftResolved = Real(1e-10);
+
+constexpr Real kStanding = Real(1e-5); // м/с: медленнее тело стоит, и за кадр в 1/60 с кривизна радиуса 1 см сдвинет зазор на 10⁻¹² м
 
 // Нарушение связи сочленения в конце отрезка, ниже которого силы считаются найденными: метры и
 // радианы. И сколько раз силы уточняются ради этого.
@@ -36,9 +40,25 @@ bool unchanged(const Body& x, const Body& y) {
            x.orientation.w == y.orientation.w && x.orientation.x == y.orientation.x && x.orientation.y == y.orientation.y && x.orientation.z == y.orientation.z;
 }
 
+// Тела с импульсами середины отрезка h при силах rates.
+std::vector<Body> middleOf(std::vector<Body> bodies, const StepArray<Rate>& rates, Real h) {
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        bodies[i].linearMomentum += (h / 2) * rates[i].force;
+        bodies[i].angularMomentum += (h / 2) * rates[i].torque;
+    }
+    return bodies;
+}
+
+// Те же тела в его конце.
+std::vector<Body> endOf(std::vector<Body> bodies, const StepArray<Rate>& rates, Real h) {
+    for (size_t i = 0; i < bodies.size(); ++i) bodies[i] = advanced(bodies[i], rates[i].force, rates[i].torque, h);
+    return bodies;
+}
+
 } // namespace
 
 void ExactStep::run(Real dt) {
+    m_shortestFit = dt / 64;
     int idle = 0; // сколько отрезков подряд не продвинули время и не изменили тела
     for (Real remaining = dt; remaining > 0 && !m_report.stalled; ++m_report.segments) {
         if (maxSegments > 0 && m_report.segments == maxSegments) {
@@ -56,7 +76,12 @@ void ExactStep::run(Real dt) {
     if (!m_joints.empty()) resolveImpacts(contacts(0));
 }
 
-std::vector<ContactPair> ExactStep::contacts(Real h) const { return PairFinder(m_bodies, m_gravity).pairs(h, m_joints); }
+std::vector<ContactPair> ExactStep::contacts(Real h) const {
+    std::vector<ContactPair> pairs = PairFinder(m_bodies, m_gravity).pairs(h, m_joints);
+    spanEdgeLines(pairs, m_bodies);
+    addDeepestPoints(pairs, m_bodies);
+    return pairs;
+}
 
 // Отрезок укорачивается, пока тело в контакте поворачивается на нём больше предела. Силы,
 // найденные на длинный отрезок для быстро вращающегося тела, огромны, и поворот от них растёт
@@ -111,35 +136,19 @@ void ExactStep::cutAtEvents(const std::vector<ContactPair>& pairs, Real h, Real&
 // симметрична во времени, и энергия в ней не растёт. Andersen, «Rattle: a "velocity" version of
 // the Shake algorithm for molecular dynamics calculations», J. Comput. Phys. 52, 1983.
 //
-// Силы опоры и трения пары приложены к двум телам в общей точке; на отрезке она идёт вместе с телом,
-// лежащим на грани другого (у пары рёбер и у двух круглых тел — посередине между телами). Центры масс
-// двух тел за отрезок расходятся, и плечо тела до этой точки ко второй половине толчка меняется на
-// Δc − Δr: без этой поправки пара сил ±F меняла момент импульса системы (куча без тяжести — 5·10⁻⁶
-// за 5 с). С поправкой момент импульса пары не меняется при любом смещении общей точки
-// (proofs/half_kick_keeps_momenta.smt2); выбор точки решает другое — энергию: у тела, которое само
-// несёт точку, плечо прежнее, и шар катится по полу, как катился.
+// Силы опоры и трения пары приложены к двум телам в общей точке, и за отрезок она уходит: плечи второй половины толчка — по
+// новому её месту (leverRates). Без этого пара сил ±F меняла момент импульса системы (куча без тяжести — 5·10⁻⁶ за 5 с), а
+// шар, катящийся через кромку, набирал до 0,65 своего m g R.
 void ExactStep::move(const std::vector<ContactPair>& pairs, const Forces& forces, Real time) {
-    StepArray<Vector3> from(m_bodies.size()), lever(m_bodies.size());
+    StepArray<Transform> start(m_bodies.size());
     for (size_t i = 0; i < m_bodies.size(); ++i) {
-        from[i] = m_bodies[i].position;
+        start[i] = m_bodies[i].pose();
         integrateVelocity(m_bodies[i], forces.rates[i].force, forces.rates[i].torque, time / 2);
         integratePosition(m_bodies[i], time);
     }
-    for (const ContactPair& pair : pairs) {
-        Vector3 push; // сила пары на тело b
-        for (int k = 0; k < pair.manifold.count; ++k) {
-            const auto found = m_contactForces.find({pair.a, pair.b, pair.manifold.points[size_t(k)].id, pair.partA, pair.partB});
-            if (found != m_contactForces.end()) push += found->second.normal * pair.manifold.normal + found->second.tangent;
-        }
-        const bool round = pair.manifold.roundA > 0 && pair.manifold.roundB > 0;
-        const bool edges = pair.manifold.count == 1 && pair.manifold.roundA == 0 && pair.manifold.roundB == 0 && (pair.manifold.points[0].id & kEdgePair) == kEdgePair;
-        const Real withB = edges || round ? Real(0.5) : pair.manifold.faceOnB ? Real(0) : Real(1);
-        const Vector3 movedA = m_bodies[size_t(pair.a)].position - from[size_t(pair.a)], movedB = m_bodies[size_t(pair.b)].position - from[size_t(pair.b)];
-        const Vector3 carried = (1 - withB) * movedA + withB * movedB;
-        lever[size_t(pair.a)] -= (carried - movedA).cross(push), lever[size_t(pair.b)] += (carried - movedB).cross(push);
-    }
+    const StepArray<Rate> lever = leverRates(m_bodies, start, pairs, m_contactForces);
     for (size_t i = 0; i < m_bodies.size(); ++i) {
-        integrateVelocity(m_bodies[i], forces.rates[i].force - forces.bonds[i].force, forces.rates[i].torque - forces.bonds[i].torque + lever[i], time / 2);
+        integrateVelocity(m_bodies[i], forces.rates[i].force - forces.bonds[i].force + lever[i].force, forces.rates[i].torque - forces.bonds[i].torque + lever[i].torque, time / 2);
         // Сопротивление среды за пройденное время (Body::linearDamping): p ← p / (1 + t c).
         m_bodies[i].linearMomentum = (1 / (1 + time * m_bodies[i].linearDamping)) * m_bodies[i].linearMomentum;
         m_bodies[i].angularMomentum = (1 / (1 + time * m_bodies[i].angularDamping)) * m_bodies[i].angularMomentum;
@@ -161,6 +170,12 @@ Real ExactStep::advance(Real h) {
     limitTurn(pairs, time, forces, cut);
     ContactSolver::SlidingStop stopped;
     cutAtEvents(pairs, h, time, forces, cut, stopped);
+    if (time > 0 && forces.moving && m_joints.empty()) { // после событий: дальше них GJK видит ребро, до которого тела не долетят
+        const Real found = time;
+        const bool changed = fitGaps(pairs, time, forces);
+        if (time < found) cut = Cut::Turn;
+        if (changed) cutAtEvents(pairs, h, time, forces, cut, stopped);
+    }
     m_report.impacts += cut == Cut::Impact, m_report.slidingStops += cut == Cut::SlidingStop, m_report.turnLimits += cut == Cut::Turn;
     if (cut == Cut::SlidingStop) m_stoppedThisStep.push_back({stopped.a, stopped.b});
     m_stopped = stopped;
@@ -213,23 +228,22 @@ ExactStep::Forces ExactStep::computeForces(const std::vector<ContactPair>& pairs
     return forces;
 }
 
-// Тела с импульсами середины отрезка при нынешних силах.
-std::vector<Body> ExactStep::middleOf(const std::vector<Body>& before, const Forces& forces, Real h) {
-    std::vector<Body> bodies = before;
-    for (size_t i = 0; i < bodies.size(); ++i) {
-        bodies[i].linearMomentum += (h / 2) * forces.rates[i].force;
-        bodies[i].angularMomentum += (h / 2) * forces.rates[i].torque;
-    }
-    return bodies;
-}
-
-// Один проход решателя: силы — изменение импульсов за отрезок, делённое на h; тела возвращаются к
-// началу отрезка. true — тела вращаются заметно, и силы нужно уточнить по импульсам середины.
+// Один проход решателя. true — тела вращаются заметно, и силы нужно уточнить по импульсам середины.
 bool ExactStep::forcesPass(const std::vector<ContactPair>& pairs, Real h, int pass, const std::vector<Body>& before, const StepArray<Real>& bias, Forces& forces) {
     ContactSolver solver(m_bodies, pairs, up(), restBounceSpeed(), &m_contactForces, &m_joints); // запоминает скорости до толчка
     solver.settle(m_stopped);
-    if (pass > 0) solver.setDrift(middleOf(before, forces, h));
+    if (pass > 0) solver.setDrift(middleOf(before, forces.rates, h));
     solver.biasBonds(bias);
+    solveForces(solver, h, before, forces);
+    if (pass > 0) return false;
+    const std::vector<Body> middle = middleOf(before, forces.rates, h);
+    const bool turning = solver.setDrift(middle) * h >= kDriftResolved;
+    forces.moving = turning || std::any_of(middle.begin(), middle.end(), [](const Body& body) { return body.linearVelocity().length() > kStanding; });
+    return turning;
+}
+
+// Силы — изменение импульсов за отрезок, делённое на h; тела возвращаются к началу отрезка.
+void ExactStep::solveForces(ContactSolver& solver, Real h, const std::vector<Body>& before, Forces& forces) {
     for (Body& body : m_bodies) {
         if (body.isStatic()) continue;
         const Vector3 weight = (1 / body.mass.inverseMass) * m_gravity;
@@ -247,7 +261,27 @@ bool ExactStep::forcesPass(const std::vector<ContactPair>& pairs, Real h, int pa
         forces.bonds[i] = {(1 / h) * bondLinear[i], (1 / h) * bondAngular[i]};
         m_bodies[i] = before[i];
     }
-    return pass == 0 && solver.setDrift(middleOf(before, forces, h)) * h >= kDriftResolved;
+}
+
+// Уточняет силы опоры по зазору, измеренному там, куда они приводят тела (GapDrift.h). Подбор не сошёлся — отрезок делится пополам.
+// false — силы и так верны.
+bool ExactStep::fitGaps(const std::vector<ContactPair>& pairs, Real& time, Forces& forces) {
+    if (std::none_of(pairs.begin(), pairs.end(), [&](const ContactPair& pair) { return hasCurvedGap(pair, m_bodies); })) return false;
+    const std::vector<Body> before = m_bodies;
+    bool changed = false;
+    for (;; time /= 2, forces = computeForces(pairs, time), changed = true) {
+        GapFit fit;
+        GapFit::Verdict verdict = GapFit::Verdict::Again;
+        while (verdict == GapFit::Verdict::Again && m_events.contactTurn(pairs, forces.rates, time) <= kMaxContactTurn) {
+            ContactSolver solver(m_bodies, pairs, up(), restBounceSpeed(), &m_contactForces, &m_joints);
+            solver.settle(m_stopped);
+            const std::vector<Body> middle = middleOf(before, forces.rates, time);
+            solver.setDrift(middle);
+            verdict = fit.judge(solver.measureDrift(middle, endOf(before, forces.rates, time), m_contactForces, time));
+            if (verdict == GapFit::Verdict::Again) solveForces(solver, time, before, forces), changed = true;
+        }
+        if (verdict != GapFit::Verdict::TooLong || time <= m_shortestFit) return changed;
+    }
 }
 
 // Поправка связей — малая добавка к движению без неё: нарушение C в конце отрезка второго порядка
@@ -256,7 +290,7 @@ bool ExactStep::forcesPass(const std::vector<ContactPair>& pairs, Real h, int pa
 // интегрировать такое пробное состояние — миллионы частей поворота (integratePosition). true —
 // отрезок слишком длинен; проход 0 идёт без поправки и запоминается как точка отсчёта.
 bool ExactStep::shakeDiverged(BondShake& shake, const std::vector<Body>& before, const Forces& forces, int pass, Real h) {
-    const std::vector<Body> middle = middleOf(before, forces, h);
+    const std::vector<Body> middle = middleOf(before, forces.rates, h);
     if (pass == 0) shake.spin.clear();
     bool diverged = false;
     for (size_t i = 0; i < middle.size(); ++i) {
@@ -280,8 +314,7 @@ bool ExactStep::shakeBonds(BondShake& shake, const std::vector<Body>& before, Fo
         forces.resolved = false;
         return false;
     }
-    std::vector<Body> end = before;
-    for (size_t i = 0; i < end.size(); ++i) end[i] = advanced(before[i], forces.rates[i].force, forces.rates[i].torque, h);
+    const std::vector<Body> end = endOf(before, forces.rates, h);
     shake.errors.clear();
     for (const Joint& joint : m_joints)
         for (const Bond& bond : joint.bonds(end, end)) shake.errors.push_back(bond.error);

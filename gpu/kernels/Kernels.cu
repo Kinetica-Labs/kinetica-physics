@@ -409,7 +409,7 @@ extern "C" __global__ void sphereDeepest(const kp::Vector3* x, int n, kp::Vector
     __atomic_fetch_max(deepest, bits, __ATOMIC_RELAXED);
 }
 
+#include "BodyKernels.cu" // раньше кубов: силу извне прикладывает и ядро острова
 #include "CubeKernels.cu"
 #include "JointKernels.cu"
-#include "BodyKernels.cu"
 #include "SleepKernels.cu"

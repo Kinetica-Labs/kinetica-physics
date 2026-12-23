@@ -60,6 +60,8 @@ public:
     virtual bool collides() const { return false; }
     // Сочленение само двигает тела: привод или натянутая привязь. Такое не даёт острову уснуть.
     virtual bool pushes() const { return false; }
+    // Связи есть: отпущенная привязь ничего не держит.
+    virtual bool holds() const { return true; }
     // Постоянная сила привода за время h.
     virtual void applyDrive(std::vector<Body>&, Real) const {}
     // Сочленение с одной управляемой свободой — шарнир или ползун; у прочих nullptr.

@@ -108,7 +108,7 @@ inline World build() {
     }
     return world;
 }
-inline bool active(size_t scene) { return scenes()[scene].build == build; }
+inline bool active(size_t scene) { return scene == sceneIndex("hull-events"); }
 inline bool replaying(size_t scene) { return active(scene) && releasedAt < 0; }
 inline ImVec2 panelOrigin{}, panelSize{};
 inline bool panelContains(size_t scene, double x, double y) {

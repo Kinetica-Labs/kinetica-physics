@@ -9,6 +9,7 @@
 #include <joints/DistanceJoint.h>
 #include <joints/RackAndPinionJoint.h>
 #include <joints/HingeJoint.h>
+#include <joints/JointReaction.h>
 #include <joints/JointSet.h>
 #include <joints/PathJoint.h>
 #include <joints/SliderJoint.h>
@@ -71,20 +72,20 @@ public:
     SoftStep soft;
 
     // Сон островов. Остров — тела, связанные касанием или сочленением. Если все тела острова
-    // медленнее sleepSpeed дольше sleepTime, остров засыпает: его тела на время сна становятся
-    // неподвижными (масса убирается, импульсы обнуляются) и не стоят шагу ничего. Остров
-    // просыпается целиком, когда к нему может прикоснуться бодрствующее тело, когда его телу дали
-    // импульс или приложили силу, когда включили привод его сочленения или изменили силу тяжести. Сон выключен по
-    // умолчанию: он останавливает тело, которое двигалось, пусть и медленнее порога, — это
-    // допуск, а не точность. Скорость тела — скорость его самой быстрой точки: |v| + |ω| R.
-    // Неподвижное тело, которое передвинули из-под спящих, их не будит: разбудить нужно самому.
+    // медленнее sleepSpeed дольше sleepTime, остров засыпает: тела его стоят, пока его не разбудят, а
+    // будят его целиком — касание бодрствующего тела, импульс или сила, привод сочленения, новая сила
+    // тяжести. Сон выключен по умолчанию: он останавливает тело, которое двигалось, пусть и медленнее
+    // порога, — это допуск, а не точность. Скорость тела — скорость его самой быстрой точки: |v| + |ω| R.
+    // Шаг как Box3D (RestingIslands) помнит импульсы касаний спящих, и сдвинутая опора его спящих будит. В
+    // прочих шагах (IslandSleep) спящее тело — без массы, а передвинув из-под него опору, будить надо самому. Самому — и во всех шагах,
+    // когда сочленению спящих сменили пределы, пружину или место крепления.
     bool sleeping = false;
     Real sleepSpeed = Real(1e-4); // м/с
     Real sleepTime = Real(0.5);   // с
-    bool asleep(BodyId id) const { return m_sleep.asleep(size_t(id)); }
-    void wake(BodyId id) { m_sleep.wake(m_bodies, size_t(id)); }
+    bool asleep(BodyId id) const { return m_sleep.asleep(size_t(id)) || m_boxStep.m_resting.asleep(size_t(id)); }
+    void wake(BodyId id) { m_sleep.wake(m_bodies, size_t(id)), m_boxStep.m_resting.wake(size_t(id)); }
     // Масса тела; у спящего — та, что вернётся к нему при пробуждении.
-    const MassProperties& mass(BodyId id) const { return asleep(id) ? m_sleep.mass(size_t(id)) : m_bodies[size_t(id)].mass; }
+    const MassProperties& mass(BodyId id) const { return m_sleep.asleep(size_t(id)) ? m_sleep.mass(size_t(id)) : m_bodies[size_t(id)].mass; }
 
     BodyId addBody(const Body& body) {
         m_bodies.push_back(body);
@@ -113,11 +114,13 @@ public:
     };
     const Report& report() const { return m_report; }
 private:
+    friend JointReaction reaction(const World& world, size_t joint);
     friend const ContactForces& StepObserver::cachedContactForces(const World&);
     friend const std::vector<ContactPair>& StepObserver::contactPairs(const World&);
     friend const BoxStep& StepObserver::boxStep(const World&);
     bool quiet(Real dt) const;
     void selectStepMemory();
+    void collectReactions(Real dt);
     std::vector<Body> m_bodies;
     JointSet m_joints;
     BoxStep m_boxStep;
@@ -126,6 +129,7 @@ private:
     mutable std::vector<ContactPair> m_pairs; // пары обновления быстрого шага: память под них держится между обновлениями
     CandidateMemory m_candidates;     // кандидаты в пары с прошлого поиска: в покое дерево брусков заново не строится
     std::vector<std::vector<Real>> m_jointImpulses; // импульсы связей сочленений с прошлого кадра (SoftStep)
+    std::vector<JointReaction> m_reactions; // реакции сочленений за последний шаг
     Report m_report;
     // Пара, остановкой скольжения которой закончился прошлый отрезок: на следующем она не скользит.
     ContactSolver::SlidingStop m_stopped;
@@ -133,6 +137,10 @@ private:
 };
 
 inline const ContactForces& StepObserver::cachedContactForces(const World& world) { return world.m_contactForces; }
+// Реакция сочленения по порядку добавления на его тело a за последний шаг (JointReaction).
+inline JointReaction reaction(const World& world, size_t joint) {
+    return joint < world.m_reactions.size() ? world.m_reactions[joint] : JointReaction{};
+}
 inline const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) {
     world.m_boxStep.observe(world.m_pairs);
     return world.m_pairs;

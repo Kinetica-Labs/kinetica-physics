@@ -18,16 +18,16 @@ struct SupportGraph {
     StepArray<int> support, upper, first, carried, supportsOf;
 };
 
-SupportGraph buildGraph(const PairList& list, const StepArray<BodySolverData>& data, F3 up)
+SupportGraph buildGraph(const PairList& list, F3 up)
 {
-    const size_t n = data.size(), m = list.contacts.size();
+    const size_t n = list.data.size(), m = list.contacts.size();
     SupportGraph g{StepArray<int>(m, -1), StepArray<int>(m, -1), StepArray<int>(n + 1, 0), {}, StepArray<int>(n, 0)};
     for (size_t i = 0; i < m; ++i) {
-        const ContactConstraint& c = list.contacts[i];
-        const float rise = c.patch.normal.dot(up);
-        const int lower = rise > kSupportSlope ? c.a : rise < -kSupportSlope ? c.b : -1;
-        const int upper = lower == c.a ? c.b : c.a;
-        if (lower < 0 || !(data[size_t(upper)].invMass > 0)) continue;
+        const Contact& c = list.contacts[i];
+        const float rise = c.normal.dot(up);
+        const int lower = rise > kSupportSlope ? c.a() : rise < -kSupportSlope ? c.b() : -1;
+        const int upper = lower == c.a() ? c.b() : c.a();
+        if (lower < 0 || !(list.data[size_t(upper)].invMass > 0)) continue;
         g.support[i] = lower, g.upper[i] = upper;
         ++g.first[size_t(lower) + 1], ++g.supportsOf[size_t(upper)];
     }
@@ -73,22 +73,23 @@ StepArray<float> loads(const SupportGraph& g, const StepArray<BodySolverData>& d
 }
 
 // Есть ли касание подвижных тел с отношением масс не меньше ratio: без него граф не строится (дождь одинаковых кубов).
-bool heavyOnLight(const PairList& list, const StepArray<BodySolverData>& data, float ratio)
+bool heavyOnLight(const PairList& list, float ratio)
 {
-    for (size_t i = 0; i < list.contacts.size(); ++i) {
-        const float a = data[size_t(list.contacts[i].a)].invMass, b = data[size_t(list.contacts[i].b)].invMass;
-        if (a > 0 && b > 0 && std::max(a, b) >= ratio * std::min(a, b)) return true;
-    }
-    return false;
+    return std::any_of(list.edges.begin(), list.edges.end(), [&](const ContactEdge& edge) {
+        if (!edge.dynamicA || !edge.dynamicB) return false;
+        const float a = list.data[size_t(edge.a)].invMass, b = list.data[size_t(edge.b)].invMass;
+        return std::max(a, b) >= ratio * std::min(a, b);
+    });
 }
 
 } // namespace
 
-StepArray<int> planSupports(const PairList& list, const StepArray<BodySolverData>& data, F3 up, float ratio)
+StepArray<int> planSupports(const PairList& list, F3 up, float ratio)
 {
     StepArray<int> chosen;
-    if (!(ratio > 0) || !heavyOnLight(list, data, ratio)) return chosen;
-    const SupportGraph g = buildGraph(list, data, up);
+    if (!(ratio > 0) || !(up.dot(up) > 0) || !heavyOnLight(list, ratio)) return chosen;
+    const StepArray<BodySolverData>& data = list.data;
+    const SupportGraph g = buildGraph(list, up);
     StepArray<int> depth(data.size(), -1);
     const StepArray<int> queue = fromGround(g, data, depth);
     const StepArray<float> load = loads(g, data, queue, depth);
@@ -104,25 +105,24 @@ StepArray<int> planSupports(const PairList& list, const StepArray<BodySolverData
 }
 
 // Опора — бесконечной массы: у верхнего тела гасится скорость сближения в касающихся точках, j = −vₙ / (1/m + (r×n)·I⁻¹(r×n)).
-void applySupports(const PairList& list, const StepArray<int>& supports, StepArray<BodyState>& states,
-                   const StepArray<BodySolverData>& data, F3 up)
+void applySupports(const PairList& list, const StepArray<int>& supports, StepArray<BodyState>& states, F3 up)
 {
     for (const int index : supports) {
-        const ContactConstraint& c = list.contacts[size_t(index)];
-        const F3 n = c.patch.normal;
+        const Contact& c = list.contacts[size_t(index)];
+        const F3 n = c.normal;
         const bool upperB = n.dot(up) > 0;
-        const size_t u = size_t(upperB ? c.b : c.a);
-        for (int i = 0; i < c.count; ++i) {
-            if (c.point(i).separation > 0) continue;
-            const BodyState& a = states[size_t(c.a)];
-            const BodyState& b = states[size_t(c.b)];
-            const F3 rA = c.armA(i), rB = c.armB(i);
-            const float approach = (b.v + b.w.cross(rB) - a.v - a.w.cross(rA)).dot(n);
+        const size_t u = size_t(upperB ? c.b() : c.a());
+        const BodySolverData& body = list.data[u];
+        for (size_t i = 0; i < c.count; ++i) {
+            const PointInput<float>& point = c.points[i];
+            if (point.separation > 0) continue;
+            const BodyState &a = states[size_t(c.a())], &b = states[size_t(c.b())];
+            const float approach = (b.v + b.w.cross(point.b) - a.v - a.w.cross(point.a)).dot(n);
             if (approach >= 0) continue;
-            const F3 rn = (upperB ? rB : rA).cross(n);
-            const float impulse = (upperB ? -approach : approach) / (data[u].invMass + rn.dot(data[u].inverseInertia.apply(rn)));
-            states[u].v = states[u].v + (data[u].invMass * impulse) * n;
-            states[u].w = states[u].w + data[u].inverseInertia.apply(rn * impulse);
+            const F3 rn = (upperB ? point.b : point.a).cross(n);
+            const float impulse = (upperB ? -approach : approach) / (body.invMass + rn.dot(body.inverseInertia.apply(rn)));
+            states[u].v = states[u].v + (body.invMass * impulse) * n;
+            states[u].w = states[u].w + body.inverseInertia.apply(rn * impulse);
         }
     }
 }

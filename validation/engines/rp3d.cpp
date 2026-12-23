@@ -45,9 +45,12 @@ int main(int argc, char** argv) {
         if (iterations) settings.defaultVelocitySolverNbIterations = settings.defaultPositionSolverNbIterations = iterations;
         PhysicsWorld* world = common.createPhysicsWorld(settings);
         std::vector<RigidBody*> bodies;
+        if (std::any_of(s.boxes.begin(), s.boxes.end(), [](const BoxSpec& b) { return b.group != 0; }))
+            throw std::runtime_error("compare-rp3d: группы столкновений не описаны");
         for (const BoxSpec& b : s.boxes) bodies.push_back(addBox(common, world, b));
         for (const JointSpec& j : s.joints) {
-            if (j.link == Link::Slider || j.strength > 0 || j.lower < j.upper) throw std::runtime_error("compare-rp3d: ползун, привод и пределы сочленения не описаны");
+            if (j.link == Link::Slider || j.link == Link::Ball || j.strength > 0 || j.lower < j.upper)
+                throw std::runtime_error("compare-rp3d: ползун, шаровое, привод и пределы сочленения не описаны");
             if (j.link == Link::Weld) {
                 FixedJointInfo info(bodies[size_t(j.a)], bodies[size_t(j.b)], toRp3d(j.anchor));
                 info.isCollisionEnabled = false;

@@ -57,10 +57,13 @@ inline int halfPlane(const ContactCandidate* from, const int* vertexOf, int coun
         if (kept < capacity) to[kept] = p, vertexOfTo[kept++] = vertex;
     };
     const Real sideLength = side.length();
+    // side не единичный: расстояния до границы делятся на его длину. Расстояние точки j — это di следующего ребра.
+    const auto distance = [&](int i) { return side.dot(from[i].point - onPlane) / sideLength; };
+    const Real first = count > 0 ? distance(0) : 0;
+    Real di = first;
     for (int i = 0; i < count; ++i) {
-        const int j = (i + 1) % count;
-        // side не единичный: расстояния до границы делятся на его длину.
-        const Real di = side.dot(from[i].point - onPlane) / sideLength, dj = side.dot(from[j].point - onPlane) / sideLength;
+        const int j = i + 1 == count ? 0 : i + 1;
+        const Real dj = j == 0 ? first : distance(j);
         if (di <= boundary) put(from[i], vertexOf[i]);
         if ((di < -boundary && dj > boundary) || (di > boundary && dj < -boundary)) {
             const Real t = di / (di - dj);
@@ -68,6 +71,7 @@ inline int halfPlane(const ContactCandidate* from, const int* vertexOf, int coun
             // ребра по эту сторону границы по-прежнему называется парой исходных вершин.
             put({from[i].point + t * (from[j].point - from[i].point), 0, crossingId(referenceEdge, vertexOf[i], vertexOf[j])}, di < 0 ? vertexOf[j] : vertexOf[i]);
         }
+        di = dj;
     }
     return kept;
 }
@@ -93,8 +97,9 @@ inline int facingFace(const TransformedView& body, Vector3 n) {
 template <class Normal>
 int incidentPolygon(const HullView& hull, const Vector3* vertices, Vector3 n, Normal normal) {
     int deepest = 0;
+    Real lowest = vertices[0].dot(n);
     for (int i = 1; i < hull.vertexCount; ++i)
-        if (vertices[i].dot(n) < vertices[deepest].dot(n)) deepest = i;
+        if (const Real along = vertices[i].dot(n); along < lowest) lowest = along, deepest = i;
     const HullEdge* best = nullptr;
     Real least = std::numeric_limits<Real>::infinity();
     for (int i = 0; i < hull.edgeCount; ++i) {

@@ -4,24 +4,28 @@
 #include <string>
 
 // Текущая частота кадров окна, как в игре: сколько кадров нарисовано за последние полсекунды, в пересчёте на секунду, и
-// средние за те же полсекунды мс физики и рисования на кадр. Обновляется дважды в секунду: число, которое меняется с каждым
-// кадром, не прочесть.
+// средние за те же полсекунды мс физики и рисования на кадр и мс одного шага мира. Обновляется дважды в секунду: число, которое
+// меняется с каждым кадром, не прочесть.
 class FrameRate {
 public:
     struct Frame {
         double rate = 0, physics = 0, draw = 0; // кадров в секунду; мс на кадр
+        double step = 0;                        // мс на шаг мира; пока мир стоит — прежние
     };
-    // Вызывается раз в кадр; now — часы окна, с; physics и draw — мс этого кадра.
-    const Frame& add(double now, double physics, double draw) {
-        ++m_frames, m_sum.physics += physics, m_sum.draw += draw;
-        if (now - m_since >= 0.5) m_value = {m_frames / (now - m_since), m_sum.physics / m_frames, m_sum.draw / m_frames}, m_frames = 0, m_sum = {}, m_since = now;
+    // Вызывается раз в кадр; now — часы окна, с; physics и draw — мс этого кадра, steps — шагов мира в нём.
+    const Frame& add(double now, double physics, double draw, int steps) {
+        ++m_frames, m_steps += steps, m_sum.physics += physics, m_sum.draw += draw;
+        if (now - m_since >= 0.5) {
+            m_value = {m_frames / (now - m_since), m_sum.physics / m_frames, m_sum.draw / m_frames, m_steps ? m_sum.physics / m_steps : m_value.step};
+            m_frames = m_steps = 0, m_sum = {}, m_since = now;
+        }
         return m_value;
     }
 
 private:
     double m_since = 0;
     Frame m_value, m_sum;
-    int m_frames = 0;
+    int m_frames = 0, m_steps = 0;
 };
 
 // Что задаёт темп окна: кадр (физика и рисование, мс) против срока экрана 1000 / hertz. Окно не рисует чаще экрана

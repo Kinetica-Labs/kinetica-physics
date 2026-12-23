@@ -7,71 +7,54 @@
 namespace kp::boxstep {
 namespace {
 
-struct PointImpact {
-    F3 armA, armB;
-    float gap;
-};
-
 // Скорость сближения точки, м/с: меньше нуля — тела идут навстречу.
-float normalSpeed(const ContactConstraint& contact, const PointImpact& point, const StepArray<BodyState>& states)
+float normalSpeed(const Contact& contact, const PointInput<float>& point, const StepArray<BodyState>& states)
 {
-    const BodyState& a = states[contact.a];
-    const BodyState& b = states[contact.b];
-    return ((b.v + b.w.cross(point.armB)) - (a.v + a.w.cross(point.armA))).dot(contact.patch.normal);
+    const BodyState &a = states[size_t(contact.a())], &b = states[size_t(contact.b())];
+    return ((b.v + b.w.cross(point.b)) - (a.v + a.w.cross(point.a))).dot(contact.normal);
 }
 
 // Удар в точке, если тела сойдутся за кадр dt быстрее порога threshold. Возвращает, был ли удар.
-bool strike(const ContactConstraint& contact, const PointImpact& point, StepArray<BodyState>& states,
-            const StepArray<BodySolverData>& data, float dt, float threshold)
+bool strike(const PairList& list, const Contact& contact, const PointInput<float>& point, StepArray<BodyState>& states, float dt, float threshold)
 {
     const float speed = normalSpeed(contact, point, states);
-    if (speed >= -threshold || point.gap + speed * dt > 0) return false;
-    const F3 n = contact.patch.normal;
-    const BodySolverData& a = data[contact.a];
-    const BodySolverData& b = data[contact.b];
-    const F3 leverA = point.armA.cross(n), leverB = point.armB.cross(n);
+    if (speed >= -threshold || point.separation + speed * dt > 0) return false;
+    const F3 n = contact.normal, leverA = point.a.cross(n), leverB = point.b.cross(n);
+    const BodySolverData &a = list.data[size_t(contact.a())], &b = list.data[size_t(contact.b())];
     const float k = a.invMass + b.invMass + leverA.dot(a.inverseInertia.apply(leverA)) + leverB.dot(b.inverseInertia.apply(leverB));
     if (!(k > 0)) return false;
-    const float impulse = -(1 + contact.patch.restitution) * speed / k;
-    states[contact.a].v = states[contact.a].v - (impulse * a.invMass) * n;
-    states[contact.a].w = states[contact.a].w - impulse * a.inverseInertia.apply(leverA);
-    states[contact.b].v = states[contact.b].v + (impulse * b.invMass) * n;
-    states[contact.b].w = states[contact.b].w + impulse * b.inverseInertia.apply(leverB);
+    const float impulse = -(1 + contact.restitution) * speed / k;
+    BodyState &stateA = states[size_t(contact.a())], &stateB = states[size_t(contact.b())];
+    stateA.v = stateA.v - (impulse * a.invMass) * n, stateA.w = stateA.w - impulse * a.inverseInertia.apply(leverA);
+    stateB.v = stateB.v + (impulse * b.invMass) * n, stateB.w = stateB.w + impulse * b.inverseInertia.apply(leverB);
     return true;
 }
 
-// Один обход упругих касаний по порядку номеров. Возвращает, был ли хоть один удар.
-bool sweep(PairList& list, StepArray<BodyState>& states, const StepArray<BodySolverData>& data, float dt, float threshold)
+// Точки упругих касаний по порядку номеров.
+template<class List, class Act> void eachElastic(List& list, const Act& act)
+{
+    for (size_t c = 0; c < list.edges.size(); ++c)
+        for (size_t i = 0; list.edges[c].bounces && list.edges[c].solved() && i < list.edges[c].points; ++i) act(list.contacts[c], list.contacts[c].points[i]);
+}
+
+// Один обход. Возвращает, был ли хоть один удар.
+bool sweep(const PairList& list, StepArray<BodyState>& states, float dt, float threshold)
 {
     bool struck = false;
-    for (size_t c = 0; c < list.contacts.size(); ++c) {
-        const ContactConstraint& contact = list.contacts[c];
-        if (!(contact.patch.restitution > 0)) continue;
-        for (int i = 0; i < contact.count; ++i) {
-            const PointInput<float> input = contact.point(i);
-            struck |= strike(contact, {input.a, input.b, input.separation}, states, data, dt, threshold);
-        }
-    }
+    eachElastic(list, [&](const Contact& contact, const PointInput<float>& point) { struck |= strike(list, contact, point, states, dt, threshold); });
     return struck;
 }
 
 } // namespace
 
-void propagateImpacts(PairList& list, StepArray<BodyState>& states, const StepArray<BodySolverData>& data, float dt,
-                      float threshold, int sweeps)
+void propagateImpacts(const PairList& list, StepArray<BodyState>& states, float dt, float threshold, int sweeps)
 {
-    bool struck = false;
-    for (int s = 0; s < sweeps && sweep(list, states, data, dt, threshold); ++s) struck = true;
-    if (!struck) return;
-    // Отскок подшагов взводится по сближению до решения: после ударов оно уже другое.
-    for (size_t c = 0; c < list.contacts.size(); ++c) {
-        ContactConstraint& contact = list.contacts[c];
-        if (!(contact.patch.restitution > 0)) continue;
-        for (int i = 0; i < contact.count; ++i) {
-            const PointInput<float> input = contact.point(i);
-            contact.approach[i] = normalSpeed(contact, {input.a, input.b, input.separation}, states);
-        }
-    }
+    for (int s = 0; s < sweeps && sweep(list, states, dt, threshold); ++s) {}
+}
+
+void armBounce(PairList& list, const StepArray<BodyState>& states)
+{
+    eachElastic(list, [&](const Contact& contact, PointInput<float>& point) { point.approach = normalSpeed(contact, point, states); });
 }
 
 } // namespace kp::boxstep

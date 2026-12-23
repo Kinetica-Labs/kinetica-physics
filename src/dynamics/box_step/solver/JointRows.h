@@ -31,6 +31,7 @@ public:
     // Позы сочленённых тел — начало кадра плюс сдвиг решателя (publish), связи — заново по ним.
     void follow(const std::vector<Body>& bodies, const StepArray<BodyState>& states)
     {
+        m_points.poseChanged();
         if (m_members.empty()) return;
         for (const int member : m_members) {
             Body& body = m_posed[size_t(member)];
@@ -55,7 +56,18 @@ public:
         for (const int member : m_members) states[size_t(member)].v = narrow(m_scratch[size_t(member)].v), states[size_t(member)].w = narrow(m_scratch[size_t(member)].w);
     }
 
-    void store() const { m_points.store(m_memory); }
+    // Импульсы — в память сочленений (тёплый старт следующего кадра), реакции за кадр из n подшагов — в reactions
+    // (JointReaction): с запертой точкой — своим ядром, прочие — по связям K.
+    void store(const StepArray<BodyState>& states, std::vector<JointReaction>& reactions, int n)
+    {
+        m_points.store(m_memory);
+        reactions.assign(m_memory.size(), {});
+        m_points.react(states, reactions, n);
+        for (const size_t j : m_rest) {
+            m_joints[j].writeBonds(m_posed, m_posed, m_bonds);
+            reactions[j] = rowReaction(m_bonds, m_memory[j], n);
+        }
+    }
 
 private:
     void build()

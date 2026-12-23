@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -30,10 +31,15 @@ void drawBodyNumbers(const Viewer& viewer, int width, int height) {
     }
 }
 
-// Текущая частота кадров окна (FrameRate.h) — крупно в левом верхнем углу сцены.
+// Крупно в левом верхнем углу сцены: кадров рисования в секунду и под ними — сколько шагов мира в секунду успела бы физика (FrameRate.h).
+// Красная физика — шаг длиннее кадра: мир отстаёт от часов.
 void drawFrameRate(const Viewer& viewer) {
-    const std::string text = std::to_string(int(viewer.frameRate + 0.5)) + " FPS";
-    ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), 44, {kPanelWidth + 16.0f, 10}, IM_COL32(70, 255, 100, 255), text.c_str());
+    char text[96];
+    const auto line = [&](float size, float top, ImU32 colour) { ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), size, {kPanelWidth + 16.0f, top}, colour, text); };
+    const ImU32 good = IM_COL32(70, 255, 100, 255), late = IM_COL32(255, 120, 100, 255);
+    const double step = viewer.pace.step;
+    std::snprintf(text, sizeof text, "%.0f FPS", viewer.pace.rate), line(44, 10, good);
+    if (step > 0) std::snprintf(text, sizeof text, "физика: %.0f FPS, шаг %.2f мс", 1000 / step, step), line(26, 56, step > 1000 * double(Viewer::kFrame) ? late : good);
 }
 
 // Настройки шага как Box3D: подшагов вдвое, проходы расслабления, удары по очереди.
@@ -164,7 +170,8 @@ void drawScenes(Viewer& viewer) {
     for (size_t first = 0, last = 0; first < scenes().size(); first = last) {
         while (last < scenes().size() && std::strcmp(scenes()[last].group, scenes()[first].group) == 0) ++last;
         ImGui::SetNextItemOpen(viewer.scene >= first && viewer.scene < last, ImGuiCond_Once);
-        if (!ImGui::TreeNode(scenes()[first].group, "%s (%zu)", scenes()[first].group, last - first)) continue;
+        // Номер узла — первая сцена группы: группа с тем же именем может встретиться в списке дважды (ImGui ругался на один ID).
+        if (!ImGui::TreeNode(reinterpret_cast<void*>(first + 1), "%s (%zu)", scenes()[first].group, last - first)) continue;
         for (size_t k = first; k < last; ++k) {
             std::optional<std::string> refused = viewer.massMode != Viewer::Mass::Off ? knownMassRefusal(k) : std::string();
             if (!refused && learn) refused = learnMassRefusal(k), learn = false;

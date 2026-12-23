@@ -6,9 +6,12 @@
 #include <collision/shapes/ConvexShape.h>
 #include <collision/shapes/HullView.h>
 
+#include <memory>
 #include <vector>
 
 namespace kp {
+
+struct Facet;
 
 class ConvexHull final : public ConvexShape {
 public:
@@ -44,6 +47,9 @@ public:
     // вплотную к соседним призмам. Контакт с таким телом идёт только через наружную грань: иначе
     // брусок, скользящий по полу из треугольников, упирался бы в бок следующей призмы на шве.
     int outerFace = -1;
+    std::shared_ptr<const Facet> facet; // эта грань призмы рельефа — треугольник
+    // Полуразмеры, если это брусок (box) с центром в начале осей и без стыков; иначе nullptr.
+    const Vector3* boxHalf() const { return m_isBox && !m_internalFaces && outerFace < 0 && radius == 0 ? &m_coreExtents : nullptr; }
 
     const std::vector<Vector3>& vertices() const { return m_vertices; }
     const std::vector<Face>& faces() const { return m_faces; }
@@ -54,7 +60,7 @@ private:
     friend HullView viewOf(const ConvexHull& hull);
     friend bool hasSeams(const ConvexHull& hull) { return hull.outerFace >= 0 || hull.m_internalFaces; }
     void markInternal(int face) { m_internalFaces = m_faces[size_t(face)].internal = m_flatFaces[size_t(face)].internal = true; }
-    bool m_internalFaces = false;
+    bool m_internalFaces = false, m_isBox = false;
     Vector3 coreExtents() const override { return m_coreExtents; }
     Vector3 m_coreExtents;
     std::vector<Vector3> m_vertices;

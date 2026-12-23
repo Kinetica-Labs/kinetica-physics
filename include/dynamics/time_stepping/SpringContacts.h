@@ -24,7 +24,7 @@ public:
     void moved() { m_refresh = true; }
     void warmStart(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states);
     void solveNormals(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, bool bias, Real h, Real pushSpeed, const StepArray<char>* moving);
-    void solveFriction(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states);
+    void solveFriction(StepArray<SoftContact>& contacts, StepArray<SolverBody>& states, Real h);
 
 private:
     struct Group {

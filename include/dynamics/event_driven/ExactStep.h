@@ -51,6 +51,7 @@ private:
         ContactSolver::SlidingStop slidingStop;
         StepArray<Rate> bonds; // доля сочленений в rates
         bool resolved = true;    // связи сочленений в конце отрезка выполнены
+        bool moving = false;     // тела движутся: зазоры опоры в конце отрезка надо мерить
     };
     enum class Cut { None, Impact, SlidingStop, Turn }; // чем оборван отрезок
     Real advance(Real h);
@@ -69,8 +70,9 @@ private:
         Real previousError = std::numeric_limits<Real>::infinity(), relaxation = 1;
     };
     static bool shakeDiverged(BondShake& shake, const std::vector<Body>& before, const Forces& forces, int pass, Real h);
-    static std::vector<Body> middleOf(const std::vector<Body>& before, const Forces& forces, Real h);
     bool forcesPass(const std::vector<ContactPair>& pairs, Real h, int pass, const std::vector<Body>& before, const StepArray<Real>& bias, Forces& forces);
+    void solveForces(ContactSolver& solver, Real h, const std::vector<Body>& before, Forces& forces);
+    bool fitGaps(const std::vector<ContactPair>& pairs, Real& time, Forces& forces);
     bool shakeBonds(BondShake& shake, const std::vector<Body>& before, Forces& forces, int pass, Real h) const;
     Vector3 up() const;
     Real restBounceSpeed() const;
@@ -85,6 +87,7 @@ private:
     ContactSolver::SlidingStop& m_stopped;
     Report& m_report;
     EventSearch m_events;
+    Real m_shortestFit = 0; // с: отрезок короче ради измеренного зазора не дробится (fitGaps)
     // Пары, у которых в этом шаге уже была остановка скольжения (ContactSolver::slidingStop).
     StepArray<std::pair<int, int>> m_stoppedThisStep;
 };

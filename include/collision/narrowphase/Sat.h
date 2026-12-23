@@ -16,6 +16,8 @@
 
 namespace kp {
 
+struct BoxAxisCache;
+
 // SeparatingAxis и запас kFacePreference — в HullCore.h: их делят CPU и видеокарта.
 
 SeparatingAxis findSeparatingAxis(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real preference = kFacePreference);
@@ -34,8 +36,9 @@ bool findContactAxis(const TransformedHull& A, const TransformedHull& B, Real ma
 SeparatingAxis findFaceAxis(const TransformedHull& A, const TransformedHull& B, Real preference = kFacePreference);
 
 // Есть ли ось рёбер с зазором больше floor (м). При успехе возвращается EdgePair.
-// При зазоре дальше margin любой такой оси достаточно для исключения пары.
-SeparatingAxis findEdgeAbove(const TransformedHull& A, const TransformedHull& B, SeparatingAxis face, Real floor, Real margin);
+// При зазоре дальше margin любой такой оси достаточно для исключения пары. prior — пара рёбер прошлого кадра: перебор начинается с неё,
+// и отсев оставляет только рёбра, способные её превзойти; ответ тот же, что без неё.
+SeparatingAxis findEdgeAbove(const TransformedHull& A, const TransformedHull& B, SeparatingAxis face, Real floor, Real margin, const BoxAxisCache* prior = nullptr);
 
 // Ось наружной грани (ConvexHull::outerFace), если она есть у одного из тел: зазор — от плоскости
 // этой грани до самой глубокой вершины другого тела. Тела даны в общих осях; false — наружной

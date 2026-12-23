@@ -264,7 +264,13 @@ bool CoupledFriction::solve(StepArray<SolverBody>& states, const DirectJoints& g
         auto& c = *m_pair[i];
         c.m_friction.solveTwist(states[size_t(c.m_a)], states[size_t(c.m_b)], c.frame(), lever[i]);
     }
-    const auto impulse = frictionImpulse(projectedSystem(states, guides, tangentRows()), warm, radius);
+    SlipSystem system = projectedSystem(states, guides, tangentRows());
+    for (size_t i = 0; i < 2; ++i) {
+        const SoftContact& c = *m_pair[i];
+        const Vector3 ahead = c.touch().slipChange(states[size_t(c.m_a)], states[size_t(c.m_b)], h / 2);
+        system.slip[2*i] -= ahead.dot(c.m_tangent1), system.slip[2*i+1] -= ahead.dot(c.m_tangent2);
+    }
+    const auto impulse = frictionImpulse(system, warm, radius);
     for (size_t i = 0; i < 2; ++i) {
         auto& c = *m_pair[i];
         auto &sa = states[size_t(c.m_a)], &sb = states[size_t(c.m_b)];

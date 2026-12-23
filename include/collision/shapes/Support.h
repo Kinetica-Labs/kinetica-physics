@@ -6,18 +6,21 @@
 #include <math/Vector3.h>
 #include <math/math_functions.h>
 
+#include <cstdint>
+
 namespace kp {
 
-// Многогранник: вершина с наибольшей проекцией на d, при равенстве — первая.
-inline Vector3 hullSupport(const Vector3* vertices, int count, Vector3 d) {
+// Многогранник: номер вершины с наибольшей проекцией на d, при равенстве — первой.
+inline int hullSupportVertex(const Vector3* vertices, int count, Vector3 d) {
     int best = 0;
     Real most = vertices[0].dot(d);
     for (int i = 1; i < count; ++i) {
         const Real projection = vertices[i].dot(d);
         if (projection > most) best = i, most = projection;
     }
-    return vertices[best];
+    return best;
 }
+inline Vector3 hullSupport(const Vector3* vertices, int count, Vector3 d) { return vertices[hullSupportVertex(vertices, count, d)]; }
 
 // Отрезок вдоль оси Y (ядро капсулы): конец в сторону d.
 inline Vector3 segmentSupport(Real halfLength, Vector3 d) { return {0, d.y < 0 ? -halfLength : halfLength, 0}; }
@@ -66,6 +69,28 @@ inline Vector3 supportOf(const ShapeData& shape, const Vector3* vertices, Vector
     case ShapeKind::Segment: return segmentSupport(shape.halfLength, d);
     case ShapeKind::Cylinder: return cylinderSupport(shape.coreRadius, shape.halfLength, d);
     case ShapeKind::Hull: return hullSupport(vertices + shape.firstVertex, shape.vertexCount, d);
+    default: return {};
+    }
+}
+
+// Номер опорной точки p формы: вершина оболочки (её даёт hullSupportVertex), конец отрезка, у цилиндра — торец и место на кромке, 15 бит
+// обхода ромба |x| + |z| = 1.
+using SupportId = std::uint16_t;
+inline SupportId rimId(Vector3 p) {
+    const Real span = abs(p.x) + abs(p.z), x = span > 0 ? p.x / span : Real(1), turn = p.z < 0 ? 3 + x : 1 - x; // 0…4
+    return SupportId((p.y < 0 ? 0 : 0x8000) | int(turn * Real(8191.5)));
+}
+inline Vector3 rimPoint(Real coreRadius, Real coreHalfHeight, SupportId id) {
+    const Real turn = Real(id & 0x7fff) / Real(8191.5), x = turn > 2 ? turn - 3 : 1 - turn, z = turn > 2 ? abs(x) - 1 : 1 - abs(x);
+    const Real scale = coreRadius / sqrt(x * x + z * z);
+    return {scale * x, id & 0x8000 ? coreHalfHeight : -coreHalfHeight, scale * z};
+}
+// Точка с номером id; номер вершины, которой у оболочки нет, — нулевая вершина.
+inline Vector3 supportAt(const ShapeData& shape, const Vector3* vertices, SupportId id) {
+    switch (shape.kind) {
+    case ShapeKind::Segment: return {0, id ? shape.halfLength : -shape.halfLength, 0};
+    case ShapeKind::Cylinder: return rimPoint(shape.coreRadius, shape.halfLength, id);
+    case ShapeKind::Hull: return vertices[shape.firstVertex + (id < shape.vertexCount ? id : 0)];
     default: return {};
     }
 }

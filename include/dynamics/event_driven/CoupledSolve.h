@@ -12,7 +12,8 @@ class CoupledSolve {
 public:
     CoupledSolve(ContactRows& state, PairFriction& friction) : m_state(state), m_friction(friction) {}
 
-    Real solveTogether(const ContactSystem& system, const StepArray<Real>& goal);
+    // centre — импульсы, к которым тянет добавка kProximal; пустой берёт нынешние и остаётся у вызывающего.
+    Real solveTogether(const ContactSystem& system, const StepArray<Real>& goal, StepArray<Real>& centre);
     Real residual(const ContactSystem& system, const StepArray<Real>& goal) const;
 
 private:
@@ -28,7 +29,7 @@ private:
     // по Кулону, упор приводов, приложение ответа.
     void startTogether(const System& system, const StepArray<Real>& goal, StepArray<Real>& current, StepArray<Real>& target) const;
     StepArray<char> unknownsOf(const System& system) const;
-    StepArray<Real> freeTerms(const System& system, const StepArray<char>& unknown, const StepArray<Real>& current, const StepArray<Real>& target) const;
+    StepArray<Real> freeTerms(const System& system, const StepArray<char>& unknown, const StepArray<Real>& current, const StepArray<Real>& target, const StepArray<Real>& centre) const;
     bool releaseSlipping(const System& system, const StepArray<Real>& force);
     bool releaseDrives(const System& system, const StepArray<char>& unknown, StepArray<Real>& current, const StepArray<Real>& target, const StepArray<Real>& force);
     Real applyTogether(const System& system, const StepArray<Real>& force);

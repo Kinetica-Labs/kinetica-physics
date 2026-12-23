@@ -1,8 +1,9 @@
 // Карта сцен без окна (viewer --map 1): каждая сцена окна в шагах как Box3D, быстрый, массовый на процессоре и на карте — с
 // настройками прибора (без воздуха и сна). На строку сцены: берёт ли её шаг, итог проверки сцены (StandardScene::verdict) или
 // наибольшая ошибка против точного ответа (ExactScene), счёт шага в мс на кадр; последний столбец — наибольшее расхождение центров
-// тел массового режима на процессоре и на карте в конце сцены, м (0 — бит в бит). Управление сцены (control) и машина массовому
-// режиму не передаются. Там же — берёт ли массовый режим сцену: блёклые строки списка сцен окна (knownMassRefusal).
+// тел массового режима на процессоре и на карте в конце сцены, м (0 — бит в бит). Управление сцены (control) и машина правят
+// массовый режим так же, как шаг процессора (Viewer::controlMass). Там же — берёт ли массовый режим сцену: блёклые строки списка
+// сцен окна (knownMassRefusal).
 
 #include "CubeScenes.h"
 #include "HullEventsScene.h"
@@ -92,9 +93,8 @@ int printSceneMap() {
     for (size_t i = 0; i < scenes().size(); ++i) {
         if (hull_events::active(i)) continue;
         const Scene& scene = scenes()[i];
-        const char* steered = scene.control || scene.vehicle ? " [управление сцены — только у шага World]" : "";
         const Run box3d = run(i, {true, Mass::Off}), fast = run(i, {false, Mass::Off}), processor = run(i, {false, Mass::Processor}), card = run(i, {false, Mass::Card});
-        std::printf("%zu. %s%s\t%s\t%s\t%s\t%s\t%s\n", i + 1, scene.title, steered, box3d.text.c_str(), fast.text.c_str(), processor.text.c_str(),
+        std::printf("%zu. %s\t%s\t%s\t%s\t%s\t%s\n", i + 1, scene.title, box3d.text.c_str(), fast.text.c_str(), processor.text.c_str(),
                     card.text.c_str(), spread(processor, card).c_str());
         std::fflush(stdout);
     }

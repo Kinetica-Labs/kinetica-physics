@@ -1,6 +1,6 @@
 // Правки тел снаружи шага (CubeBodies.cpp): внешние сила и момент на один шаг и взрыв. Сила действует на каждом подшаге перед
 // тяжестью: v ← v + h m⁻¹ F, ω ← ω + h I⁻¹ τ, I⁻¹ — в мировых осях кадра (SolverState), — как у Box3D (solver.c,
-// b3IntegrateVelocitiesTask) и у шага процессора (Body::force, torque). Тело без силы ядро не трогает: прибавка нуля меняла
+// b3IntegrateVelocitiesTask) и у шага процессора (Body::force, torque). Тело без силы не трогается: прибавка нуля меняла
 // бы знак нулевой скорости.
 
 namespace {
@@ -11,21 +11,17 @@ struct BodyWrench {
     __device__ bool acts() const { return force.x != 0 || force.y != 0 || force.z != 0 || torque.x != 0 || torque.y != 0 || torque.z != 0; }
 };
 
-} // namespace
-
-// Сила и момент за подшаг h. Тела под силой в малые острова не входят (cubeForcePin): их скорости — в памяти карты.
-extern "C" __global__ void cubeApplyForces(kp::gpu::RigidArrays b, const BodyWrench* wrench, kp::Real h) {
-    const int i = threadNumber();
-    if (i >= b.dynamic || !wrench[i].acts()) return;
-    kp::gpu::SolverState& s = b.state[i];
-    s.velocity += (h * s.inverseMass) * wrench[i].force, s.spin += h * s.inverseInertia.times(wrench[i].torque);
+// Сила и момент за подшаг h. Тело без силы не трогается.
+__device__ void pushBody(kp::gpu::SolverState& s, const BodyWrench& wrench, kp::Real h) {
+    if (wrench.acts()) s.velocity += (h * s.inverseMass) * wrench.force, s.spin += h * s.inverseInertia.times(wrench.torque);
 }
 
-// Тело под силой делает свой остров большим: малый остров считает подшаги сам (cubeSolveIslands) и внешней силы не видит.
-// Запускается после cubeIslandPairs, до cubeIslandSmall, как cubeIslandPin.
-extern "C" __global__ void cubeForcePin(const BodyWrench* wrench, int dynamic, const int* parent, const int* touched, int* pairsIn, int limit) {
+} // namespace
+
+// Тела вне малых островов: малый остров считает подшаги сам и силу прикладывает сам (accelerate, CubeIslandSolver.cu).
+extern "C" __global__ void cubeApplyForces(kp::gpu::RigidArrays b, const BodyWrench* wrench, const int* islandOf, kp::Real h) {
     const int i = threadNumber();
-    if (i < dynamic && touched[i] && wrench[i].acts()) __atomic_fetch_add(&pairsIn[parent[i]], limit + 1, __ATOMIC_RELAXED);
+    if (i < b.dynamic && islandOf[i] < 0) pushBody(b.state[i], wrench[i], h);
 }
 
 // Взрыв в точке center (окно gpu-show, щелчок мышью): телам с массой ближе radius — прибавка скорости speed от центра и вверх,

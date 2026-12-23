@@ -14,24 +14,46 @@ namespace {
 constexpr Real kSpeculative = Real(0.02); // м: точки дальше этого на центр трения почти не влияют
 constexpr Real kLeastWeight = Real(1e-3);
 constexpr Real kEquallyDeep = Real(1e-3); // м: точки, чьи глубины ближе этого, считаются одинаково глубокими
+constexpr Real kFlat = Real(0.05);        // наклон площадки (3°), до которого её дальний край ещё держит
+
+// Точка ещё в пути, а не держит: зазор растёт от какой-нибудь другой точки круче плоскости, наклонённой на kFlat. Точки ближе
+// nearest (квадрат, м²) — одна: у частей составного тела общие вершины, и их зазоры различаются на округление.
+bool isApproaching(const ContactManifold& manifold, int k, Real nearest) {
+    for (const ContactPoint& other : manifold.points) {
+        const Vector3 apart = manifold.points[size_t(k)].onA - other.onA;
+        const Real rise = manifold.points[size_t(k)].separation - other.separation;
+        const Vector3 planar = apart - apart.dot(manifold.normal) * manifold.normal;
+        if (rise > 0 && rise * rise > kFlat * kFlat * std::max(nearest, planar.lengthSquare())) return true;
+    }
+    return false;
+}
 
 // Четыре точки, которых хватает опоре: самая глубокая, самая далёкая от неё, та, что даёт с ними
 // наибольший треугольник, и та, что добавляет наибольшую площадь по другую сторону. Так же отбирают
-// точки Box3D, Jolt и ReactPhysics3D.
+// точки Box3D, Jolt и ReactPhysics3D. Точка в пути берётся, только когда среди держащих выбрать некого:
+// иначе она вытесняет угол опоры.
 StepArray<int> fourOf(const ContactManifold& manifold) {
     const auto at = [&](int k) { return manifold.points[size_t(k)].onA; };
     int first = 0;
     for (int k = 1; k < manifold.count; ++k)
         if (manifold.points[size_t(k)].separation < manifold.points[size_t(first)].separation - kEquallyDeep) first = k;
-    int second = first;
-    for (int k = 0; k < manifold.count; ++k)
-        if ((at(k) - at(first)).lengthSquare() > (at(second) - at(first)).lengthSquare()) second = k;
+    Real reach = 0;
+    for (int k = 0; k < manifold.count; ++k) reach = std::max(reach, (at(k) - at(first)).lengthSquare());
+    StepArray<char> approaching(size_t(manifold.count));
+    for (int k = 0; k < manifold.count; ++k) approaching[size_t(k)] = isApproaching(manifold, k, kFlat * kFlat * reach);
+    // Точка с наибольшей положительной оценкой: сначала среди держащих, затем среди остальных; нет такой — first.
+    const auto best = [&](const auto& score) {
+        for (const char far : {0, 1}) {
+            int chosen = first;
+            for (int k = 0; k < manifold.count; ++k)
+                if (approaching[size_t(k)] == far && score(k) > (chosen == first ? Real(0) : score(chosen))) chosen = k;
+            if (chosen != first) return chosen;
+        }
+        return first;
+    };
+    const int second = best([&](int k) { return (at(k) - at(first)).lengthSquare(); });
     const auto area = [&](int k) { return (at(second) - at(first)).cross(at(k) - at(first)).dot(manifold.normal); };
-    int third = first, fourth = first;
-    for (int k = 0; k < manifold.count; ++k) {
-        if (area(k) > area(third)) third = k;
-        if (area(k) < area(fourth)) fourth = k;
-    }
+    const int third = best(area), fourth = best([&](int k) { return -area(k); });
     StepArray<int> kept;
     for (int k : {first, second, third, fourth})
         if (std::find(kept.begin(), kept.end(), k) == kept.end()) kept.push_back(k);
@@ -162,7 +184,7 @@ void SoftContact::follow(const StepArray<SolverBody>& states) {
     }
     // Плечи точек двух тел и расхождение этих точек d. Общая точка приложения — точка тела, которое
     // лежит на грани другого (она и есть место касания); у пары рёбер и у двух круглых тел — посередине.
-    const Real toB = m_edges || (m_roundA > 0 && m_roundB > 0) ? Real(0.5) : m_faceOnB ? Real(0) : Real(1);
+    const Real toB = shareOfB();
     const auto meet = [&](Vector3 coreA, Vector3 coreB, Vector3& rA, Vector3& rB) __attribute__((always_inline)) { // без вызова на каждую точку
         rA = a.turned.rotate(coreA) + m_roundA * m_normal, rB = b.turned.rotate(coreB) - m_roundB * m_normal;
         const Vector3 d = apart + rB - rA;
@@ -271,11 +293,14 @@ void SoftContact::matchTrial(const StepArray<SolverBody>& states, Real h) {
     }
 }
 
-void SoftContact::solveFriction(StepArray<SolverBody>& states, Real rollingArm) {
+void SoftContact::solveFriction(StepArray<SolverBody>& states, Real h, Real rollingArm) {
     if (idle()) return;
     Real load = 0, leverLoad = 0;
     for (const Point& p : m_points) load += p.impulse, leverLoad += p.lever * p.impulse;
-    m_friction.solve(states[size_t(m_a)], states[size_t(m_b)], frame(), load, leverLoad, rollingArm);
+    SolverBody &a = states[size_t(m_a)], &b = states[size_t(m_b)];
+    CentreFriction::Frame at = frame();
+    at.ahead = touch().slipChange(a, b, h / 2);
+    m_friction.solve(a, b, at, load, leverLoad, rollingArm);
 }
 
 // Удар становится свершившимся изменением скоростей: накопленный импульс точки обнуляется, иначе

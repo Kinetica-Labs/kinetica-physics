@@ -129,7 +129,7 @@ void solveFrictionIslands(StepArray<SoftContact>& contacts, StepArray<SolverBody
         }
     }
     levels.each(contacts, states, [&](size_t c) {
-        if (solved.empty() || !solved[c]) contacts[c].solveFriction(states, rollingArm);
+        if (solved.empty() || !solved[c]) contacts[c].solveFriction(states, h, rollingArm);
     });
 }
 }

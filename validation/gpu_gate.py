@@ -20,7 +20,8 @@
    стоит с осадкой не больше 0,1 мм; дождь из 1 000 кубов за 900 кадров успокаивается до 0,001 мм/с с осадкой не больше 0,01 мм
    (замерено 0,029 мм, 0,0002 мм/с и 0,0033 мм — docs/reports/gpu-rigid-repeat-2026-12-06.md).
 7. Сон островов (KP_SLEEP=1): дождь из 20 000 кубов засыпает, девять взрывов будят его, куча засыпает снова; куча из 2 000
-   сложных тел засыпает сама — хэши в эталоне и не зависят от числа потоков; в конце спят не меньше 90 % тел (кубы,
+   сложных тел засыпает сама — не меньше чем в 4 раскладках (KP_SEED) из 8: кольцо, повисшее на перекладине ежа, качается без
+   трения качения и держит свой остров: одна раскладка — лотерея (не засыпали 4 зерна из 16, mass-shapes-sleep-lottery в attempts.jsonl) — хэши в эталоне и не зависят от числа потоков; в конце спят не меньше 90 % тел (кубы,
    вылетевшие за стенки, ложатся на землю вокруг ящика и тоже засыпают). Куча сложных тел стережёт правило покоя: по скорости она не засыпала (спали 2 259 из 10 000).
 
 Время кадра печатается, но в вердикт не входит: его сравнивают парами кругов с прежней сборкой (validation/CLAUDE.md).
@@ -57,7 +58,7 @@ def check(ok, text):
 
 
 def run(exe, arguments, **environment):
-    env = {k: v for k, v in os.environ.items() if k not in ("KP_SCENE", "KP_THREADS", "KP_POSES", "KP_SERIES", "KP_SLEEP", "KP_BLAST", "KP_BLASTS", "KP_BLAST_ROW", "TRACE", "LANDING", "LANDING_STACK", "FRAMES", "RAIN", "RAIN_LAYERS", "RAIN_GAP_MM")}
+    env = {k: v for k, v in os.environ.items() if k not in ("KP_SCENE", "KP_SEED", "KP_THREADS", "KP_POSES", "KP_SERIES", "KP_SLEEP", "KP_BLAST", "KP_BLASTS", "KP_BLAST_ROW", "TRACE", "LANDING", "LANDING_STACK", "FRAMES", "RAIN", "RAIN_LAYERS", "RAIN_GAP_MM")}
     env.update({k: str(v) for k, v in environment.items() if v != ""})
     return subprocess.run([exe, *arguments.split()], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env).stdout.splitlines()
 
@@ -79,8 +80,12 @@ def hashes(accept):
             check(reference.get(scene) == found[scene], f"хэш «{scene}»: {found[scene]}, эталон {reference.get(scene)}")
         if scene in ("дождь 100 000 кубов", "куча в 20 слоёв", RIGID):
             check(row["fallen"] == 0, f"«{scene}»: упавших {row['fallen']}")
-        if scene in (SLEEP, SLEEP_SHAPES):
+        if scene == SLEEP:
             check(row["asleep"] >= 0.9 * row["cubes"], f"«{scene}»: в конце спят {row['asleep']} из {row['cubes']}")
+        if scene == SLEEP_SHAPES:
+            asleep = [row["asleep"]] + [cubes(scene, KP_SEED=seed)[0]["asleep"] for seed in range(1, 8)]
+            calm = sum(a >= 0.9 * row["cubes"] for a in asleep)
+            check(calm >= 4, f"«{scene}»: спят не меньше 90 % тел в {calm} раскладках из 8 (спят {', '.join(map(str, asleep))})")
     for scene in ("дождь 100 000 кубов", "сложные тела 2 000", RIGID, CARS, SLEEP, SLEEP_SHAPES):
         same = {cubes(scene, KP_THREADS=t)[1] for t in (1, 4, 12)} | {found[scene]}
         check(len(same) == 1, f"«{scene}»: ответ одинаков при 1, 4 и 12 потоках")

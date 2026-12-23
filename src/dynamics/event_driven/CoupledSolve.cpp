@@ -12,6 +12,9 @@ namespace {
 
 constexpr int kMaxDriveFlips = 4; // сколько раз привод может упереться в предел силы и отпуститься
 
+// Доля предела, которую занимает импульс.
+Real shareOf(Real impulse, Real limit) { return impulse <= 0 ? Real(0) : limit > 0 ? impulse / limit : std::numeric_limits<Real>::infinity(); }
+
 } // namespace
 
 // Накопленные импульсы и цели скорости по всем линиям системы: нормали, трение пар, связи. Пара,
@@ -43,20 +46,20 @@ StepArray<char> CoupledSolve::unknownsOf(const System& s) const {
 
 // Запас скорости над целью вдоль линии i при импульсах λ равен free[i] + Σ A[i][j] λ[j]; free —
 // запас, какой был бы без неизвестных импульсов вовсе. Слагаемое, удерживающее импульсы вблизи
-// прежних: к диагонали добавляется ε Aᵢᵢ, к свободному члену — −ε Aᵢᵢ λᵢ.
-StepArray<Real> CoupledSolve::freeTerms(const System& s, const StepArray<char>& unknown, const StepArray<Real>& current, const StepArray<Real>& target) const {
+// centre: к диагонали добавляется ε Aᵢᵢ, к свободному члену — −ε Aᵢᵢ centreᵢ.
+StepArray<Real> CoupledSolve::freeTerms(const System& s, const StepArray<char>& unknown, const StepArray<Real>& current, const StepArray<Real>& target, const StepArray<Real>& centre) const {
     StepArray<Real> free(s.lines.size(), 0);
     for (size_t i = 0; i < s.lines.size(); ++i) {
         if (!unknown[i]) continue;
-        free[i] = m_state.speed(s.lines[i]) - target[i] - kProximal * s.diagonal[i] * current[i];
+        free[i] = m_state.speed(s.lines[i]) - target[i] - kProximal * s.diagonal[i] * centre[i];
         for (const Entry& entry : s.matrix[i])
             if (unknown[entry.column]) free[i] -= entry.value * current[entry.column];
     }
     return free;
 }
 
-// Предел Кулона для несорвавшихся пар: сила — μ Σ λn, момент — μ Σ λn rᵢ. Пара, вышедшая за
-// предел, срывается; true — сорвалась хоть одна.
+// Предел Кулона для несорвавшихся пар: сила — μ Σ λn, момент — μ Σ λn rᵢ, вместе — эллипсоид
+// (PairFriction::withinLimit). Пара, вышедшая за предел, срывается; true — сорвалась хоть одна.
 bool CoupledSolve::releaseSlipping(const System& s, const StepArray<Real>& force) {
     const size_t n = s.rows.size();
     bool released = false;
@@ -70,9 +73,8 @@ bool CoupledSolve::releaseSlipping(const System& s, const StepArray<Real>& force
             leverLoad += std::max(Real(0), force[s.rowPlace[row]]) * (m_state.rows[row].point - pair.centre).length();
         }
         const Real* x = &force[n + 3 * p];
-        const Real slack = 1 + Real(1e-12);
-        if (sqrt(x[0] * x[0] + x[1] * x[1]) > pair.friction * load * slack || abs(x[2]) > pair.friction * leverLoad * slack)
-            m_state.stuck[s.pairs[p]] = 0, released = true;
+        const Real slide = shareOf(sqrt(x[0] * x[0] + x[1] * x[1]), pair.friction * load), twist = shareOf(abs(x[2]), pair.friction * leverLoad);
+        if (slide * slide + twist * twist > 1 + Real(1e-12)) m_state.stuck[s.pairs[p]] = 0, released = true;
     }
     return released;
 }
@@ -140,13 +142,14 @@ Real CoupledSolve::applyTogether(const System& s, const StepArray<Real>& force) 
 // равенства, и они решаются одной системой с нормалями. Пара, у которой нужное трение вышло за
 // предел Кулона, срывается: её трение дальше считается отдельно (solveFriction). Перебор повторяется,
 // пока срываются пары или упираются приводы. Возвращает наибольшую поправку скорости.
-Real CoupledSolve::solveTogether(const System& s, const StepArray<Real>& goal) {
+Real CoupledSolve::solveTogether(const System& s, const StepArray<Real>& goal, StepArray<Real>& centre) {
     const size_t total = s.lines.size();
     StepArray<Real> current(total), target(total, 0), force(total);
     startTogether(s, goal, current, target);
+    if (centre.empty()) centre = current;
     for (bool released = true; released;) {
         const StepArray<char> unknown = unknownsOf(s);
-        ActiveSet(m_state.bodies, s, m_state.bonds, m_state.pressing, m_state.bondPressing).solve(unknown, freeTerms(s, unknown, current, target), force);
+        ActiveSet(m_state.bodies, s, m_state.bonds, m_state.pressing, m_state.bondPressing).solve(unknown, freeTerms(s, unknown, current, target, centre), force);
         released = releaseSlipping(s, force);
         if (releaseDrives(s, unknown, current, target, force)) released = true;
     }

@@ -151,6 +151,7 @@ private:
     void listIslands(int active);
     void packIslands();
     void solveIslands(const void* step, float h);
+    void markFlight();
     void substeps(float dt); // 5. подшаги — CubeSystemSolver.cpp
     void solve(int phase, const void* step);
     void countRepeats(); // отчёт — CubeSystemReport.cpp
@@ -160,6 +161,7 @@ private:
     int m_dynamic, m_massive, m_count, m_dynamicPieces, m_pieces, m_capacity, m_cells, m_touching = 0, m_pairWords = 0, m_extraWords = 0; // слов по четыре
                                                                                              // байта в горячей и холодной записях пары решателя
     bool m_restitution = false;                 // есть ли в сцене отскок: без него его стадия не запускается
+    bool m_uneven = false;                      // есть ли тяжёлое на лёгком (kUnevenMasses): острова решает cubeSolveUnevenIslands
     std::vector<int> m_bodyOf;                  // тело каждого куска на карте
     std::vector<std::shared_ptr<const ConvexShape>> m_pieceShapes;
     std::vector<int> m_colorCount, m_colorStart; // пары каждого цвета последнего кадра и их начало в списке по цветам

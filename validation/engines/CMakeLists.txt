@@ -12,3 +12,8 @@ target_compile_options(compare-gpu PRIVATE -Wall -Wextra -Wno-missing-field-init
 add_executable(compare-pose-overlap pose_overlap.cpp)
 target_link_libraries(compare-pose-overlap PRIVATE kinetica-physics)
 target_compile_options(compare-pose-overlap PRIVATE -Wno-missing-field-initializers)
+
+# Экзамен трудных сцен (examples/scenes/HardScenes.h): предел устойчивости построек против точного; Box3D — hard_box3d.cpp.
+add_executable(compare-hard hard_ours.cpp)
+target_link_libraries(compare-hard PRIVATE kinetica-scenes kinetica-gpu)
+target_compile_options(compare-hard PRIVATE -Wall -Wextra)
