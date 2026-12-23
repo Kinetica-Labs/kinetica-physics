@@ -177,9 +177,9 @@ void showTitle(GLFWwindow* window, const Viewer& viewer, const FrameRate::Frame&
     if (title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
 }
 
-// Физика занимает малую долю кадра, и ядро Linux (schedutil) сбрасывает частоту процессора: тот же шаг идёт в два с половиной раза дольше. Программа
-// вправе попросить полную частоту для своих потоков (utilization clamping); потоки, созданные позже, её наследуют.
-void askFullSpeed() {
+// Физика занимает малую долю кадра, и ядро Linux (schedutil) сбрасывает частоту процессора: шаг мира дорожает. Программа вправе попросить
+// полную частоту для своих потоков (utilization clamping); потоки, созданные позже, её наследуют. Старое ядро откажет.
+bool askFullSpeed() {
 #ifdef __linux__
     struct { // sched_attr, linux/sched/types.h
         std::uint32_t size = 56, policy = 0;
@@ -189,7 +189,9 @@ void askFullSpeed() {
         std::uint64_t runtime = 0, deadline = 0, period = 0;
         std::uint32_t least = 1024, most = 0; // доли полной частоты, 1024 — вся
     } want;
-    syscall(SYS_sched_setattr, 0, &want, 0); // старое ядро откажет: останется прежняя частота
+    return syscall(SYS_sched_setattr, 0, &want, 0) == 0;
+#else
+    return true;
 #endif
 }
 
@@ -202,7 +204,7 @@ void stopPanel() {
 } // namespace
 
 int main(int argc, char** argv) {
-    askFullSpeed();
+    if (!askFullSpeed()) std::fprintf(stderr, "полная частота процессора не дана: шаг мира может идти дольше\n");
     if (const char* threads = std::getenv("KP_THREADS")) kp::WorkerPool::shared().resize(std::max(1, std::atoi(threads)));
     size_t firstScene = 0;
     int frameLimit = 0, blastFrame = -1, directRows = -1, substeps = 0, updates = 0, stiffer = 0;
@@ -251,7 +253,7 @@ int main(int argc, char** argv) {
     const bool paced = frameLimit == 0 && record.empty(); // запись и кадры по счёту идут без ожидания экрана
     glfwSwapInterval(paced ? 1 : 0);                      // presentFrame: частота в углу — не выше экрана, цена кадра — в заголовке
     const GLFWvidmode* screen = glfwGetVideoMode(glfwGetPrimaryMonitor());
-    const int hertz = throughGdi || !screen ? 60 : screen->refreshRate; // вывод через GDI идёт по 1/60 с
+    const int hertz = throughGdi || !screen || screen->refreshRate <= 1 ? 60 : screen->refreshRate; // вывод через GDI идёт по 1/60 с; 0 и 1 — частота неизвестна
 
     Viewer viewer;
     viewer.realtime = !exact;

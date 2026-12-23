@@ -44,12 +44,15 @@ int main() {
     const bool resume = clock.steps(8.001, false, false, false, 0, 0) == 0;
     int caught = 0;
     for (int i = 0; i < 120; ++i) caught += clock.steps(12 + i / 120.0, false, false, false, 0, 0); // простой в четыре секунды
-    const bool bounded = caught >= 60 && caught <= 64;
+    const bool bounded = caught >= 60 && caught <= 65;
     const bool exportFrame = clock.steps(13.001, false, false, true, 0, 0) == 1;
-    // Шаг с рисованием укладываются в срок экрана — после заминки снова 60 кадров; не укладываются — 30, но без отставания от часов.
-    const Shown quick = afterStall(0.0055, 0.0072, 4), slow = afterStall(0.0115, 0.0072, 4);
-    const bool smooth = quick.frames >= 236 && quick.steps >= 239, paced = slow.frames >= 118 && slow.steps >= 236;
-    std::fprintf(stderr, "pause=%d single_step=%d resume=%d stall_limit=%d export_one=%d after_stall=%d (%d frames, %d steps) slow_step=%d (%d frames, %d steps)\n",
-                 pause, single, resume, bounded, exportFrame, smooth, quick.frames, quick.steps, paced, slow.frames, slow.steps);
-    return pass && pause && single && resume && bounded && exportFrame && smooth && paced ? 0 : 1;
+    // Шаг и рисование укладываются в срок экрана — после заминки снова 60 кадров; не укладываются — 30 или 15, но без отставания от часов;
+    // физика медленнее часов — по шагу за кадр.
+    const Shown quick = afterStall(0.0055, 0.0072, 4), slow = afterStall(0.0115, 0.0072, 4), crawl = afterStall(0.012, 0.015, 4), behind = afterStall(0.025, 0.005, 4);
+    const bool paced = quick.frames >= 236 && quick.steps >= 239 && slow.frames >= 118 && slow.steps >= 236 && crawl.frames >= 59 && crawl.steps >= 236 &&
+                       behind.steps == behind.frames;
+    std::fprintf(stderr, "pause=%d single_step=%d resume=%d stall_limit=%d export_one=%d after_stall=%d (frames/steps: %d/%d, %d/%d, %d/%d, %d/%d)\n",
+                 pause, single, resume, bounded, exportFrame, paced, quick.frames, quick.steps, slow.frames, slow.steps, crawl.frames, crawl.steps, behind.frames,
+                 behind.steps);
+    return pass && pause && single && resume && bounded && exportFrame && paced ? 0 : 1;
 }

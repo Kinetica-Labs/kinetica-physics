@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-// Шаг мира фиксирован. Частота экрана определяет только число перерисовок.
+// Сколько шагов мира сделать за кадр окна. Шаг мира фиксирован, и мир идёт по часам, пока физика и рисование за ними успевают.
 class PlaybackClock {
 public:
     PlaybackClock(double now, double step, double refresh) : m_previous(now), m_step(step), m_refresh(refresh) {}
@@ -16,7 +16,7 @@ public:
             return paused ? int(singleStep) : 1;
         }
         // После остановки отладчиком или сворачивания окно остаётся отзывчивым.
-        m_pending = std::min(m_pending + elapsed, kMost * m_step);
+        m_pending = std::min(m_pending + elapsed, (kMost + 1) * m_step); // запас в шаг: иначе дрожание часов отнимает его у kMost
         const int count = std::min(int(m_pending / m_step), needed(physics, draw));
         m_pending -= count * m_step;
         return count;

@@ -1,4 +1,4 @@
-// Какие касания — столбики. Тело стоит на том, кто держит почти весь его вес; это видно по импульсам прошлого кадра. Такая опора у тела одна,
+// Какие касания — столбики. Тело стоит на том, кто даёт большую часть его опоры; это видно по импульсам прошлого кадра. Такая опора у тела одна,
 // поэтому столбики — деревья без общих тел. Точность нужна столбику, который ещё может устоять; тому, кто уже падает, хватает проходов.
 
 #include "Pillars.h"
@@ -9,11 +9,11 @@
 namespace kp::boxstep {
 namespace {
 
-constexpr int kPillar = 8;            // тел друг на друге: ниже столбик держат и проходы
+constexpr int kPillar = 8;            // тел друг на друге: качание столбика ниже гасят и проходы
 constexpr float kSole = 0.7f;         // доля опоры тела, которую даёт одно тело: оно стоит на нём
 constexpr float kSteep = 0.70710678f; // cos 45°: дальше от вертикали нормаль — не опора
 
-// Касание толкает тело b вверх, Н·с за подшаг; steep — оно опора.
+// Толчок касания вверх, Н·с за подшаг: плюс — телу b, минус — телу a; steep — касание опорное.
 struct Lift {
     float push = 0;
     bool steep = false;
@@ -26,8 +26,8 @@ struct Stand {
     int foot = -1;            // нижнее тело столбика; −1 — столбик не стоит
     int carried = 0;          // тел, которые стоят прямо на нём
     int above = 0, below = 0; // тел столбика над ним и под ним, вместе с ним
-    float mass = 0;           // его и всех, кто на нём стоит, кг; их Σm(x − x тела) и Σmv
-    F3 moment{}, momentum{};
+    float mass = 0;           // его и всех, кто на нём стоит, кг
+    F3 moment{}, momentum{};  // их Σm(x − x тела), кг·м, и Σmv, кг·м/с
     bool tall() const { return under >= 0 && foot >= 0 && above + below >= kPillar; }
 };
 
@@ -41,12 +41,12 @@ template<class Act> void eachPair(const EdgeArray& edges, const StepArray<int>& 
 }
 
 // Касания после поиска — в кэшах разных ядер, поэтому и читают их потоки.
-StepArray<Lift> liftsOf(const PairList& list, F3 up, const ColorPass& round)
+StepArray<Lift> liftsOf(const PairList& list, const StepArray<int>& exact, F3 up, const ColorPass& round)
 {
     StepArray<Lift> lifts(list.edges.size());
     round.run(FrameStage::lifts, lifts.size(), kParallelContacts, 64, [&](size_t begin, size_t end) {
         for (size_t c = begin; c < end; ++c) {
-            if (!list.edges[c].pressed) continue;
+            if (!list.edges[c].pressed || (!exact.empty() && exact[c] >= 0)) continue;
             const Contact& contact = list.contacts[c];
             const float rise = contact.normal.dot(up);
             for (int k = 0; k < contact.count; ++k) lifts[c].push += contact.load.normal[size_t(k)] * rise;
@@ -98,19 +98,33 @@ Sole soleOf(const PairList& list, int body, const Stand& stand)
     return {(1 / count) * sum.arm, (1 / count) * sum.support};
 }
 
-// Устоит ли тело со всем, что на нём стоит: центр масс и путь его скорости за √(4h/3g) — время падения стержня — кончаются внутри подошвы
-// (точка захвата: Hof 2005, Pratt 2006). Снаружи столбик падает, и удержать его могут только соседи.
+// Угол, под которым из точки видны другие, — от right к left, ⟂ up. Дошёл до развёрнутого — точка внутри их оболочки.
+struct View {
+    F3 up, left{}, right{};
+    bool any = false, inside = false;
+
+    void add(F3 to)
+    {
+        if (!any) left = right = to, any = true;
+        const float past = up.dot(left.cross(to)), before = up.dot(right.cross(to));
+        if (past > 0 && before > 0) left = to;
+        else if (past < 0 && before < 0) right = to;
+        else inside |= past > before; // за обоими краями
+    }
+};
+
+// Устоит ли тело со всем, что на нём стоит: внутри ли подошвы точка захвата (Hof 2005, Pratt 2006) — центр масс и путь его скорости за
+// √(4h/3g), постоянную времени опрокидывания стержня. Снаружи столбик падает, и удержать его могут только соседи.
 bool canStand(const PairList& list, const StepArray<BodyState>& states, int body, const Stand& stand, const Sole& sole, F3 up, float h)
 {
     const F3 lever = (1 / stand.mass) * stand.moment - sole.arm;
     const float height = lever.dot(up), gravity = -list.data[size_t(body)].dv.dot(up) / h;
     if (!(height > 0) || !(gravity > 0)) return true;
     const BodyState& low = states[size_t(stand.under)];
-    F3 reach = lever + std::sqrt(4 * height / (3 * gravity)) * ((1 / stand.mass) * stand.momentum - (low.v + low.w.cross(sole.support)));
-    reach = reach - reach.dot(up) * up;
-    float edge = 0;
-    eachArm(list, body, stand, [&](F3 arm, F3) { edge = std::max(edge, (arm - sole.arm).dot(reach)); });
-    return edge >= reach.dot(reach);
+    const F3 capture = sole.arm + lever + std::sqrt(4 * height / (3 * gravity)) * ((1 / stand.mass) * stand.momentum - (low.v + low.w.cross(sole.support)));
+    View view{up};
+    eachArm(list, body, stand, [&](F3 arm, F3) { view.add(arm - capture - (arm - capture).dot(up) * up); });
+    return view.inside;
 }
 
 // Сверху вниз — что на теле стоит и устоит ли оно само; снизу вверх — сколько тел ниже и стоит ли низ. Кольцо из опор порядка не имеет и
@@ -155,7 +169,7 @@ void measure(const PairList& list, const StepArray<BodyState>& states, F3 up, fl
 StepArray<int> planPillars(const PairList& list, const StepArray<BodyState>& states, const StepArray<int>& exact, F3 up, float h, const ColorPass& round)
 {
     if (!(up.dot(up) > 0)) return {};
-    StepArray<Stand> stands = findSupports(list, liftsOf(list, up, round), exact);
+    StepArray<Stand> stands = findSupports(list, liftsOf(list, exact, up, round), exact);
     measure(list, states, up, h, stands);
     if (std::none_of(stands.begin(), stands.end(), [](const Stand& each) { return each.tall(); })) return {};
     StepArray<int> keys(list.edges.size(), -1);

@@ -449,14 +449,16 @@ World platforms(int count)
 }
 
 // Столбики по cubes кубов; привязь отдаёт каждый проходам, и их касания решаются блоками внутри подшага.
-World pillars(int count, int cubes)
+World pillars(int count, int cubes, bool topFirst = false)
 {
     World world = stepM();
     world.addBody(Body::box({30, 0.5, 30}, 0, {0, -0.5, 0}));
     for (int i = 0; i < count; ++i) {
-        for (int k = 0; k < cubes; ++k) world.addBody(Body::box({0.1, 0.1, 0.1}, 1000, {Real(i % 5), Real(0.1) + Real(0.2) * Real(k), Real(i / 5)}));
-        const Vector3 top = world.bodies().back().position;
-        addTether(world, BodyId(0), top, BodyId(cubes * (i + 1)), top, Real(1e-6), 0);
+        for (int k = 0; k < cubes; ++k)
+            world.addBody(Body::box({0.1, 0.1, 0.1}, 1000, {Real(i % 5), Real(0.1) + Real(0.2) * Real(topFirst ? cubes - 1 - k : k), Real(i / 5)}));
+        const BodyId highest{topFirst ? cubes * i + 1 : cubes * (i + 1)};
+        const Vector3 top = world.body(highest).position;
+        addTether(world, BodyId(0), top, highest, top, Real(1e-6), 0);
     }
     return world;
 }
@@ -469,28 +471,54 @@ World rockingPillars(int count)
     return world;
 }
 
-// Блоками решаются только столбики, которые могут устоять. Толчок — share скорости, с которой сплошной столбик, поворачиваясь вокруг ребра подошвы,
-// перевалил бы через него: ω² = 1,5 g (1 − cos α) / R (Housner 1963). Едет ли при этом площадка, неважно.
-void fallingPillarsToPasses(double share)
+// Что сделали со столбиками. Доли складываются: единица — столбик переваливает через край подошвы.
+struct Shove {
+    double lean = 0, push = 0; // наклон отвеса и толчок
+    double angle = 0;          // куда, рад от оси x
+    int from = 0;              // толкнули кубы от этого и выше
+    bool topFirst = false;     // кубы добавлены сверху вниз
+};
+
+// Блоками решаются только столбики, которые могут устоять. Сплошной столбик, поворачиваясь вокруг края подошвы, переваливает через него с
+// ω² = 1,5 g (1 − cos α) / R (Housner 1963). Площадка едет: важна скорость относительно неё.
+void shovedPillars(const Shove& shove)
 {
     constexpr int kPillars = 8, kCubes = 20;
-    constexpr Real kHalf = Real(0.1), kRide = 3;
-    World world = pillars(kPillars, kCubes);
-    const auto push = [&](const auto& speedOf, Real spin) {
-        for (int i = 0; i < kPillars * kCubes; ++i) {
-            Body& cube = world.body(BodyId(i + 1));
-            cube.linearMomentum += (1 / cube.mass.inverseMass) * speedOf(cube.position, Real(i / kCubes % 5)), cube.angularMomentum.z += spin / cube.mass.inverseInertia.z;
-        }
-    };
+    constexpr Real kSide = Real(0.2), kRide = 3;
+    World world = pillars(kPillars, kCubes, shove.topFirst);
     world.body(BodyId(0)).drivenVelocity = {kRide, 0, 0};
-    push([&](Vector3, Real) { return Vector3{kRide, 0, 0}; }, 0);
+    for (int i = 1; i <= kPillars * kCubes; ++i) world.body(BodyId(i)).linearMomentum.x = kRide / world.body(BodyId(i)).mass.inverseMass;
     for (int frame = 0; frame < 30; ++frame) world.step(kFrame);
-    const double tip = std::atan(1.0 / kCubes), reach = std::hypot(double(kHalf), double(kHalf) * kCubes);
-    const Real spin = -Real(share * std::sqrt(1.5 * 9.81 * (1 - std::cos(tip)) / reach)), gone = world.bodies()[0].position.x;
-    push([&](Vector3 at, Real x) { return Vector3{0, 0, spin}.cross(at - Vector3{gone + x + kHalf, 0, at.z}); }, spin);
+    const Vector3 along{Real(std::cos(shove.angle)), 0, Real(std::sin(shove.angle))};
+    const double edge = 0.1 / std::max(std::abs(double(along.x)), std::abs(double(along.z))), height = 0.1 * (kCubes - shove.from), reach = std::hypot(edge, height);
+    const Vector3 spin = Real(shove.push * std::sqrt(1.5 * 9.81 * (1 - height / reach) / reach)) * Vector3{0, 1, 0}.cross(along);
+    for (int i = 0; i < kPillars * kCubes; ++i) {
+        Body& cube = world.body(BodyId(i + 1));
+        const int pillar = i / kCubes;
+        const Vector3 foot{world.bodies()[0].position.x + Real(pillar % 5), kSide * Real(shove.from), Real(pillar / 5)};
+        if (cube.position.y < foot.y) continue;
+        cube.linearMomentum += (1 / cube.mass.inverseMass) * spin.cross(cube.position - foot - Real(edge) * along), cube.angularMomentum += (1 / cube.mass.inverseInertia.z) * spin;
+    }
+    const double tilt = std::atan(shove.lean * edge / height);
+    world.gravity = Real(9.81) * (Real(std::sin(tilt)) * along - Real(std::cos(tilt)) * Vector3{0, 1, 0});
     world.step(kFrame);
-    const int passed = StepObserver::boxStep(world).wideContacts();
-    CHECK(share < 1 ? passed == 0 : passed >= kPillars * kCubes - 3, "толчок в %g от опрокидывающего: проходам отдано касаний %d", share, passed);
+    const int passed = StepObserver::boxStep(world).wideContacts(), falling = std::abs(shove.lean + shove.push) < 1 ? 0 : kPillars * (kCubes - shove.from);
+    CHECK(passed <= falling && passed >= falling - 3, "наклон %g, толчок %g под углом %g с куба %d: проходам отдано касаний %d из %d", shove.lean, shove.push, shove.angle,
+          shove.from, passed, falling);
+}
+
+// Столбики едут вместе с вращающейся площадкой: относительно неё они стоят.
+void pillarsOnTurntable()
+{
+    const Vector3 spin{0, Real(0.2), 0};
+    World world = pillars(8, 20);
+    world.body(BodyId(0)).drivenSpin = spin;
+    for (int i = 1; i <= 160; ++i) {
+        Body& cube = world.body(BodyId(i));
+        cube.linearMomentum = (1 / cube.mass.inverseMass) * spin.cross(cube.position), cube.angularMomentum = (1 / cube.mass.inverseInertia.y) * spin;
+    }
+    for (int frame = 0; frame < 30; ++frame) world.step(kFrame);
+    CHECK(StepObserver::boxStep(world).wideContacts() == 0, "проходам отдано касаний %d", StepObserver::boxStep(world).wideContacts());
 }
 
 // Наблюдатель видит каждую стадию в вызывающем потоке, даже когда решатель работает потоками; подшагов в кадре — больше восьми.
@@ -776,7 +804,11 @@ void boxStepTests()
     for (int count : {3, 4, 5, 6, 7, 8, 9, 12, 15, 16}) mixedLanes(count, wide);
     for (int lane = 0; lane < 4; ++lane) mixedLanes(4, wide, lane);
     release(), changingPlaces();
-    if (wide) fallingPillarsToPasses(0.95), fallingPillarsToPasses(1.05);
+    if (wide) {
+        for (double push : {0.95, 1.05}) shovedPillars({0, push}), shovedPillars({0, push, 0.4}), shovedPillars({0, push, 0.4, 0, true}), shovedPillars({0, push, 0, 10});
+        for (double push : {-0.55, 0.45, 0.55}) shovedPillars({0.5, push, 2.0});
+        pillarsOnTurntable();
+    }
     exactColumn(), loneIslands(), deepNeighbour(), scheduleReuse();
     for (int points : {0, 4096}) energyOnlyFalls(points), overlapGivesNoSpeed(points), sunkenCube(points);
     restAndWake(), restTakesNewBodies();
