@@ -1,6 +1,6 @@
 #include <world/AreaImpulse.h>
 
-#include <collision/narrowphase/Gjk.h>
+#include <collision/narrowphase/ClosestPoints.h>
 #include <collision/shapes/Sphere.h>
 
 #include <limits>
@@ -29,7 +29,7 @@ Nearest nearestPoint(const Body& body, Vector3 center) {
 }
 
 // Обходит подвижные тела, задетые шаром; push(тело, ближайшая точка, доля импульса) говорит, толкнул ли.
-template <class Push> int pushWithin(World& world, Vector3 center, Real radius, int falloff, Push&& push) {
+template<class Push> int pushWithin(World& world, Vector3 center, Real radius, int falloff, Push&& push) {
     int touched = 0;
     for (size_t i = 0; i < world.bodies().size(); ++i) {
         if (world.bodies()[i].isStatic()) continue;
@@ -48,7 +48,8 @@ template <class Push> int pushWithin(World& world, Vector3 center, Real radius, 
 // Центр взрыва внутри тела: ближайшей точки нет, импульс идёт в центр масс; совпал с ним — толкать некуда.
 int applyRadialImpulse(World& world, Vector3 center, Real radius, Real impulse, int falloff) {
     return pushWithin(world, center, radius, falloff, [&](Body& body, const Nearest& nearest, Real share) {
-        const Vector3 at = nearest.inside ? body.position : nearest.point, away = at - center;
+        const Vector3 at = nearest.inside ? body.position : nearest.point;
+        const Vector3 away = at - center;
         if (!(away.length() > 0)) return false;
         applyImpulse(body, (share * impulse / away.length()) * away, at);
         return true;

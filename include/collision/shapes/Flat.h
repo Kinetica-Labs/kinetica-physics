@@ -19,10 +19,10 @@ constexpr Real kFaceAligned = Real(1e-6);
 
 // Плоский элемент тела: грань многогранника или круг торца цилиндра.
 struct Flat {
-    Vector3 normal, origin;       // нормаль наружу и точка плоскости ядра
-    Real rounding = 0;         // поверхность тела выше плоскости ядра на радиус скругления
-    StepArray<Vector3> corners;   // контур грани против часовой стрелки, если смотреть снаружи; пусто — круг
-    Vector3 centre, side;         // круг: центр и направление в его плоскости, связанное с телом
+    Vector3 normal, origin;     // нормаль наружу и точка плоскости ядра
+    Real rounding = 0;          // поверхность тела выше плоскости ядра на радиус скругления
+    StepArray<Vector3> corners; // контур грани против часовой стрелки, если смотреть снаружи; пусто — круг
+    Vector3 centre, side;       // круг: центр и направление в его плоскости, связанное с телом
     Real radius = 0;
 
     bool disc() const { return corners.empty(); }
@@ -30,7 +30,8 @@ struct Flat {
     Real height(Vector3 p) const { return normal.dot(p - origin); }
     // Расстояние точки до стороны k наружу от контура грани; отрицательное — внутри.
     Real outside(size_t k, Vector3 p) const {
-        const Vector3 tail = corners[k], out = (corners[(k + 1) % corners.size()] - tail).cross(normal);
+        const Vector3 tail = corners[k];
+        const Vector3 out = (corners[(k + 1) % corners.size()] - tail).cross(normal);
         return out.dot(p - tail) / out.length();
     }
     // Лежит ли точка над элементом: её проекция вдоль нормали — внутри контура.

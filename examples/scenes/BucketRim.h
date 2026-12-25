@@ -15,13 +15,13 @@ inline bool topTouches(const World& world) {
 }
 
 inline World releaseOnRim(World base) {
-    base.realtime = true;
+    base.method = StepMethod::Realtime;
     for (int frame = 0; frame < 240; ++frame) base.step(Real(1) / 60);
     World world;
-    world.realtime = true;
+    world.method = StepMethod::Realtime;
     world.sleeping = false;
     world.shockPropagation = base.shockPropagation;
-    world.soft.rollingResistance = 0;
+    world.settings.rollingResistance = 0;
     for (auto body : base.bodies()) {
         body.linearMomentum = body.angularMomentum = {};
         body.linearDamping = body.angularDamping = 0;

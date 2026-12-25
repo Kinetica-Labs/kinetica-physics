@@ -1,0 +1,103 @@
+// Карта сцен без окна (viewer --map 1): каждая сцена окна в шагах: Realtime, массовый на процессоре и на карте — с
+// настройками прибора (без воздуха и сна). На строку сцены: берёт ли её шаг, итог проверки сцены (StandardScene::verdict) или
+// наибольшая ошибка против точного ответа (ExactScene), счёт шага в мс на кадр; последний столбец — наибольшее расхождение центров
+// тел массового режима на процессоре и на карте в конце сцены, м (0 — бит в бит). Управление сцены (control) и машина правят
+// массовый режим так же, как шаг процессора (Viewer::controlMass). Там же — берёт ли массовый режим сцену: блёклые строки списка
+// сцен окна (knownMassRefusal).
+
+#include "CubeScenes.h"
+#include "HullEventsScene.h"
+#include "Viewer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using namespace kp;
+
+namespace {
+
+struct Way {
+    StepMethod method;
+    Viewer::Mass mass;
+};
+
+// Клетка карты и центры тел в конце сцены (пусто — шаг сцену не взял).
+struct Run {
+    std::string text;
+    std::vector<Vector3> centres;
+};
+
+// Клетка: «не берёт: …», «улёт», итог проверки или ошибка точного ответа; через « | » — мс на кадр.
+Run run(size_t index, Way way) {
+    Viewer viewer;
+    viewer.method = way.method, viewer.massMode = way.mass;
+    viewer.scene = index;
+    viewer.measure();
+    if (way.mass != Viewer::Mass::Off && !viewer.massError.empty()) return {"не берёт: " + viewer.massError, {}};
+    const Scene& scene = scenes()[index];
+    const int frames = int(std::ceil(sceneSeconds(scene) / double(Viewer::kFrame)));
+    double total = 0;
+    for (int i = 0; i < frames; ++i) viewer.step(), total += viewer.lastStep;
+    Run result;
+    for (const Body& body : viewer.world.bodies()) result.centres.push_back(body.position);
+    char cost[48], error[128];
+    std::snprintf(cost, sizeof cost, " | %.3f мс", total / frames);
+    const bool finite = std::all_of(result.centres.begin(), result.centres.end(), [](Vector3 c) { return std::isfinite(double(c.x + c.y + c.z)); });
+    if (!finite) result.text = "улёт";
+    else if (scene.standard) result.text = viewer.verdict.empty() ? "в допуске" : viewer.verdict;
+    else if (scene.exact) result.text = (std::snprintf(error, sizeof error, "ошибка %.3g (%s)", viewer.worstError, scene.exact->quantity), error);
+    else result.text = "считает";
+    result.text += cost;
+    return result;
+}
+
+// Наибольшее расхождение центров двух прогонов, м; «—», если один из них сцену не взял.
+std::string spread(const Run& a, const Run& b) {
+    if (a.centres.empty() || b.centres.empty() || a.centres.size() != b.centres.size()) return "—";
+    double most = 0;
+    for (size_t i = 0; i < a.centres.size(); ++i) most = std::max(most, double((a.centres[i] - b.centres[i]).length()));
+    char text[32];
+    return std::snprintf(text, sizeof text, "%.3g м", most), text;
+}
+
+std::vector<std::optional<std::string>>& massRefusals() {
+    static std::vector<std::optional<std::string>> known(scenes().size());
+    return known;
+}
+
+} // namespace
+
+std::optional<std::string> knownMassRefusal(size_t scene) { return massRefusals()[scene]; }
+
+std::string learnMassRefusal(size_t scene) {
+    std::string refusal;
+    if (hull_events::active(scene)) refusal = "записанные траектории идут без шага"; // её build() перезапустил бы показ записи
+    else try {
+        const World world = scenes()[scene].build();
+        gpu::scenes::Scene built = gpu::scenes::sceneOf(world);
+        built.settings.onProcessor = true;
+        gpu::scenes::systemOf(built);
+    } catch (const std::exception& e) {
+        refusal = e.what();
+    }
+    return *(massRefusals()[scene] = refusal);
+}
+
+// Строка на сцену: номер, имя, клетки через табуляцию; сцена с записанными траекториями (hull_events) пропускается.
+int printSceneMap() {
+    using Mass = Viewer::Mass;
+    std::puts("сцена\tв реальном времени\tмассовый на ЦП\tна карте\tЦП − карта");
+    for (size_t i = 0; i < scenes().size(); ++i) {
+        if (hull_events::active(i)) continue;
+        const Scene& scene = scenes()[i];
+        const Run realtime = run(i, {StepMethod::Realtime, Mass::Off});
+        const Run processor = run(i, {StepMethod::Realtime, Mass::Processor}), card = run(i, {StepMethod::Realtime, Mass::Card});
+        std::printf("%zu. %s\t%s\t%s\t%s\t%s\n", i + 1, scene.title, realtime.text.c_str(), processor.text.c_str(),
+                    card.text.c_str(), spread(processor, card).c_str());
+        std::fflush(stdout);
+    }
+    return 0;
+}

@@ -1,5 +1,7 @@
 #include "ExactScenes.h"
 
+#include <world/WorldJoints.h>
+
 #include <cmath>
 
 using namespace kp;
@@ -68,11 +70,13 @@ double pendulumExact(double time) {
 }
 
 // --- Цепь из десяти звеньев с грузом в сто раз тяжелее звена: энергия сохраняется --------------
+// Звенья проходят друг сквозь друга: удар без отскока отнимает энергию, и точного ответа с ним нет.
 World heavyChain() {
     World world;
     BodyId previous = anchor(world);
     for (int i = 0; i < 10; ++i) {
         Body link = Body::box({Real(0.1), Real(0.03), Real(0.03)}, i == 9 ? 100000 : 1000, kPivot + Vector3{Real(0.1 + 0.2 * i), 0, 0});
+        link.filter.group = 1;
         const BodyId id = world.addBody(link);
         addHinge(world, previous, id, kPivot + Vector3{Real(0.2 * i), 0, 0}, {0, 0, 1});
         previous = id;
@@ -97,6 +101,7 @@ World gyroscope() {
     Body disc = Body::cylinder(Real(0.03), Real(kGyroRadius), 1000, kPivot + Vector3{Real(kGyroArm), 0, 0});
     disc.orientation = Quaternion::fromRotationVector({0, 0, Real(-kPiD / 2)}); // ось диска — вдоль x
     spin(disc, {Real(kGyroSpin), Real(kGyroTurn), 0}, kPivot);
+    disc.allowFastRotation = true; // 60 рад/с — больше предела шага как Box3D
     addBallJoint(world, base, world.addBody(disc), kPivot);
     return world;
 }

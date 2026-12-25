@@ -1,5 +1,5 @@
 #include "Check.h"
-#include "../examples/scenes/Vehicle.h"
+#include <../examples/scenes/Vehicle.h>
 #include <cmath>
 #include <cstdio>
 
@@ -56,11 +56,11 @@ void advance(World& world, VehicleInput input, int ticks) {
     }
 }
 
-void steeringAndBrake(bool realtime) {
+void steeringAndBrake(bool soft) {
     World straight = build(), left = build(), right = build();
     for (World* world : {&straight, &left, &right}) {
-        world->realtime = realtime;
-        world->soft.substeps = world->soft.contactUpdates = 1;
+        world->method = soft ? StepMethod::Realtime : StepMethod::Exact;
+        world->settings.substeps = 1;
     }
     advance(straight, {4, 0}, 360);
     advance(left, {4, -.35}, 360);
@@ -73,7 +73,7 @@ void steeringAndBrake(bool realtime) {
     CHECK(straight.body(chassis).linearVelocity().length() < .10, "машина не затормозила");
     advance(straight, {-3, 0}, 240);
     CHECK(straight.body(chassis).linearVelocity().z < -1, "нет заднего хода");
-    std::printf("vehicle,fast=%d,straight_z_m=%.9g,left_x_m=%.9g,right_x_m=%.9g\n", int(realtime), a.z, b.x, c.x);
+    std::printf("vehicle,fast=%d,straight_z_m=%.9g,left_x_m=%.9g,right_x_m=%.9g\n", int(soft), a.z, b.x, c.x);
 }
 } // namespace
 

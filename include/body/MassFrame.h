@@ -14,8 +14,8 @@ namespace kp {
 
 struct MassFrame {
     MassProperties mass;
-    Transform frame;   // оси тела в осях, в которых задана оболочка: начало — центр масс, оси — главные
-    Real volume;  // м³
+    Transform frame; // оси тела в осях, в которых задана оболочка: начало — центр масс, оси — главные
+    Real volume;     // м³
 
     static MassFrame of(const ConvexHull& hull, Real density);
 };

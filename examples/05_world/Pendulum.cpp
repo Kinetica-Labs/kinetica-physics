@@ -2,6 +2,7 @@
 // физического маятника — T = 2π √(I / m g d): I — момент инерции вокруг оси, d — от оси до центра масс.
 
 #include <world/World.h>
+#include <world/WorldJoints.h>
 
 #include <cstdio>
 

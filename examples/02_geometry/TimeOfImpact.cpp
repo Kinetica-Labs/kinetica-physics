@@ -6,7 +6,7 @@
 
 #include <collision/shapes/Sphere.h>
 #include <collision/shapes/ConvexHull.h>
-#include <collision/narrowphase/Gjk.h>
+#include <collision/narrowphase/ClosestPoints.h>
 #include <collision/narrowphase/TimeOfImpact.h>
 
 #include <cstdio>

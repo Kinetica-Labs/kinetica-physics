@@ -15,8 +15,9 @@ struct MassProperties {
     static MassProperties box(Vector3 h, Real density) {
         if (density == 0) return {};
         const Real m = 8 * density * h.x * h.y * h.z;
-        return {1 / m, {3 / (m * (h.y * h.y + h.z * h.z)), 3 / (m * (h.x * h.x + h.z * h.z)),
-                        3 / (m * (h.x * h.x + h.y * h.y))}};
+        return {
+            1 / m,
+            {3 / (m * (h.y * h.y + h.z * h.z)), 3 / (m * (h.x * h.x + h.z * h.z)), 3 / (m * (h.x * h.x + h.y * h.y))}};
     }
     // Однородный шар: m = 4/3 π ρ r³, I = 2/5 m r².
     static MassProperties sphere(Real radius, Real density) {
@@ -37,7 +38,8 @@ struct MassProperties {
     // У полушаров, сдвинутых на концы: I поперёк оси = m (2 r² / 5 + h² + 3 h r / 4).
     static MassProperties capsule(Real halfLength, Real radius, Real density) {
         if (density == 0) return {};
-        const Real tube = 2 * kPi * density * radius * radius * halfLength, caps = Real(4) / 3 * kPi * density * radius * radius * radius;
+        const Real tube = 2 * kPi * density * radius * radius * halfLength;
+        const Real caps = Real(4) / 3 * kPi * density * radius * radius * radius;
         const Real along = tube * radius * radius / 2 + caps * 2 * radius * radius / 5;
         const Real across = tube * (3 * radius * radius + 4 * halfLength * halfLength) / 12 +
                             caps * (2 * radius * radius / 5 + halfLength * halfLength + 3 * halfLength * radius / 4);

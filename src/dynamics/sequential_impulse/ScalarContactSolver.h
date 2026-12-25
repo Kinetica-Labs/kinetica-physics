@@ -1,0 +1,21 @@
+#pragma once
+// Проходы по касаниям поштучно: каждая площадка решается сама, по формулам ContactKernel.h. Так идут пачки
+// короче четырёх касаний и все касания на процессоре без AVX2; восемь площадок одной командой решает
+// WideContactSolver.
+
+#include "ContactList.h"
+#include "SubstepSettings.h"
+
+namespace kp {
+
+// Готовит касание index к решению: его площадка ложится на место slot в list.scalar.
+void prepareScalar(ContactList& list, const SubstepSettings& step, int index, int slot);
+// Готовит все касания кадра; касание i ложится на место i.
+void prepareScalarContacts(ContactList& list, const SubstepSettings& step);
+// Один проход над одной площадкой; тела берутся из states и записываются обратно.
+void scalarPass(ScalarContactConstraint& contact, StepArray<BodyState>& states, const SubstepSettings& step,
+                SolverPass pass);
+// Импульсы площадки — обратно в касание.
+void storeScalarImpulses(ContactList& list, const ScalarContactConstraint& contact);
+
+} // namespace kp

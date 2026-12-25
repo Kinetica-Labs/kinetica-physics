@@ -16,40 +16,43 @@ public:
     JointSet(const JointSet& other);
     JointSet(JointSet&&) = default;
     JointSet& operator=(JointSet other) {
-        joints_.swap(other.joints_);
+        m_joints.swap(other.m_joints);
         return *this;
     }
 
     // Добавляет сочленение и возвращает его же: ссылка живёт, пока жив набор.
-    template <class Kind> Kind& add(Kind joint) {
-        joints_.push_back(std::make_unique<Kind>(std::move(joint)));
-        return static_cast<Kind&>(*joints_.back());
+    template<class Kind> Kind& add(Kind joint) {
+        m_joints.push_back(std::make_unique<Kind>(std::move(joint)));
+        return static_cast<Kind&>(*m_joints.back());
     }
 
-    size_t size() const { return joints_.size(); }
-    bool empty() const { return joints_.empty(); }
-    Joint& operator[](size_t index) { return *joints_[index]; }
-    const Joint& operator[](size_t index) const { return *joints_[index]; }
+    size_t size() const { return m_joints.size(); }
+    bool empty() const { return m_joints.empty(); }
+    Joint& operator[](size_t index) { return *m_joints[index]; }
+    const Joint& operator[](size_t index) const { return *m_joints[index]; }
 
     // Обход: for (const Joint& joint : set).
     class Iterator {
     public:
-        explicit Iterator(const std::unique_ptr<Joint>* at) : at_(at) {}
-        const Joint& operator*() const { return **at_; }
-        Iterator& operator++() { return ++at_, *this; }
-        bool operator!=(const Iterator& other) const { return at_ != other.at_; }
+        explicit Iterator(const std::unique_ptr<Joint>* at) : m_at(at) {}
+        const Joint& operator*() const { return **m_at; }
+        Iterator& operator++() {
+            ++m_at;
+            return *this;
+        }
+        bool operator!=(const Iterator& other) const { return m_at != other.m_at; }
 
     private:
-        const std::unique_ptr<Joint>* at_;
+        const std::unique_ptr<Joint>* m_at;
     };
-    Iterator begin() const { return Iterator(joints_.data()); }
-    Iterator end() const { return Iterator(joints_.data() + joints_.size()); }
+    Iterator begin() const { return Iterator(m_joints.data()); }
+    Iterator end() const { return Iterator(m_joints.data() + m_joints.size()); }
 
     // Наибольшее нарушение связей: расхождение точек, перекос осей, проход за предел хода.
     Real largestError(const std::vector<Body>& bodies) const;
 
 private:
-    std::vector<std::unique_ptr<Joint>> joints_;
+    std::vector<std::unique_ptr<Joint>> m_joints;
 };
 
 } // namespace kp

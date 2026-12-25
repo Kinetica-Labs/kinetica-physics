@@ -25,14 +25,21 @@ struct Quaternion {
     // (cos |θ|/2, θ · sin(|θ|/2) / |θ|). При малом угле множитель при θ — это 0/0; там он берётся из
     // ряда sin(a/2) / a = 1/2 − a²/48 + …, следующий член которого меньше точности числа.
     // Тело, которое вращается с постоянной угловой скоростью ω, за время t поворачивается ровно на ω t.
-    static Quaternion fromRotationVector(Vector3 theta);
-    // Поворот, который переводит оси x, y, z в данную правую тройку единичных взаимно перпендикулярных
-    // векторов. Из четырёх формул берётся та, где делитель наибольший (Shepperd, «Quaternion from rotation
-    // matrix», J. Guidance and Control 1, 1978); знак кватерниона при этом не выбирается: q и −q — один поворот.
+    static Quaternion fromRotationVector(Vector3 theta) {
+        const Real angle = theta.length();
+        const SinCos half = sinCos(angle / 2);
+        constexpr Real kSmallAngle = Real(1e-4); // рад: при меньшем берётся ряд
+        const Real scale = angle < kSmallAngle ? Real(0.5) - angle * angle / 48 : half.sin / angle;
+        return {half.cos, scale * theta.x, scale * theta.y, scale * theta.z};
+    }
+    // Поворот, который переводит оси x, y, z в данную правую тройку единичных взаимно
+    // перпендикулярных векторов. Из четырёх формул берётся та, где делитель наибольший
+    // (Shepperd, «Quaternion from rotation matrix», J. Guidance and Control 1, 1978); знак
+    // кватерниона при этом не выбирается: q и −q — один поворот.
     static Quaternion fromAxes(Vector3 x, Vector3 y, Vector3 z);
     // Отображение Кэли: вектор поворота θ -> кватернион (1, θ/2) / |(1, θ/2)| — поворот на угол
     // 2 arctg(|θ|/2) = |θ| − |θ|³/12 + …. Интегратор им больше не пользуется: при вращении он отстаёт
-    // по фазе. Осталось как дешёвый способ задать
+    // по фазе (docs/DEVELOPMENT.md, «Отображение поворота»). Осталось как дешёвый способ задать
     // поворот в проверках.
     static Quaternion cayley(Vector3 theta) {
         const Vector3 half = Real(0.5) * theta;
@@ -43,6 +50,13 @@ struct Quaternion {
 inline Quaternion operator*(Quaternion a, Quaternion b) {
     return {a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
             a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w};
+}
+
+// χ = 2 sin(θ/2) — удвоенная длина векторной части кватерниона поворота now
+// · thenᵀ: на столько метров на метр радиуса сместилась точка.
+inline Real rotationChord(const Quaternion& now, const Quaternion& then) {
+    const Quaternion turn = now * then.conjugate();
+    return 2 * Vector3{turn.x, turn.y, turn.z}.length();
 }
 
 } // namespace kp

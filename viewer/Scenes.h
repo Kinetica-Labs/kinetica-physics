@@ -1,17 +1,18 @@
 #pragma once
 // Сцены окна просмотра. Сцена — это функция, которая строит мир, и место, куда смотреть.
 
-#include "../examples/scenes/ExactScenes.h"
-#include "../examples/scenes/StandardScenes.h"
+#include <../examples/scenes/ExactScenes.h>
+#include <../examples/scenes/StandardScenes.h>
 
 #include <world/World.h>
 #include <world/VehicleConstraint.h>
 
+#include <functional>
 #include <vector>
 
 struct Scene {
     const char* title;
-    kp::World (*build)();
+    std::function<kp::World()> build;
     kp::Vector3 lookAt; // точка сцены в середине экрана
     double distance;       // расстояние камеры до неё, м
     // Управление приводами по ходу сцены: вызывается перед каждым шагом. Обычно отсутствует.
@@ -26,7 +27,10 @@ struct Scene {
     void (*drawReference)(const kp::World&) = nullptr;
     bool singleSubstep = false; // один поиск контактов и один подшаг за каждый вызов World::step
     const kp::VehicleConstraint* vehicle = nullptr;
+    bool controlled() const { return control || vehicle; } // мир правят снаружи перед каждым шагом
 };
 
 const std::vector<Scene>& scenes();
 size_t sceneIndex(const char* selection); // имя --scene или номер, начиная с 1
+// Сколько секунд сцены считать приборам окна: стандартной — до момента проверки, остальным — 3 с.
+inline double sceneSeconds(const Scene& scene) { return scene.standard ? scene.standard->checkAt : 3.0; }

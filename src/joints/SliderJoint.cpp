@@ -4,13 +4,16 @@ namespace kp {
 
 // Ход: расстояние между точками сочленения двух тел вдоль главной оси тела a.
 Real SliderJoint::coordinate(const Body& bodyA, const Body& bodyB) const {
-    return (bodyA.orientation * frameA).rotate({1, 0, 0}).dot(bodyB.pose().point(anchorB) - bodyA.pose().point(anchorA));
+    return (bodyA.orientation * frameA)
+        .rotate({1, 0, 0})
+        .dot(bodyB.pose().point(anchorB) - bodyA.pose().point(anchorA));
 }
 
 // Сила привода приложена к обоим телам в одной точке — точке сочленения тела b.
 void SliderJoint::applyDrive(std::vector<Body>& bodies, Real h) const {
     if (driveForce == 0) return;
-    Body &bodyA = bodies[size_t(a)], &bodyB = bodies[size_t(b)];
+    Body& bodyA = bodies[a];
+    Body& bodyB = bodies[b];
     const Vector3 push = (h * driveForce) * (bodyA.orientation * frameA).rotate({1, 0, 0});
     const Vector3 at = bodyB.pose().point(anchorB);
     applyImpulse(bodyB, push, at);

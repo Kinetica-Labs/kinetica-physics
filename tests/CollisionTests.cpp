@@ -4,7 +4,8 @@
 #include "Check.h"
 
 #include <collision/ContactPair.h>
-#include <collision/ManifoldMemory.h>
+#include <collision/RayCast.h>
+#include <body/CompoundBodyBuilder.h>
 
 #include <algorithm>
 
@@ -62,64 +63,6 @@ void treeStaysBalanced() {
     }
 }
 
-// Для каждой точки площадки x — ближайшая к ней точка площадки y: наибольшее расстояние между ними и
-// наибольшая разница их зазоров. Номера точек не сравниваются: у равных граней поиск берёт опорной
-// то грань A, то грань B, и одна и та же точка получает разные номера.
-struct Mismatch {
-    Real place = 0, separation = 0;
-};
-Mismatch mismatchOf(const ContactManifold& x, const ContactManifold& y) {
-    Mismatch worst;
-    const auto middle = [](const ContactPoint& p) { return Real(0.5) * (p.onA + p.onB); };
-    for (int i = 0; i < x.count; ++i) {
-        int nearest = 0;
-        for (int j = 1; j < y.count; ++j)
-            if ((middle(x.points[size_t(i)]) - middle(y.points[size_t(j)])).length() < (middle(x.points[size_t(i)]) - middle(y.points[size_t(nearest)])).length()) nearest = j;
-        worst.place = std::max(worst.place, (middle(x.points[size_t(i)]) - middle(y.points[size_t(nearest)])).length());
-        worst.separation = std::max(worst.separation, Real(std::fabs(x.points[size_t(i)].separation - y.points[size_t(nearest)].separation)));
-    }
-    return worst;
-}
-
-// Площадка, которую память несёт за телами (ManifoldMemory), обязана совпасть со свежим поиском: при
-// сдвиге пары в пределах допуска зазоры те же, а места точек расходятся не больше чем на сдвиг,
-// делённый на синус угла между рёбрами (здесь не меньше 0,29 — допуск × 4). За допуском по сдвигу,
-// по росту пути сближения или с другой формой запись не годится.
-void carriedManifoldMatchesSearch() {
-    std::uint64_t random = 11;
-    const Vector3 gravity{0, -9.81, 0};
-    const Real h = Real(1) / 240, tolerance = Real(2e-4);
-    const auto within = [&](double size) { return Vector3{Real(size * (2 * uniform(random) - 1)), Real(size * (2 * uniform(random) - 1)), Real(size * (2 * uniform(random) - 1))}; };
-    int carriedPairs = 0;
-    for (int trial = 0; trial < 200; ++trial) {
-        // Куб лежит на другом со сдвигом и поворотом вокруг вертикали: в площадке и вершины, и пересечения рёбер.
-        const double angle = 0.3 + 0.9 * uniform(random);
-        std::vector<Body> bodies = {Body::box({0.2, 0.2, 0.2}, 1000, {0, 0.2, 0}), Body::box({0.2, 0.2, 0.2}, 1000, {Real(0.25 * uniform(random)), Real(0.5999), Real(0.25 * uniform(random))})};
-        bodies[1].orientation = Quaternion{Real(std::cos(angle / 2)), 0, Real(std::sin(angle / 2)), 0};
-        const std::optional<ContactPair> found = examinePair(bodies, 0, 1, gravity, h);
-        const std::optional<ManifoldMemory::Entry> entry = found ? ManifoldMemory::entryOf(*found, bodies[0], bodies[1]) : std::nullopt;
-        if (!entry) continue;
-        ManifoldMemory memory;
-        memory.tolerance = tolerance;
-        memory.replace(StepArray<const ManifoldMemory::Entry*>(1, &*entry));
-        const Vector3 turn = within(4e-5);
-        bodies[1].position += within(4e-5), bodies[1].orientation = (Quaternion{1, turn.x, turn.y, turn.z} * bodies[1].orientation).unit();
-        const ManifoldMemory::Entry* known = memory.valid({0, 1, 0, 0}, bodies[0], bodies[1], found->reach);
-        CHECK(known != nullptr, "проба %d: запись не годится при сдвиге в пределах допуска", trial);
-        const std::optional<ContactPair> fresh = examinePair(bodies, 0, 1, gravity, h);
-        if (!known || !fresh) continue;
-        const Mismatch worst = mismatchOf(ManifoldMemory::carried(*known, bodies[0], bodies[1], found->reach).manifold, fresh->manifold);
-        CHECK(fresh->manifold.count >= 2 && worst.separation < Real(1e-6) && worst.place < 4 * tolerance, "проба %d: зазоры расходятся на %.2e м, места точек на %.2e м", trial,
-              double(worst.separation), double(worst.place));
-        CHECK(memory.valid({0, 1, 0, 0}, bodies[0], bodies[1], found->reach + 2 * tolerance) == nullptr, "проба %d: запись годится при выросшем пути сближения", trial);
-        CHECK(memory.valid({0, 1, 0, 0}, bodies[0], Body::box({0.2, 0.2, 0.2}, 1000, bodies[1].position), found->reach) == nullptr, "проба %d: запись досталась телу с другой формой", trial);
-        bodies[1].position.x += 2 * tolerance;
-        CHECK(memory.valid({0, 1, 0, 0}, bodies[0], bodies[1], found->reach) == nullptr, "проба %d: запись годится при сдвиге за допуском", trial);
-        ++carriedPairs;
-    }
-    CHECK(carriedPairs > 150, "площадок по грани слишком мало: %d из 200", carriedPairs);
-}
-
 } // namespace
 
 // Эталон — все i<j с включённой границей AABB. Сортировка сохраняет возможные дубликаты.
@@ -142,9 +85,75 @@ static void treeEmitsEachOverlapOnce() {
     }
 }
 
+// Случайные числа с постоянным зерном (splitmix64): одни и те же на любой машине.
+static Real unitRandom(std::uint64_t& state) {
+    std::uint64_t z = (state += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull, z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return Real((z ^ (z >> 31)) >> 11) / Real(1ull << 53);
+}
+
+// Пары пересекшихся брусков полным перебором, i < j.
+static std::vector<std::pair<int, int>> overlapsOf(const std::vector<Bounds>& boxes) {
+    std::vector<std::pair<int, int>> pairs;
+    for (int i = 0; i < int(boxes.size()); ++i)
+        for (int j = i + 1; j < int(boxes.size()); ++j)
+            if (overlapping(boxes[size_t(i)], boxes[size_t(j)])) pairs.emplace_back(i, j);
+    return pairs;
+}
+
+// Листья вынимаются и вставляются заново со сдвинутыми брусками: дерево обязано давать ровно пары полного
+// перебора и оставаться выровненным (высота не больше 1,44 log₂ n + 2).
+static void treeRemovesAndReinsertsLeaves() {
+    std::uint64_t seed = 7;
+    const auto box = [&](Real span) {
+        const Vector3 at{span * unitRandom(seed), span * unitRandom(seed), span * unitRandom(seed)};
+        return Bounds{at, at + Vector3{1, 1, 1}};
+    };
+    std::vector<Bounds> boxes;
+    std::vector<int> leaf;
+    DynamicTree tree;
+    for (int i = 0; i < 300; ++i) boxes.push_back(box(20)), leaf.push_back(tree.insert(boxes.back(), i));
+    for (int round = 0; round < 20; ++round) {
+        for (int i = round % 3; i < int(boxes.size()); i += 3 + round % 4)
+            tree.remove(leaf[size_t(i)]), boxes[size_t(i)] = box(20), leaf[size_t(i)] = tree.insert(boxes[size_t(i)], i);
+        std::vector<std::pair<int, int>> actual;
+        tree.queryPairs([&](int a, int b) { actual.emplace_back(std::min(a, b), std::max(a, b)); });
+        std::sort(actual.begin(), actual.end());
+        const auto expected = overlapsOf(boxes);
+        CHECK(actual == expected, "круг %d: дерево дало %zu пар, перебор %zu", round, actual.size(), expected.size());
+        CHECK(tree.height() <= 1.44 * std::log2(300.0) + 2, "круг %d: высота дерева %d", round, tree.height());
+    }
+}
+
+// Фильтр столкновений (Body::filter): пары нет, если ignores одного тела содержит бит marks другого или у тел одна
+// группа group > 0; нули — тело касается всего. Куб стоит на полу: по каждой строке таблицы пара либо есть, либо нет.
+// Луч от тела (castRay с excluded) не видит тел, которых это тело не касается.
+static void filterExcludesPairs() {
+    struct Case { CollisionFilter floor, box; bool touch; };
+    const Case cases[] = {
+        {{}, {}, true},
+        {{1, 0, 0}, {0, 1, 0}, false}, // куб не касается метки 1, она у пола
+        {{0, 2, 0}, {2, 0, 0}, false}, // пол не касается метки 2, она у куба
+        {{1, 0, 0}, {0, 2, 0}, true},  // куб не касается другой метки
+        {{0, 0, 3}, {0, 0, 3}, false}, // одна группа — звенья одного робота
+        {{0, 0, 3}, {0, 0, 4}, true},
+        {{0, 0, -1}, {0, 0, -1}, true}, // группа не больше нуля — не группа
+    };
+    for (const Case& c : cases) {
+        std::vector<Body> bodies = {Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0})};
+        bodies[0].filter = c.floor, bodies[1].filter = c.box;
+        const bool found = !PairFinder(bodies, {0, Real(-9.81), 0}).pairs(Real(1) / 60).empty();
+        CHECK(found == c.touch, "пол {%d %d %d}, куб {%d %d %d}: пара %s", int(c.floor.marks), int(c.floor.ignores), c.floor.group, int(c.box.marks),
+              int(c.box.ignores), c.box.group, found ? "найдена" : "не найдена");
+        const RayHit below = castRay(bodies, {{0, 3, 0}, {0, -1, 0}}, &bodies[1]);
+        CHECK(bool(below) == c.touch, "луч от куба вниз %s пол, а куб его %s", below ? "видит" : "не видит", c.touch ? "касается" : "не касается");
+    }
+}
+
 void collisionTests() {
-    carriedManifoldMatchesSearch();
     treeFindsEveryPair();
     treeEmitsEachOverlapOnce();
     treeStaysBalanced();
+    treeRemovesAndReinsertsLeaves();
+    filterExcludesPairs();
 }

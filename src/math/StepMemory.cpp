@@ -5,11 +5,15 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#ifdef KP_PTHREAD_STEP_MEMORY
+#include <memory>
+#include <pthread.h>
+#endif
 
 namespace kp {
 namespace {
 
-constexpr size_t kHeader = 16;          // перед каждым куском: откуда он взят
+constexpr size_t kHeader = 16;             // перед каждым куском: откуда он взят
 constexpr size_t kBlock = size_t(1) << 22; // запас растёт блоками по 4 МБ
 constexpr char kFromHeap = 0, kFromStep = 1;
 
@@ -23,10 +27,14 @@ struct Reserve {
     Reserve();
     ~Reserve();
     void* take(size_t bytes) {
-        while (block < blocks.size() && used + bytes > sizes[block]) ++block, used = 0;
+        while (block < blocks.size() && used + bytes > sizes[block]) {
+            ++block;
+            used = 0;
+        }
         if (block == blocks.size()) {
             const size_t size = bytes > kBlock ? bytes : kBlock;
-            blocks.push_back(static_cast<char*>(std::malloc(size))), sizes.push_back(size);
+            blocks.push_back(static_cast<char*>(std::malloc(size)));
+            sizes.push_back(size);
             if (!blocks.back()) throw std::bad_alloc();
         }
         void* memory = blocks[block] + used;
@@ -35,15 +43,18 @@ struct Reserve {
     }
     void rewind(bool wipe) {
         for (size_t k = 0; wipe && k < blocks.size(); ++k) std::memset(blocks[k], 0xFF, sizes[k]);
-        block = 0, used = 0;
+        block = 0;
+        used = 0;
     }
     // Отдать всё, что взято после отметки (toBlock, toUsed).
     void release(size_t toBlock, size_t toUsed, bool wipe) {
         for (size_t k = toBlock; wipe && k < blocks.size() && k <= block; ++k) {
-            const size_t from = k == toBlock ? toUsed : 0, to = k == block ? used : sizes[k];
+            const size_t from = k == toBlock ? toUsed : 0;
+            const size_t to = k == block ? used : sizes[k];
             if (to > from) std::memset(blocks[k] + from, 0xFF, to - from);
         }
-        block = toBlock, used = toUsed;
+        block = toBlock;
+        used = toUsed;
     }
     size_t held() const {
         size_t bytes = used;
@@ -72,11 +83,30 @@ Reserve::~Reserve() {
     const std::lock_guard<std::mutex> lock(registry().mutex);
     std::vector<Reserve*>& all = registry().reserves;
     for (size_t k = 0; k < all.size(); ++k)
-        if (all[k] == this) all[k] = all.back(), all.pop_back();
+        if (all[k] == this) {
+            all[k] = all.back();
+            all.pop_back();
+        }
     for (char* each : blocks) std::free(each);
 }
 
+#ifdef KP_PTHREAD_STEP_MEMORY
+// У MinGW GCC с winpthreads освобождение блоков падало в деструкторе thread_local Reserve.
+// Ключ хранит адрес запаса в куче и передаёт его деструктору при выходе потока.
+Reserve& makeThreadReserve() {
+    static const pthread_key_t key = [] {
+        pthread_key_t value;
+        if (pthread_key_create(&value, [](void* p) { delete static_cast<Reserve*>(p); }) != 0) throw std::bad_alloc();
+        return value;
+    }();
+    auto owned = std::make_unique<Reserve>();
+    if (pthread_setspecific(key, owned.get()) != 0) throw std::bad_alloc();
+    return *owned.release();
+}
+thread_local Reserve& reserve = makeThreadReserve();
+#else
 thread_local Reserve reserve;
+#endif
 thread_local int depth = 0; // сколько StepMemory открыто этим потоком
 
 } // namespace
@@ -109,9 +139,9 @@ void* StepMemory::take(size_t bytes) {
     return memory + kHeader;
 }
 
-StepMemory::Scope::Scope() : block_(reserve.block), used_(reserve.used) {}
+StepMemory::Scope::Scope() : m_block(reserve.block), m_used(reserve.used) {}
 
-StepMemory::Scope::~Scope() { reserve.release(block_, used_, registry().wipe); }
+StepMemory::Scope::~Scope() { reserve.release(m_block, m_used, registry().wipe); }
 
 size_t StepMemory::held() { return reserve.held(); }
 

@@ -1,16 +1,15 @@
-// Случайные проверки утверждений, намеченных к доказательству (tests/proofs/): прежде чем доказывать
+// Случайные проверки утверждений, намеченных к доказательству (proofs/): прежде чем доказывать
 // утверждение, его дёшево пробуют опровергнуть на десятках тысяч случайных входов. Допуски записаны
-// до первого прогона в исходной серии. Входы воспроизводимы: генератор свой, с
+// до первого прогона (validation/attempts.jsonl, H36). Входы воспроизводимы: генератор свой, с
 // постоянным зерном, без std::random — его распределения у разных библиотек разные.
 
 #include "Check.h"
 
 #include <collision/PairFinder.h>
-#include <dynamics/event_driven/ContactSolver.h>
+#include "dynamics/exact/ContactSolver.h"
 #include <joints/Path.h>
-#include <math/Complementarity.h>
-#include <math/ProfileMatrix.h>
-#include <math/UpdatedCholesky.h>
+#include "math/ProfileMatrix.h"
+#include "math/UpdatedCholesky.h"
 
 #include <algorithm>
 #include <cmath>
@@ -164,57 +163,6 @@ void updatedCholeskySkipsDependentRow() {
     CHECK_NEAR(x[0], Real(1.4), Real(1e-12));
     CHECK_NEAR(x[1], Real(1.2), Real(1e-12));
     CHECK(x[2] == 0, "неизвестная зависимой строки %g, а не ноль", double(x[2]));
-}
-
-// --- Задача дополнительности (Complementarity.h) -------------------------------------------------
-// Утверждение: ответ solveComplementarity удовлетворяет λ ≥ 0, w = A λ + q ≥ 0, λᵢ wᵢ = 0.
-// A = J Jᵀ, как у контакта (J — строки точек, M = 1), диагональ умножена на 1 + ridge:
-//  независимые строки, ridge = 0,01 — ни один ведущий элемент не падает ниже kDependent; q любое;
-//  зависимые строки (четвёртая точка на грани выражается через три), ridge = 0,3 — так задачу
-//    ставит движок: проксимальная поправка SoftContact::solveNormals; q = J v;
-//  зависимые строки, ridge = 0 — дыра: утверждение неверно (см. propertyTests).
-// Нарушение — наибольшее из −wᵢ и (при λᵢ > 0) |wᵢ|, отнесённое к Σ|A|λ + |q|; допуск 1e-9.
-std::vector<Real> contactLikeRows(Random& random, int n, int m, int rank) {
-    std::vector<Real> J(size_t(n * m), 0);
-    for (int i = 0; i < n; ++i)
-        for (int term = 0; term < (i < rank ? 1 : 3); ++term) {
-            const int source = random.below(rank);
-            const Real weight = Real(random.between(-1, 1));
-            for (int k = 0; k < m; ++k) J[size_t(i * m + k)] += i < rank ? Real(random.between(-1, 1)) : weight * J[size_t(source * m + k)];
-        }
-    return J;
-}
-
-Tally complementarityProperty(std::uint64_t seed, int cases, bool dependent, Real ridge) {
-    Random random{seed};
-    Tally tally;
-    for (int c = 0; c < cases; ++c) {
-        const int n = 1 + random.below(8);
-        const int rank = dependent ? 1 + random.below(n) : n;
-        const int m = dependent ? rank + 3 + random.below(4) : n + random.below(4);
-        const std::vector<Real> J = contactLikeRows(random, n, m, rank);
-        std::vector<Real> A(size_t(n * n), 0), q(size_t(n), 0), lambda(static_cast<size_t>(n)), v(static_cast<size_t>(m));
-        for (Real& value : v) value = Real(random.between(-1, 1));
-        for (int i = 0; i < n; ++i) {
-            for (int j = 0; j < n; ++j)
-                for (int k = 0; k < m; ++k) A[size_t(i * n + j)] += J[size_t(i * m + k)] * J[size_t(j * m + k)];
-            for (int k = 0; k < m; ++k) q[size_t(i)] += J[size_t(i * m + k)] * v[size_t(k)];
-            A[size_t(i * n + i)] *= 1 + ridge;
-            if (!dependent) q[size_t(i)] = Real(random.between(-1, 1));
-            lambda[size_t(i)] = random.unit() < 0.5 ? Real(0) : Real(random.unit()); // тёплый старт: произвольный
-        }
-        solveComplementarity(A, q, lambda);
-        double violation = 0, scale = 0;
-        for (int i = 0; i < n; ++i) {
-            double w = double(q[size_t(i)]), size = std::fabs(double(q[size_t(i)]));
-            for (int j = 0; j < n; ++j) w += double(A[size_t(i * n + j)] * lambda[size_t(j)]), size += std::fabs(double(A[size_t(i * n + j)] * lambda[size_t(j)]));
-            scale = std::fmax(scale, size);
-            violation = std::fmax(violation, lambda[size_t(i)] > 0 ? std::fabs(w) : -w);
-            if (lambda[size_t(i)] < 0) violation = HUGE_VAL;
-        }
-        tally.add(scale > 0 ? violation / scale : violation, 1e-9);
-    }
-    return tally;
 }
 
 // --- Удар (ContactSolver::solveImpacts) ----------------------------------------------------------
@@ -504,11 +452,6 @@ void propertyTests() {
     expectNone("путь: кривая проходит через заданные точки", path.through);
     expectNone("путь: кривизна в заданной точке не рвётся", path.bend);
     planarPathKeepsNormal();
-    expectNone("задача дополнительности, независимые строки", complementarityProperty(3, 100000, false, Real(0.01)));
-    expectNone("задача дополнительности, зависимые строки с проксимальной поправкой", complementarityProperty(4, 100000, true, Real(0.3)));
-    // Без поправки знак остатка w на зависимой строке — шум округления: строка то входит в набор
-    // давящих, то выходит, и перебор исчерпывает свои 2ⁿ кругов (24 % входов).
-    expectSome("дыра: задача дополнительности с вырожденной матрицей", complementarityProperty(4, 20000, true, 0));
     for (int series = 0; series < 4; ++series) {
         const bool stacked = series & 1, bounce = series & 2;
         const ImpactTallies impact = impactProperty(std::uint64_t(5 + series), 10000, stacked, bounce);

@@ -11,10 +11,12 @@
 #include <collision/shapes/Sphere.h>
 #include <collision/shapes/ConvexHull.h>
 #include <dynamics/Integrator.h>
-#include <dynamics/event_driven/ContactSystem.h>
-#include <dynamics/event_driven/ShockPropagation.h>
+#include "dynamics/exact/ContactSystem.h"
+#include "dynamics/exact/ShockPropagation.h"
 #include <world/World.h>
+#include <world/WorldJoints.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -361,13 +363,13 @@ void sineAndCosine() {
     CHECK(worstAngle < 1e-15, "угол по синусу и косинусу отличается от истинного на %.3e", worstAngle);
 }
 
-// Трение качения быстрого шага: шар радиуса r катится без скольжения со скоростью v₀, контакт
+// Трение качения основного шага: шар радиуса r катится без скольжения со скоростью v₀, контакт
 // сопротивляется моментом δ N. Из m a = f, I ε = −f r − δ N, a = ε r, I = 2/5 m r²: a = −5 δ g / (7 r),
 // путь до остановки v₀² · 7 r / (10 δ g). Допуск 1 %.
 void rollingBallStops() {
     const double radius = 0.1, speed = 1, arm = 1e-3, expected = speed * speed * 7 * radius / (10 * arm * 9.81);
     World world;
-    world.realtime = true, world.soft.rollingResistance = Real(arm);
+    world.method = StepMethod::Realtime, world.settings.rollingResistance = Real(arm);
     world.addBody(Body::box({6, 0.5, 1}, 0, {4, -0.5, 0}));
     Body ball = Body::sphere(Real(radius), 1000, {0, Real(radius), 0});
     ball.linearMomentum = {Real(speed) / ball.mass.inverseMass, 0, 0};
@@ -413,7 +415,7 @@ void stepHasNoEndlessEvents() {
 
 // Куб на торце цилиндра, который шире его самого. Площадка — углы грани куба, лежащие под кругом
 // торца; раньше в контакт шли только точки окружности торца, они оказывались вне грани, и куб
-// проваливался.
+// проваливался (docs/reports/case-table.md).
 void cubeRestsOnWiderCylinder() {
     World world;
     world.addBody(Body::cylinder(0.5, 5, 0, {0, -0.5, 0}));
@@ -543,11 +545,11 @@ void jointsLeaveOnlyTheirFreedoms() {
         CHECK(double((b.position - Real(along) * axis).length()) < 1e-8, "тело ушло с прямого пути на %.2e м", double((b.position - Real(along) * axis).length()));
         CHECK(1 - std::fabs(double(b.orientation.w)) < 1e-12, "тело на пути повернулось: w = %.15f", double(b.orientation.w));
     }
-    for (bool realtime : {false, true}) {
+    for (bool soft : {false, true}) {
         // Шар на параболе y = x²/2 из покоя с высоты 0,5 м: связь пути работы не совершает — энергия
         // сохраняется, а шар остаётся на кривой.
         World world;
-        world.realtime = realtime;
+        world.method = soft ? StepMethod::Realtime : StepMethod::Exact;
         const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, -1, 0}));
         const BodyId bead = world.addBody(Body::sphere(0.05, 1000, {-1, 0.5, 0}));
         std::vector<Vector3> valley;
@@ -563,8 +565,8 @@ void jointsLeaveOnlyTheirFreedoms() {
             const Vector3 local = world.bodies()[size_t(base)].pose().localPoint(b.position);
             off = std::fmax(off, double((local - rail.path().point(rail.path().closest(local))).length()));
         }
-        CHECK(drift < (realtime ? 5e-2 : 2e-3), "шар на пути, %s шаг: энергия ушла на %.2e от m g h", realtime ? "быстрый" : "точный", drift);
-        CHECK(off < (realtime ? 1e-3 : 1e-6), "шар на пути, %s шаг: ушёл с кривой на %.2e м", realtime ? "быстрый" : "точный", off);
+        CHECK(drift < (soft ? 5e-2 : 2e-3), "шар на пути, %s шаг: энергия ушла на %.2e от m g h", soft ? "быстрый" : "точный", drift);
+        CHECK(off < (soft ? 1e-3 : 1e-6), "шар на пути, %s шаг: ушёл с кривой на %.2e м", soft ? "быстрый" : "точный", off);
     }
     {
         // Кольцо радиуса 1 м в горизонтальной плоскости, привод держит 1 м/с: за две секунды пройдено 2 м дуги.
@@ -589,11 +591,11 @@ void jointsLeaveOnlyTheirFreedoms() {
         CHECK_NEAR(double(coordinate(world, rail)) - start, 2.0, 5e-3);
         CHECK(off < 1e-6, "вагонетка ушла с кольца на %.2e м", off);
     }
-    for (bool realtime : {false, true}) {
+    for (bool soft : {false, true}) {
         // Брусок съезжает по прямому пути длиной 1 м под 30° к горизонту и встаёт у упора на конце кривой:
         // за конец не уходит — координата продолжается за него по касательной, и предел хода это видит.
         World world;
-        world.realtime = realtime;
+        world.method = soft ? StepMethod::Realtime : StepMethod::Exact;
         const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0));
         const Vector3 axis{Real(0.86602540378443865), Real(-0.5), 0};
         std::vector<Vector3> line;
@@ -602,16 +604,16 @@ void jointsLeaveOnlyTheirFreedoms() {
         for (int step = 0; step < 240; ++step) world.step(Real(1) / 60);
         const Body& b = world.bodies()[1];
         const double beyond = double((b.position - line[4]).dot(axis));
-        CHECK(beyond < 1e-4 && beyond > -2e-4, "брусок у конца пути, %s шаг: %.2e м за концом", realtime ? "быстрый" : "точный", beyond);
-        CHECK(double(b.linearVelocity().length()) < 1e-6, "брусок у конца пути, %s шаг: скорость %.2e м/с", realtime ? "быстрый" : "точный", double(b.linearVelocity().length()));
+        CHECK(beyond < 1e-4 && beyond > -2e-4, "брусок у конца пути, %s шаг: %.2e м за концом", soft ? "быстрый" : "точный", beyond);
+        CHECK(double(b.linearVelocity().length()) < 1e-6, "брусок у конца пути, %s шаг: скорость %.2e м/с", soft ? "быстрый" : "точный", double(b.linearVelocity().length()));
     }
     for (int variant = 0; variant < 4; ++variant) {
         // Вагон на кольце поворачивается вслед за кривой: касательная и нормаль кривой в осях тела остаются
         // теми же, что в начале. Плоское кольцо радиуса 1 м — 2 с; волнистое (остаток поворота нормали за
         // круг распределён по длине) — полный круг.
-        const bool realtime = variant & 1, wavy = variant & 2;
+        const bool soft = variant & 1, wavy = variant & 2;
         World world;
-        world.realtime = realtime;
+        world.method = soft ? StepMethod::Realtime : StepMethod::Exact;
         const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, -1, 0}));
         const Real c = Real(0.70710678118654752);
         const Real around[8][2] = {{1, 0}, {c, c}, {0, 1}, {-c, c}, {-1, 0}, {-c, -c}, {0, -1}, {c, -c}};
@@ -631,10 +633,10 @@ void jointsLeaveOnlyTheirFreedoms() {
             astray = std::fmax(astray, double((inBody(rail.path().tangent(place())) - tangent).length()));
             astray = std::fmax(astray, double((inBody(rail.path().normal(place())) - normal).length()));
         }
-        const char* name = realtime ? "быстрый" : "точный";
-        CHECK(astray < (realtime ? 2e-3 : 1e-6), "вагон вслед за %s кольцом, %s шаг: отстал от поворота кривой на %.2e рад", wavy ? "волнистым" : "плоским", name, astray);
+        const char* name = soft ? "быстрый" : "точный";
+        CHECK(astray < (soft ? 2e-3 : 1e-6), "вагон вслед за %s кольцом, %s шаг: отстал от поворота кривой на %.2e рад", wavy ? "волнистым" : "плоским", name, astray);
         const double spin = double(world.bodies()[1].angularVelocity().length());
-        CHECK_NEAR(spin, double(rail.path().turning(place()).length()), realtime ? 2e-2 : 1e-3);
+        CHECK_NEAR(spin, double(rail.path().turning(place()).length()), soft ? 2e-2 : 1e-3);
         if (wavy) continue;
         CHECK_NEAR(double(coordinate(world, rail)) - start, 2.0, 5e-3);
         CHECK_NEAR(spin, 1.0, 0.03);
@@ -832,6 +834,15 @@ void limitsStopAndDrivesYield() {
         }
     }
     {
+        // Предел хода у сочленения с опорой без формы (Body{}): поиск момента предела спрашивает у опоры охватывающий радиус.
+        World world;
+        const BodyId base = world.addBody(Body{});
+        SliderJoint& lift = addSlider(world, base, world.addBody(Body::box({0.1, 0.07, 0.05}, 1000)), {}, {0, 1, 0});
+        lift.lower = Real(-0.2);
+        for (int step = 0; step < 60; ++step) world.step(Real(1) / 60);
+        CHECK(std::fabs(double(coordinate(world, lift)) + 0.2) < double(kLimitBand), "ползун на опоре без формы остановился в %.2e м от предела", std::fabs(double(coordinate(world, lift)) + 0.2));
+    }
+    {
         // Ползун падает до нижнего предела и стоит на нём; отпущенный вверх — до верхнего.
         World world;
         const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0));
@@ -1026,6 +1037,64 @@ void triangleGround() {
     }
 }
 
+// Шаг как Box3D держит сочленения: маятник из шара на нити и цепь из пяти звеньев на шарнирах при настройках окна (кадр 1/60 с,
+// 8 подшагов, сочленения 120 Гц). Связи строились раз за кадр по позам его начала, и все подшаги правили одну и ту же ошибку
+// положения: разрыв маятника 230 мм, цепи — метры (окно, 2026-12-13). Допуск 5 мм — с запасом над мягкостью пружины 120 Гц.
+void realtimeStepJointsHold() {
+    World world;
+    world.method = StepMethod::Realtime;
+    world.settings.substeps = 8, world.settings.jointHertz = 120;
+    const BodyId pivot = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, 2, 0}));
+    addBallJoint(world, pivot, world.addBody(Body::sphere(0.1, 1000, {1, 2, 0})), {0, 2, 0});
+    BodyId last = pivot;
+    for (int k = 0; k < 5; ++k) {
+        const BodyId link = world.addBody(Body::box({0.1, 0.02, 0.02}, 1000, {Real(-0.1 - 0.2 * k), 2, 0}));
+        addHinge(world, last, link, {Real(-0.2 * k), 2, 0}, {0, 0, 1});
+        last = link;
+    }
+    double worst = 0;
+    for (int frame = 0; frame < 120; ++frame) {
+        world.step(Real(1) / 60);
+        worst = std::fmax(worst, double(world.joints().largestError(world.bodies())));
+    }
+    CHECK(worst < 5e-3, "шаг как Box3D: разрыв сочленений за 2 с — %.1f мм", 1e3 * worst);
+}
+
+// Ящик едет на поворотном столе: плечи его площадки обязаны поворачиваться со столом, иначе он уходит к краю (у Box3D уходит).
+void realtimeStepTurntableCarries() {
+    World world;
+    world.method = StepMethod::Realtime;
+    world.settings.substeps = 8;
+    world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
+    Body table = Body::box({0.8, 0.05, 0.8}, 0, {0, 0.05, 0});
+    table.drivenSpin = {0, 1, 0};
+    world.addBody(table);
+    Body rider = Body::box({0.1, 0.1, 0.1}, 1000, {0.5, Real(0.2), 0});
+    rider.linearMomentum = {0, 0, Real(-0.5) / rider.mass.inverseMass};
+    rider.angularMomentum = {0, 1 / rider.mass.inverseInertia.y, 0};
+    const BodyId id = world.addBody(rider);
+    for (int frame = 0; frame < 240; ++frame) world.step(Real(1) / 60);
+    const Vector3 at = world.body(id).position;
+    const double away = std::sqrt(double(at.x * at.x + at.z * at.z)) - 0.5;
+    CHECK(std::fabs(away) < 1e-3, "шаг как Box3D: ящик ушёл с поворотного стола на %.2f мм", 1e3 * away);
+}
+
+// Свободный куб без тяжести вращается со 100 рад/с: шаг как Box3D срезает его до π/4 за кадр (47,12 рад/с при 60 Гц), а с
+// allowFastRotation не трогает, как b3_allowFastRotation у Box3D.
+void realtimeStepFastRotation() {
+    for (const bool fast : {false, true}) {
+        World world;
+        world.method = StepMethod::Realtime, world.gravity = {};
+        Body wheel = Body::box({0.1, 0.1, 0.1}, 1000);
+        wheel.angularMomentum = {0, 0, Real(100) / wheel.mass.inverseInertia.z};
+        wheel.allowFastRotation = fast;
+        world.addBody(wheel);
+        for (int frame = 0; frame < 10; ++frame) world.step(Real(1) / 60);
+        const double spin = double(world.bodies()[0].angularVelocity().length()), expected = fast ? 100 : 0.25 * double(kPi) * 60;
+        CHECK(std::fabs(spin - expected) < 1e-3 * expected, "шаг как Box3D, allowFastRotation %d: %.3f рад/с вместо %.3f", int(fast), spin, expected);
+    }
+}
+
 // Сон островов: покоящаяся стопка засыпает и просыпается, когда её трогают.
 void islandsSleepAndWake() {
     const auto stack = [](World& world) {
@@ -1081,6 +1150,57 @@ void islandsSleepAndWake() {
         for (int step = 0; step < 30; ++step) world.step(Real(1) / 60);
         CHECK(world.report().asleep == 0 && double(coordinate(world, elbow)) > -0.2, "привод не разбудил маятник: угол %.3f рад", double(coordinate(world, elbow)));
     }
+}
+
+// Фильтр столкновений в обоих шагах: куб одной группы с полом проходит сквозь пол свободным падением — за 1 с с
+// высоты 0,5 м до 0,5 − g/2 = −4,405 м; допуск — ошибка схемы первого порядка g h t = 0,164 м при h = 1/60 с. Тот же куб
+// без фильтра лежит на полу: допуск 1 см.
+void filterLetsBodiesThrough() {
+    for (const bool soft : {false, true})
+        for (const bool filtered : {false, true}) {
+            World world;
+            world.method = soft ? StepMethod::Realtime : StepMethod::Exact;
+            Body floor = Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), box = Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0});
+            floor.filter.group = box.filter.group = filtered ? 1 : 0;
+            world.addBody(floor);
+            const BodyId cube = world.addBody(box);
+            for (int step = 0; step < 60; ++step) world.step(Real(1) / 60);
+            const double y = double(world.body(cube).position.y), expected = filtered ? 0.5 - 9.81 / 2 : 0.5;
+            CHECK(std::abs(y - expected) < (filtered ? 0.164 : 0.01), "%s шаг, %s: высота куба %.4f м, ждали %.4f", soft ? "быстрый" : "точный",
+                  filtered ? "с фильтром" : "без фильтра", y, expected);
+        }
+}
+
+// Кто с кем не сталкивается (Body::filter) — проверка из ветки редактора (7b2dc05). Два бруска, поставленные один в
+// другой, без фильтра расталкиваются; из одной группы, или когда один пропускает метку другого, — стоят, как стояли,
+// а с полом сталкиваются оба. Луч с исключённым телом не видит и тех, кого оно не касается.
+void collisionFilter() {
+    const auto overlapped = [](int groupA, int groupB, std::uint64_t marksB, std::uint64_t ignoresA) {
+        World world;
+        world.gravity = {};
+        Body a = Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0}), b = Body::box({0.5, 0.5, 0.5}, 1000, {0.6, 0.5, 0});
+        a.filter.group = groupA, b.filter.group = groupB, b.filter.marks = marksB, a.filter.ignores = ignoresA;
+        const BodyId first = world.addBody(a), second = world.addBody(b);
+        for (int step = 0; step < 30; ++step) world.step(Real(1) / 60);
+        return double((world.body(second).position - world.body(first).position).length());
+    };
+    CHECK(overlapped(0, 0, 0, 0) > 0.9, "бруски без фильтра не растолкались: между центрами %.3f м", overlapped(0, 0, 0, 0));
+    CHECK_NEAR(overlapped(1, 1, 0, 0), 0.6, 1e-9);
+    CHECK_NEAR(overlapped(0, 0, 0b10, 0b10), 0.6, 1e-9);
+    CHECK(overlapped(1, 2, 0b10, 0b01) > 0.9, "бруски разных групп с непересекающимися метками не растолкались");
+    World world;
+    world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
+    Body link = Body::box({0.2, 0.2, 0.2}, 1000, {0, 1, 0});
+    link.filter.group = 3;
+    const BodyId falling = world.addBody(link);
+    for (int step = 0; step < 120; ++step) world.step(Real(1) / 60);
+    CHECK_NEAR(world.body(falling).position.y, 0.2, 2e-3); // своя группа не мешает падать на пол
+    Body car = Body::box({0.2, 0.2, 0.2}, 1000, {3, 1, 0}), wall = Body::box({0.1, 1, 1}, 0, {4, 1, 0}), other = Body::box({0.2, 0.2, 0.2}, 0, {3.5, 1, 0});
+    car.filter.ignores = 0b1, other.filter.marks = 0b1;
+    const BodyId sensor = world.addBody(car), behind = world.addBody(wall);
+    world.addBody(other);
+    const RayHit seen = castRay(world.bodies(), {{3, 1, 0}, {1, 0, 0}}, &world.body(sensor));
+    CHECK(seen.body == int(behind), "луч датчика упёрся в тело %d, которого его тело не касается, а не в стену", seen.body);
 }
 
 // Сухое трение, демпфер и пружина в сочленении.
@@ -1145,12 +1265,70 @@ void rayAndTether() {
     }
 }
 
-// Шаг с постоянной ценой кадра (World::realtime, dynamics/time_stepping/SoftStep.h): покой, стопка, быстрое
+// Шаг с постоянной ценой кадра (StepMethod::Realtime): покой, стопка, быстрое
 // тело и тонкая стена.
+struct StepMode {
+    const char* name;
+    StepMethod method;
+};
+constexpr StepMode kStepModes[] = {{"точный", StepMethod::Exact}, {"основной", StepMethod::Realtime}};
+
+// Плечо 0,5 м на приводе скорости «ноль» с конечной силой стоит в каждом шаге: прогиб за 2 с меньше 1 мм. K решал привод
+// после запертых связей шарнира и раскачивал плечо: за 2 с оно опускалось на 16 см (2026-12-21).
+void motorHoldsArmInEveryStep() {
+    for (const StepMode& mode : kStepModes)
+        for (const Real strength : {Real(100), Real(1000)}) {
+            World world;
+            world.method = mode.method;
+            Body support;
+            support.position = {0, 2, 0};
+            const BodyId anchor = world.addBody(support);
+            const BodyId arm = world.addBody(Body::box({0.1, 0.1, 0.1}, 500, {0.5, 2, 0}));
+            HingeJoint& hinge = addHinge(world, anchor, arm, {0, 2, 0}, {0, 0, 1});
+            hinge.holdSpeed = true, hinge.driveStrength = strength;
+            for (int i = 0; i < 120; ++i) world.step(Real(1) / 60);
+            const double sag = 2 - double(world.body(arm).position.y);
+            CHECK(sag < 1e-3, "%s, привод %.0f Н·м: плечо опустилось на %.4f м", mode.name, double(strength), sag);
+        }
+}
+
+// Постоянный момент привода τ = 0,5 Н·м раскручивает шар на оси за 1 с до ω = τ t / I, I = 2/5 m r², в каждом шаге. M его
+// не прикладывал вовсе (2026-12-21).
+void driveForceSpinsInEveryStep() {
+    for (const StepMode& mode : kStepModes) {
+        World world;
+        world.method = mode.method;
+        Body support;
+        support.position = {0, 2, 0};
+        const BodyId anchor = world.addBody(support);
+        const BodyId wheel = world.addBody(Body::sphere(0.1, 1000, {0, 2, 0}));
+        addHinge(world, anchor, wheel, {0, 2, 0}, {0, 0, 1}).driveForce = Real(0.5);
+        for (int i = 0; i < 60; ++i) world.step(Real(1) / 60);
+        const double inertia = 0.4 / double(world.body(wheel).mass.inverseMass) * 0.01, spin = 0.5 / inertia;
+        const double got = double(world.body(wheel).angularVelocity().z);
+        CHECK(std::fabs(got - spin) <= 0.01 * spin, "постоянный привод, %s: ω = %.4f рад/с, ждали %.4f", mode.name, got, spin);
+    }
+}
+
+// Основной шаг делает ровно settings.substeps подшагов при любом их числе.
+void countsSubsteps() {
+    for (int substeps = 1; substeps <= 16; ++substeps) {
+        World world;
+        world.method = StepMethod::Realtime;
+        world.settings.substeps = substeps;
+        world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
+        Body cube = Body::box({0.2, 0.2, 0.2}, 1000, {0, 1, 0});
+        cube.linearMomentum = {0, -2 / cube.mass.inverseMass, 0};
+        world.addBody(cube);
+        world.step(Real(1) / 60);
+        CHECK(world.report().segments == substeps, "просили %d подшагов, шаг сделал %d", substeps, world.report().segments);
+    }
+}
+
 void realtimeStep() {
     for (int count : {1, 3}) {
         World world;
-        world.realtime = true;
+        world.method = StepMethod::Realtime;
         world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));
         for (int k = 0; k < count; ++k) world.addBody(Body::box({0.2, 0.2, 0.2}, 1000, {0, Real(0.2) + Real(0.4) * k, 0}));
         for (int step = 0; step < 240; ++step) world.step(Real(1) / 60);
@@ -1163,7 +1341,7 @@ void realtimeStep() {
         // Шар 200 м/с летит в стену толщиной 2 см: за кадр он проходит 3,3 м. Контакт по зазору
         // обязан остановить его перед стеной.
         World world;
-        world.realtime = true;
+        world.method = StepMethod::Realtime;
         world.gravity = {};
         world.addBody(Body::box({0.01, 2, 2}, 0, {5, 0, 0}));
         Body ball = Body::sphere(0.1, 1000, {0, 0, 0});
@@ -1178,7 +1356,7 @@ void realtimeStep() {
     // связь мягкая и под нагрузкой F расходится на F / (m ω²).
     for (int kind = 0; kind < 2; ++kind) {
         World world;
-        world.realtime = true;
+        world.method = StepMethod::Realtime;
         BodyId previous = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, 3, 0}));
         for (int i = 0; i <= kind; ++i) {
             const BodyId link = world.addBody(Body::box({0.1, 0.03, 0.03}, 1000, {0.1 + 0.2 * i, 3, 0}));
@@ -1264,9 +1442,10 @@ double turnOf(const Body& body) {
 
 // Свободный шар без тяжести под силой F и моментом τ, приложенными перед каждым шагом:
 // p = F t, L = τ t, x = F t² / 2m, угол = τ t² / 2I. Допуск пути и угла path — относительный.
+// Основной шаг держит скорости во float: 480 подшагов копят до 480 · 6e-8 = 3e-5 округления, допуск 1e-5.
 void forceMovesFreeBody(bool fast, double path) {
     World world;
-    world.gravity = {}, world.realtime = fast;
+    world.gravity = {}, world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     const BodyId id = world.addBody(Body::sphere(0.2, 1000));
     const Vector3 force{3, -1, 2}, torque{0, 0.5, 0};
     for (int k = 0; k < 60; ++k) {
@@ -1276,8 +1455,9 @@ void forceMovesFreeBody(bool fast, double path) {
     const Body& body = world.body(id);
     const double mass = 1 / double(body.mass.inverseMass), inertia = 1 / double(body.mass.inverseInertia.y);
     const double momentum = double((body.linearMomentum - force).length()) / double(force.length()), spin = double((body.angularMomentum - torque).length()) / double(torque.length());
-    CHECK(momentum < 1e-12, "%s шаг: импульс под силой отличается от F t на долю %.2e", fast ? "быстрый" : "точный", momentum);
-    CHECK(spin < 1e-12, "%s шаг: момент импульса под моментом отличается от τ t на долю %.2e", fast ? "быстрый" : "точный", spin);
+    const double rounding = fast ? 1e-5 : 1e-12;
+    CHECK(momentum < rounding, "%s шаг: импульс под силой отличается от F t на долю %.2e", fast ? "быстрый" : "точный", momentum);
+    CHECK(spin < rounding, "%s шаг: момент импульса под моментом отличается от τ t на долю %.2e", fast ? "быстрый" : "точный", spin);
     const double travelled = double((body.position - (Real(0.5) / Real(mass)) * force).length()) / (0.5 * double(force.length()) / mass);
     CHECK(travelled < path, "%s шаг: путь под силой отличается от F t² / 2m на долю %.2e (допуск %.0e)", fast ? "быстрый" : "точный", travelled, path);
     const double angle = 0.5 * double(torque.y) / inertia, turned = std::fabs(turnOf(body) - angle) / angle;
@@ -1287,7 +1467,7 @@ void forceMovesFreeBody(bool fast, double path) {
 // Сила действует один шаг: после шага она ноль, и следующий шаг импульсов не меняет.
 void forceLastsOneStep(bool fast) {
     World world;
-    world.gravity = {}, world.realtime = fast;
+    world.gravity = {}, world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     const BodyId id = world.addBody(Body::box({0.1, 0.1, 0.1}, 1000, {1, 2, 3}));
     applyForce(world.body(id), {0, 0, 4}, {1.5, 2, 3}); // плечо (0,5; 0; 0): момент r × F = (0; −2; 0)
     CHECK(double((world.body(id).force - Vector3{0, 0, 4}).length()) < 1e-12 && double((world.body(id).torque - Vector3{0, -2, 0}).length()) < 1e-12, "сила в точке: момент (%.3f; %.3f; %.3f) вместо (0; −2; 0)",
@@ -1295,7 +1475,8 @@ void forceLastsOneStep(bool fast) {
     world.step(Real(1) / 60);
     const Body after = world.body(id);
     CHECK(!isForced(after), "%s шаг: сила осталась после шага", fast ? "быстрый" : "точный");
-    CHECK(double((after.linearMomentum - Real(1.0 / 60) * Vector3{0, 0, 4}).length()) < 1e-12 * 4 / 60 && double((after.angularMomentum - Real(1.0 / 60) * Vector3{0, -2, 0}).length()) < 1e-12 * 2 / 60,
+    const double rounding = fast ? 1e-6 : 1e-12;
+    CHECK(double((after.linearMomentum - Real(1.0 / 60) * Vector3{0, 0, 4}).length()) < rounding * 4 / 60 && double((after.angularMomentum - Real(1.0 / 60) * Vector3{0, -2, 0}).length()) < rounding * 2 / 60,
           "%s шаг: за шаг под силой в точке импульс или момент импульса не F t и не (r × F) t", fast ? "быстрый" : "точный");
     world.step(Real(1) / 60);
     const Body& later = world.body(id);
@@ -1308,7 +1489,7 @@ void forceLastsOneStep(bool fast) {
 // Сила −m g держит тело на месте.
 void forceBalancesWeight(bool fast) {
     World world;
-    world.realtime = fast;
+    world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     const BodyId id = world.addBody(Body::box({0.1, 0.2, 0.3}, 700, {0, 1, 0}));
     for (int k = 0; k < 60; ++k) {
         world.body(id).force = (-1 / world.body(id).mass.inverseMass) * world.gravity;
@@ -1322,7 +1503,7 @@ void forceBalancesWeight(bool fast) {
 // видеть стенку, хотя скорость шара в начале шага — ноль. depth — допустимый вход в стенку, м.
 void forcedBodyMeetsWall(bool fast, double depth) {
     World world;
-    world.gravity = {}, world.realtime = fast;
+    world.gravity = {}, world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     world.addBody(Body::box({0.01, 1, 1}, 0, {1, 0, 0}));
     const BodyId ball = world.addBody(Body::sphere(0.1, 1000));
     world.body(ball).force = {14400 / world.body(ball).mass.inverseMass, 0, 0};
@@ -1354,14 +1535,14 @@ void forcesAct() {
     forceMovesFreeBody(false, 1e-9), forceMovesFreeBody(true, 5e-3);
     forceLastsOneStep(false), forceLastsOneStep(true);
     forceBalancesWeight(false), forceBalancesWeight(true);
-    forcedBodyMeetsWall(false, 1e-6), forcedBodyMeetsWall(true, 1e-3);
+    forcedBodyMeetsWall(false, 1e-6), forcedBodyMeetsWall(true, 6e-3); // основной шаг ставит пулю с допуском 5 мм
     forceWakes();
 }
 
 // Тело без массы, движимое извне (Body::drivenVelocity, drivenSpin): идёт точно как задано.
 void drivenBodyKeepsItsCourse(bool fast) {
     World world;
-    world.realtime = fast;
+    world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     Body plate = Body::box({0.5, 0.05, 0.5}, 0, {0, 1, 0});
     plate.drivenVelocity = {0.3, -0.2, 0.1}, plate.drivenSpin = {0, 0.7, 0};
     const BodyId id = world.addBody(plate);
@@ -1370,8 +1551,8 @@ void drivenBodyKeepsItsCourse(bool fast) {
     for (int k = 0; k < 60; ++k) world.step(Real(1) / 60);
     const Body& now = world.body(id);
     const double off = double((now.position - Vector3{Real(0.3), Real(0.8), Real(0.1)}).length());
-    CHECK(off < 1e-12, "%s шаг: движимое тело ушло от x₀ + v t на %.2e м", fast ? "быстрый" : "точный", off);
-    CHECK(std::fabs(turnOf(now) - 0.7) < 1e-10, "%s шаг: движимое тело повернулось на %.12f рад вместо 0,7", fast ? "быстрый" : "точный", turnOf(now));
+    CHECK(off < (fast ? 1e-6 : 1e-12), "%s шаг: движимое тело ушло от x₀ + v t на %.2e м", fast ? "быстрый" : "точный", off);
+    CHECK(std::fabs(turnOf(now) - 0.7) < (fast ? 1e-6 : 1e-10), "%s шаг: движимое тело повернулось на %.12f рад вместо 0,7", fast ? "быстрый" : "точный", turnOf(now));
     CHECK(now.drivenVelocity.x == Real(0.3) && now.drivenSpin.y == Real(0.7), "%s шаг: шаг изменил заданную скорость движимого тела", fast ? "быстрый" : "точный");
 }
 
@@ -1379,7 +1560,7 @@ void drivenBodyKeepsItsCourse(bool fast) {
 // отстаёт на v² / 2 μ g. slip — допуск отставания, относительный.
 void frictionCarriesBodyAlong(bool fast, double slip) {
     World world;
-    world.realtime = fast;
+    world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     Body plate = Body::box({4, 0.1, 1}, 0, {2, -0.1, 0});
     plate.drivenVelocity = {1, 0, 0};
     world.addBody(plate);
@@ -1393,7 +1574,7 @@ void frictionCarriesBodyAlong(bool fast, double slip) {
 // Подъёмник: плита идёт вверх со скоростью 0,5 м/с, ящик стоит на ней. gap — допуск зазора и входа, м.
 void liftCarriesBody(bool fast, double gap) {
     World world;
-    world.realtime = fast;
+    world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     Body plate = Body::box({0.5, 0.1, 0.5}, 0, {0, -0.1, 0});
     plate.drivenVelocity = {0, 0.5, 0};
     const BodyId lift = world.addBody(plate);
@@ -1411,7 +1592,7 @@ void liftCarriesBody(bool fast, double gap) {
 // stepsPerFrame — во сколько раз шаг мельче 1/60.
 double turntableDrift(bool fast, int stepsPerFrame) {
     World world;
-    world.realtime = fast;
+    world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     Body table = Body::cylinder(0.05, 1, 0, {0, -0.05, 0});
     table.drivenSpin = {0, 1, 0};
     world.addBody(table);
@@ -1428,18 +1609,18 @@ double turntableDrift(bool fast, int stepsPerFrame) {
 
 // Точный шаг держит ящик на столе во втором порядке по шагу: пара с малым остатком скольжения считается
 // прилипшей и решается с уходом точки касания от вращения опоры (ContactAssembly::addFriction, H113).
-// Быстрый шаг — в первом порядке, с подшагом 1/480.
+// Основной шаг — в первом порядке, с подшагом 1/480.
 void turntableCarriesBody() {
     const double exact = turntableDrift(false, 1), halved = turntableDrift(false, 2), fast = turntableDrift(true, 1);
     CHECK(exact < 1e-3, "точный шаг: ящик на поворотном столе за оборот ушёл на %.2e м (допуск 1e-3)", exact);
     CHECK(halved < exact / 3, "точный шаг на поворотном столе не второго порядка: уход %.2e м при шаге 1/60 и %.2e при 1/120", exact, halved);
-    CHECK(fast < 1e-2, "быстрый шаг: ящик на поворотном столе за оборот ушёл на %.2e м (допуск 1e-2)", fast);
+    CHECK(fast < 1e-2, "основной шаг: ящик на поворотном столе за оборот ушёл на %.2e м (допуск 1e-2)", fast);
 }
 
 // Движимая стенка толкает свободный ящик без тяжести: ящик уходит с её скоростью, стенка своей не меняет.
 void drivenWallPushes(bool fast, double depth) {
     World world;
-    world.gravity = {}, world.realtime = fast;
+    world.gravity = {}, world.method = fast ? StepMethod::Realtime : StepMethod::Exact;
     Body wall = Body::box({0.05, 1, 1}, 0, {-0.5, 0, 0});
     wall.drivenVelocity = {2, 0, 0};
     const BodyId pusher = world.addBody(wall);
@@ -1448,7 +1629,7 @@ void drivenWallPushes(bool fast, double depth) {
     const double speed = double(world.body(crate).linearVelocity().x), into = double(world.body(pusher).position.x) + 0.05 - (double(world.body(crate).position.x) - 0.2);
     CHECK(std::fabs(speed - 2) < (fast ? 1e-3 : 1e-6), "%s шаг: ящик от движимой стенки идёт со скоростью %.8f м/с вместо 2", fast ? "быстрый" : "точный", speed);
     CHECK(into < depth, "%s шаг: движимая стенка вошла в ящик на %.2e м (допуск %.0e)", fast ? "быстрый" : "точный", into, depth);
-    CHECK(std::fabs(double(world.body(pusher).position.x) - 1.5) < 1e-12, "%s шаг: ящик сбил движимую стенку с пути: x = %.12f вместо 1,5", fast ? "быстрый" : "точный", double(world.body(pusher).position.x));
+    CHECK(std::fabs(double(world.body(pusher).position.x) - 1.5) < (fast ? 1e-6 : 1e-12), "%s шаг: ящик сбил движимую стенку с пути: x = %.12f вместо 1,5", fast ? "быстрый" : "точный", double(world.body(pusher).position.x));
 }
 
 // Движимое тело будит спящий остров до касания и не проходит сквозь него.
@@ -1489,22 +1670,22 @@ void drivenBodies() {
 // ребре, отклонённый на 0,1°, падает (теория без затухания — 1,04 с), а не замирает.
 void dampingDecaysAndDoesNotHold() {
     const Real c = Real(0.5), dt = Real(1) / 60, time = 2;
-    for (bool realtime : {false, true}) {
+    for (bool soft : {false, true}) {
         World world;
         world.gravity = {};
-        world.realtime = realtime;
+        world.method = soft ? StepMethod::Realtime : StepMethod::Exact;
         Body ball = Body::sphere(Real(0.2), 1000);
         ball.linearDamping = ball.angularDamping = c;
         ball.linearMomentum = {3 / ball.mass.inverseMass, 0, 0};
         ball.angularMomentum = {0, 2 / ball.mass.inverseInertia.y, 0};
         const BodyId id = world.addBody(ball);
         for (int step = 0; step < 120; ++step) world.step(dt);
-        const Real h = realtime ? dt / world.soft.substeps : dt;
+        const Real h = soft ? dt / world.settings.substeps : dt;
         CHECK_NEAR(std::log(double(world.body(id).linearVelocity().x) / 3), -double(c * time), double(c * time * c * h / 2) * 1.01);
         CHECK_NEAR(std::log(double(world.body(id).angularVelocity().y) / 2), -double(c * time), double(c * time * c * h / 2) * 1.01);
     }
     World world;
-    world.realtime = true;
+    world.method = StepMethod::Realtime;
     world.addBody(Body::box({10, 0.5, 10}, 0, {0, -0.5, 0}));
     const double reach = 0.2 * std::sqrt(2.0), tilt = 0.1 * 3.14159265358979 / 180;
     Body cube = Body::box({0.2, 0.2, 0.2}, 1000, {Real(reach * std::sin(tilt)), Real(reach * std::cos(tilt)), 0});
@@ -1552,15 +1733,14 @@ static void stepMemoryScopeReturnsEarly() {
     CHECK(kept.front() == 7 && kept.back() == 7, "массив до отметки: %d … %d", kept.front(), kept.back());
 }
 
-// Быстрый шаг считает проходы решателя всеми потоками по уровням зависимости (ContactLevels). Пирамида
+// Основной шаг считает проходы решателя всеми потоками. Пирамида
 // из 385 кубов даёт около 1 900 контактов — достаточно, чтобы потоки включились; куб, брошенный ей в бок,
-// даёт удары и контакты, найденные посреди шага. Ответ обязан совпасть с одним потоком бит в бит:
-// контакты одного уровня независимы, порядок зависимых прежний.
-void contactLevelsKeepAnswer() {
+// даёт удары и контакты, найденные посреди шага. Ответ обязан совпасть с одним потоком бит в бит.
+void threadsKeepAnswer() {
     const auto run = [](int threads) {
         WorkerPool::shared().resize(threads);
         World world;
-        world.realtime = true;
+        world.method = StepMethod::Realtime;
         std::vector<BodyId> ids{world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}))};
         const int side = 10;
         const Real edge = 0.4;
@@ -1587,6 +1767,16 @@ void contactLevelsKeepAnswer() {
     size_t differing = 0;
     for (size_t k = 0; k < one.size(); ++k) differing += std::memcmp(&one[k], &many[k], sizeof(Real)) != 0;
     CHECK(differing == 0, "при четырёх потоках расходятся %zu чисел состояния из %zu", differing, one.size());
+}
+
+// Пул останавливают сразу после создания (так делает resize в начале программы): одни потоки ещё стартуют, другие уже выходят.
+// У g++ MinGW 16.2 объект потока с деструктором (запас StepMemory) при этом портился, и процесс падал с ошибкой кучи.
+void poolStopsRightAfterStart() {
+    for (int round = 0; round < 50; ++round) WorkerPool(20).resize(1);
+    WorkerPool pool(4);
+    std::vector<int> done(100, 0);
+    pool.run(done.size(), [&](size_t i) { done[i] = 1; });
+    CHECK(std::count(done.begin(), done.end(), 1) == 100, "после 50 остановок пул выполнил %d заданий из 100", int(std::count(done.begin(), done.end(), 1)));
 }
 
 // Нижний куб отрывается от пола и догоняет верхний. Единственный импульс — внутренний, вне центра.
@@ -1630,7 +1820,7 @@ static void supportPairBalances() {
 
 void dynamicsTests() {
     supportPairBalances();
-    contactLevelsKeepAnswer();
+    threadsKeepAnswer();
     stepMemoryScopeReturnsEarly();
     dampingDecaysAndDoesNotHold();
     freeRotationConserves();
@@ -1658,11 +1848,20 @@ void dynamicsTests() {
     limitsStopAndDrivesYield();
     compoundBodies();
     triangleGround();
+    realtimeStepJointsHold();
+    realtimeStepFastRotation();
+    realtimeStepTurntableCarries();
     islandsSleepAndWake();
     jointsResistMotion();
     realtimeStep();
+    countsSubsteps();
+    motorHoldsArmInEveryStep();
+    driveForceSpinsInEveryStep();
     rayAndTether();
+    filterLetsBodiesThrough();
+    collisionFilter();
     stepMemoryReturnsPerThread();
+    poolStopsRightAfterStart();
     forcesAct();
     drivenBodies();
 }

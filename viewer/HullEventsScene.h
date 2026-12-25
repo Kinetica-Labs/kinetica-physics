@@ -1,7 +1,7 @@
 #pragma once
 // Воспроизведение поз из hull_event_sweep --animation. Геометрия и контакт запрашиваются у SDK.
 #include "Viewer.h"
-#include "../examples/scenes/HullSweepShapes.h"
+#include <../validation/studies/anatomy/HullSweepShapes.h>
 #include <body/MassFrame.h>
 #include <imgui.h>
 #include <algorithm>
@@ -13,7 +13,7 @@
 
 namespace hull_events {
 using namespace kp;
-inline std::string csvPath = KP_HULL_EVENTS_FILE;
+inline std::string csvPath = "docs/reports/data/engine-anatomy-2026-11-22/raw-collision/animation.csv";
 inline constexpr int samples = 25, pairs = 9, ticksPerSample = 6;
 inline int releasedAt = -1; // кадр записи, из которого пользователь отпустил детали
 
@@ -108,7 +108,7 @@ inline World build() {
     }
     return world;
 }
-inline bool active(size_t scene) { return scenes()[scene].build == build; }
+inline bool active(size_t scene) { return scene == sceneIndex("hull-events"); }
 inline bool replaying(size_t scene) { return active(scene) && releasedAt < 0; }
 inline ImVec2 panelOrigin{}, panelSize{};
 inline bool panelContains(size_t scene, double x, double y) {

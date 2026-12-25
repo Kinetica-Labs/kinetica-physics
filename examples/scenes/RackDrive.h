@@ -1,6 +1,7 @@
 #pragma once
 // Шестерня радиусом 20 мм на шарнире и рейка на ползуне. Направления заданы в мире.
 #include <world/World.h>
+#include <world/WorldJoints.h>
 
 namespace rack_drive {
 constexpr kp::Real radius = .02;

@@ -1,93 +1,246 @@
 # Библиотека движка: C++17, только стандартная библиотека. Подключается через add_subdirectory.
-# Заголовки — в include/, исходники — здесь, по тем же разделам.
+# Открытые заголовки — в include/: ровно то, что тянет physics.h. Устройство движка — здесь; разделы идут снизу вверх, и
+# каждый знает только о тех, что стоят раньше (за этим следит validation/code_metrics.py).
 cmake_minimum_required(VERSION 3.16)
 
 add_library(kinetica-physics STATIC
+  # числа, векторы, матрицы, потоки
+  math/AndersonMixing.cpp
+  math/BodyMatrix.cpp
+  math/FrameScheduler.cpp
   math/Matrix3x3.cpp
   math/Quaternion.cpp
   math/StepMemory.cpp
   math/UpdatedCholesky.cpp
   math/WorkerPool.cpp
-  world/World.cpp
-  world/VehicleConstraint.cpp
-  world/IslandSleep.cpp
-  world/AreaImpulse.cpp
-  collision/ContactPair.cpp
-  collision/ManifoldMemory.cpp
-  collision/CandidateMemory.cpp
-  collision/PairFinder.cpp
-  collision/RayCast.cpp
+
+  # дерево рамок
   collision/broadphase/DynamicTree.cpp
-  dynamics/event_driven/ContactSolver.cpp
-  dynamics/event_driven/ContactRows.cpp
-  dynamics/event_driven/PairFriction.cpp
-  dynamics/event_driven/ContactAssembly.cpp
-  dynamics/event_driven/CoupledSolve.cpp
-  dynamics/event_driven/SlidingStopSearch.cpp
-  dynamics/event_driven/WarmStart.cpp
-  dynamics/event_driven/ShockPropagation.cpp
-  dynamics/event_driven/ContactSystem.cpp
-  dynamics/event_driven/ActiveSet.cpp
-  dynamics/event_driven/SetFactor.cpp
-  dynamics/event_driven/BodySpaceSolve.cpp
-  dynamics/event_driven/ExactStep.cpp
-  dynamics/event_driven/EventSearch.cpp
-  dynamics/event_driven/OverlapSeparation.cpp
-  body/Body.cpp
-  body/MassFrame.cpp
-  body/PrincipalAxes.cpp
-  body/CompoundBodyBuilder.cpp
-  dynamics/time_stepping/SoftStep.cpp
-  dynamics/time_stepping/EquilibriumStep.cpp
-  dynamics/time_stepping/SoftContact.cpp
-  dynamics/time_stepping/IslandNormals.cpp
-  dynamics/time_stepping/SupportNormals.cpp
-  dynamics/time_stepping/ContactLevels.cpp
-  dynamics/time_stepping/MissedContacts.cpp
-  dynamics/time_stepping/PairReach.cpp
-  dynamics/time_stepping/RollingFriction.cpp
-  dynamics/time_stepping/CentreFriction.cpp
-  dynamics/time_stepping/FrictionIslands.cpp
-  dynamics/time_stepping/CoupledFriction.cpp
-  dynamics/time_stepping/TrackedShapes.cpp
-  dynamics/time_stepping/SoftJoint.cpp
-  dynamics/time_stepping/DirectJoints.cpp
-  joints/Joint.cpp
-  joints/JointSet.cpp
-  joints/SingleFreedomJoint.cpp
-  joints/BallAndSocketJoint.cpp
-  joints/HingeJoint.cpp
-  joints/GearJoint.cpp
-  joints/DistanceJoint.cpp
-  joints/RackAndPinionJoint.cpp
-  dynamics/WheelContact.cpp
-  joints/SliderJoint.cpp
-  joints/Path.cpp
-  joints/PathJoint.cpp
-  joints/CylindricalJoint.cpp
-  joints/FixedJoint.cpp
-  joints/CardanJoint.cpp
-  joints/TetherJoint.cpp
-  collision/shapes/ConvexShape.cpp
-  collision/shapes/ConvexHull.cpp
+
+  # выпуклые формы и сетки
   collision/shapes/Capsule.cpp
+  collision/shapes/ConvexDecomposition.cpp
+  collision/shapes/ConvexHull.cpp
+  collision/shapes/ConvexShape.cpp
   collision/shapes/Cylinder.cpp
+  collision/shapes/Facet.cpp
+  collision/shapes/Meshes.cpp
   collision/shapes/QuickHull.cpp
-  collision/narrowphase/Gjk.cpp
-  collision/narrowphase/Sat.cpp
-  collision/narrowphase/NarrowPhaseAlgorithm.cpp
+
+  # касание одной пары форм
+  collision/narrowphase/ContactCandidate.cpp
+  collision/narrowphase/ContactPatch.cpp
   collision/narrowphase/HullVsHullAlgorithm.cpp
   collision/narrowphase/HullVsRoundAlgorithm.cpp
+  collision/narrowphase/NarrowPhaseAlgorithm.cpp
   collision/narrowphase/RoundVsRoundAlgorithm.cpp
-  collision/narrowphase/ContactPatch.cpp
-  collision/narrowphase/ContactCandidate.cpp
-  collision/shapes/ConvexDecomposition.cpp
-  collision/shapes/Meshes.cpp
+  collision/narrowphase/Sat.cpp
+  collision/narrowphase/TubeContact.cpp
+
+  # площадка касания основного шага
+  collision/narrowphase/patch/BoxPatch.cpp
+  collision/narrowphase/patch/FacetPatch.cpp
+  collision/narrowphase/patch/RoundVsHullPatch.cpp
+  collision/narrowphase/patch/RoundVsRoundPatch.cpp
+
+  # тело: масса, поза, импульс
+  body/Body.cpp
+  body/BodyState.cpp
+  body/CompoundBodyBuilder.cpp
+  body/MassFrame.cpp
+  body/PrincipalAxes.cpp
+
+  # сочленения
+  joints/BallAndSocketJoint.cpp
+  joints/CardanJoint.cpp
+  joints/DistanceJoint.cpp
+  joints/GearJoint.cpp
+  joints/HingeJoint.cpp
+  joints/Joint.cpp
+  joints/JointReaction.cpp
+  joints/JointSet.cpp
+  joints/Path.cpp
+  joints/PathJoint.cpp
+  joints/RackAndPinionJoint.cpp
+  joints/SingleFreedomJoint.cpp
+  joints/SliderJoint.cpp
+  joints/TetherJoint.cpp
+
+  # какие тела касаются
+  collision/ContactFromManifold.cpp
+  collision/ContactPair.cpp
+  collision/ContactSearch.cpp
+  collision/ContinuousCollision.cpp
+  collision/InheritImpulses.cpp
+  collision/Neighbours.cpp
+  collision/PairFinder.cpp
+  collision/PartPlacement.cpp
+  collision/PartShape.cpp
+  collision/SealedFaces.cpp
+  collision/RayCast.cpp
+  collision/ShapeTree.cpp
+  collision/ShapeTreeRebuild.cpp
+
+  dynamics/WheelContact.cpp
+
+  # острова касаний и сон
+  dynamics/islands/Islands.cpp
+  dynamics/islands/RestingIslands.cpp
+
+  # проходы по касаниям
+  dynamics/sequential_impulse/ContactSchedule.cpp
+  dynamics/sequential_impulse/EnergyGuard.cpp
+  dynamics/sequential_impulse/HeavyOnLight.cpp
+  dynamics/sequential_impulse/ScalarContactSolver.cpp
+
+  # удары
+  dynamics/impacts/FlyingPairs.cpp
+  dynamics/impacts/ImpactSequence.cpp
+  dynamics/impacts/ImpactGroup.cpp
+  dynamics/impacts/ImpactSpread.cpp
+  dynamics/impacts/StruckPoint.cpp
+
+  # цепочки сочленений
+  dynamics/linkage/Linkage.cpp
+  dynamics/linkage/LinkageEnergy.cpp
+  dynamics/linkage/LinkageMatrix.cpp
+  dynamics/linkage/LinkageSearch.cpp
+  dynamics/linkage/LinkageStretch.cpp
+  dynamics/linkage/LinkedJoint.cpp
+  dynamics/linkage/MidpointPush.cpp
+  dynamics/linkage/PointLockRow.cpp
+  dynamics/linkage/TurnedLinkageMatrix.cpp
+
+  # точный решатель острова
+  dynamics/cone_solver/ConeCoast.cpp
+  dynamics/cone_solver/ConeIslands.cpp
+  dynamics/cone_solver/ConeKick.cpp
+  dynamics/cone_solver/ConePiece.cpp
+  dynamics/cone_solver/ConePlan.cpp
+  dynamics/cone_solver/ConePushOut.cpp
+  dynamics/cone_solver/ConeRounds.cpp
+  dynamics/cone_solver/ConeSolver.cpp
+  dynamics/cone_solver/ConeSystem.cpp
+  dynamics/cone_solver/ContactNow.cpp
+  dynamics/cone_solver/DrivenSupports.cpp
+  dynamics/cone_solver/IslandGraph.cpp
+  dynamics/cone_solver/HoldSubstitution.cpp
+  dynamics/cone_solver/JointArcs.cpp
+  dynamics/cone_solver/JointPatch.cpp
+  dynamics/cone_solver/JointedPieceEnergy.cpp
+  dynamics/cone_solver/LandingPrediction.cpp
+  dynamics/cone_solver/LinePatch.cpp
+  dynamics/cone_solver/PathLanes.cpp
+  dynamics/cone_solver/PieceContacts.cpp
+  dynamics/cone_solver/PieceProblem.cpp
+  dynamics/cone_solver/PieceProblemPoses.cpp
+  dynamics/cone_solver/PillarPlan.cpp
+  dynamics/cone_solver/Pillars.cpp
+  dynamics/cone_solver/ProximalRound.cpp
+  dynamics/cone_solver/SingleBodySolver.cpp
+
+  # основной шаг мира
+  dynamics/realtime/ElasticImpacts.cpp
+  dynamics/realtime/FrameData.cpp
+  dynamics/realtime/FrameEnd.cpp
+  dynamics/realtime/FrameSolver.cpp
+  dynamics/realtime/JointSolver.cpp
+  dynamics/realtime/PointLockSolver.cpp
+  dynamics/realtime/RealtimeStep.cpp
+  dynamics/realtime/SoftJoint.cpp
+  dynamics/realtime/RealtimeStepObservation.cpp
+
+  # точный шаг
+  dynamics/exact/ActiveSet.cpp
+  dynamics/exact/BodySpaceSolve.cpp
+  dynamics/exact/ContactAssembly.cpp
+  dynamics/exact/ContactLever.cpp
+  dynamics/exact/ContactRows.cpp
+  dynamics/exact/ContactSolver.cpp
+  dynamics/exact/ContactSystem.cpp
+  dynamics/exact/CoupledSolve.cpp
+  dynamics/exact/EdgeLine.cpp
+  dynamics/exact/EventSearch.cpp
+  dynamics/exact/ExactStep.cpp
+  dynamics/exact/FrictionMixing.cpp
+  dynamics/exact/GapDrift.cpp
+  dynamics/exact/OverlapSeparation.cpp
+  dynamics/exact/PairFriction.cpp
+  dynamics/exact/SetFactor.cpp
+  dynamics/exact/ShockPropagation.cpp
+  dynamics/exact/SlidingStopSearch.cpp
+  dynamics/exact/WarmStart.cpp
+
+
+  # мир: всё вместе
+  world/AreaImpulse.cpp
+  world/IslandSleep.cpp
+  world/VehicleConstraint.cpp
+  world/World.cpp
+
+  # что показать на экране
   debug/DebugGeometry.cpp)
-target_include_directories(kinetica-physics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_include_directories(kinetica-physics
+  PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(kinetica-physics PUBLIC cxx_std_17)
 find_package(Threads REQUIRED)
 target_link_libraries(kinetica-physics PUBLIC Threads::Threads) # пул потоков (math/WorkerPool.h)
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_USE_PTHREADS_INIT)
+  set_property(SOURCE math/StepMemory.cpp APPEND PROPERTY COMPILE_DEFINITIONS KP_PTHREAD_STEP_MEMORY)
+endif()
+
 # Слияние умножения со сложением (FMA) меняет биты от компилятора к компилятору — запрещено
 # и движку, и всем, кто включает его заголовки.
 target_compile_options(kinetica-physics PUBLIC -ffp-contract=off PRIVATE -Wall -Wextra -Wpedantic)
+
+# g++ обнуляет и копирует записи в сотни байт командами rep stos и rep movs, а у них долгий разгон. Цикл векторными
+# командами делает то же дешевле; clang пишет его сам.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(kinetica-physics PRIVATE
+    -mmemset-strategy=vector_loop:-1:noalign -mmemcpy-strategy=vector_loop:-1:noalign)
+endif()
+
+# Команды AVX2 — только у файлов ниже. Есть ли они у процессора, основной шаг спрашивает при запуске
+# (dynamics/realtime/FrameSolver.cpp); прочие файлы идут на любом x86-64.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  # Эти два написаны прямо командами AVX2, другого вида у них нет.
+  set(avx2_only
+    collision/narrowphase/WideHullAxes.cpp
+    dynamics/sequential_impulse/WideContactSolver.cpp)
+  # Эти считают по четыре числа векторами компилятора (math/RealLanes.h): AVX2 их только ускоряет.
+  set(avx2_faster
+    collision/narrowphase/patch/FacetPatch.cpp
+    dynamics/cone_solver/ConeCoast.cpp
+    dynamics/cone_solver/ConeIslands.cpp
+    dynamics/cone_solver/ConeKick.cpp
+    dynamics/cone_solver/ConePiece.cpp
+    dynamics/cone_solver/ConePushOut.cpp
+    dynamics/cone_solver/ConeRounds.cpp
+    dynamics/cone_solver/ConeSolver.cpp
+    dynamics/cone_solver/ConeSystem.cpp
+    dynamics/cone_solver/ContactNow.cpp
+    dynamics/cone_solver/DrivenSupports.cpp
+    dynamics/cone_solver/IslandGraph.cpp
+    dynamics/cone_solver/HoldSubstitution.cpp
+    dynamics/cone_solver/JointArcs.cpp
+    dynamics/cone_solver/JointPatch.cpp
+    dynamics/cone_solver/JointedPieceEnergy.cpp
+    dynamics/cone_solver/LandingPrediction.cpp
+    dynamics/cone_solver/LinePatch.cpp
+    dynamics/cone_solver/PathLanes.cpp
+    dynamics/cone_solver/PieceContacts.cpp
+    dynamics/cone_solver/PieceProblem.cpp
+    dynamics/cone_solver/PieceProblemPoses.cpp
+    dynamics/cone_solver/Pillars.cpp
+    dynamics/cone_solver/ProximalRound.cpp
+    dynamics/cone_solver/SingleBodySolver.cpp
+    math/BodyMatrix.cpp)
+  target_sources(kinetica-physics PRIVATE ${avx2_only})
+  set_source_files_properties(${avx2_only} ${avx2_faster} PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
+  set_source_files_properties(collision/narrowphase/HullVsHullAlgorithm.cpp PROPERTIES COMPILE_DEFINITIONS KP_WIDE_AXES)
+  set_source_files_properties(dynamics/realtime/FrameSolver.cpp PROPERTIES COMPILE_DEFINITIONS KP_WIDE_SOLVER)
+  if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU") # стек там не выровнен на 32 байта
+    set_property(SOURCE dynamics/sequential_impulse/WideContactSolver.cpp APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
+  endif()
+endif()

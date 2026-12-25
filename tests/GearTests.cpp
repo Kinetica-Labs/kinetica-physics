@@ -1,5 +1,6 @@
 #include "Check.h"
 #include <world/World.h>
+#include <world/WorldJoints.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -8,10 +9,10 @@
 using namespace kp;
 
 namespace {
-void gearCoasts(bool realtime, Real speed) {
+void gearCoasts(bool soft, Real speed) {
     World world;
     world.gravity = {};
-    world.realtime = realtime;
+    world.method = soft ? StepMethod::Realtime : StepMethod::Exact;
     const Vector3 shaft{Real(0.6), Real(0.8), 0};
     const auto frame = world.addBody(Body{});
     const auto a = world.addBody(Body::sphere(Real(0.05), 1000));
@@ -36,8 +37,8 @@ void gearCoasts(bool realtime, Real speed) {
         const Real energy = kineticEnergyOf(world.body(a)) + kineticEnergyOf(world.body(b));
         worstEnergy = std::max(worstEnergy, std::abs(energy / energy0 - 1));
     }
-    CHECK_NEAR(worstAngle, 0, 1e-6);
-    CHECK_NEAR(worstEnergy, 0, 1e-6);
+    CHECK_NEAR(worstAngle, 0, soft ? 5e-4 : 1e-6);
+    CHECK_NEAR(worstEnergy, 0, soft ? 2e-5 : 1e-6);
 }
 
 void rejectInvalidGear() {
@@ -76,8 +77,8 @@ void gearMeasuresPhase() {
 }
 
 void gearTests() {
-    for (bool realtime : {false, true})
-        for (Real speed : {Real(-17), Real(17)}) gearCoasts(realtime, speed);
+    for (bool soft : {false, true})
+        for (Real speed : {Real(-17), Real(17)}) gearCoasts(soft, speed);
     rejectInvalidGear();
     gearMeasuresPhase();
 }

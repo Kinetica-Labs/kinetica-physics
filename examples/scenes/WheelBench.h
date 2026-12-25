@@ -2,6 +2,7 @@
 // Четверть машины на вертикальной направляющей: вся подрессоренная масса приходится на одно колесо.
 #include <dynamics/WheelContact.h>
 #include <world/World.h>
+#include <world/WorldJoints.h>
 namespace wheel_bench {
 constexpr kp::Real mass = 10, stiffness = 2500, gravity = 9.81, restHeight = .20, lift = .01;
 constexpr kp::Real equilibrium = restHeight - mass * gravity / stiffness;

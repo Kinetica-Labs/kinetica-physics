@@ -16,13 +16,33 @@
 
 namespace kp {
 
+#ifdef KP_REAL
+using Real = KP_REAL; // только ядра видеокарты во float (gpu/CMakeLists.txt); движок на CPU — double (H54)
+#else
 using Real = double;
+#endif
 
 constexpr Real kEpsilon = std::numeric_limits<Real>::epsilon();
 constexpr Real kPi = Real(3.14159265358979323846264338327950288);
 
-inline Real sqrt(Real x) { return std::sqrt(x); }
-inline Real abs(Real x) { return std::fabs(x); }
+// Встроенные функции компилятора, а не std::: корень по IEEE 754 округляется правильно везде, а
+// встроенную функцию компилятор умеет и для видеокарты (команда sqrt.rn.f64), библиотечную — нет.
+// Шаблоном: ветка для другой точности не проверяется и не предупреждает.
+template<class T> inline T rootOf(T x) {
+    if constexpr (sizeof(T) == sizeof(float))
+        return __builtin_sqrtf(x);
+    else
+        return __builtin_sqrt(x);
+}
+template<class T> inline T magnitudeOf(T x) {
+    if constexpr (sizeof(T) == sizeof(float))
+        return __builtin_fabsf(x);
+    else
+        return __builtin_fabs(x);
+}
+inline Real sqrt(Real x) { return rootOf(x); }
+inline Real abs(Real x) { return magnitudeOf(x); }
+inline bool isFinite(Real x) { return __builtin_isfinite(x); }
 
 // Синус и косинус без библиотеки: только сложение, умножение и сравнение.
 //
@@ -33,7 +53,6 @@ inline Real abs(Real x) { return std::fabs(x); }
 // Угол приводится к отрезку [−π/4, π/4] вычитанием целого числа четвертей оборота; на этом отрезке
 // синус и косинус считаются отрезками своих рядов Тейлора, которых хватает до последнего знака:
 // первый отброшенный член синуса — (π/4)¹⁷ / 17! ≈ 5·10⁻¹⁷, косинуса — (π/4)¹⁸ / 18! ≈ 2·10⁻¹⁸.
-
 
 struct SinCos {
     Real sin, cos;
@@ -51,16 +70,30 @@ inline SinCos sinCos(Real angle) {
     const Real r = (angle - Real(quarters) * kHalfPiHigh) - Real(quarters) * kHalfPiLow;
 
     const Real z = r * r;
-    const Real sine = r + r * z * (Real(-1) / 6 + z * (Real(1) / 120 + z * (Real(-1) / 5040 + z * (Real(1) / 362880 + z * (Real(-1) / 39916800 +
-                      z * (Real(1) / 6227020800.0 + z * (Real(-1) / 1307674368000.0)))))));
-    const Real cosine = 1 + z * (Real(-1) / 2 + z * (Real(1) / 24 + z * (Real(-1) / 720 + z * (Real(1) / 40320 + z * (Real(-1) / 3628800 +
-                        z * (Real(1) / 479001600.0 + z * (Real(-1) / 87178291200.0 + z * (Real(1) / 20922789888000.0))))))));
+    const Real sine = r + r * z *
+                              (Real(-1) / 6 +
+                               z * (Real(1) / 120 +
+                                    z * (Real(-1) / 5040 +
+                                         z * (Real(1) / 362880 +
+                                              z * (Real(-1) / 39916800 +
+                                                   z * (Real(1) / 6227020800.0 + z * (Real(-1) / 1307674368000.0)))))));
+    const Real cosine = 1 + z * (Real(-1) / 2 +
+                                 z * (Real(1) / 24 +
+                                      z * (Real(-1) / 720 + z * (Real(1) / 40320 +
+                                                                 z * (Real(-1) / 3628800 +
+                                                                      z * (Real(1) / 479001600.0 +
+                                                                           z * (Real(-1) / 87178291200.0 +
+                                                                                z * (Real(1) / 20922789888000.0))))))));
     // Четверть оборота меняет синус и косинус местами со сменой знака.
     switch (quarters & 3) {
-    case 0: return {sine, cosine};
-    case 1: return {cosine, -sine};
-    case 2: return {-sine, -cosine};
-    default: return {-cosine, sine};
+    case 0:
+        return {sine, cosine};
+    case 1:
+        return {cosine, -sine};
+    case 2:
+        return {-sine, -cosine};
+    default:
+        return {-cosine, sine};
     }
 }
 
@@ -73,8 +106,10 @@ inline SinCos sinCos(Real angle) {
 inline Real atan2(Real y, Real x) {
     const Real norm = sqrt(y * y + x * x);
     if (norm == 0) return 0;
-    const Real s = y / norm, c = x / norm;
-    const Real ax = c < 0 ? -c : c, ay = s < 0 ? -s : s;
+    const Real s = y / norm;
+    const Real c = x / norm;
+    const Real ax = c < 0 ? -c : c;
+    const Real ay = s < 0 ? -s : s;
     const Real t = ax > ay ? ay / ax : ax / ay;
     Real angle = t / (1 + Real(0.28) * t * t);
     if (ay > ax) angle = Real(1.57079632679489661923) - angle;

@@ -1,6 +1,7 @@
 #pragma once
 // Две равные массы вращаются вокруг общего центра в невесомости. Расстояние — 0,5 м.
 #include <world/World.h>
+#include <world/WorldJoints.h>
 
 namespace rigid_rod {
 constexpr kp::Real length = .5, speed = .25;

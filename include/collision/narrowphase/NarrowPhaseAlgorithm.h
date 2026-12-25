@@ -3,7 +3,7 @@
 // с круглой формой, две круглые формы.
 
 #include <collision/narrowphase/ContactManifold.h>
-#include <collision/narrowphase/Gjk.h>
+#include <collision/narrowphase/ClosestPoints.h>
 #include <collision/shapes/ConvexShape.h>
 
 namespace kp {
@@ -14,8 +14,9 @@ public:
     // closest — ближайшие точки ядер форм; margin — точки дальше этого зазора в контакт не идут;
     // touching — полоса касания: точки в ней считаются опорой.
     // boundary — вершина, лежащая на границе грани с такой точностью, считается оставшейся внутри.
-    virtual ContactManifold collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB, const ClosestPoints& closest, Real margin,
-                                    Real touching, Real boundary) const = 0;
+    virtual ContactManifold collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
+                                    const Transform& poseB, const ClosestPoints& closest, Real margin, Real touching,
+                                    Real boundary) const = 0;
     // Алгоритм для пары форм.
     static const NarrowPhaseAlgorithm& between(const ConvexShape& a, const ConvexShape& b);
 };

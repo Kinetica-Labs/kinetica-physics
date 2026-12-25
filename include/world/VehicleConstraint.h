@@ -1,9 +1,15 @@
 #pragma once
+// Автомобиль без тел-колёс, как в Jolt (VehicleConstraint): шасси — обычное тело, а каждое колесо — луч вниз
+// от места крепления. Длина луча до дороги даёт ход подвески, ход и скорости — силу дороги (WheelContact.h).
+// Перед каждым шагом мира вызывается apply: он прикладывает эти силы к шасси.
 
 #include <collision/RayCast.h>
 #include <dynamics/WheelContact.h>
 
+#include <vector>
+
 namespace kp {
+
 class World;
 enum class BodyId : int;
 
@@ -23,20 +29,24 @@ struct VehicleWheel {
     Vector3 force; // Н, сила дороги на шасси в точке ground.point
 };
 
-// Виртуальные колёса с приводом скорости. Один луч измеряет ход каждой подвески.
 class VehicleConstraint {
 public:
+    // radius — радиус колеса, restLength — длина ненагруженной подвески, м.
     VehicleConstraint(BodyId chassis, std::vector<WheelMount> mounts, Real radius, Real restLength, WheelSettings tire);
-    BodyId chassis() const { return chassis_; }
-    size_t wheelCount() const { return mounts_.size(); }
-    Real radius() const { return radius_; }
+
+    BodyId chassis() const { return m_chassis; }
+    size_t wheelCount() const { return m_mounts.size(); }
+    Real radius() const { return m_radius; }
+
+    // Где колесо сейчас, чего касается и с какой силой дорога на него действует.
     VehicleWheel wheel(const World& world, size_t index, VehicleInput input) const;
     void apply(World& world, VehicleInput input) const;
 
 private:
-    BodyId chassis_;
-    std::vector<WheelMount> mounts_;
-    Real radius_, restLength_; // м, радиус и длина ненагруженной подвески
-    WheelContact tire_;
+    BodyId m_chassis;
+    std::vector<WheelMount> m_mounts;
+    Real m_radius, m_restLength; // м, радиус и длина ненагруженной подвески
+    WheelContact m_tire;
 };
+
 } // namespace kp

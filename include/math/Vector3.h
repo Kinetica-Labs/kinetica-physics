@@ -9,7 +9,9 @@ struct Vector3 {
     Real x = 0, y = 0, z = 0;
 
     Real dot(Vector3 other) const { return x * other.x + y * other.y + z * other.z; }
-    Vector3 cross(Vector3 other) const { return {y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x}; }
+    Vector3 cross(Vector3 other) const {
+        return {y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x};
+    }
     Real lengthSquare() const { return dot(*this); }
     Real length() const { return sqrt(dot(*this)); }
     // Покомпонентное произведение: этот вектор как диагональная матрица, применённая к другому.

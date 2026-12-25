@@ -7,11 +7,6 @@
 
 namespace kp {
 
-// Расстояние до ближайшего предела хода и сторона, с которой он лежит.
-struct LimitGap {
-    Real gap, side; // side = +1 — нижний предел, −1 — верхний
-};
-
 class SingleFreedomJoint : public Joint {
 public:
     // Привод по единственной свободе шарнира (поворот вокруг главной оси) или ползуна (движение
@@ -20,11 +15,14 @@ public:
     //                противоположную, поэтому импульс и момент импульса пары он не меняет;
     //   holdSpeed  — привод держит скорость driveSpeed, рад/с или м/с, какой бы силы это ни
     //                потребовало. Скорость — тела b относительно тела a.
-    // Привод положения собирается снаружи: скорость, пропорциональная отклонению coordinate() от
-    // нужного значения.
+    //   holdPosition — привод ведёт coordinate() к drivePosition не быстрее |driveSpeed| и держит там. Цель за
+    //                пределом хода — сам предел; шарнир без пределов идёт к ней короткой дорогой. Если driveStrength
+    //                не хватает, чтобы затормозить груз за один шаг мира, он проскочит цель и вернётся.
     Real driveForce = 0;
     bool holdSpeed = false;
     Real driveSpeed = 0;
+    bool holdPosition = false;
+    Real drivePosition = 0; // рад или м
     // Наибольшая сила (момент) привода скорости. Упёршись в неё, привод давит с этой силой и
     // скорость уже не держит. За нулевое время конечная сила импульса не даёт, поэтому в ударе
     // привод с конечной силой не участвует; привод с бесконечной держит скорость и сквозь удар.
@@ -47,18 +45,33 @@ public:
     // до него дойдёт, — событие шага (EventSearch::earliestLimit), удар о предел неупругий.
     // Угол шарнира отсчитывается от −π до π, поэтому шарнир с пределом через ±π не проходит:
     // незаданный предел встаёт в ∓kHingeReach.
-    Real lower = -std::numeric_limits<Real>::infinity(), upper = std::numeric_limits<Real>::infinity();
+    Real lower = -std::numeric_limits<Real>::infinity();
+    Real upper = std::numeric_limits<Real>::infinity();
 
     // Координата свободы: угол шарнира, рад, или ход ползуна, м.
     virtual Real coordinate(const Body& bodyA, const Body& bodyB) const = 0;
-    Real coordinate(const std::vector<Body>& bodies) const { return coordinate(bodies[size_t(a)], bodies[size_t(b)]); }
+    Real coordinate(const std::vector<Body>& bodies) const { return coordinate(bodies[a], bodies[b]); }
     // Свобода — поворот (шарнир), а не перемещение (ползун).
     virtual bool angular() const = 0;
 
-    bool limited() const { return lower > -std::numeric_limits<Real>::infinity() || upper < std::numeric_limits<Real>::infinity(); }
-    LimitGap limitGap(const Body& bodyA, const Body& bodyB) const;
+    bool limited() const {
+        return lower > -std::numeric_limits<Real>::infinity() || upper < std::numeric_limits<Real>::infinity();
+    }
+    bool hasMotor() const { return holdSpeed || holdPosition; }
+    // Скорость, которую привод держит в этом шаге, рад/с или м/с.
+    Real motorSpeed() const { return holdPosition ? m_approachSpeed : driveSpeed; }
+    void prepareStep(const std::vector<Body>& bodies, Real dt) override;
 
-    bool pushes() const override { return driveForce != 0 || (holdSpeed && driveSpeed != 0); }
+    // Свобода ничем не нагружена: ни привода, ни трения, ни пружины, ни пределов.
+    bool idle() const {
+        return driveForce == 0 && !hasMotor() && friction == 0 && damping == 0 && stiffness == 0 && !limited();
+    }
+    LimitGap limitGap(const Body& bodyA, const Body& bodyB) const;
+    std::optional<LimitGap> limit(const Body& bodyA, const Body& bodyB) const override {
+        return limited() ? std::optional(limitGap(bodyA, bodyB)) : std::nullopt;
+    }
+
+    bool pushes() const override { return driveForce != 0 || (hasMotor() && motorSpeed() != 0); }
     const SingleFreedomJoint* singleFreedom() const override { return this; }
 
 protected:
@@ -71,6 +84,8 @@ protected:
 
 private:
     LimitGap limitGapAt(Real at) const;
+
+    Real m_approachSpeed = 0; // к цели привода положения, рад/с или м/с
 };
 
 } // namespace kp

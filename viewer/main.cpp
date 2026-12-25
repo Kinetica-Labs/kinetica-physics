@@ -1,6 +1,7 @@
 // Окно просмотра: сцены движка в реальном времени на OpenGL.
 //
-//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1]
+//   viewer [--scene N|rail|floating-box|gear-train|…] [--exact 1] [--fast 1|0] [--card 1|cpu] [--stiffer 2] [--link-drag 3] [--air 1] [--frames N] [--screenshot файл.ppm] [--record префикс] [--blast кадр] [--measured 1] [--direct-rows N] [--map 1]
+//          [--trace след.jsonl] [--variant k]
 //
 // Управление — на панели в окне и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг,
 // R — сцена заново, T — состояние мира в консоль, левая кнопка мыши на теле — взять и тянуть его,
@@ -10,21 +11,34 @@
 // --record — каждый (префикс-0001.ppm, …): из них собираются анимации для документации.
 // --blast ставит взрыв в точку, на которую смотрит камера, и пускает его на заданном кадре: проверка
 // источников импульсов без мыши. E — пуск всех источников импульсов с панели.
+// --substeps N и --updates N — подшагов на шаг мира и шагов мира за кадр (как Box3D: --updates 1 --substeps 32).
+// KP_THREADS=N — потоков общего пула, как у приборов; без ключа — по числу аппаратных потоков (с соседями по HT).
 
+#include "FrameRate.h"
+#include "GdiPresent.h"
 #include "GlRenderer.h"
+#include "Screenshot.h"
 #include "HullEventsScene.h"
 #include "Panel.h"
 #include "PlaybackClock.h"
+#include <../examples/scenes/StepChoice.h>
 
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl2.h>
+#include <math/WorkerPool.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 using namespace kp;
 
@@ -149,6 +163,46 @@ void startPanel(GLFWwindow* window) {
     ImGui_ImplOpenGL2_Init();
 }
 
+// Кто считает — процессор (CPU) или карта (GPU) — и каким шагом; KP_LABEL — своя подпись, чтобы отличать окна рядом.
+const char* wayOf(const Viewer& viewer) {
+    if (viewer.massMode == Viewer::Mass::Card) return "GPU: массовый";
+    if (viewer.massMode == Viewer::Mass::Processor) return "CPU: массовый";
+    if (const char* label = std::getenv("KP_LABEL")) return label;
+    switch (viewer.method) {
+    case kp::StepMethod::Exact: return "CPU: точный";
+    case kp::StepMethod::Realtime: return "CPU: в реальном времени";
+    }
+    return "";
+}
+
+// Заголовок: шаг и исполнитель, кадров в секунду, мс физики и рисования на кадр и что задаёт темп (FrameRate.h, paceOf).
+void showTitle(GLFWwindow* window, const Viewer& viewer, const FrameRate::Frame& frame, int hertz) {
+    static std::string shown;
+    const char* way = wayOf(viewer);
+    char cost[160];
+    std::snprintf(cost, sizeof cost, " — %.0f кадров/с: физика %.2f мс + рисование %.2f мс на кадр, ", frame.rate, frame.physics, frame.draw);
+    const std::string title = std::string("kinetica-physics — ") + way + cost + paceOf(frame.rate, frame.physics, frame.draw, hertz);
+    if (title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
+}
+
+// Физика занимает малую долю кадра, и ядро Linux (schedutil) сбрасывает частоту процессора: шаг мира дорожает. Программа вправе попросить
+// полную частоту для своих потоков (utilization clamping); потоки, созданные позже, её наследуют. Старое ядро откажет.
+bool askFullSpeed() {
+#ifdef __linux__
+    struct { // sched_attr, linux/sched/types.h
+        std::uint32_t size = 56, policy = 0;
+        std::uint64_t flags = 0x08 | 0x10 | 0x20; // KEEP_POLICY, KEEP_PARAMS, UTIL_CLAMP_MIN
+        std::int32_t nice = 0;
+        std::uint32_t priority = 0;
+        std::uint64_t runtime = 0, deadline = 0, period = 0;
+        std::uint32_t least = 1024, most = 0; // доли полной частоты, 1024 — вся
+    } want;
+    return syscall(SYS_sched_setattr, 0, &want, 0) == 0;
+#else
+    return true;
+#endif
+}
+
 void stopPanel() {
     ImGui_ImplOpenGL2_Shutdown();
     ImGui_ImplGlfw_Shutdown();
@@ -158,10 +212,18 @@ void stopPanel() {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (!askFullSpeed()) std::fprintf(stderr, "полная частота процессора не дана: шаг мира может идти дольше\n");
+    if (const char* threads = std::getenv("KP_THREADS")) kp::WorkerPool::shared().resize(std::max(1, std::atoi(threads)));
     size_t firstScene = 0;
-    int frameLimit = 0, blastFrame = -1;
-    bool exact = false, measured = false;
-    std::string screenshot, record;
+    float linkDrag = 0, air = -1;
+    int frameLimit = 0, blastFrame = -1, substeps = 0, updates = 0, stiffer = 0;
+    bool measured = false, throughGdi = false;
+    std::string method = "realtime"; // --step exact | realtime
+    Viewer::Mass mass = Viewer::Mass::Off;
+    bool fill = true;     // --fill 0 — тела только линиями, без закраски
+    bool overlays = true; // номера тел и отладочная геометрия (точки контактов и др.); --overlays 0 — только тела
+    std::string screenshot, record, trace;
+    int variant = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string key = argv[i];
         if (key == "--scene") {
@@ -173,31 +235,60 @@ int main(int argc, char** argv) {
         }
         if (key == "--hull-data") hull_events::csvPath = argv[i + 1];
         if (key == "--frames") frameLimit = std::atoi(argv[i + 1]);
-        if (key == "--exact") exact = std::atoi(argv[i + 1]) != 0;
+        if (key == "--step") method = argv[i + 1];
+        if (key == "--fill") fill = std::atoi(argv[i + 1]) != 0;
+        if (key == "--overlays") overlays = std::atoi(argv[i + 1]) != 0;
+        if (key == "--card") mass = std::string(argv[i + 1]) == "cpu" ? Viewer::Mass::Processor : std::atoi(argv[i + 1]) ? Viewer::Mass::Card : Viewer::Mass::Off; // массовый режим (Viewer::massMode)
+        if (key == "--air") air = float(std::atof(argv[i + 1])); // Viewer::setAir
+        if (key == "--link-drag") linkDrag = float(std::atof(argv[i + 1])); // Viewer::linkDrag
+        if (key == "--stiffer") stiffer = std::atoi(argv[i + 1]);       // во сколько раз больше подшагов шага Realtime
         if (key == "--screenshot") screenshot = argv[i + 1];
         if (key == "--record") record = argv[i + 1];
         if (key == "--blast") blastFrame = std::atoi(argv[i + 1]);
+        if (key == "--present") throughGdi = std::string(argv[i + 1]) == "gdi"; // кадр в окно через GDI (GdiPresent.h)
+        if (key == "--substeps") substeps = std::atoi(argv[i + 1]);       // подшагов на шаг мира
+        if (key == "--updates") updates = std::atoi(argv[i + 1]);         // шагов мира за кадр
+        if (key == "--map" && std::atoi(argv[i + 1]) != 0) return printSceneMap(); // карта сцен без окна (SceneMap.cpp)
+        if (key == "--trace") trace = argv[i + 1]; // след сцены без окна: позы по кадрам в пяти шагах (SceneTrace.cpp)
+        if (key == "--variant") variant = std::atoi(argv[i + 1]); // вариант следа: скорости тел сдвинуты на ±1 мм/с
         if (key == "--measured") measured = std::atoi(argv[i + 1]) != 0; // настройки прибора с замерами: кнопка «Считать как прибор»
     }
 
+    if (!trace.empty()) return printSceneTrace(firstScene, frameLimit, trace, variant);
     if (!glfwInit()) return (std::fprintf(stderr, "не удалось запустить GLFW: нет графического экрана?\n"), 1);
     GLFWwindow* window = glfwCreateWindow(1480, 820, "kinetica-physics", nullptr, nullptr);
     if (!window) return (std::fprintf(stderr, "не удалось открыть окно OpenGL\n"), glfwTerminate(), 1);
     glfwMakeContextCurrent(window);
-    glfwSwapInterval(1);
+    const bool paced = frameLimit == 0 && record.empty(); // запись и кадры по счёту идут без ожидания экрана
+    glfwSwapInterval(paced ? 1 : 0);                      // presentFrame: частота в углу — не выше экрана, цена кадра — в заголовке
+    const GLFWvidmode* screen = glfwGetVideoMode(glfwGetPrimaryMonitor());
+    const int hertz = throughGdi || !screen || screen->refreshRate <= 1 ? 60 : screen->refreshRate; // вывод через GDI идёт по 1/60 с; 0 и 1 — частота неизвестна
 
     Viewer viewer;
-    viewer.realtime = !exact;
+    viewer.method = stepMethodOf(method);
+    viewer.massMode = mass;
+    viewer.fill = fill;
+    if (!overlays) viewer.showBodyNumbers = viewer.show[2] = viewer.show[3] = viewer.show[4] = viewer.show[5] = false; // DebugKind::ContactPoint…TreeNode
+    if (substeps > 0) viewer.substeps = substeps;
+    if (updates > 0) viewer.updatesPerFrame = updates;
+    viewer.linkDrag = linkDrag;
+    if (stiffer > 0) viewer.substepScale = stiffer;
     viewer.load(firstScene);
+    if (air >= 0) viewer.setAir(air);
     if (measured) viewer.measure();
     if (blastFrame >= 0) viewer.impulses.push_back({}), viewer.impulses.back().center = viewer.camera.target;
     WindowInput input{viewer};
     installInput(window, input);
     startPanel(window);
 
-    PlaybackClock clock(glfwGetTime(), double(Viewer::kFrame));
+    PlaybackClock clock(glfwGetTime(), double(Viewer::kFrame), 1.0 / hertz);
+    FrameRate rate;
+    double physics = 0, draw = 0; // мс прошлого кадра
+    int steps = 0;                // шагов мира в нём
     while (!glfwWindowShouldClose(window)) {
         glfwPollEvents();
+        viewer.pace = rate.add(glfwGetTime(), physics, draw, steps);
+        showTitle(window, viewer, viewer.pace, hertz);
         ImGui_ImplOpenGL2_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
@@ -206,17 +297,8 @@ int main(int argc, char** argv) {
         glfwGetWindowSize(window, &width, &height);
         pointer(window, width, height);
         if (scenes()[viewer.scene].vehicle) viewer.drive = driveInput(window);
-        const bool recording = frameLimit > 0 || !record.empty();
-        const int steps = clock.steps(glfwGetTime(), viewer.paused, viewer.stepOnce, recording);
-        for (int i = 0; i < steps; ++i) {
-            if (hull_events::replaying(viewer.scene)) hull_events::step(viewer, viewer.stepOnce);
-            else {
-                if (viewer.frame == blastFrame) viewer.fireAll();
-                viewer.step();
-            }
-        }
-        viewer.stepOnce = false;
 
+        const double drawStart = glfwGetTime();
         glfwGetFramebufferSize(window, &pixelsWide, &pixelsHigh);
         if (hull_events::active(viewer.scene)) hull_events::panel(viewer, kPanelWidth, width, height);
         const DebugGeometry all = viewer.geometry();
@@ -238,7 +320,24 @@ int main(int argc, char** argv) {
                         viewer.frame, viewer.slowestStep, viewer.mostSegments);
             break;
         }
-        glfwSwapBuffers(window);
+
+        // Карта рисует этот кадр, а процессор тем временем считает следующий: частота кадров падает, только когда один из них не успевает к сроку.
+        glFlush();
+        const double stepStart = glfwGetTime();
+        const bool recording = frameLimit > 0 || !record.empty();
+        steps = clock.steps(glfwGetTime(), viewer.paused, viewer.stepOnce, recording, viewer.lastStep / 1000, draw / 1000);
+        physics = 0;
+        for (int i = 0; i < steps; ++i) {
+            if (hull_events::replaying(viewer.scene)) hull_events::step(viewer, viewer.stepOnce);
+            else {
+                if (viewer.frame == blastFrame) viewer.fireAll();
+                viewer.step(), physics += viewer.lastStep;
+            }
+        }
+        viewer.stepOnce = false;
+        const double stepEnd = glfwGetTime();
+        glFinish(), draw = 1000 * (stepStart - drawStart + glfwGetTime() - stepEnd); // сколько рисование прибавило к физике, без ожидания экрана
+        presentFrame(window, throughGdi, pixelsWide, pixelsHigh, paced);
     }
     stopPanel();
     glfwDestroyWindow(window);

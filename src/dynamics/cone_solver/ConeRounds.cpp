@@ -1,0 +1,233 @@
+// Ход решения кругами. solve читается как оглавление: взгляд на точки, покой это или удар, затем тело на
+// опоре решается сразу, а остальное — кругами, пока ответ не станет законом Кулона, и ответ записывается
+// телам.
+
+#include "ConeRounds.h"
+#include "ConeMath.h"
+#include "ConePushOut.h"
+#include "EvenPressure.h"
+
+#include <algorithm>
+
+namespace kp {
+
+namespace {
+
+// Нарушение закона Кулона не больше стольких скоростей от внешних сил за подшаг — это покой, а не удар.
+constexpr Real kQuietViolationRatio = 4;
+// Скользящая точка нарушает закон меньше этой доли скорости от импульсов — круг последний.
+constexpr Real kSlidingShare = Real(0.05);
+// Податливость рельсов: запертая полоса с импульсом λ уступает со скоростью kRailCompliance · λ / m. Силы внутри
+// избыточной связки (предмет между двумя пальцами) движением не определены, и без податливости росли бы с каждым кругом
+// до срыва касаний. В остальных кусках её нет: она отнимает энергию.
+constexpr Real kRailCompliance = Real(4e-6);
+// Доля скорости точек друг относительно друга: в движущемся острове держащим точкам можно ползти настолько.
+constexpr Real kCreepShare = Real(0.003);
+// Доля скорости от импульсов и внешних сил за подшаг: удар решён с этой точностью.
+constexpr Real kImpactShare = Real(0.1);
+// Во столько раз за круг твердеет остров, у которого жёсткий круг не сошёлся, — не быстрее.
+constexpr Real kHardeningRate = 30;
+// Кругов не больше стольких у острова, который движется: остальное доберёт следующий толчок. У стоящего
+// острова их может быть больше.
+constexpr int kMovingRounds = 6;
+constexpr Real kRailStillShare = Real(1e-5); // доля скорости от импульсов: рельс, ползущий медленнее, стоит
+constexpr int kRestingRounds = 10;
+
+} // namespace
+
+void ConeRounds::solve(int maxSteps) {
+    m_round.newtonSteps = 0;
+    m_startVelocity = m_system.velocity;
+    Violation off = lookAtPoints();
+    judgeKick(off);
+    if (!m_isQuiet && m_kick.isTurning) {
+        m_kick.turnArms(m_system, false);
+        off = lookAtPoints();
+    }
+    if (m_system.bodies.size() > 1 || m_system.hasJoints || !solveSingleBody()) runRounds(off, maxSteps);
+    commit();
+}
+
+void ConeRounds::pushOut(Real depth, Real maxShift, int maxSteps) {
+    ConePushOut(m_system, depth, maxShift).solve(m_round, m_kick.contactSpeed + m_kick.forceSpeed, maxSteps);
+}
+
+// Первый взгляд на точки: какие скользят и насколько они нарушают закон.
+ConeRounds::Violation ConeRounds::lookAtPoints() {
+    markSlidingPoints();
+    return measureViolation();
+}
+
+// Скользят точки, которые до толчка двигались быстрее kSlideShare: это видно по телам, а не по силам. Предел
+// трения скользящих — μ на опору, предсказанную скоростями начала круга; внутри круга он не меняется. Здесь
+// же ставится слагаемое b, которое от скоростей тел не зависит, а давление скользящих площадок ровняется.
+void ConeRounds::markSlidingPoints() {
+    const Real slowSpeed = kSlideShare * (m_kick.contactSpeed + m_kick.forceSpeed);
+    m_previousVelocity.resize(m_system.velocity.size());
+    for (size_t b = 0; b < m_system.bodies.size(); ++b) m_previousVelocity[b] = m_system.bodies[b].velocity;
+    m_previousVelocity.back() = {};
+
+    for (size_t i = 0; i < m_system.patches.size(); ++i) {
+        ConePatch& patch = m_system.patches[i];
+        ConePoints& points = m_system.points[i];
+        const Lanes3 before = relativePointVelocity(patch, m_previousVelocity.data()) + patch.drivenVelocity;
+        const LaneMask isFast = before.y * before.y + before.z * before.z > all(slowSpeed * slowSpeed);
+        points.wasSliding = pick(isFast & ~points.isLocked, points.live, Lanes{});
+        if (any(points.wasSliding > Lanes{})) evenPressure(patch);
+        points.bias = biasVelocity(patch, points, m_system.substep);
+    }
+}
+
+// Нарушение |P(λ₀ − m (J v₀ + b)) − λ₀| / m, где m — масса точки: у держащей точки это скорость, у точки,
+// которая давит, хотя тела разошлись, — скорость от её импульса. У нескользящих точек конус не сдвинут на
+// μ |uₜ| (de Saxcé, Feng 1998): без сдвига ответ v = 0 находится всегда, когда равновесие есть (Моро), а
+// сдвиг по ползущей скорости сам сталкивал бы постройку в скольжение. Заодно ставится начало круга: у каждой
+// точки импульс λ₀ и скорость J v + b.
+ConeRounds::Violation ConeRounds::measureViolation() {
+    Lanes holdingSquared{}, slidingSquared{}, relativeSquared{}, support{};
+    for (size_t i = 0; i < m_system.patches.size(); ++i) {
+        const ConePatch& patch = m_system.patches[i];
+        ConePoints& points = m_system.points[i];
+        const Lanes zero{};
+        const Lanes3 u = relativePointVelocity(patch, m_system.velocity.data());
+        points.startImpulse = points.currentImpulse = all(m_kick.share) * patch.impulse;
+        if (patch.isLine) points.bias = biasVelocity(patch, points, m_system.substep);
+        if (patch.isLine && m_system.isLooped)
+            points.bias.x += kRailCompliance * patch.isPlaced * points.inverseEffectiveMass * points.startImpulse.x;
+        points.axisVelocity = u + points.bias;
+        relativeSquared = larger(relativeSquared,
+                                 points.live * dot(u + patch.drivenVelocity, u + patch.drivenVelocity));
+        support = larger(support, points.startImpulse.x * points.inverseEffectiveMass);
+
+        const LaneMask slides = points.wasSliding > zero;
+        points.coneFriction = pick(slides, zero, patch.friction);
+        points.cylinderLimit = patch.friction * larger(points.startImpulse.x - points.massShare * points.effectiveMass *
+                                                                                   points.axisVelocity.x,
+                                                       zero);
+        if (patch.isLine) setLineBounds(patch, points, u.x + patch.drivenVelocity.x, m_kick.share, m_kick.bodiesMove);
+        const Lanes wrong = lawViolationSquared(points, patch.friction, 0, false);
+        holdingSquared = larger(holdingSquared, pick(slides, zero, wrong));
+        slidingSquared = larger(slidingSquared, pick(slides, wrong, zero));
+    }
+    return {sqrt(largest(holdingSquared)), sqrt(largest(slidingSquared)), sqrt(largest(relativeSquared)),
+            largest(support)};
+}
+
+// Покой это или удар и с чего начать. В ударе прошлые импульсы ни при чём, и первый круг начинается с ответа
+// hold, пусть точки ему и не подчинились. В покое он начинается с того, что ближе к закону: обычно прошлые
+// импульсы верны почти точно. Скорость от импульсов contactSpeed при этом не меньше нарушения.
+void ConeRounds::judgeKick(const Violation& off) {
+    const Real wrong = std::max(off.holding, off.sliding);
+    const Real forceSpeed = m_kick.forceSpeed;
+    m_warmSpeed = m_kick.contactSpeed;
+    m_kick.contactSpeed = std::max(m_kick.contactSpeed, wrong);
+    m_isQuiet = !m_hasStruck && wrong <= kQuietViolationRatio * forceSpeed &&
+                off.relativeSpeed <= kImpactSpeedRatio * forceSpeed;
+    m_hasStruck |= !m_isQuiet;
+    m_kick.hasHoldAnswer = m_kick.hasHoldAnswer && (!m_isQuiet || m_round.holdingAnswerIsCloser(wrong));
+}
+
+// Тело на неподвижной опоре решается сразу одной задачей; не сошлось — кругами, от того же начала.
+bool ConeRounds::solveSingleBody() {
+    if (m_kick.hasHoldAnswer) {
+        for (ConePoints& points : m_system.points) {
+            points.currentImpulse = points.holdingImpulse;
+            points.axisVelocity = points.holdingVelocity;
+        }
+        m_system.velocity[0] = m_system.solveVector[0];
+    }
+    if (!m_singleBody.solve(m_startVelocity[0], m_kick.standingSpeed())) {
+        m_system.velocity[0] = m_startVelocity[0];
+        measureViolation(); // ставит начало круга заново
+        return false;
+    }
+    m_kick.isCalm = m_singleBody.commitSolution(m_startVelocity[0], m_kick.share);
+    m_kick.hasHoldAnswer = false;
+    return true;
+}
+
+// Круги идут, пока ответ не станет законом Кулона или не кончатся шаги. В покое последний круг — жёсткий,
+// решённый до малого остатка, и скользящих точек нет.
+void ConeRounds::runRounds(Violation off, int maxSteps) {
+    for (int round = 1;; ++round) {
+        solveRound(off, maxSteps);
+        const bool isSoftOrRough = m_system.softness > kRestSoftness ||
+                                   m_round.residual() > kStillShare * m_kick.contactSpeed;
+        // У привода с тяжёлым грузом на лёгком звене один круг недодаёт силы, хотя остаток мал.
+        const bool isEnough = m_isQuiet && m_kick.isCalm && !isSoftOrRough && !m_system.hasMotors;
+        if (isEnough || m_round.newtonSteps >= maxSteps) break;
+        off = measureViolation();
+        if (isConverged(off, round)) break;
+    }
+}
+
+void ConeRounds::solveRound(const Violation& off, int maxSteps) {
+    m_system.setSoftness(chooseSoftness(off));
+    m_round.setTolerance(std::max(off.holding, off.sliding), m_kick.contactSpeed + m_kick.forceSpeed, m_isQuiet);
+    m_round.saveStartVelocities();
+    bool isSolved = m_round.solvePrimalDual(maxSteps - m_round.newtonSteps, m_kick.hasHoldAnswer);
+    m_kick.hasHoldAnswer = false;
+    if (!isSolved && m_system.softness < kImpactSoftness && m_round.newtonSteps < maxSteps) {
+        m_isCareful = true;
+        m_system.setSoftness(kImpactSoftness);
+        m_round.restart();
+        isSolved = m_round.solvePrimalDual(maxSteps - m_round.newtonSteps, false);
+    }
+    if (!isSolved) m_round.solveByLineSearch(maxSteps - m_round.newtonSteps);
+    m_lastSoftness = m_system.softness;
+    m_kick.isCalm = m_round.commitSolution(m_kick.share);
+}
+
+// Податливость ε сдвигает точку с опорой λ со скоростью ε λ / m. Эта скорость не должна превышать нынешнего
+// нарушения: иначе под тонной и в распоре арки круги не сходятся. Ответ hold точен, поэтому круг от него идёт
+// с податливостью покоя. Так же решаются и сочленения-дерево: у их точных требований ответ один при любых импульсах,
+// а мягкий круг подтягивал бы лёгкое звено под тяжёлым грузом на сотую долю нарушения.
+Real ConeRounds::chooseSoftness(const Violation& off) const {
+    if (m_kick.hasHoldAnswer || (m_system.hasLines && !m_system.isLooped)) return kRestSoftness;
+
+    const Real wrong = std::max(off.holding, off.sliding);
+    const Real stiffest = m_system.hasSoftRails() ? kRailCompliance : kRestSoftness;
+    const Real softness = std::max(stiffest,
+                                   std::min(kImpactSoftness, wrong / std::max(m_kick.contactSpeed, off.supportSpeed)));
+    return m_isCareful ? std::max(softness, m_lastSoftness / kHardeningRate) : softness;
+}
+
+// Нужен ли ещё круг от найденного ответа. Держащая точка не должна ползти: её скорость копится, и круги идут,
+// пока она больше kStillShare, а в движущемся острове — kCreepShare. Скользящей хватает kSlidingShare, а
+// удару — kImpactShare: остальное добирает следующий толчок. Держащим точкам и удар поблажки не даёт: доля
+// его скорости — это глубина, которую потом возвращает выталкивание, и кубик под тонной, который дёргают
+// каждый кадр, выползал бы.
+bool ConeRounds::isConverged(const Violation& off, int round) const {
+    // Сочленения-дерево решаются точно: ползущий рельс под грузом работал бы как тормоз.
+    if (m_system.hasLines && !m_system.isLooped)
+        return round >= kRestingRounds || (off.holding <= kRailStillShare * m_kick.contactSpeed &&
+                                           off.sliding <= kSlidingShare * m_kick.contactSpeed);
+
+    const Real still = kStillShare * m_kick.contactSpeed;
+    const Real creep = kCreepShare * off.relativeSpeed;
+    const bool isResting = m_isQuiet && creep < still;
+    if (round >= (isResting ? kRestingRounds : kMovingRounds)) return true;
+
+    if (m_isQuiet) return off.holding <= std::max(still, creep) && off.sliding <= kSlidingShare * m_kick.contactSpeed;
+    return off.holding <= m_kick.standingSpeed() && off.sliding <= kImpactShare * (m_warmSpeed + m_kick.forceSpeed);
+}
+
+// Ответ кругов — телам: их скорости, прибавка скорости от импульсов и зазоры точек. Импульсы уже в площадках.
+void ConeRounds::commit() {
+    for (size_t b = 0; b < m_system.bodies.size(); ++b) {
+        m_kick.contactGain[b] = m_kick.contactGain[b] +
+                                all(1 / m_kick.share) * (m_system.velocity[b] - m_startVelocity[b]);
+        m_system.bodies[b].velocity = m_system.velocity[b];
+    }
+    for (size_t i = 0; m_kick.bodiesMove && i < m_system.patches.size(); ++i) {
+        ConePatch& patch = m_system.patches[i];
+        const ConePoints& points = m_system.points[i];
+        patch.separation +=
+            points.live * m_system.substep *
+            (relativePointVelocity(patch, m_system.velocity.data()) + patch.drivenVelocity + patch.arcVelocity).x;
+    }
+    m_kick.slack = 0;
+    m_kick.maxPointTravel = m_system.substep * m_system.pointSpeedBound(m_system.velocity);
+}
+
+} // namespace kp

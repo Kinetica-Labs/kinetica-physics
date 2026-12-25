@@ -5,8 +5,8 @@
 
 namespace kp {
 struct WheelSettings {
-    Real stiffness, damping;                 // Н/м, Н·с/м по нормали к дороге
-    Real longitudinalDrag, lateralDrag;      // Н·с/м в плоскости дороги
+    Real stiffness, damping;                    // Н/м, Н·с/м по нормали к дороге
+    Real longitudinalDrag, lateralDrag;         // Н·с/м в плоскости дороги
     Real longitudinalFriction, lateralFriction; // безразмерные коэффициенты сцепления
 };
 
@@ -22,6 +22,6 @@ public:
     WheelForces forces(Real compression, Real compressionRate, Real longitudinalSlip, Real lateralSlip) const;
 
 private:
-    WheelSettings settings_;
+    WheelSettings m_settings;
 };
 } // namespace kp

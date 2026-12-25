@@ -8,13 +8,16 @@
 //
 // Отладка читает мир снаружи и ничего в нём не меняет: в коде физики нет ни одной её строки.
 
-#include <collision/narrowphase/Gjk.h>
+#include <collision/narrowphase/ClosestPoints.h>
 #include <world/World.h>
 
 #include <string>
 #include <vector>
 
 namespace kp {
+
+class DynamicTree;
+struct ContactManifold;
 
 // Что означает точка или отрезок. Цвет выбирает тот, кто рисует.
 enum class DebugKind { Shape, StaticShape, ContactPoint, ContactNormal, ClosestPoints, TreeNode };
@@ -47,7 +50,7 @@ struct DebugGeometry {
 // Весь мир: формы всех тел и контакты касающихся пар; по желанию — узлы дерева поиска пар.
 DebugGeometry debugGeometry(const World& world, bool withTree = false);
 // Формы и сочленения в текущих позах. Просмотрщик отдельно добавляет на них контактные отметки.
-DebugGeometry debugBodyGeometry(const World& world, bool withTree = false);
+DebugGeometry debugBodyGeometry(const World& world, bool withTree = false, bool withMoving = true);
 
 // То же словами, для консоли: по строке на тело, на пару в контакте и на последний шаг.
 std::string debugText(const World& world);

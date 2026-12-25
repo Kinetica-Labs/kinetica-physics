@@ -34,12 +34,21 @@ class PathJoint final : public SingleFreedomJoint {
 public:
     // anchor — точка тела b, которая идёт по кривой, мир; through — точки кривой в мире при нынешней позе
     // тела a (кривая закрепляется в нём); closed — кривая замкнута.
-    PathJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, const std::vector<Vector3>& through, bool closed = false);
+    PathJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, const std::vector<Vector3>& through,
+              bool closed = false);
     std::unique_ptr<Joint> clone() const override { return std::make_unique<PathJoint>(*this); }
 
     PathRotation rotation = PathRotation::Free;
     // Кривая в осях тела a.
-    const Path& path() const { return *path_; }
+    const Path& path() const { return *m_path; }
+    // Место точки на пути: параметр ближайшей точки кривой и координата свободы.
+    struct Place {
+        Real u, along;
+    };
+    Place placeOf(Vector3 local) const; // local — точка тела b в осях тела a
+    Quaternion frameAt(Real u) const;   // тройка кривой в осях тела a
+    // Поворот из тройки кривой в оси тела b: какой он был при создании.
+    Quaternion rider() const { return m_rider; }
 
     using SingleFreedomJoint::coordinate;
     Real coordinate(const Body& bodyA, const Body& bodyB) const override;
@@ -50,15 +59,9 @@ protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;
 
 private:
-    // Место точки на пути: параметр ближайшей точки кривой и координата свободы.
-    struct Place {
-        Real u, along;
-    };
-    Place placeOf(Vector3 local) const; // local — точка тела b в осях тела a
-    Quaternion frameAt(Real u) const;   // тройка кривой в осях тела a
     void followPath(const Motion& motion, Real u, Real speed, const Bond& freedom, std::vector<Bond>& bonds) const;
-    std::shared_ptr<const Path> path_;  // общая у копий сочленения
-    Quaternion rider_;                  // тройка кривой в осях тела b: какой она была при создании
+    std::shared_ptr<const Path> m_path; // общая у копий сочленения
+    Quaternion m_rider;                 // тройка кривой в осях тела b: какой она была при создании
 };
 
 } // namespace kp

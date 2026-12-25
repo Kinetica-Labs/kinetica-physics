@@ -1,7 +1,8 @@
 #pragma once
 
-#include "../examples/scenes/GripGeometry.h"
+#include <../validation/studies/GripLimit.h>
 #include <world/World.h>
+#include <world/WorldJoints.h>
 
 namespace threshold_grip {
 
@@ -11,8 +12,6 @@ constexpr kp::BodyId left{1}, right{2}, cube{3};
 inline kp::World build() {
     kp::World world;
     world.gravity = {};
-    world.soft.coupledFriction = true;
-    world.soft.reuseEquilibrium = true;
     const auto base = world.addBody(kp::Body{});
     for (const auto& box : {grip::leftJaw, grip::rightJaw, grip::cube}) {
         const kp::Vector3 half{kp::Real(box.halfX), kp::Real(box.halfY), kp::Real(box.halfZ)};

@@ -2,6 +2,7 @@
 // скорость вдоль пути, вагонетка поворачивается вслед за кривой.
 
 #include <world/World.h>
+#include <world/WorldJoints.h>
 
 #include <cstdio>
 

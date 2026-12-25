@@ -23,7 +23,8 @@ TriangleMesh lathe(const std::vector<std::pair<Real, Real>>& profile, int segmen
     const auto vertex = [&](size_t p, int s) { return profile[p].first == 0 ? first[p] : first[p] + s % segments; };
     for (size_t p = 0; p < profile.size(); ++p) {
         const size_t q = (p + 1) % profile.size();
-        const bool onAxisP = profile[p].first == 0, onAxisQ = profile[q].first == 0;
+        const bool onAxisP = profile[p].first == 0;
+        const bool onAxisQ = profile[q].first == 0;
         if (onAxisP && onAxisQ) continue;
         for (int s = 0; s < segments; ++s) {
             if (!onAxisQ) mesh.triangles.push_back({vertex(p, s), vertex(q, s), vertex(q, s + 1)});
@@ -49,18 +50,22 @@ TriangleMesh torusMesh(Real ring, Real tube, int around, int across) {
 TriangleMesh bucketMesh(Real bottomRadius, Real topRadius, Real height, Real wall, int segments) {
     // Внутренний радиус у дна — там, где внутренняя стенка, параллельная наружной, встречает дно.
     const Real innerBottom = bottomRadius - wall + (topRadius - bottomRadius) * wall / height;
-    return lathe({{0, 0}, {bottomRadius, 0}, {topRadius, height}, {topRadius - wall, height}, {innerBottom, wall}, {0, wall}}, segments);
+    return lathe(
+        {{0, 0}, {bottomRadius, 0}, {topRadius, height}, {topRadius - wall, height}, {innerBottom, wall}, {0, wall}},
+        segments);
 }
 
 TriangleMesh heightfieldMesh(const std::vector<Real>& heights, int columns, int rows, Real cell) {
     TriangleMesh mesh;
     for (int k = 0; k < rows; ++k)
         for (int i = 0; i < columns; ++i)
-            mesh.vertices.push_back({(Real(i) - Real(columns - 1) / 2) * cell, heights[size_t(k * columns + i)], (Real(k) - Real(rows - 1) / 2) * cell});
+            mesh.vertices.push_back({(Real(i) - Real(columns - 1) / 2) * cell, heights[k * columns + i],
+                                     (Real(k) - Real(rows - 1) / 2) * cell});
     for (int k = 0; k + 1 < rows; ++k)
         for (int i = 0; i + 1 < columns; ++i) {
             const int v = k * columns + i;
-            mesh.triangles.push_back({v, v + columns, v + columns + 1}), mesh.triangles.push_back({v, v + columns + 1, v + 1});
+            mesh.triangles.push_back({v, v + columns, v + columns + 1});
+            mesh.triangles.push_back({v, v + columns + 1, v + 1});
         }
     return mesh;
 }

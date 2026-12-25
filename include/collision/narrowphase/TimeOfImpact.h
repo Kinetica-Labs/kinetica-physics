@@ -25,8 +25,8 @@ namespace kp {
 // малым, а граница скорости — большой. Поэтому у продвижения есть терпение: если patience шагов
 // не хватило, оно возвращает horizon, а в *reached записывает момент, до которого дошло, — дальше
 // интервал проходит другой поиск (EventSearch.cpp, crossingStart). patience = 0 — терпение бесконечно.
-template <class DistanceAt>
-Real timeOfImpact(DistanceAt&& distanceAt, Real closingSpeed, Real horizon, Real touching, int patience = 0, Real* reached = nullptr) {
+template<class DistanceAt> Real timeOfImpact(DistanceAt&& distanceAt, Real closingSpeed, Real horizon, Real touching,
+                                             int patience = 0, Real* reached = nullptr) {
     Real time = 0;
     for (int step = 0; patience == 0 || step < patience; ++step) {
         const Real distance = distanceAt(time);

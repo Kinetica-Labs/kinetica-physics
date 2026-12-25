@@ -1,205 +1,207 @@
 #include <collision/narrowphase/HullVsHullAlgorithm.h>
 
-#include <collision/narrowphase/ContactCandidate.h>
-#include <collision/narrowphase/Sat.h>
-#include <collision/narrowphase/TransformedHull.h>
-
-#include <algorithm>
-#include <limits>
-#include <vector>
+#include "ClipBuffers.h"
+#include "WideHullAxes.h"
+#include "Sat.h"
+#include "TransformedHull.h"
+#include <math/StepMemory.h>
 
 namespace kp {
 namespace {
 
-// Номер точки: вершина обрезаемой грани — это она сама; точка пересечения — ребро опорной грани
-// и ребро обрезаемой, на котором она возникла.
-std::uint32_t vertexId(int vertex) { return std::uint32_t(vertex); }
-// Поля по 8 бит: вершин у грани и у тела пока не больше 256.
-std::uint32_t crossingId(int referenceEdge, int tail, int head) {
-    return 0x80000000u | std::uint32_t(referenceEdge) << 16 | std::uint32_t(tail) << 8 | std::uint32_t(head);
-}
-
-// Обрезает многоугольник полуплоскостью side · (x − onPlane) <= 0 (Сазерленд — Ходжман):
-// вершины внутри остаются, на каждом ребре, пересекающем границу, появляется новая вершина.
-using VertexNumbers = SmallVector<int, 16>;
-
-ContactCandidates clip(const ContactCandidates& polygon, const VertexNumbers& vertexOf, Vector3 side, Vector3 onPlane, Real boundary, int referenceEdge, VertexNumbers& vertexOfClipped) {
-    ContactCandidates kept;
-    vertexOfClipped.clear();
-    const Real sideLength = side.length();
-    for (size_t i = 0; i < polygon.size(); ++i) {
-        const size_t j = (i + 1) % polygon.size();
-        // side не единичный: расстояния до границы делятся на его длину.
-        const Real di = side.dot(polygon[i].point - onPlane) / sideLength, dj = side.dot(polygon[j].point - onPlane) / sideLength;
-        if (di <= boundary) kept.push_back(polygon[i]), vertexOfClipped.push_back(vertexOf[i]);
-        if ((di < -boundary && dj > boundary) || (di > boundary && dj < -boundary)) {
-            const Real t = di / (di - dj);
-            kept.push_back({polygon[i].point + t * (polygon[j].point - polygon[i].point), 0,
-                            crossingId(referenceEdge, vertexOf[i], vertexOf[j])});
-            // Новая точка наследует ту вершину ребра, которая осталась снаружи: тогда кусок
-            // ребра по эту сторону границы по-прежнему называется парой исходных вершин.
-            vertexOfClipped.push_back(di < 0 ? vertexOf[j] : vertexOf[i]);
-        }
-    }
-    return kept;
-}
-
-// Грань, которой тело обращено к плоскости с нормалью n: из граней при самой глубокой вершине —
-// та, что сильнее всех смотрит навстречу n. Самая глубокая вершина обязана попасть в контакт, а
-// грань, которая просто сильнее всех смотрит навстречу, может её не содержать: у острой вершины
-// пирамиды все грани круты, и какая-нибудь грань в стороне оказывается «более встречной». У бруска
-// оба выбора совпадают.
-int facingFace(const TransformedHull& body, Vector3 n) {
+// Тела вошли друг в друга глубже запаса boundary (на столько ось грани предпочитается паре рёбер и
+// обрезка терпит совпадающие рёбра), а обрезка по контуру опорной грани не оставила точек: контакт у
+// края грани, где ось выбрана гранью. Без точки такая пара не расталкивалась вовсе и стояла в
+// перекрытии (куча из 64 составных тел: до 16 мм). Точка — самая глубокая вершина вошедшего тела вдоль
+// оси: её зазор — зазор оси, и тела расходятся по оси наименьшего проникновения. Как точки обрезки
+// (HullClip.h, contactPoints): у грани A точка лежит на B, у грани B — на A. У призмы рельефа
+// (outerFace) контакт идёт только через наружную грань, и запасной точки нет.
+void addDeepestVertex(const TransformedView& A, const TransformedView& B, const SeparatingAxis& axis,
+                      const Transform& poseA, ContactManifold& manifold) {
+    const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
+    const TransformedView& incident = onB ? A : B;
+    const Vector3 into = onB ? axis.normal : -1 * axis.normal; // внутрь опорного тела
     int deepest = 0;
-    Real least = body.vertices[0].dot(n);
-    for (int i = 1; i < int(body.vertices.size()); ++i)
-        if (const Real along = body.vertices[size_t(i)].dot(n); along < least) least = along, deepest = i;
-    int best = -1;
-    for (int face = 0; face < int(body.normals.size()); ++face) {
-        const std::vector<int>& loop = body.loop(face);
-        if (std::find(loop.begin(), loop.end(), deepest) == loop.end()) continue;
-        if (best < 0 || body.normals[size_t(face)].dot(n) < body.normals[size_t(best)].dot(n)) best = face;
-    }
-    return best;
-}
-
-// Самое короткое ребро грани с контуром loop.
-Real shortestEdge(const TransformedHull& body, const std::vector<int>& loop) {
-    Real shortest = std::numeric_limits<Real>::infinity();
-    for (size_t k = 0; k < loop.size(); ++k) shortest = std::min(shortest, (body.vertices[size_t(loop[(k + 1) % loop.size()])] - body.vertices[size_t(loop[k])]).length());
-    return shortest;
-}
-
-// У тела с мелкими гранями к опорной грани близки и вершины соседних граней: конус, катящийся по
-// полу, касается его сначала одной боковой гранью, а уже подходит вершина следующей. Такие вершины
-// тоже входят в контакт — иначе о них не знают ни поиск времени удара, ни раздвигание, и тело
-// постепенно уходит в опору. У бруска соседних вершин рядом нет, и ничего не меняется.
-void addNearVertices(const TransformedHull& reference, int face, const TransformedHull& incident, const std::vector<int>& incidentLoop, Real margin, Real boundary, ContactCandidates& near) {
-    const Vector3 n = reference.normals[size_t(face)];
-    const std::vector<int>& loop = reference.loop(face);
-    for (int vertex = 0; vertex < int(incident.vertices.size()); ++vertex) {
-        if (std::find(incidentLoop.begin(), incidentLoop.end(), vertex) != incidentLoop.end()) continue;
-        const Vector3 point = incident.vertices[size_t(vertex)];
-        const Real separation = n.dot(point - reference.pointOnFace(face));
-        if (separation > margin) continue;
-        bool inside = true;
-        for (size_t k = 0; k < loop.size() && inside; ++k) {
-            const Vector3 tail = reference.vertices[size_t(loop[k])], side = (reference.vertices[size_t(loop[(k + 1) % loop.size()])] - tail).cross(n);
-            inside = side.dot(point - tail) <= boundary * side.length();
+    Real most = incident.vertices[0].dot(into);
+    for (int i = 1; i < incident.shape.vertexCount; ++i)
+        if (const Real along = incident.vertices[i].dot(into); along > most) {
+            most = along;
+            deepest = i;
         }
-        if (inside) near.push_back({point, separation, vertexId(vertex)});
+    const Vector3 vertex = incident.vertices[deepest];
+    const std::uint32_t id = clip::vertexId(deepest);
+    if (onB) {
+        const Vector3 n = B.normals[axis.featureB];
+        const Real separation = n.dot(vertex - B.pointOnFace(axis.featureB));
+        manifold.add(
+            {poseA.point(vertex), poseA.point(vertex + separation * axis.normal), separation, 0x40000000u | id});
+    } else {
+        const Real separation = axis.normal.dot(vertex - A.pointOnFace(axis.featureA));
+        manifold.add({poseA.point(vertex - separation * axis.normal), poseA.point(vertex), separation, id});
     }
 }
 
-// Контакт по грани тела reference: обращённая к ней грань тела incident обрезается по её контуру.
-ContactCandidates clipAgainstFace(const TransformedHull& reference, int face, const TransformedHull& incident, Real margin, Real touching, Real boundary) {
-    const Vector3 n = reference.normals[size_t(face)];
-    const std::vector<int>& incidentLoop = incident.loop(facingFace(incident, n));
-    ContactCandidates polygon;
-    VertexNumbers vertexOf, scratch;
-    for (int vertex : incidentLoop) polygon.push_back({incident.vertices[size_t(vertex)], 0, vertexId(vertex)}), vertexOf.push_back(vertex);
-
-    const std::vector<int>& loop = reference.loop(face);
-    // Запас на границе — не больше сотой доли самого короткого ребра опорной грани: миллиметр,
-    // безобидный для куба, у клина стенки ведра сдвигал опору, и вёдра съезжали на 16 мм.
-    boundary = std::min(boundary, shortestEdge(reference, loop) / 100);
-    for (size_t k = 0; k < loop.size() && polygon.size() > 0; ++k) {
-        const Vector3 tail = reference.vertices[size_t(loop[k])], head = reference.vertices[size_t(loop[(k + 1) % loop.size()])];
-        // Обход грани идёт против часовой стрелки, поэтому наружу от ребра смотрит edge × n.
-        polygon = clip(polygon, vertexOf, (head - tail).cross(n), tail, boundary, int(k), scratch);
-        std::swap(vertexOf, scratch);
-    }
-    ContactCandidates near;
-    for (ContactCandidate p : polygon) {
-        p.separation = n.dot(p.point - reference.pointOnFace(face));
-        if (p.separation <= margin) near.push_back(p);
-    }
-    addNearVertices(reference, face, incident, incidentLoop, margin, boundary, near);
-    return ContactCandidate::ordered(near, touching);
+// При равенстве зазоров в пределах округления — грань A: иначе у
+// зеркальных пар частей оси разные, и ровный удар закручивает тело.
+SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b, Real margin) {
+    const Real tie = sat::axisRoundoff(a, b);
+    const auto fa = sat::faceAxis(a, b, tie);
+    if (fa.gap > margin) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
+    const auto fb = sat::faceAxis(b, a, tie);
+    if (fa.gap >= fb.gap - tie) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
+    return {SeparatingAxis::Kind::FaceB, fb.gap, -b.normals[fb.face], 0, fb.face};
 }
 
-// Ближайшие точки двух скрещённых рёбер: на прямых p + s d, отрезками они ограничены здесь же.
-void closestOnEdges(Vector3 p1, Vector3 d1, Vector3 p2, Vector3 d2, Vector3& on1, Vector3& on2) {
-    const Vector3 r = p1 - p2;
-    const Real a = d1.dot(d1), e = d2.dot(d2), b = d1.dot(d2), c = d1.dot(r), f = d2.dot(r);
-    const Real denominator = a * e - b * b; // не ноль: параллельные рёбра сюда не попадают (Sat.cpp)
-    const Real s = std::min(Real(1), std::max(Real(0), (b * f - c * e) / denominator));
-    const Real t = std::min(Real(1), std::max(Real(0), (b * s + f) / e));
-    on1 = p1 + s * d1;
-    on2 = p2 + t * d2;
+void finiteEdgeContact(const TransformedView& a, const TransformedView& b, const Transform& pose,
+                       const SeparatingAxis& edge, ContactManifold& manifold) {
+    const auto ea = a.shape.edges[edge.featureA];
+    const auto eb = b.shape.edges[edge.featureB];
+    const Vector3 p = a.vertices[ea.tail];
+    const Vector3 q = b.vertices[eb.tail];
+    Vector3 onA, onB;
+    if (!clip::closestWithinEdges(p, a.vertices[ea.head] - p, q, b.vertices[eb.head] - q, onA, onB)) return;
+    manifold.points.clear();
+    manifold.normal = pose.direction(edge.normal);
+    manifold.onFace = manifold.faceOnB = false;
+    const auto id = 0xc0000000u | (std::uint32_t(edge.featureA) << 12) | std::uint32_t(edge.featureB);
+    manifold.add({pose.point(onA), pose.point(onB), edge.normal.dot(onB - onA), id});
 }
 
-// Окончательная ось контакта; false — тела дальше запаса.
-bool settleAxis(SeparatingAxis& axis, const TransformedHull& A, const TransformedHull& B, Real margin, Real touching, Real boundary) {
-    // С телом, у которого наружу обращена одна грань, контакт идёт только через неё.
-    if (SeparatingAxis outer; outerFaceAxis(A, B, outer)) {
-        if (outer.separation > margin) return false;
-        axis = outer;
+struct AxisSearch {
+    const TransformedHull& a;
+    const TransformedHull& b;
+    const SeparatingAxisCache* prior;
+#ifdef KP_WIDE_AXES
+    bool wide = prior && __builtin_cpu_supports("avx2") && wideaxes::supported(a.view.shape, b.view.shape);
+#endif
+    SeparatingAxis faces(Real margin) const {
+#ifdef KP_WIDE_AXES
+        if (wide) return wideaxes::faces(a.view, b.view, margin, *prior);
+#endif
+        return referenceFace(a.view, b.view, margin);
     }
-    // Ось пары рёбер даёт одну точку. Если ось грани хуже неё меньше чем на полосу касания, грани
-    // почти параллельны и касаются площадкой: все её точки уже в полосе, и удар обязан видеть их
-    // все. С одной точкой он останавливал сближение только в ней, а остальная грань шла насквозь:
-    // два бруска на 100 м/с входили друг в друга на 36 см. Зазор каждой точки площадки меряется
-    // от плоскости грани в самой точке, поэтому точность касания от замены оси не страдает.
-    if (axis.kind == SeparatingAxis::Kind::EdgePair) {
-        const SeparatingAxis face = findFaceAxis(A, B, boundary);
-        const bool onB = face.kind == SeparatingAxis::Kind::FaceB;
-        // Замена оправдана, когда добавляет опору в нескольких точках. При одиночном
-        // касании ребра с вершиной сохраняем точную ось SAT.
-        if (axis.separation - face.separation <= touching) {
-            const auto points = clipAgainstFace(onB ? B : A, onB ? face.featureB : face.featureA, onB ? A : B, margin, touching, boundary);
-            const Real resolution = 64 * kEpsilon * (A.shape.boundingRadius() + B.shape.boundingRadius());
-            for (size_t i = 1; i < points.size(); ++i) {
-                const Vector3 span = (points[i].point - points[0].point).cross(face.normal);
-                if (span.lengthSquare() > resolution * resolution) {
-                    axis = face;
-                    break;
-                }
-            }
-        }
+    SeparatingAxis edges(SeparatingAxis face, Real floor, Real margin) const {
+#ifdef KP_WIDE_AXES
+        if (wide) return wideaxes::edges(a.view, b.view, face, floor, margin, *prior);
+#endif
+        return findEdgeAbove(a, b, face, floor, margin, prior);
     }
-    return true;
+};
+
+ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, const Transform& pose, Real margin,
+                            Real distance, SeparatingAxis& axis, const SeparatingAxisCache* prior = nullptr) {
+    const AxisSearch search{a, b, prior};
+    const auto face = search.faces(margin);
+    axis = face;
+    ContactManifold manifold;
+    if (face.separation > margin) return manifold;
+    manifold.normal = pose.direction(face.normal);
+    manifold.onFace = true;
+    manifold.faceOnB = face.kind == SeparatingAxis::Kind::FaceB;
+    const ClipBuffers buffers(clipCapacity(a.view.shape, b.view.shape));
+    Real least = std::numeric_limits<Real>::infinity();
+    constexpr Real kOnEdge = Real(1e-6); // доля радиуса меньшего тела: вершина ближе к краю чужой грани — на нём
+    clip::contactPoints<false>(a.view, b.view, face, margin, 0,
+                               kOnEdge * std::min(a.view.shape.boundingRadius, b.view.shape.boundingRadius),
+                               buffers.scratch, [&](Vector3 p, Vector3 q, Real gap, std::uint32_t id) {
+                                   manifold.add({pose.point(p), pose.point(q), gap, id});
+                                   least = std::min(least, gap);
+                               });
+    constexpr Real edgeTolerance = Real(0.005); // м, B3_LINEAR_SLOP
+    const Real floor = manifold.count ? least + edgeTolerance : std::min(face.separation, edgeTolerance);
+    // Точка среза и её проекция на грань дают верхнюю границу расстояния, м.
+    // Если она ниже порога выбора ребра и полосы, рёбра ничего не изменят.
+    const Real upper = std::min(distance, abs(least));
+    if (manifold.count && upper + sat::axisRoundoff(a.view, b.view) <= std::min(floor, margin)) return manifold;
+    // Выбор грани или пары конечных рёбер как в Box3D convex_manifold.c:1528–1596.
+    const auto edge = search.edges(face, floor, margin);
+    if (edge.kind == SeparatingAxis::Kind::EdgePair) {
+        axis = edge;
+        if (edge.separation > margin) return {};
+        finiteEdgeContact(a.view, b.view, pose, edge, manifold);
+    }
+    // Пустой срез одной треугольной грани ещё не означает разрыва.
+    // Лишь после проверки всех осей и только при пересечении берём опорную вершину.
+    if (!manifold.count && axis.kind != SeparatingAxis::Kind::EdgePair &&
+        axis.separation < -sat::axisRoundoff(a.view, b.view))
+        addDeepestVertex(a.view, b.view, axis, pose, manifold);
+    return manifold;
 }
 
 } // namespace
 
-ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB, Real margin, Real touching, Real boundary) {
+ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
+                                               const Transform& poseB, Real margin, Real touching, Real boundary) {
+    return clip<true>(a, poseA, b, poseB, margin, touching, boundary, false, std::numeric_limits<Real>::infinity());
+}
+
+template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& poseA,
+                                                                  const ConvexHull& b, const Transform& poseB,
+                                                                  Real margin, Real touching, Real boundary,
+                                                                  bool pushOut, Real distance) {
+    // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после
+    // пары: следующая пара берёт ту же, ещё горячую память, а не сдвигает запас
+    // шага дальше. Ответ — ContactManifold — в запасе не лежит.
+    const StepMemory::Scope scope;
     ContactManifold manifold;
     // Как и разделяющая ось, работа идёт в осях тела A; в мир переводится ответ.
-    const Transform toB = poseA.relative(poseB);
-    const TransformedHull A(a, Transform{}), B(b, toB);
-    SeparatingAxis axis;
-    if (!findContactAxis(A, B, margin, boundary, axis)) return manifold;
-    if (!settleAxis(axis, A, B, margin, touching, boundary)) return manifold;
+    const TransformedHull A(a);
+    const TransformedHull B(b, poseA.relative(poseB));
+    SeparatingAxis axis, faces;
+    if (!findContactAxis(A, B, margin, boundary, axis, &faces, distance)) return manifold;
+    const ClipBuffers buffers(clipCapacity(A.view.shape, B.view.shape));
+    const ClipScratch& scratch = buffers.scratch;
+    if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch, &faces)) return manifold;
     manifold.normal = poseA.direction(axis.normal);
-
-    const auto add = [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
-        manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
-    };
-    if (axis.kind == SeparatingAxis::Kind::EdgePair) {
-        const ConvexHull::Edge& ea = a.edges()[size_t(axis.featureA)];
-        const ConvexHull::Edge& eb = b.edges()[size_t(axis.featureB)];
-        Vector3 onA, onB;
-        closestOnEdges(A.vertices[size_t(ea.tail)], A.vertices[size_t(ea.head)] - A.vertices[size_t(ea.tail)],
-                       B.vertices[size_t(eb.tail)], B.vertices[size_t(eb.head)] - B.vertices[size_t(eb.tail)], onA, onB);
-        add(onA, onB, axis.separation, 0xC0000000u | std::uint32_t(axis.featureA) << 12 | std::uint32_t(axis.featureB));
-    } else if (axis.kind == SeparatingAxis::Kind::FaceA) {
-        // Точки лежат на грани B; на A — их проекции на плоскость опорной грани.
-        for (const ContactCandidate& p : clipAgainstFace(A, axis.featureA, B, margin, touching, boundary))
-            add(p.point - p.separation * axis.normal, p.point, p.separation, p.id);
-    } else {
-        // Опорная грань у B: точки лежат на грани A, нормаль от A к B противоположна нормали грани.
-        manifold.faceOnB = true;
-        for (const ContactCandidate& p : clipAgainstFace(B, axis.featureB, A, margin, touching, boundary))
-            add(p.point, p.point + p.separation * axis.normal, p.separation, 0x40000000u | p.id);
-    }
+    manifold.onFace = axis.kind != SeparatingAxis::Kind::EdgePair;
+    manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
+    clip::contactPoints<adjacent>(A.view, B.view, axis, margin, touching, boundary, scratch,
+                                  [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
+                                      manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
+                                  });
+    if (pushOut && manifold.count == 0 && axis.separation < -boundary && axis.kind != SeparatingAxis::Kind::EdgePair &&
+        a.outerFace < 0 && b.outerFace < 0)
+        addDeepestVertex(A.view, B.view, axis, poseA, manifold);
     return manifold;
 }
 
-ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB, const ClosestPoints& closest, Real margin,
+ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
+                                             const Transform& poseB, const ClosestPoints& closest, Real margin,
                                              Real touching, Real boundary) const {
-    const ConvexHull &hullA = *a.hull(), &hullB = *b.hull();
-    ContactManifold manifold = clipFaces(hullA, poseA, hullB, poseB, margin, touching, boundary);
+    return collideHulls<true>(a, poseA, b, poseB, closest, margin, touching, boundary);
+}
+
+ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
+                                                   const Transform& poseB, const ClosestPoints& closest, Real margin,
+                                                   Real touching, Real boundary) {
+    const auto& hullA = *a.hull();
+    const auto& hullB = *b.hull();
+    if (hullA.outerFace >= 0 || hullB.outerFace >= 0)
+        return collideHulls<false>(a, poseA, b, poseB, closest, margin, touching, boundary);
+    const StepMemory::Scope scope;
+    const TransformedHull A(hullA);
+    const TransformedHull B(hullB, poseA.relative(poseB));
+    SeparatingAxis axis;
+    return finitePatch(A, B, poseA, margin, closest.coresOverlap ? Real(0) : closest.distance, axis);
+}
+
+ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
+                                                   const Transform& poseB, Real margin, SeparatingAxis& axis,
+                                                   const SeparatingAxisCache& prior) {
+    const StepMemory::Scope scope;
+    const TransformedHull A(a);
+    const TransformedHull B(b, poseA.relative(poseB));
+    return finitePatch(A, B, poseA, margin, std::numeric_limits<Real>::infinity(), axis, &prior);
+}
+
+template<bool adjacent> ContactManifold HullVsHullAlgorithm::collideHulls(const ConvexShape& a, const Transform& poseA,
+                                                                          const ConvexShape& b, const Transform& poseB,
+                                                                          const ClosestPoints& closest, Real margin,
+                                                                          Real touching, Real boundary) {
+    const ConvexHull& hullA = *a.hull();
+    const ConvexHull& hullB = *b.hull();
+    ContactManifold manifold = clip<adjacent>(hullA, poseA, hullB, poseB, margin, touching, boundary, true,
+                                              closest.coresOverlap ? Real(0) : closest.distance);
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,
     // хотя касание есть; тогда контакт — ближайшие точки, как у скруглённых форм.
@@ -210,7 +212,8 @@ ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transfo
     if (hullA.outerFace >= 0 || hullB.outerFace >= 0) return manifold;
     if (closest.distance > margin) return manifold;
     manifold.normal = closest.normal;
-    manifold.roundA = a.radius, manifold.roundB = b.radius;
+    manifold.roundA = a.radius;
+    manifold.roundB = b.radius;
     manifold.add({closest.onA, closest.onB, closest.distance, 0});
     return manifold;
 }

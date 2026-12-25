@@ -1,8 +1,8 @@
 #include <collision/narrowphase/NarrowPhaseAlgorithm.h>
 
 #include <collision/narrowphase/HullVsHullAlgorithm.h>
-#include <collision/narrowphase/HullVsRoundAlgorithm.h>
-#include <collision/narrowphase/RoundVsRoundAlgorithm.h>
+#include "HullVsRoundAlgorithm.h"
+#include "RoundVsRoundAlgorithm.h"
 
 namespace kp {
 

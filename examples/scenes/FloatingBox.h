@@ -1,6 +1,7 @@
 #pragma once
 // Вертикальные колебания куба в спокойной воде. Поверхность воды находится на y = 0.
 #include <world/World.h>
+#include <world/WorldJoints.h>
 #include <algorithm>
 
 namespace floating_box {

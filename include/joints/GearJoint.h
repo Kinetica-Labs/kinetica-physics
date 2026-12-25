@@ -18,8 +18,8 @@ protected:
 
 private:
     Real angle(Quaternion rotation) const;
-    Vector3 shaft_;
-    int turnsA_, turnsB_; // числа зубьев после сокращения на их НОД
+    Vector3 m_shaft;
+    int m_turnsA, m_turnsB; // числа зубьев после сокращения на их НОД
 };
 
 } // namespace kp

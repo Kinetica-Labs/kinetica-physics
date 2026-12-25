@@ -1,6 +1,7 @@
 #include <body/CompoundBodyBuilder.h>
 #include <collision/ContactPair.h>
 #include <collision/shapes/Meshes.h>
+#include <world/WorldJoints.h>
 #include "StandardScenes.h"
 #include "BucketRim.h"
 
@@ -80,6 +81,33 @@ World heavyOnLight() {
     return world;
 }
 std::string heavyVerdict(const World& start, const World& now) { return stayed(start, now, 1e-3); }
+
+// --- столбик из двадцати кубов падает слоями, как колонна дождя из 2000 кубов --------------------
+World column() {
+    World world = withFloor();
+    for (int k = 0; k < 20; ++k) world.addBody(Body::box({0.125, 0.125, 0.125}, 64, {0, 1.125 + 0.375 * k, 0}));
+    return world;
+}
+std::string columnVerdict(const World& start, const World& now) {
+    for (size_t i = 1; i < now.bodies().size(); ++i) {
+        const Vector3 d = now.bodies()[i].position - start.bodies()[i].position;
+        const double side = std::sqrt(double(d.x * d.x + d.z * d.z));
+        if (side > 0.05) return text("куб %zu ушёл вбок на %.0f мм", i, 1000 * side);
+    }
+    return "";
+}
+
+// --- удар: куб 10 см падает с 5,1 м и приходит со скоростью 10 м/с на стопку из пяти таких же (зазоры 1 мм, сдвиги до 5 мм, как у LANDING
+// в validation/engines); стопка обязана устоять: точный шаг и Box3D её держат ----------------------------------------------
+World landing() {
+    World world = withFloor();
+    for (int k = 0; k < 5; ++k) {
+        const Real jitter = Real(0.001 * (k % 11 * 7919 % 11 - 5));
+        world.addBody(Body::box({0.05, 0.05, 0.05}, 1000, {jitter, Real(0.05 + 0.101 * k), -jitter}));
+    }
+    world.addBody(Body::box({0.05, 0.05, 0.05}, 1000, {0, Real(0.05 + 0.101 * 5 + 100 / (2 * 9.81)), 0})); // с высоты v²/2g
+    return world;
+}
 
 // --- арка: девять клиньев держатся трением и формой ---------------------------------------------
 World arch() {
@@ -202,7 +230,7 @@ std::string cradleVerdict(const World&, const World& now) {
 
 // --- цепь из торов: шесть звеньев висят на неподвижном -------------------------------------------
 // Соседние звенья повёрнуты на 90° и продеты друг в друга; в покое центры отстоят на 2 (R − r).
-// Тор — 32 × 16 граней: при 16 × 8 точка касания звеньев в быстром шаге прыгала с грани на грань, и
+// Тор — 32 × 16 граней: при 16 × 8 точка касания звеньев прыгала с грани на грань, и
 // мягкий контакт подкачивал движение — висящая цепь не успокаивалась (0,027 Дж против 0,00003).
 const double kRing = 0.2, kTube = 0.04;
 World torusChain() {
@@ -246,14 +274,16 @@ std::string bucketsVerdict(const World&, const World& now) {
 }
 
 // --- шары в ведре ---------------------------------------------------------------------------------
-// Шары падают ровными столбиками по четыре и стоят друг на друге около 1,6 с, пока шум округления не
-// нарушит равновесие; после обвала им нужно ещё около трёх секунд. Поэтому сцена идёт 5 с: к четвёртой
-// секунде скорость самого медленного шара лежала у порога проверки (0,04–0,06 м/с), и итог зависел от
-// последнего бита решателя, а не от физики (проба с возмущением скорости шара 1–7 мм/с, H88).
+// Слои шаров сдвинуты друг против друга на 2,8 см вбок: ровные столбики — неустойчивое равновесие, точный шаг держит их вечно,
+// а шаги с проходами роняют, когда дорастёт шум округления (быстрый — через 1,3 с, как Box3D — через 3,3 с), и итог проверки
+// решал последний бит решателя, а не физика.
 World ballsInBucket() {
     World world = withFloor();
     world.addBody(CompoundBodyBuilder::bucket(0.2, 0.25, 0.3, 0.01, 800));
-    for (int k = 0; k < 16; ++k) world.addBody(Body::sphere(0.04, 1000, {Real(0.07 * ((k % 4) - 1.5)), Real(0.4 + 0.1 * (k / 4)), Real(0.07 * (((k * 7) % 4) - 1.5))}));
+    for (int k = 0; k < 16; ++k) {
+        const double shift = (k / 4) % 2 ? 0.01 : -0.01;
+        world.addBody(Body::sphere(0.04, 1000, {Real(0.07 * ((k % 4) - 1.5) + shift), Real(0.4 + 0.1 * (k / 4)), Real(0.07 * (((k * 7) % 4) - 1.5) - shift)}));
+    }
     return world;
 }
 std::string ballsVerdict(const World&, const World& now) {
@@ -303,10 +333,18 @@ World pile() {
     }
     return world;
 }
+// Высота нижней точки тела над полом y = 0, м: опорная точка формы вниз минус скругление.
+double lowestPoint(const Body& body) {
+    const Vector3 down = body.orientation.rotateInverse({0, -1, 0});
+    return double((body.position + body.orientation.rotate(body.shape->support(down))).y - body.shape->radius);
+}
+// Тело ушло под пол глубже 5 мм или его центр за стенкой ящика. Центр ниже 3 см — не провал: плоский многогранник так лежит.
 std::string pileVerdict(const World&, const World& now) {
     for (size_t i = 5; i < now.bodies().size(); ++i) {
         const Vector3 p = now.bodies()[i].position;
-        if (double(p.y) < 0.03 || std::fabs(double(p.x)) > 0.8 || std::fabs(double(p.z)) > 0.8) return text("тело %zu вышло из ящика: (%.2f, %.2f, %.2f)", i, double(p.x), double(p.y), double(p.z));
+        const double low = lowestPoint(now.bodies()[i]);
+        if (low < -5e-3 || std::fabs(double(p.x)) > 0.8 || std::fabs(double(p.z)) > 0.8)
+            return text("тело %zu вышло из ящика: центр (%.2f, %.2f, %.2f), нижняя точка %.1f мм", i, double(p.x), double(p.y), double(p.z), 1e3 * low);
     }
     return "";
 }
@@ -408,8 +446,10 @@ std::string thrustVerdict(const World& start, const World& now) {
     const double travelled = double(now.bodies()[1].position.x - start.bodies()[1].position.x);
     if (std::fabs(travelled - expected) > 1e-2 * expected) return text("ящик под силой прошёл %.4f м вместо %.4f", travelled, expected);
     const Body& ball = now.bodies()[2];
-    const double drift = double((ball.position - start.bodies()[2].position).length());
-    if (drift > 1e-6) return text("шар на силе −m g ушёл на %.2e м", drift);
+    // Сила −m g снимает тяжесть, и шар летит с начальной скоростью: без толчка он стоит на месте.
+    const Vector3 coasting = start.bodies()[2].position + Real(time) * start.bodies()[2].linearVelocity();
+    const double drift = double((ball.position - coasting).length());
+    if (drift > 1e-6) return text("шар на силе −m g ушёл от равномерного движения на %.2e м", drift);
     const double spin = double(ball.angularVelocity().y), wanted = kThrustTorque * time * double(ball.mass.inverseInertia.y);
     if (std::fabs(spin - wanted) > 5e-3 * wanted) return text("шар под моментом вращается на %.4f рад/с вместо %.4f", spin, wanted);
     return "";
@@ -582,8 +622,8 @@ double mechanicalEnergy(const World& world) {
 }
 
 // Раскачанная цепь: та же цепь из торов, нижнему звену дана скорость 4 м/с вбок (101 Дж). Трение и
-// удары энергию только отбирают, поэтому в конце её не может быть больше, чем в начале. Замороженный
-// на шаг мира контакт быстрого шага её подкачивал: 54 Дж на 10-й секунде и 141 на 40-й.
+// удары энергию только отбирают, поэтому в конце её не может быть больше, чем в начале. Контакт, замороженный
+// на шаг мира, её подкачивал: 54 Дж на 10-й секунде и 141 на 40-й.
 World swingingChain() {
     World world = torusChain();
     Body& last = world.body(BodyId(int(world.bodies().size()) - 1));
@@ -635,6 +675,85 @@ std::string driftVerdict(const World& start, const World& now) {
     return "";
 }
 
+// --- худшие случаи: мяч Зенона, стержень Пенлеве, пирамида вдали ----------------------------------
+// Мяч Зенона: упругость e < 1 даёт бесконечно много ударов за конечное время T = t₀ (1 + e) / (1 − e), t₀ — время
+// первого падения. Шаг, который режется на каждом ударе, рискует не дойти до T. Шар A падает с 0,5 м и обязан лежать
+// к 4-й секунде (T = 2,87 с); шар B подобран так, что ровно в 4 с стоит в вершине третьего отскока на высоте e⁶ h.
+// Допуски записаны до первого прогона: A — центр не дальше 2 мм от r и скорость меньше 1 мм/с; B — высота ±1 см (1 %).
+const double kBounce = 0.8, kZenoCheck = 4, kBall = 0.1;
+double zenoDropB() {
+    const double t0 = kZenoCheck / (1 + 2 * kBounce + 2 * kBounce * kBounce + kBounce * kBounce * kBounce);
+    return 9.81 * t0 * t0 / 2;
+}
+World zenoBalls() {
+    World world = withFloor();
+    const double drops[2] = {0.5, zenoDropB()};
+    for (int k = 0; k < 2; ++k) {
+        Body ball = Body::sphere(Real(kBall), 1000, {Real(2 * k - 1), Real(kBall + drops[k]), 0});
+        ball.restitution = Real(kBounce);
+        world.addBody(ball);
+    }
+    return world;
+}
+std::string zenoVerdict(const World&, const World& now) {
+    const Body& a = now.bodies()[1];
+    const double rest = double(a.position.y) - kBall;
+    if (std::fabs(rest) > 2e-3 || speedOf(a) > 1e-3) return text("шар A не лёг к %.0f с: высота %.1f мм, скорость %.1f мм/с", kZenoCheck, 1000 * rest, 1000 * speedOf(a));
+    const double e2 = kBounce * kBounce, apex = e2 * e2 * e2 * zenoDropB(), b = double(now.bodies()[2].position.y) - kBall;
+    return std::fabs(b - apex) <= 1e-2 ? "" : text("шар B в вершине третьего отскока на %.4f м вместо %.4f", b, apex);
+}
+
+// Стержень Пенлеве: наклонный стержень скользит по полу при трении μ = 1,5 > 4/3 — при таком трении у задачи «Ньютон
+// плюс сухое трение» бывает ни одного или два решения (Painlevé 1895; Génot, Brogliato 1999), и решатель выбирает сам.
+// Два стержня под 30°: один едет нижним концом вперёд, другой — верхним. Точного движения нет, поэтому проверяются
+// законы: энергия не растёт (допуск 10⁻³ от вложенной), нечисел нет, угол не уходит под пол глубже 5 мм, к 3-й секунде
+// оба лежат (скорость меньше 1 см/с). Трение пары — среднее геометрическое, у пола 0,5.
+const double kRodFriction = 1.5;
+const Vector3 kRodHalf{0.5, 0.025, 0.025};
+double lowestCorner(const Body& body) {
+    double lowest = 1e30;
+    for (int corner = 0; corner < 8; ++corner) {
+        const Vector3 local{(corner & 1 ? 1 : -1) * kRodHalf.x, (corner & 2 ? 1 : -1) * kRodHalf.y, (corner & 4 ? 1 : -1) * kRodHalf.z};
+        lowest = std::min(lowest, double((body.position + body.orientation.rotate(local)).y));
+    }
+    return lowest;
+}
+World painleveRods() {
+    World world = withFloor();
+    for (int k = 0; k < 2; ++k) {
+        Body rod = Body::box(kRodHalf, 1000);
+        rod.orientation = about({0, 0, 1}, 30);
+        rod.friction = Real(kRodFriction * kRodFriction / 0.5);
+        rod.position = {0, 0, Real(k - 0.5)};
+        rod.position.y = Real(5e-4 - lowestCorner(rod));
+        rod.linearMomentum = {Real(k == 0 ? -3 : 3) / rod.mass.inverseMass, 0, 0};
+        world.addBody(rod);
+    }
+    return world;
+}
+std::string painleveVerdict(const World& start, const World& now) {
+    const double put = double(kineticEnergyOf(start.bodies()[1])) + double(kineticEnergyOf(start.bodies()[2]));
+    const double grown = mechanicalEnergy(now) - mechanicalEnergy(start);
+    if (!(grown == grown)) return "нечисло в энергии";
+    if (grown > 1e-3 * put) return text("энергия выросла на %.3f Дж при вложенных %.2f", grown, put);
+    for (size_t i = 1; i <= 2; ++i) {
+        if (lowestCorner(now.bodies()[i]) < -5e-3) return text("стержень %zu ушёл под пол на %.1f мм", i, -1000 * lowestCorner(now.bodies()[i]));
+        if (speedOf(now.bodies()[i]) > 1e-2) return text("стержень %zu не лёг: скорость %.1f мм/с", i, 1000 * speedOf(now.bodies()[i]));
+    }
+    return "";
+}
+
+// Пирамида в 10 км от начала координат: та же сцена, что «pyramid», сдвинутая по x и z. Ответ обязан быть тем же —
+// стоит с допуском 1 мм; поломка значит, что где-то позы складываются в коротком числе.
+const Vector3 kFar{10000, 0, 10000};
+World farPyramid() {
+    World world;
+    world.addBody(Body::box({10, 0.5, 10}, 0, kFar + Vector3{0, -0.5, 0}));
+    for (int row = 0; row < 8; ++row)
+        for (int k = 0; k < 8 - row; ++k) world.addBody(Body::box({0.2, 0.2, 0.2}, 1000, kFar + Vector3{Real(0.4 * k + 0.2 * row - 1.4), Real(0.2 + 0.4 * row), 0}));
+    return world;
+}
+
 } // namespace
 
 kp::World bucketsOnRim() { return bucket_rim::releaseOnRim(nestedBuckets()); }
@@ -644,6 +763,7 @@ const std::vector<StandardScene>& standardScenes() {
         {"stack", "стопка из десяти кубов", stack, 5, 5, stackVerdict, nullptr, {0, 2, 0}, 8},
         {"pyramid", "пирамида из 36 кубов", pyramid, 5, 5, pyramidVerdict, nullptr, {0, 1.5, 0}, 8},
         {"heavy", "куб в тонну на пяти кубах по килограмму", heavyOnLight, 5, 5, heavyVerdict, nullptr, {0, 1.2, 0}, 6},
+        {"column", "столбик из двадцати кубов падает слоями", column, 10, 10, columnVerdict, nullptr, {0, 2.5, 0}, 8},
         {"arch", "арка из девяти клиньев", arch, 5, 5, archVerdict, nullptr, {0, 0.6, 0}, 5},
         {"slope", "бруски с разным трением на склоне", slope, 1, 1, slopeVerdict, nullptr, {-2, -1, 0}, 8},
         {"dominoes", "двадцать костяшек домино", dominoes, 6, 6, dominoVerdict, nullptr, {0, 0.3, 0}, 6},
@@ -662,6 +782,10 @@ const std::vector<StandardScene>& standardScenes() {
         {"rail", "сплайны — вагонетка на кольце и груз на спирали", rail, 7, 7, railVerdict, nullptr, {1.5, 1.2, 0}, 6},
         {"thrust", "ящик под постоянной силой и шар, висящий на силе под моментом", thrust, 2, 2, thrustVerdict, thrustControl, {-0.5, 0.6, 0.5}, 9},
         {"platforms", "поворотный стол, подъёмник и толкатель: тела, движимые извне", platforms, 6, 6, platformsVerdict, platformsControl, {1.3, 0.4, 0}, 10},
+        {"zeno", "мяч Зенона: отскоки до покоя за конечное время", zenoBalls, 5, kZenoCheck, zenoVerdict, nullptr, {0, 1, 0}, 6},
+        {"painleve", "стержень Пенлеве: скольжение при трении 1,5", painleveRods, 3, 3, painleveVerdict, nullptr, {0, 0.3, 0}, 3},
+        {"far", "пирамида в 10 км от начала координат", farPyramid, 5, 5, pyramidVerdict, nullptr, kFar + Vector3{0, 1.5, 0}, 8},
+        {"landing", "куб 10 м/с в стопку из пяти кубов", landing, 4, 4, columnVerdict, nullptr, {0, 0.3, 0}, 1.5},
     };
     return all;
 }

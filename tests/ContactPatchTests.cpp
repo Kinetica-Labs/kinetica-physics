@@ -1,6 +1,6 @@
 #include "Check.h"
 
-#include <collision/narrowphase/ContactPatch.h>
+#include "collision/narrowphase/ContactPatch.h"
 
 #include <cmath>
 

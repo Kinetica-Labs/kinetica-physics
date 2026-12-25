@@ -1,6 +1,7 @@
 #pragma once
 // Две шестерни на параллельных валах. Числа зубьев задают связь углов и скоростей.
 #include <world/World.h>
+#include <world/WorldJoints.h>
 
 namespace gear_train {
 using kp::Real;

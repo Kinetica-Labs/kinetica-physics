@@ -1,5 +1,6 @@
 #pragma once
-// Ползун: свободно только перемещение вдоль главной оси. Привод, трение, пружина и пределы — SingleFreedomJoint.
+// Ползун: свободно только перемещение вдоль главной оси.
+// Привод, трение, пружина и пределы — SingleFreedomJoint.
 
 #include <joints/SingleFreedomJoint.h>
 
@@ -7,7 +8,8 @@ namespace kp {
 
 class SliderJoint final : public SingleFreedomJoint {
 public:
-    SliderJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, Vector3 axis) : SingleFreedomJoint(a, bodyA, b, bodyB, anchor, axis) {}
+    SliderJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, Vector3 axis)
+        : SingleFreedomJoint(a, bodyA, b, bodyB, anchor, axis) {}
     std::unique_ptr<Joint> clone() const override { return std::make_unique<SliderJoint>(*this); }
 
     using SingleFreedomJoint::coordinate;

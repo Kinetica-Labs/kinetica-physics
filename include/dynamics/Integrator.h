@@ -14,14 +14,6 @@ inline void integrateVelocity(Body& body, Vector3 force, Vector3 torque, Real dt
     body.angularMomentum += dt * torque;
 }
 
-// Тело без массы идёт с заданными скоростями (Body::drivenVelocity, drivenSpin): x += v dt, поворот —
-// точная экспонента ω dt. Неподвижное не трогается вовсе: его поза обязана остаться прежней бит в бит.
-inline void carryDriven(Body& body, Real dt) {
-    if (!isDriven(body)) return;
-    body.position += dt * body.drivenVelocity;
-    if (body.drivenSpin.x != 0 || body.drivenSpin.y != 0 || body.drivenSpin.z != 0) body.orientation = (Quaternion::fromRotationVector(dt * body.drivenSpin) * body.orientation).unit();
-}
-
 // Наибольший поворот несимметричного тела за одну часть шага, рад.
 constexpr Real kMaxTurn = Real(0.25);
 
@@ -40,7 +32,9 @@ inline Vector3 midpointTurn(Vector3 momentum, Vector3 inverse, Real step) {
         // Добавка δ к θ поворачивает L середины на −J δ / 2, где J = I + a [u]× + b [u]×² —
         // производная экспоненты в точке u = −θ/2; a = (1 − cos|u|) / |u|² и
         // b = (|u| − sin|u|) / |u|³ взяты рядами, |u| здесь не больше kMaxTurn / 2.
-        const Real squared = half.dot(half), a = Real(0.5) - squared / 24, b = Real(1) / 6 - squared / 120;
+        const Real squared = half.dot(half);
+        const Real a = Real(0.5) - squared / 24;
+        const Real b = Real(1) / 6 - squared / 120;
         Vector3 column[3];
         const Vector3 axis[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         for (int k = 0; k < 3; ++k) {
@@ -49,8 +43,9 @@ inline Vector3 midpointTurn(Vector3 momentum, Vector3 inverse, Real step) {
         }
         // Правило Крамера для системы 3 × 3.
         const Real determinant = column[0].dot(column[1].cross(column[2]));
-        turn = turn - (1 / determinant) * Vector3{residual.dot(column[1].cross(column[2])), column[0].dot(residual.cross(column[2])),
-                                              column[0].dot(column[1].cross(residual))};
+        turn = turn - (1 / determinant) * Vector3{residual.dot(column[1].cross(column[2])),
+                                                  column[0].dot(residual.cross(column[2])),
+                                                  column[0].dot(column[1].cross(residual))};
     }
     return turn;
 }
@@ -94,7 +89,8 @@ inline void integratePosition(Body& body, Real dt) {
         // идёт назад во времени — для свободного вращения это законно.
         for (Real weight : {kJump, 1 - 2 * kJump, kJump}) {
             const Vector3 momentum = body.orientation.rotateInverse(body.angularMomentum); // L₀ в осях тела
-            body.orientation = (body.orientation * Quaternion::fromRotationVector(midpointTurn(momentum, inverse, weight * h))).unit();
+            body.orientation =
+                (body.orientation * Quaternion::fromRotationVector(midpointTurn(momentum, inverse, weight * h))).unit();
         }
     }
 }

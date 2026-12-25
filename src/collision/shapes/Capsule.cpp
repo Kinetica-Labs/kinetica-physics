@@ -1,8 +1,8 @@
 #include <collision/shapes/Capsule.h>
 
 #include <collision/shapes/Flat.h>
-#include <collision/shapes/Outline.h>
-#include <collision/shapes/Tube.h>
+#include "Outline.h"
+#include "Tube.h"
 
 namespace kp {
 
@@ -15,6 +15,8 @@ Outline Capsule::outlineOver(const Transform& pose, const Flat&) const {
     return outline;
 }
 
-std::optional<Tube> Capsule::tubeTowards(const Transform& pose, Vector3) const { return Tube{pose.position, pose.direction({0, 1, 0}), halfLength, radius}; }
+std::optional<Tube> Capsule::tubeTowards(const Transform& pose, Vector3) const {
+    return Tube{pose.position, pose.direction({0, 1, 0}), halfLength, radius};
+}
 
 } // namespace kp

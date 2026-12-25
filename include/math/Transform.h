@@ -16,7 +16,9 @@ struct Transform {
     Vector3 localPoint(Vector3 world) const { return orientation.rotateInverse(world - position); }
     // Преобразование `other` в осях этого. Положения вычитаются до поворота: разность близких
     // больших чисел точна, поэтому геометрия пары тел не теряет точность вдали от начала координат.
-    Transform relative(const Transform& other) const { return {localDirection(other.position - position), orientation.conjugate() * other.orientation}; }
+    Transform relative(const Transform& other) const {
+        return {localDirection(other.position - position), orientation.conjugate() * other.orientation};
+    }
 };
 
 } // namespace kp

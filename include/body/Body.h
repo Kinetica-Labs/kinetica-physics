@@ -17,7 +17,8 @@
 #include <collision/shapes/Capsule.h>
 #include <collision/shapes/Cylinder.h>
 #include <collision/shapes/Sphere.h>
-#include <body/MassProperties.h>
+#include <body/CollisionFilter.h>
+#include <body/MotionState.h>
 #include <math/Matrix3x3.h>
 #include <collision/shapes/ConvexHull.h>
 #include <collision/broadphase/DynamicTree.h>
@@ -29,18 +30,14 @@
 
 namespace kp {
 
-struct Body {
+// Тело: состояние движения (MotionState) и всё, что нужно для контакта, — форма, части, трение.
+struct Body : MotionState {
     // Часть составного тела: выпуклая форма и её поза в осях тела.
     struct Part {
         std::shared_ptr<const ConvexShape> shape;
         Transform placement;
     };
 
-    Vector3 position;       // центр масс, м
-    Quaternion orientation;    // оси тела -> мир
-    Vector3 linearMomentum;       // p, кг·м/с
-    Vector3 angularMomentum; // L относительно центра масс, в мировых осях, кг·м²/с
-    MassProperties mass;
     std::shared_ptr<const ConvexShape> shape; // в осях тела; без формы тело ни с чем не сталкивается
     // Поза формы в осях тела, если форма стоит не в них (placed): так выглядит часть составного
     // тела. У простого тела форма стоит в осях тела.
@@ -53,26 +50,24 @@ struct Body {
     // Дерево брусков частей в осях тела — у составного тела, в котором частей много: пол из
     // тысяч треугольников иначе пришлось бы перебирать подряд для каждого соседа.
     std::shared_ptr<const DynamicTree> partTree;
-    Real friction = Real(0.5);    // коэффициент трения Кулона
-    Real restitution = 0;         // коэффициент восстановления: 0 — неупругий удар, 1 — упругий
+    Real friction = Real(0.5); // коэффициент трения Кулона
+    Real restitution = 0;      // коэффициент восстановления: 0 — неупругий удар, 1 — упругий
+    CollisionFilter filter;    // с кем тело не сталкивается и кого не видит его луч (castRay)
     // Сопротивление среды, 1/с: скорость убывает как v' = −c v — поступательная с linearDamping,
     // угловая с angularDamping. Ноль — движение без потерь. За шаг h: v ← v / (1 + h c), как в
     // ReactPhysics3D и Box3D (у Bullet (1 − c)^h — то же в первом порядке). Затухание исчезает вместе
     // со скоростью и покоя не создаёт: тело в неустойчивом равновесии всё равно упадёт.
     Real linearDamping = 0;
     Real angularDamping = 0;
+    // Шаг StepMethod::Realtime не даёт телу повернуться больше чем на π/4 за кадр (47
+    // рад/с при 60 Гц): так вытянутое тело не разгоняется неустойчивостью. Колесу,
+    // винту, гироскопу предел не нужен — как b3BodyDef::allowFastRotation.
+    bool allowFastRotation = false;
     // Внешние сила в центре масс, Н, и момент, Н·м, в мировых осях: действуют постоянными весь следующий
     // шаг мира и после него обнуляются, как в ReactPhysics3D, Jolt и Box3D. Тому, кто держит силу
     // постоянно, — прикладывать её перед каждым шагом (applyForce, applyTorque).
     Vector3 force;
     Vector3 torque;
-    // Заданные скорости тела без массы (плотность ноль), м/с и рад/с, в мировых осях. Такое тело идёт с
-    // ними точно как задано — силы и удары их не меняют, — а остальные тела отвечают на него как на
-    // движущуюся опору: платформа, дверь, захват робота, ведомый программой (kinematic body в Jolt,
-    // ReactPhysics3D и Box3D). Неподвижное тело — то же тело с нулевыми скоростями. У тела с массой
-    // скорости выводятся из импульсов, и эти поля не читаются.
-    Vector3 drivenVelocity;
-    Vector3 drivenSpin;
 
     // Однородный брусок с полуразмерами halfExtents. Нулевая плотность — неподвижное тело.
     static Body box(Vector3 halfExtents, Real density, Vector3 position = {}) {
@@ -120,42 +115,52 @@ struct Body {
     Body part(int index) const {
         if (!parts) return *this;
         Body piece = *this;
-        piece.shape = (*parts)[size_t(index)].shape, piece.placement = (*parts)[size_t(index)].placement, piece.placed = true;
+        piece.shape = (*parts)[index].shape;
+        piece.placement = (*parts)[index].placement;
+        piece.placed = true;
         piece.parts = nullptr;
         return piece;
     }
 
-    // Тело без массы: силы его не двигают. Стоит оно или идёт с заданной скоростью — isDriven(тело).
-    bool isStatic() const { return mass.inverseMass == 0; }
     // Поза формы в мире: у простого тела она же — оси тела.
     Transform pose() const {
         if (!placed) return {position, orientation};
         return {position + orientation.rotate(placement.position), orientation * placement.orientation};
     }
-    // Радиус шара с центром в центре масс, охватывающего форму.
-    Real boundingRadius() const { return (placed ? placement.position.length() : Real(0)) + shape->boundingRadius(); }
-
-    Vector3 linearVelocity() const { return isStatic() ? drivenVelocity : mass.inverseMass * linearMomentum; }
-    Vector3 angularVelocity() const { return isStatic() ? drivenSpin : orientation.rotate(mass.inverseInertia.scaled(orientation.rotateInverse(angularMomentum))); }
+    // Поза формы части в мире — та же формула, что у pose() части (part), без копии тела.
+    Transform partPose(int index) const {
+        if (!parts) return pose();
+        const Transform& piece = (*parts)[index].placement;
+        return {position + orientation.rotate(piece.position), orientation * piece.orientation};
+    }
+    // Тело без формы, частей и дерева: динамика и свойства те же. Заготовка части,
+    // которой форму ставят без владения (PartCursor): копия Body трогает три счётчика
+    // ссылок — шесть атомарных операций, а частей за поиск пар проходят сотни тысяч.
+    Body bare() const {
+        Body copy;
+        static_cast<MotionState&>(copy) = *this;
+        copy.friction = friction;
+        copy.restitution = restitution;
+        copy.filter = filter;
+        copy.linearDamping = linearDamping;
+        copy.angularDamping = angularDamping;
+        copy.force = force;
+        copy.torque = torque;
+        copy.allowFastRotation = allowFastRotation;
+        return copy;
+    }
+    // Радиус шара с центром в центре масс, охватывающего форму; у тела без формы — ноль.
+    Real boundingRadius() const {
+        return shape ? (placed ? placement.position.length() : Real(0)) + shape->boundingRadius() : Real(0);
+    }
 };
 
-// Идёт ли тело без массы с заданной скоростью (Body::drivenVelocity, drivenSpin).
-inline bool isDriven(const Body& body) {
-    const Vector3 &v = body.drivenVelocity, &w = body.drivenSpin;
-    return body.isStatic() && (v.x != 0 || v.y != 0 || v.z != 0 || w.x != 0 || w.y != 0 || w.z != 0);
-}
 // Оси тела в мире: начало — центр масс.
 inline Transform frameOf(const Body& body) { return {body.position, body.orientation}; }
-// ω при заданной ориентации: L переводится в оси тела, делится на моменты, возвращается в мир.
-inline Vector3 angularVelocityAt(const Body& body, Quaternion q) { return q.rotate(body.mass.inverseInertia.scaled(q.rotateInverse(body.angularMomentum))); }
-// I⁻¹ в мировых осях, применённый к вектору: R diag(1/I) Rᵀ v.
-inline Vector3 inverseInertiaTimes(const Body& body, Vector3 v) { return body.orientation.rotate(body.mass.inverseInertia.scaled(body.orientation.rotateInverse(v))); }
-// Обратный тензор инерции в мире целой матрицей: решателю с проходами он нужен тысячи раз за кадр.
-inline Matrix3x3 inverseInertiaInWorld(const Body& body) {
-    return Matrix3x3::fromColumns(inverseInertiaTimes(body, {1, 0, 0}), inverseInertiaTimes(body, {0, 1, 0}), inverseInertiaTimes(body, {0, 0, 1}));
-}
 // Скорость точки тела, заданной в мире: v + ω × r.
-inline Vector3 pointVelocity(const Body& body, Vector3 point) { return body.linearVelocity() + body.angularVelocity().cross(point - body.position); }
+inline Vector3 pointVelocity(const Body& body, Vector3 point) {
+    return body.linearVelocity() + body.angularVelocity().cross(point - body.position);
+}
 // Импульс J, приложенный в точке мира: p += J, L += r × J.
 inline void applyImpulse(Body& body, Vector3 impulse, Vector3 point) {
     if (body.isStatic()) return;
@@ -171,9 +176,13 @@ inline void applyForce(Body& body, Vector3 force, Vector3 point) {
 inline void applyTorque(Body& body, Vector3 torque) { body.torque += torque; }
 // Приложена ли к телу внешняя сила или момент.
 inline bool isForced(const Body& body) {
-    return body.force.x != 0 || body.force.y != 0 || body.force.z != 0 || body.torque.x != 0 || body.torque.y != 0 || body.torque.z != 0;
+    return body.force.x != 0 || body.force.y != 0 || body.force.z != 0 || body.torque.x != 0 || body.torque.y != 0 ||
+           body.torque.z != 0;
 }
 // Кинетическая энергия: p²/2m + ½ L·ω.
-inline Real kineticEnergyOf(const Body& body) { return 0.5 * body.mass.inverseMass * body.linearMomentum.dot(body.linearMomentum) + 0.5 * body.angularMomentum.dot(body.angularVelocity()); }
+inline Real kineticEnergyOf(const Body& body) {
+    return 0.5 * body.mass.inverseMass * body.linearMomentum.dot(body.linearMomentum) +
+           0.5 * body.angularMomentum.dot(body.angularVelocity());
+}
 
 } // namespace kp

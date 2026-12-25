@@ -10,10 +10,12 @@ MassFrame MassFrame::of(const ConvexHull& hull, Real density) {
     // x xᵀ по нему — V / 20 · (a aᵀ + b bᵀ + c cᵀ + s sᵀ), где s = a + b + c.
     Real volume = 0;
     Vector3 moment;      // ∫ x dV
-    Real second[3][3]{};  // ∫ x xᵀ dV
+    Real second[3][3]{}; // ∫ x xᵀ dV
     for (const ConvexHull::Face& face : hull.faces()) {
         for (size_t i = 1; i + 1 < face.loop.size(); ++i) {
-            const Vector3 a = hull.vertices()[size_t(face.loop[0])], b = hull.vertices()[size_t(face.loop[i])], c = hull.vertices()[size_t(face.loop[i + 1])];
+            const Vector3 a = hull.vertices()[face.loop[0]];
+            const Vector3 b = hull.vertices()[face.loop[i]];
+            const Vector3 c = hull.vertices()[face.loop[i + 1]];
             const Real v = a.dot(b.cross(c)) / 6;
             volume += v;
             moment += (v / 4) * (a + b + c);
@@ -40,7 +42,9 @@ MassFrame MassFrame::of(const ConvexHull& hull, Real density) {
     const PrincipalAxes axes = PrincipalAxes::of(inertia);
     MassFrame result{{}, {centre, axes.orientation}, volume};
     if (density > 0)
-        result.mass = {1 / (density * volume), {1 / (density * axes.moments.x), 1 / (density * axes.moments.y), 1 / (density * axes.moments.z)}};
+        result.mass = {
+            1 / (density * volume),
+            {1 / (density * axes.moments.x), 1 / (density * axes.moments.y), 1 / (density * axes.moments.z)}};
     return result;
 }
 

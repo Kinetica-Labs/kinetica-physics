@@ -15,7 +15,7 @@
 
 namespace kp {
 
-template <class T, size_t N> class SmallVector {
+template<class T, size_t N> class SmallVector {
     static_assert(std::is_trivially_copyable<T>::value, "SmallVector хранит только побайтно копируемые данные");
 
 public:
@@ -23,54 +23,56 @@ public:
     SmallVector(const SmallVector& other) { *this = other; }
     SmallVector& operator=(const SmallVector& other) {
         if (this == &other) return *this;
-        size_ = 0;
-        reserve(other.size_);
-        std::memcpy(static_cast<void*>(data_), other.data_, other.size_ * sizeof(T));
-        size_ = other.size_;
+        m_size = 0;
+        reserve(other.m_size);
+        std::memcpy(static_cast<void*>(m_data), other.m_data, other.m_size * sizeof(T));
+        m_size = other.m_size;
         return *this;
     }
     ~SmallVector() {
-        if (data_ != local()) ::operator delete(data_);
+        if (m_data != local()) ::operator delete(m_data);
     }
 
-    T* data() { return data_; }
-    const T* data() const { return data_; }
-    size_t size() const { return size_; }
-    T& operator[](size_t i) { return data_[i]; }
-    const T& operator[](size_t i) const { return data_[i]; }
+    T* data() { return m_data; }
+    const T* data() const { return m_data; }
+    size_t size() const { return m_size; }
+    T& operator[](size_t i) { return m_data[i]; }
+    const T& operator[](size_t i) const { return m_data[i]; }
     void push_back(const T& value) {
         const T copy = value; // value может лежать в этом же массиве и переехать при росте
-        reserve(size_ + 1);
-        new (data_ + size_++) T(copy);
+        reserve(m_size + 1);
+        new (m_data + m_size++) T(copy);
     }
-    void clear() { size_ = 0; }
+    void clear() { m_size = 0; }
     // Новые элементы — со значениями по умолчанию.
     void resize(size_t count) {
         reserve(count);
-        for (size_t i = size_; i < count; ++i) new (data_ + i) T();
-        size_ = count;
+        for (size_t i = m_size; i < count; ++i) new (m_data + i) T();
+        m_size = count;
     }
 
 private:
-    T* local() { return reinterpret_cast<T*>(inline_); }
+    T* local() { return reinterpret_cast<T*>(m_inline); }
     void reserve(size_t count) {
-        if (count <= capacity_) return;
-        const size_t roomy = count > 2 * capacity_ ? count : 2 * capacity_;
+        if (count <= m_capacity) return;
+        const size_t roomy = count > 2 * m_capacity ? count : 2 * m_capacity;
         T* moved = static_cast<T*>(::operator new(roomy * sizeof(T)));
-        std::memcpy(static_cast<void*>(moved), data_, size_ * sizeof(T));
-        if (data_ != local()) ::operator delete(data_);
-        data_ = moved, capacity_ = roomy;
+        std::memcpy(static_cast<void*>(moved), m_data, m_size * sizeof(T));
+        if (m_data != local()) ::operator delete(m_data);
+        m_data = moved;
+        m_capacity = roomy;
     }
 
-    alignas(T) unsigned char inline_[N * sizeof(T)];
-    T* data_ = local();
-    size_t size_ = 0, capacity_ = N;
+    alignas(T) unsigned char m_inline[N * sizeof(T)];
+    T* m_data = local();
+    size_t m_size = 0;
+    size_t m_capacity = N;
 };
 
 // Обход и алгоритмы стандартной библиотеки: begin(v), end(v).
-template <class T, size_t N> T* begin(SmallVector<T, N>& v) { return v.data(); }
-template <class T, size_t N> T* end(SmallVector<T, N>& v) { return v.data() + v.size(); }
-template <class T, size_t N> const T* begin(const SmallVector<T, N>& v) { return v.data(); }
-template <class T, size_t N> const T* end(const SmallVector<T, N>& v) { return v.data() + v.size(); }
+template<class T, size_t N> T* begin(SmallVector<T, N>& v) { return v.data(); }
+template<class T, size_t N> T* end(SmallVector<T, N>& v) { return v.data() + v.size(); }
+template<class T, size_t N> const T* begin(const SmallVector<T, N>& v) { return v.data(); }
+template<class T, size_t N> const T* end(const SmallVector<T, N>& v) { return v.data() + v.size(); }
 
 } // namespace kp

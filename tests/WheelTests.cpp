@@ -1,5 +1,5 @@
 #include "Check.h"
-#include "../examples/scenes/WheelBench.h"
+#include <../examples/scenes/WheelBench.h>
 #include <algorithm>
 #include <cmath>
 
@@ -25,10 +25,10 @@ void wheelLoads() {
     CHECK_NEAR(ice.lateral, -40, 1e-12);
 }
 
-void verticalSuspension(bool realtime) {
+void verticalSuspension(bool soft) {
     using namespace wheel_bench;
     kp::World w = build();
-    w.realtime = realtime;
+    w.method = soft ? kp::StepMethod::Realtime : kp::StepMethod::Exact;
     constexpr int hz = 480;
     const double rate = std::sqrt(stiffness / mass);
     double error = 0;
@@ -41,7 +41,7 @@ void verticalSuspension(bool realtime) {
         error = std::max(error, std::abs(double(w.body(chassis).position.y) - reference));
     }
     const auto n = tire().forces(restHeight - equilibrium, 0, 0, 0).normal;
-    std::printf("wheel,fast=%d,static_load_N=%.12g,max_height_error_m=%.12g\n", int(realtime), n, error);
+    std::printf("wheel,fast=%d,static_load_N=%.12g,max_height_error_m=%.12g\n", int(soft), n, error);
     CHECK_NEAR(n, mass * gravity, 1e-10);
     CHECK_NEAR(error, 0, 5e-4);
 }

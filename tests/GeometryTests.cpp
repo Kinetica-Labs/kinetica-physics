@@ -11,10 +11,10 @@
 #include <collision/shapes/Sphere.h>
 #include <body/Body.h>
 #include <body/MassFrame.h>
-#include <collision/narrowphase/Gjk.h>
+#include <collision/narrowphase/ClosestPoints.h>
 #include <collision/narrowphase/ContactManifold.h>
 #include <collision/shapes/Meshes.h>
-#include <collision/narrowphase/Sat.h>
+#include "collision/narrowphase/Sat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -204,6 +204,39 @@ void nearlyParallelFaces() {
     CHECK(falseOverlaps == 0, "GJK объявил перекрытие при зазоре в %d пробах из 5000", falseOverlaps);
 }
 
+// Острая кромка цилиндра у бруска: ответ обязан быть зазором между опорными плоскостями вдоль своей же нормали — у
+// верного ответа они совпадают, — а у перекрытых тел отрицательным. Раньше симплекс-игла у кромки завышала зазор до
+// 28 мм, а у тел, вошедших друг в друга на миллиметр, зазор бывал положительным: точный шаг пропускал удар.
+void cylinderEdgeDistance() {
+    Sequence random;
+    int wrong = 0, falseGaps = 0, tooDeep = 0, trials = 0;
+    const auto turn = [&] { return Quaternion{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1), random.between(-1, 1)}.unit(); };
+    const auto side = [&] { return random.between(0.05, 0.5); };
+    for (int trial = 0; trial < 20000; ++trial) {
+        const Vector3 size{side(), side(), side()}, round{side(), side(), 0}; // в скобках {} порядок чисел задан, у аргументов — нет
+        Body brick = Body::box(size, 1000), cylinder = Body::cylinder(round.x, round.y, 1000);
+        brick.orientation = trial % 2 ? turn() : Quaternion{}, cylinder.orientation = turn();
+        cylinder.position = 3 * Vector3{random.between(-1, 1), random.between(-1, 1), 1};
+        const auto gap = [&] { return closestPoints(*brick.shape, brick.pose(), *cylinder.shape, cylinder.pose()); };
+        for (int step = 0; step < 4; ++step) { // подвести к касанию
+            const ClosestPoints near = gap();
+            wrong += std::fabs(near.distance - gapAlong(brick, cylinder, near.normal)) > 2e-5;
+            cylinder.position = cylinder.position - near.distance * near.normal;
+        }
+        const ClosestPoints touching = gap();
+        if (std::fabs(touching.distance) > 1e-6) continue;
+        const double depth = std::pow(10.0, random.between(-5, -2.3));
+        cylinder.position = cylinder.position - depth * touching.normal;
+        const ClosestPoints inside = gap();
+        ++trials, falseGaps += inside.coresOverlap || inside.distance >= 0;
+        // Глубже полосы касания нормаль ужатого ядра приближённая: глубина бывает завышена вдвое (0,05 % проб).
+        tooDeep += depth <= kContactDistance && inside.distance < -1.5 * depth - 2e-6;
+    }
+    CHECK(wrong == 0, "расстояние не сошлось с зазором вдоль своей нормали в %d случаях из 80000", wrong);
+    CHECK(falseGaps == 0, "перекрытие названо зазором в %d пробах из %d", falseGaps, trials);
+    CHECK(tooDeep == 0, "глубина завышена в полтора раза в %d пробах из %d", tooDeep, trials);
+}
+
 // Коробки, повёрнутые вокруг общей оси: нормали их граней либо совпадают, либо перпендикулярны, и
 // дуги рёбер на сфере Гаусса касаются концами. Ошибка, найденная проверкой столкновений от одного
 // вращения: такая пара рёбер принималась за грань разности Минковского, и тонкой пластине,
@@ -229,7 +262,7 @@ void boxesAboutCommonAxis() {
 // Почти параллельные грани двух брусков, вошедшие друг в друга на микрон. Точная ось наименьшего
 // перекрытия здесь — пара рёбер, и она даёт одну точку; но касаются бруски всей площадкой, и
 // контакт обязан её показать. С одной точкой удар останавливал сближение только в ней: два бруска
-// на 100 м/с входили друг в друга на 36 см.
+// на 100 м/с входили друг в друга на 36 см (docs/reports/case-table.md).
 void contactPatchOfParallelFaces() {
     Sequence random;
     int edgeAxes = 0, singlePoints = 0;
@@ -300,7 +333,7 @@ void contactPoints() {
     CHECK_NEAR(patchArea(shifted), 1.5, 1e-9);
 
     // Куб, повёрнутый на 45° вокруг вертикали: общая область — правильный восьмиугольник.
-    // В контакт идут все восемь вершин: четыре точки не покрыли бы площадку (docs/testing.md).
+    // В контакт идут все восемь вершин: четыре точки не покрыли бы площадку (proofs/README.md).
     const ContactManifold turned = HullVsHullAlgorithm::clipFaces(big, at({}), big, at({0, 2 - depth, 0}, aboutAxis({0, 1, 0}, 45)), margin);
     const double octagon = 8 * (std::sqrt(2.0) - 1);
     CHECK(turned.count == 8, "точек %d вместо 8", turned.count);
@@ -457,6 +490,7 @@ void geometryTests() {
     separatingAxes();
     gjkAgreesWithSat();
     nearlyParallelFaces();
+    cylinderEdgeDistance();
     boxesAboutCommonAxis();
     contactPatchOfParallelFaces();
     contactPoints();

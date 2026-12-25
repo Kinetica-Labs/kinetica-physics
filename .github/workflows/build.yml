@@ -1,24 +1,37 @@
+# Сборка и проверки на каждый пуш и запрос на слияние.
+#   unit-tests  — модульные проверки и случайные проверки утверждений;
+#   no-libm     — в библиотеке нет функций libm (детерминизм);
+#   contact-patch-lemmas — леммы Z3 (proofs/check.sh);
+#   mass-mode-hash — массовый режим на процессоре даёт хэш эталона видеокарты (те же ядра gpu/kernels);
+#   state-hash  — состояние сцен после 60 кадров бит в бит совпадает с эталоном;
+#   code_metrics --check — стандарт кода: нет длинных функций и классов, слои не нарушены;
+#   тот же хэш у clang++ — повторяемость не зависит от компилятора;
+#   case_table --check — счёт нарушений в полной таблице случаев контакта не вырос.
 name: build
+
 on:
   push:
     branches: [main]
   pull_request:
 
 jobs:
-  physics:
+  build:
     runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        cxx: [g++, clang++]
     steps:
       - uses: actions/checkout@v4
-      - name: Install build and proof dependencies
+      - name: Средства
         run: sudo apt-get update && sudo apt-get install -y z3 clang
-      - name: Configure and build
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
-          cmake --build build --parallel 2
-      - name: Test the release
+      - name: Сборка
+        run: cmake -B build && cmake --build build -j
+      - name: Проверки
         run: ctest --test-dir build --output-on-failure
-      - name: Check code structure and documentation links
-        run: python3 tests/code_metrics.py --check
+      - name: Хэш состояния
+        run: ./build/validation/studies/study-state-hash 60 | diff - docs/reports/data/state-hash.txt
+      - name: Стандарт кода
+        run: python3 validation/code_metrics.py --check
+      - name: Хэш состояния другим компилятором
+        run: |
+          cmake -B build-clang -DCMAKE_CXX_COMPILER=clang++ && cmake --build build-clang -j --target study-state-hash
+          ./build-clang/validation/studies/study-state-hash 60 | diff - docs/reports/data/state-hash.txt
+      - name: Таблица случаев контакта
+        run: python3 validation/case_table.py --check
