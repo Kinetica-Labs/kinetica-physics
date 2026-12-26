@@ -9,10 +9,20 @@
 #include "dynamics/sequential_impulse/ContactList.hpp"
 #include "dynamics/sequential_impulse/SubstepSettings.hpp"
 #include "dynamics/RestingIslands.hpp"
+#include "joints/JointSet.hpp"
 
 #include <memory>
 
 namespace kp {
+
+class Islands;
+
+// Какие острова решаются точно, а какие — проходами (ConePlan.cpp).
+// Для каждого касания — ключ его острова в точном решателе (подвижное тело острова с наименьшим номером) или −1,
+// если касание решают проходы. Ползуны и приводы точных островов узнают ключ здесь же (PointLockRow::coneIsland): у их
+// острова касаний может и не быть. Пусто — точных островов нет. Острова, где точек больше maxPoints, он не берёт.
+StepArray<int> planConeIslands(const ContactList& list, const StepArray<BodyState>& states, const JointSet& joints,
+                               StepArray<PointLockRow>& jointRows, const Islands& islands, std::size_t maxPoints);
 
 struct ConeIslands {
     virtual ~ConeIslands() = default;

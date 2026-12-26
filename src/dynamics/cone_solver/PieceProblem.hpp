@@ -9,15 +9,15 @@
 // Три файла: PieceProblem.cpp — задача из касаний и импульсы обратно, PieceProblemPoses.cpp — точки вслед за телами,
 // PieceContacts.cpp — касания звеньев, найденные заново посреди кадра.
 
-#include "ConeFrame.hpp"
 #include "ConeSolver.hpp"
-#include "ContactNow.hpp"
 #include "DrivenSupports.hpp"
 #include "IslandGraph.hpp"
 #include "JointPatch.hpp"
 #include "LinePatch.hpp"
 
 namespace kp {
+
+struct PairTravel; // путь пары тел с начала кадра (PieceContacts.cpp)
 
 class PieceProblem {
 public:

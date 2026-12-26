@@ -24,8 +24,8 @@ public:
     // Решает толчок, не делая больше maxSteps шагов метода Ньютона. Скорости тел остаются в system.velocity и в
     // телах, импульсы — в площадках.
     void solve(int maxSteps);
-    // Раздвигает глубокие точки сдвигом поз (ConePushOut): точки глубже depth идут к поверхности, но не
-    // дальше maxShift, м.
+    // Раздвигает глубокие точки сдвигом поз: точки глубже depth идут к поверхности, но не дальше maxShift, м. Ответ —
+    // скорости сдвига тел в system.velocity.
     void pushOut(Real depth, Real maxShift, int maxSteps);
 
 private:

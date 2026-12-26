@@ -33,8 +33,8 @@ inline Real slideShareOnB(const ContactList& list, const Contact& contact) {
 
 // Кто решает какое касание. Массивы идут по касаниям; пустой массив значит, что таких касаний нет.
 struct ContactPlan {
-    StepArray<int> coneIsland; // остров точного решателя — его меньшее тело — или −1 (ConePlan.hpp)
-    StepArray<int> pillar;     // столбик среди проходов — его нижнее тело — или −1 (PillarPlan.hpp)
+    StepArray<int> coneIsland; // остров точного решателя — его меньшее тело — или −1 (ConePlan.cpp)
+    StepArray<int> pillar;     // столбик среди проходов — его нижнее тело — или −1 (PillarPlan.cpp)
 
     // Касание решают проходы по касаниям.
     bool isSolvedByPasses(size_t contact) const {

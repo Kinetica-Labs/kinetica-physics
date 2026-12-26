@@ -2,8 +2,6 @@
 
 #include "dynamics/linkage/LinkageStretch.hpp"
 #include "body/PoseIntegration.hpp"
-#include "dynamics/cone_solver/ConePlan.hpp"
-#include "dynamics/cone_solver/PillarPlan.hpp"
 #include "dynamics/Islands.hpp"
 #include "dynamics/sequential_impulse/HeavyOnLight.hpp"
 #include "dynamics/sequential_impulse/ScalarContactSolver.hpp"

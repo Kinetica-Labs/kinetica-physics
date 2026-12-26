@@ -4,8 +4,6 @@
 
 #include "ConeRounds.hpp"
 #include "ConeMath.hpp"
-#include "ConePushOut.hpp"
-#include "EvenPressure.hpp"
 
 #include <algorithm>
 
@@ -33,6 +31,40 @@ constexpr int kMovingRounds = 6;
 constexpr Real kRailStillShare = Real(1e-5); // доля скорости от импульсов: рельс, ползущий медленнее, стоит
 constexpr int kRestingRounds = 10;
 
+// Прибавка n, от которой телу ни силы, ни момента: Σ n = 0, Σ n y = 0, Σ n z = 0. Её числа — площади
+// треугольников из остальных трёх точек, знаки чередуются.
+Lanes balancedPressure(const ConePatch& patch) {
+    const Lanes3 at = toAxes(patch, patch.armA);
+    const auto area = [&](int i, int j, int k) {
+        return (at.y[j] - at.y[i]) * (at.z[k] - at.z[i]) - (at.z[j] - at.z[i]) * (at.y[k] - at.y[i]);
+    };
+    return Lanes{area(1, 2, 3), -area(0, 2, 3), area(0, 1, 3), -area(0, 1, 2)};
+}
+
+bool hasOneNormal(const ConePatch& patch) {
+    const Lanes3& normal = patch.axes[0];
+    return !any((normal.x != all(normal.x[0])) | (normal.y != all(normal.y[0])) | (normal.z != all(normal.z[0])));
+}
+
+// Давление под жёсткой площадкой из четырёх точек законами движения не определено: прибавка (+ − + −) по углам
+// не даёт телу ни силы, ни момента. Но трение каждой точки зависит от её давления, и у скользящего с вращением
+// тела эта прибавка меняет путь. Из всех раскладок верна самая ровная — та, где такой прибавки нет.
+//
+// Здесь прибавка убирается из нормальных импульсов — всю или столько, чтобы ни одна точка не потянула тело к опоре.
+void evenPressure(ConePatch& patch) {
+    if (patch.pointCount < 4 || !hasOneNormal(patch)) return;
+    const Lanes balanced = balancedPressure(patch);
+    const Real squaredLength = sum(balanced * balanced);
+    if (!(squaredLength > 0)) return;
+
+    Lanes& pressure = patch.impulse.x;
+    const Lanes excess = all(sum(balanced * pressure) / squaredLength) * balanced;
+    Real share = 1;
+    for (int k = 0; k < 4; ++k)
+        if (excess[k] > pressure[k]) share = std::min(share, std::max(pressure[k], Real(0)) / excess[k]);
+    pressure -= all(share) * excess;
+}
+
 } // namespace
 
 void ConeRounds::solve(int maxSteps) {
@@ -46,10 +78,6 @@ void ConeRounds::solve(int maxSteps) {
     }
     if (m_system.bodies.size() > 1 || m_system.hasJoints || !solveSingleBody()) runRounds(off, maxSteps);
     commit();
-}
-
-void ConeRounds::pushOut(Real depth, Real maxShift, int maxSteps) {
-    ConePushOut(m_system, depth, maxShift).solve(m_round, m_kick.contactSpeed + m_kick.forceSpeed, maxSteps);
 }
 
 // Первый взгляд на точки: какие скользят и насколько они нарушают закон.
@@ -224,6 +252,47 @@ void ConeRounds::commit() {
     }
     m_kick.slack = 0;
     m_kick.maxPointTravel = m_system.substep * m_system.pointSpeedBound(m_system.velocity);
+}
+
+// Выталкивание: после последнего толчка кадра тела, вошедшие друг в друга глубже допустимого, расходятся сдвигом поз.
+// Скоростей тел и импульсов касаний оно не меняет, но обнуляет трение площадок: после него остров не решается.
+//
+// Скорости сдвига наименьшей энергии ½ |v|²_M, при которых глубокие точки доходят до поверхности. Трения
+// здесь нет: сдвиг исправляет позы, а не движение, и трение на стенках клина не дало бы телам разойтись.
+// Точки решаются вместе, а не по одной: сдвинутое тело входит в соседние, и куча качается без конца. Прочим
+// точкам разрешено лишь не входить глубже, а не стоять на месте: иначе малая глубина уводит звено цепи далеко.
+void ConeRounds::pushOut(Real depth, Real maxShift, int maxSteps) {
+    std::fill(m_system.velocity.begin(), m_system.velocity.end(), ConeSystem::Twist{});
+    m_system.setSoftness(kImpactSoftness);
+
+    // Каждой точке задаётся скорость, при которой она за подшаг поднимется на свою глубину сверх допустимой.
+    Lanes fastest{};
+    for (auto [patch, points] : m_system.eachPatch()) {
+        patch.friction = Lanes{}; // насовсем: после выталкивания площадки не решаются
+        points.coneFriction = points.cylinderLimit = Lanes{};
+        points.startImpulse = points.bias = Lanes3{};
+        if (patch.isLine) { // сдвиг поз держат только запертые направления
+            points.lowest = pick(patch.isPlaced > Lanes{}, patch.lowest, Lanes{});
+            points.highest = pick(patch.isPlaced > Lanes{}, patch.highest, Lanes{});
+        }
+
+        const Lanes excess = points.live * larger(-patch.separation - depth, Lanes{});
+        // Один множитель на все точки площадки: наклон тела остаётся прежним.
+        const Real largestExcess = largest(excess);
+        const Real limit = largestExcess > maxShift ? maxShift / largestExcess : Real(1);
+        points.bias.x = points.live *
+                        (allowedApproachSpeed(patch, points, m_system.substep) - excess * (limit / m_system.substep));
+        fastest = larger(fastest, -points.bias.x);
+    }
+
+    m_round.setTolerance(largest(fastest), m_kick.contactSpeed + m_kick.forceSpeed, false);
+    m_round.saveStartVelocities();
+    m_round.restart();
+    const int stepLimit = m_round.newtonSteps + maxSteps;
+    if (!m_round.solvePrimalDual(maxSteps, false)) m_round.solveByLineSearch(stepLimit - m_round.newtonSteps);
+
+    m_system.isFactorValid = m_system.isFactorForHolding = false;
+    m_system.velocity.back() = {};
 }
 
 } // namespace kp

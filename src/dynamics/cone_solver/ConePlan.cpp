@@ -9,7 +9,7 @@
 //   4. Иначе бурные остаются проходам, а спокойные возвращаются от самых спокойных: первый — если его работа не
 //      больше kLoneReturnWork, остальные — пока работа вернувшихся не больше kReturnWorkPerContact на касание.
 
-#include "ConePlan.hpp"
+#include "ConeIslands.hpp"
 #include "dynamics/Islands.hpp"
 
 #include <algorithm>

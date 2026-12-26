@@ -124,11 +124,9 @@ add_library(kinetica-physics STATIC
   dynamics/cone_solver/ConeKick.cpp
   dynamics/cone_solver/ConePiece.cpp
   dynamics/cone_solver/ConePlan.cpp
-  dynamics/cone_solver/ConePushOut.cpp
   dynamics/cone_solver/ConeRounds.cpp
   dynamics/cone_solver/ConeSolver.cpp
   dynamics/cone_solver/ConeSystem.cpp
-  dynamics/cone_solver/ContactNow.cpp
   dynamics/cone_solver/ContactSnapshot.cpp
   dynamics/cone_solver/DrivenSupports.cpp
   dynamics/cone_solver/IslandGraph.cpp
@@ -216,11 +214,9 @@ set(wide_sources
   dynamics/cone_solver/ConeIslands.cpp
   dynamics/cone_solver/ConeKick.cpp
   dynamics/cone_solver/ConePiece.cpp
-  dynamics/cone_solver/ConePushOut.cpp
   dynamics/cone_solver/ConeRounds.cpp
   dynamics/cone_solver/ConeSolver.cpp
   dynamics/cone_solver/ConeSystem.cpp
-  dynamics/cone_solver/ContactNow.cpp
   dynamics/cone_solver/ContactSnapshot.cpp
   dynamics/cone_solver/DrivenSupports.cpp
   dynamics/cone_solver/IslandGraph.cpp

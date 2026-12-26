@@ -95,6 +95,23 @@ glm::vec3 seen = body.position;
 | [`sequential_impulse`](src/dynamics/sequential_impulse) | большие кучи: проходы по касаниям |
 | [`exact`](src/dynamics/exact) | точный шаг, от удара до удара |
 
+**Как читать точный решатель.** Файлы `cone_solver` идут сверху вниз, каждый зовёт только тех, кто ниже:
+
+| Ступень | Файлы | Что решается |
+|---|---|---|
+| кадр | [`ConePlan`](src/dynamics/cone_solver/ConePlan.cpp), [`ConeIslands`](src/dynamics/cone_solver/ConeIslands.hpp), [`Pillars`](src/dynamics/cone_solver/Pillars.hpp) | какие острова считать точно и каким потоком |
+| кусок острова | [`ConePiece`](src/dynamics/cone_solver/ConePiece.hpp), [`IslandGraph`](src/dynamics/cone_solver/IslandGraph.hpp) | ход по толчкам кадра: сдвинуть тела, взять в задачу сошедшиеся точки |
+| запись задачи | [`PieceProblem`](src/dynamics/cone_solver/PieceProblem.hpp), `JointPatch`, `LinePatch` | касания и сочленения становятся площадками, ответ возвращается в них |
+| один толчок | [`ConeSolver`](src/dynamics/cone_solver/ConeSolver.hpp) | сама задача и три способа её решить; **начинать отсюда** |
+| три способа | `ConeCoast`, `HoldSubstitution`, `ConeRounds` | накат, подстановка, круги — от дешёвого к дорогому |
+| один круг | [`ProximalRound`](src/dynamics/cone_solver/ProximalRound.hpp), `SingleBodySolver` | метод Ньютона |
+| основа | [`ConeSystem`](src/dynamics/cone_solver/ConeSystem.hpp), [`ConeMath`](src/dynamics/cone_solver/ConeMath.hpp) | матрица острова и закон Кулона |
+
+Остальные файлы папки — помощники одной из ступеней; какой, сказано в первых строках каждого.
+
+Слова: **толчок** — мгновенная прибавка скорости от сил и касаний, между толчками тела летят; **площадка** — до четырёх точек
+касания одной пары тел; точка **держит**, **скользит** или **открыта**.
+
 Рядом с движком: [`examples`](examples) — пять примеров, начинать с [`FallingBox`](examples/FallingBox.cpp); [`scenes`](scenes) —
 сцены, общие для окна и проверок; [`tests`](tests) — проверки; [`viewer`](viewer) — окно.
 
