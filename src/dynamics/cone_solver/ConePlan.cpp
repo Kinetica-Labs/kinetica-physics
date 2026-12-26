@@ -4,7 +4,8 @@
 // maxPoints. Из остальных точный решатель берёт, сколько позволяет бюджет работы (IslandStats::work):
 //   1. Спокойный остров, который в прошлом кадре не решали проходы, остаётся у точного решателя: одно разложение
 //      не дороже проходов. Бурный или вернувшийся от проходов остров стоит десятков разложений.
-//   2. Высокий столбик, даже бурный, остаётся у него, пока работа столбиков не больше kTowersWork.
+//   2. Высокий столбик и остров, где касаются тяжёлое и лёгкое, даже бурные, остаются у него, пока их общая работа
+//      не больше kLoadedWork: вес до земли проходы не доносят, а лёгкое тело раздвигают в пол.
 //   3. Пока работа прочих островов не больше kSmallSceneWork, точными берутся все.
 //   4. Иначе бурные остаются проходам, а спокойные возвращаются от самых спокойных: первый — если его работа не
 //      больше kLoneReturnWork, остальные — пока работа вернувшихся не больше kReturnWorkPerContact на касание.
@@ -26,8 +27,8 @@ constexpr float kSmallSceneWork = 96;
 constexpr float kLoneReturnWork = 1024;
 // Единиц работы на касание кадра: бюджет возврата; больше за раз не берётся, чтобы время кадра не скакало.
 constexpr float kReturnWorkPerContact = 1 / 32.0f;
-// Единиц работы: все высокие столбики вместе, около одного из тысячи тел; вес до земли проходы не доносят.
-constexpr float kTowersWork = 2048;
+// Единиц работы: все острова, вес которых проходы не доносят, вместе — около одного столбика из тысячи тел.
+constexpr float kLoadedWork = 2048;
 // Тел на одно касание с опорой: остров, где их больше, — столбик, а не куча; до стольких вес доносят и проходы.
 constexpr int kTallBodiesPerSupport = 24;
 // (м/с)²: нижняя граница квадрата прибавки скорости, чтобы не делить на нуль у тел без тяжести.
@@ -39,6 +40,7 @@ struct IslandStats {
     int key = 0, contacts = 0, pressedContacts = 0, bodies = 0;
     int bodyToBodyContacts = 0, groundContacts = 0; // касания двух подвижных тел и касания с телами без массы
     bool wasSolvedByPasses = false;                 // в прошлом кадре его решали проходы
+    bool hasHeavyOnLight = false;                   // касаются тела, чьи массы разнятся в supportRatio раз и больше
 
     bool isCalm() const { return fastestSquared <= kCalmSpeed * kCalmSpeed; }
     // Столбик или висящая цепь: колец из касаний нет, а до опоры в среднем больше kTallBodiesPerSupport тел.
@@ -62,9 +64,17 @@ float pointSpeedSquared(const ContactList& list, const StepArray<BodyState>& sta
     return speed.dot(speed) / gainSquared;
 }
 
+// Касаются ли по ребру edge два подвижных тела, одно из которых не меньше чем в ratio раз тяжелее другого.
+bool isHeavyOnLight(const ContactList& list, const ContactEdge& edge, float ratio) {
+    if (!(ratio > 0) || !edge.isActiveA || !edge.isActiveB) return false;
+    const float inverseMassA = list.bodyData[edge.a].inverseMass;
+    const float inverseMassB = list.bodyData[edge.b].inverseMass;
+    return std::max(inverseMassA, inverseMassB) >= ratio * std::min(inverseMassA, inverseMassB);
+}
+
 // keys — ключ острова каждого касания или −1; результат — по ключам.
 StepArray<IslandStats> measureIslands(const ContactList& list, const StepArray<BodyState>& states,
-                                      const StepArray<int>& keys, const Islands& islands) {
+                                      const StepArray<int>& keys, const Islands& islands, float supportRatio) {
     StepArray<IslandStats> stats(list.bodyData.size());
     for (size_t c = 0; c < keys.size(); ++c) {
         if (keys[c] < 0) continue;
@@ -80,6 +90,7 @@ StepArray<IslandStats> measureIslands(const ContactList& list, const StepArray<B
         island.groundContacts += !isBodyToBody;
         island.pressedContacts += edge.hadImpulse;
         island.wasSolvedByPasses |= edge.solvedByPasses;
+        island.hasHeavyOnLight |= isHeavyOnLight(list, edge, supportRatio);
     }
     for (size_t body = 0; body < list.bodyData.size(); ++body)
         if (list.bodyData[body].isDynamic && islands.hasContacts(int(body))) ++stats[islands.of(int(body))].bodies;
@@ -119,12 +130,13 @@ StepArray<int> keyOfEachContact(const EdgeArray& edges, const Islands& islands, 
 
 // Правила 1–4 из начала файла: отдаёт проходам острова, на которые не хватило бюджета.
 void limitByBudget(StepArray<IslandStats> islands, size_t contactCount, StepArray<char>& passOnly) {
-    float towersWork = 0;
+    float loadedWork = 0;
     // Решено без торга: не остров, уже у проходов или остаётся у точного решателя по правилу 1 или 2.
     const auto isSettled = [&](const IslandStats& island) {
         if (!island.contacts || passOnly[island.key] || (!island.wasSolvedByPasses && island.isCalm())) return true;
-        const bool fits = island.isTower() && towersWork + island.work() <= kTowersWork;
-        towersWork += fits ? island.work() : 0;
+        const bool isLoaded = island.isTower() || island.hasHeavyOnLight;
+        const bool fits = isLoaded && loadedWork + island.work() <= kLoadedWork;
+        loadedWork += fits ? island.work() : 0;
         return fits;
     };
     islands.erase(std::remove_if(islands.begin(), islands.end(), isSettled), islands.end());
@@ -150,10 +162,11 @@ void limitByBudget(StepArray<IslandStats> islands, size_t contactCount, StepArra
 } // namespace
 
 StepArray<int> planConeIslands(const ContactList& list, const StepArray<BodyState>& states, const JointSet& joints,
-                               StepArray<PointLockRow>& jointRows, const Islands& islands, size_t maxPoints) {
+                               StepArray<PointLockRow>& jointRows, const Islands& islands, size_t maxPoints,
+                               float supportRatio) {
     StepArray<char> passOnly = findPassOnlyIslands(list, joints, jointRows, islands, maxPoints);
     StepArray<int> keys = keyOfEachContact(list.edges, islands, passOnly);
-    limitByBudget(measureIslands(list, states, keys, islands), keys.size(), passOnly);
+    limitByBudget(measureIslands(list, states, keys, islands, supportRatio), keys.size(), passOnly);
 
     bool anyExact = false; // острова, отданные проходам, уходят из ответа
     for (int& key : keys) {

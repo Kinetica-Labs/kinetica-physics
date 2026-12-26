@@ -285,14 +285,41 @@ void ConeRounds::pushOut(Real depth, Real maxShift, int maxSteps) {
         fastest = larger(fastest, -points.bias.x);
     }
 
-    m_round.setTolerance(largest(fastest), m_kick.contactSpeed + m_kick.forceSpeed, false);
-    m_round.saveStartVelocities();
-    m_round.restart();
-    const int stepLimit = m_round.newtonSteps + maxSteps;
-    if (!m_round.solvePrimalDual(maxSteps, false)) m_round.solveByLineSearch(stepLimit - m_round.newtonSteps);
+    const Real allowed = std::max(depth / m_system.substep, kImpactShare * largest(fastest));
+    solvePushOut(largest(fastest), allowed, m_round.newtonSteps + maxSteps);
 
     m_system.isFactorValid = m_system.isFactorForHolding = false;
     m_system.velocity.back() = {};
+}
+
+// Круги выталкивания, м/с: fastest — с какой скоростью должна подняться самая глубокая точка, allowed — с какой
+// любой точке ещё можно уступить.
+//
+// Мягкий круг ошибается: точка с импульсом λ уступает со скоростью ε λ / m. Чтобы поднять тяжёлое тело, лёгкому
+// под ним нужен большой импульс, и оно само уходит в пол: при массах 200:1 и ε = 0,01 — на две поднятые
+// глубины. Поэтому, пока точки уступают больше allowed, решается ещё один круг — с такой податливостью, при
+// которой самая нагруженная точка уступит ровно столько.
+void ConeRounds::solvePushOut(Real fastest, Real allowed, int stepLimit) {
+    Real violation = fastest;
+    for (int round = 1;; ++round) {
+        m_round.setTolerance(violation, m_kick.contactSpeed + m_kick.forceSpeed, false);
+        m_round.saveStartVelocities();
+        m_round.restart();
+        if (!m_round.solvePrimalDual(stepLimit - m_round.newtonSteps, false))
+            m_round.solveByLineSearch(stepLimit - m_round.newtonSteps);
+        if (round == kMovingRounds || m_round.newtonSteps >= stepLimit) return;
+
+        Lanes wrong{}, support{};
+        for (auto [patch, points] : m_system.eachPatch()) {
+            points.startImpulse = points.currentImpulse;
+            points.axisVelocity = relativePointVelocity(patch, m_system.velocity.data()) + points.bias;
+            wrong = larger(wrong, lawViolationSquared(points, patch.friction, 0, false));
+            support = larger(support, points.currentImpulse.x * points.inverseEffectiveMass);
+        }
+        violation = sqrt(largest(wrong));
+        if (violation <= allowed) return;
+        m_system.setSoftness(std::max(kRestSoftness, std::min(kImpactSoftness, allowed / largest(support))));
+    }
 }
 
 } // namespace kp

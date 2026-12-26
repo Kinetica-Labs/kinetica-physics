@@ -471,6 +471,29 @@ void heavyOnLight(int conePoints, int cubes, double allowed) {
     CHECK(moved < allowed, "точек %d, тонна на %d кубиках сдвинулась на %.3g мм", conePoints, cubes, 1e3 * moved);
 }
 
+// Шестнадцать столбиков по пять кубов, сверху падают с пяти сантиметров четыре тяжёлых: остров бурный и большой, но проходам его не отдают —
+// они заталкивали бы лёгкие кубы в пол. Постройка обязана устоять, а тяжёлые — лечь на высоту сложенных кубов.
+void heavyOnManyColumns(double heavyMass) {
+    constexpr int kLayers = 5, kRow = 4;
+    World world = stepM(0.5, {0, -9.81, 0});
+    for (int k = 0; k < kLayers * kRow * kRow; ++k) {
+        const int i = k % kRow, j = k / kRow % kRow, layer = k / (kRow * kRow);
+        const Vector3 jog{Real(0.01) * (k * 7 % 5 - 2), 0, Real(0.01) * (k * 3 % 5 - 2)};
+        world.addBody(Body::box({0.1, 0.1, 0.1}, 125,
+                                jog + Vector3{Real(0.3) * i - Real(0.45), Real(0.12) + Real(0.25) * layer,
+                                              Real(0.3) * j - Real(0.45)}));
+    }
+    std::vector<BodyId> heavy;
+    for (int k = 0; k < 4; ++k)
+        heavy.push_back(world.addBody(Body::box({0.2, 0.2, 0.2}, Real(heavyMass / 0.064),
+                                                {k % 2 ? 0.25 : -0.25, Real(1.7) + Real(0.45) * (k / 2), 0})));
+    for (int frame = 0; frame < 480; ++frame) world.step(kFrame);
+    for (int k = 0; k < 4; ++k) {
+        const double sunk = 1.2 + 0.4 * (k / 2) - double(world.body(heavy[k]).position.y);
+        CHECK(std::fabs(sunk) < 2e-3, "%g кг на столбиках: тяжёлый куб %d осел на %.3g мм", heavyMass, k, 1e3 * sunk);
+    }
+}
+
 // Косой удар двух вращающихся шаров в невесомости: трение раскручивает их, момент импульса пары остаётся с точностью float. Удар приходится на
 // разные места кадра: сила, приложенная не в точке касания, даёт лишний момент — трение на недокрытый зазор. Раздвигание выключено: оно
 // двигает позы, а не скорости, и момент меняет само.
@@ -835,6 +858,7 @@ void coneSolverTests() {
         buildsAnew();
     slope(), tipping(), heavyOnLight(4096, 1, 1e-5), obliqueStrike(), nearbyBodySpins(), strikeRunsAlongRow(), conservation();
     for (int cubes = 1; cubes <= 3; ++cubes) heavyOnLight(1, cubes, 1e-3);
+    for (const double mass : {60, 200, 1000}) heavyOnManyColumns(mass);
     gripKeepsForce(), nestedBucketsRest();
     Dice dice;
     chainComesToRest(0, dice);

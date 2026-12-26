@@ -1,7 +1,7 @@
 stack     основной fadb443f315e1b14
 pyramid   основной 27514121c42d9860
 heavy     основной da2871b29f380baa
-column    основной 91001c547b207d34
+column    основной fd2e07690df1dfb8
 arch      основной d7529b62af50ff71
 slope     основной 90dd92eabfb4b397
 dominoes  основной fc2a9d95cc6d469c

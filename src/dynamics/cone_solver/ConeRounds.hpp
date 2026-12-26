@@ -45,6 +45,7 @@ private:
     Real chooseSoftness(const Violation& off) const;
     bool isConverged(const Violation& off, int round) const;
     void commit();
+    void solvePushOut(Real fastest, Real allowed, int stepLimit);
 
     ConeSystem& m_system;
     ConeKick& m_kick;
