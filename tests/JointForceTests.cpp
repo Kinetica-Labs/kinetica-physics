@@ -342,6 +342,30 @@ void tetherKeepsCollisions() {
     CHECK_NEAR(world.body(cube).position.y, 0.2, 1e-4);
 }
 
+// Привязь с пределом силы тянет куб m вверх за точку в метре над ним. Предел в половину веса куб с пола не поднимает; при
+// двойном весе он уходит с ускорением g, хотя сама пружина натянута сильнее, и за 0,2 с проходит g t² / 2. Допуск 5 %.
+void tetherKeepsMaxForce() {
+    for (const StepMethod method : kStepMethods) {
+        for (const double weights : {0.5, 2.0}) {
+            World world = worldOf(method);
+            const BodyId floor = world.addBody(slab());
+            const BodyId cube = world.addBody(Body::box({0.1, 0.1, 0.1}, 1000, {0, 0.1, 0}));
+            run(world, 30);
+            const double mass = massOf(world.body(cube)), omega = 2 * 3.14159265358979323846 * 7.5;
+            const Vector3 center = world.body(cube).position;
+            TetherJoint& hand = addTether(world, floor, center + Vector3{0, 1, 0}, cube, center,
+                                          Real(mass * omega * omega), Real(2 * mass * omega));
+            hand.maxForce = Real(weights * mass * 9.81);
+            run(world, 12);
+            const double risen = world.body(cube).position.y - center.y;
+            const double expected = weights > 1 ? 0.5 * 9.81 * 0.2 * 0.2 : 0;
+            CHECK(std::abs(risen - expected) < 0.05 * 0.5 * 9.81 * 0.2 * 0.2,
+                  "предел силы %.1f веса, %s шаг: куб поднялся на %.4f м, ждали %.4f", weights, nameOf(method), risen,
+                  expected);
+        }
+    }
+}
+
 } // namespace
 
 void jointForceTests() {
@@ -363,4 +387,5 @@ void jointForceTests() {
     driveForceSpinsInEveryStep();
     tetherIsSpring();
     tetherKeepsCollisions();
+    tetherKeepsMaxForce();
 }

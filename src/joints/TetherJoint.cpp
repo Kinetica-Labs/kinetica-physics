@@ -8,13 +8,21 @@ TetherJoint::TetherJoint(int m_a, const Body& bodyA, int m_b, const Body& bodyB,
     anchorA = bodyA.pose().localPoint(pointA);
 }
 
+void TetherJoint::prepareStep(const std::vector<Body>& bodies, Real) {
+    const Vector3 pointA = bodies[a].pose().point(anchorA);
+    const Vector3 pointB = bodies[b].pose().point(anchorB);
+    const Vector3 parting = pointVelocity(bodies[b], pointB) - pointVelocity(bodies[a], pointA);
+    const Real force = (stiffness * (pointB - pointA) + damping * parting).length();
+    m_yield = force > maxForce ? maxForce / force : Real(1);
+}
+
 void TetherJoint::build(const Motion& m, std::vector<Bond>& bonds) const {
     if (!holds()) return;
     for (int k = 0; k < 3; ++k) {
         Bond spring = travelLine(m, k);
         spring.soft = true;
-        spring.stiffness = stiffness;
-        spring.damping = damping;
+        spring.stiffness = activeStiffness();
+        spring.damping = activeDamping();
         spring.stretch = spring.error;
         spring.error = 0;
         bonds.push_back(spring);

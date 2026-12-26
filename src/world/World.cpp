@@ -61,6 +61,7 @@ void World::stepExact(Real dt, const StageObserver& watch) {
     exact.maxSegments = maxSegments;
     exact.observer = watch;
     exact.run(dt);
+    m_steps->contactPairs = std::move(exact.lastPairs);
 }
 
 void World::stepRealtime(Real dt, const StageObserver& watch) {
@@ -91,6 +92,7 @@ void World::Steps::forgetOtherMethod(StepMethod method) {
 
     if (useRealtime) {
         contactForces.clear();
+        contactPairs.clear();
         slidingStop = {};
     } else {
         realtime.clear();
@@ -102,12 +104,28 @@ JointReaction reaction(const World& world, size_t joint) {
     return joint < reactions.size() ? reactions[joint] : JointReaction{};
 }
 
+std::vector<PointForce> contactForces(const World& world) {
+    const RealtimeStep& realtime = world.m_steps->realtime;
+    ContactForces ofRealtime;
+    if (realtime.started()) realtime.observe(ofRealtime);
+    const ContactForces& forces = realtime.started() ? ofRealtime : world.m_steps->contactForces;
+
+    std::vector<PointForce> result;
+    for (const ContactPair& pair : StepObserver::contactPairs(world)) {
+        for (const ContactPoint& point : pair.manifold.points) {
+            const auto found = forces.find({pair.a, pair.b, point.id, pair.partA, pair.partB});
+            if (found == forces.end() || !(found->second.normal > 0)) continue;
+            result.push_back({BodyId(pair.a), BodyId(pair.b), pair.partA, pair.partB, point.id,
+                              Real(0.5) * (point.onA + point.onB), pair.manifold.normal, found->second.normal,
+                              found->second.tangent});
+        }
+    }
+    return result;
+}
+
 const std::vector<ContactPair>& StepObserver::contactPairs(const World& world) {
     const World::Steps& steps = *world.m_steps;
-    if (!steps.realtime.started()) {
-        static const std::vector<ContactPair> none;
-        return none;
-    }
+    if (!steps.realtime.started()) return steps.contactPairs;
     steps.realtime.observe(steps.observed);
     return steps.observed;
 }

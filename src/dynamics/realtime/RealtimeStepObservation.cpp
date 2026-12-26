@@ -38,4 +38,23 @@ void RealtimeStep::observe(std::vector<ContactPair>& pairs) const {
     }
 }
 
+void RealtimeStep::observe(ContactForces& forces) const {
+    forces.clear();
+    const Real perTime = 1 / m_substepTime;
+    for (const Contact& contact : m_now.contacts) {
+        const std::array<float, 4>& normal = contact.impulse.normal;
+        const auto pressing = std::count_if(normal.begin(), normal.begin() + contact.pointCount,
+                                            [](float impulse) { return impulse > 0; });
+
+        // Трение касания решатель знает целиком; точкам, которые давят, оно достаётся поровну.
+        const Real share = pressing ? perTime / Real(pressing) : Real(0);
+        for (size_t k = 0; k < contact.pointCount; ++k) {
+            if (!(normal[k] > 0)) continue;
+            const ContactId id{contact.key[0], contact.key[1], contact.featureIds[k], contact.key[2], contact.key[3]};
+            forces[id] = {perTime * normal[k], share * toReal(contact.impulse.tangent), share * contact.impulse.twist};
+        }
+    }
+    forces.order();
+}
+
 } // namespace kp

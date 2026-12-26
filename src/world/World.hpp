@@ -20,6 +20,7 @@
 #include "memory/Indirect.hpp"
 #include "world/StepObserver.hpp"
 
+#include <cstdint>
 #include <vector>
 
 namespace kp {
@@ -30,6 +31,16 @@ enum class BodyId : int {}; // номер тела в мире, по поряд�
 enum class StepMethod {
     Exact,    // точный, эталон: каждый удар решается в свой момент, и цена кадра растёт с числом событий
     Realtime  // основной: постоянная цена кадра — для окна, игр и роботов
+};
+
+// Сила в точке касания двух тел в конце шага: тело a давит на тело b силой normalForce · normal + friction.
+struct PointForce {
+    BodyId a, b;
+    int partA = 0, partB = 0; // части составных тел
+    std::uint32_t point = 0;  // номер точки: пока касание то же, он не меняется
+    Vector3 position, normal; // в мире; нормаль — от a к b
+    Real normalForce = 0;     // Н
+    Vector3 friction;         // Н: трение касания поровну между его точками
 };
 
 class World {
@@ -81,6 +92,7 @@ private:
     struct Steps; // шаги мира и то, что они помнят между кадрами (src/world/WorldSteps.hpp)
     friend class StepObserver;
     friend JointReaction reaction(const World& world, size_t joint);
+    friend std::vector<PointForce> contactForces(const World& world);
 
     void stepExact(Real dt, const StageObserver& watch);
     void stepRealtime(Real dt, const StageObserver& watch);
@@ -94,6 +106,10 @@ private:
 
 // Что сочленение сделало со своим телом a за последний шаг. joint — номер по порядку добавления.
 JointReaction reaction(const World& world, size_t joint);
+
+// Точки, которые давят в конце последнего шага. Точки нет в списке — силы в ней нет. Мгновенные удары сюда не входят: у
+// них есть импульс, но нет силы. Спящие тела в шаге Exact сил не показывают (World::asleep).
+std::vector<PointForce> contactForces(const World& world);
 
 // Первое тело на пути луча (collision/RayCast.hpp).
 inline RayHit castRay(const World& world, const Ray& ray) { return castRay(world.bodies(), ray); }

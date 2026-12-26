@@ -348,7 +348,7 @@ void addLock(LineBuilder& builder, LineLock lock, const Joint& source, const Bod
     case LineLock::elastic: builder.lockElastically(static_cast<const ElasticWeldJoint&>(source)); break;
     case LineLock::pull: {
         const auto& tether = static_cast<const TetherJoint&>(source);
-        builder.pull(springOver(h, tether.stiffness, tether.damping, mobility, springsAtBody));
+        builder.pull(springOver(h, tether.activeStiffness(), tether.activeDamping(), mobility, springsAtBody));
         break;
     }
     }

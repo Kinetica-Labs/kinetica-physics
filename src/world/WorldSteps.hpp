@@ -20,6 +20,7 @@ struct World::Steps {
 
     // Точный шаг начинает с сил, которыми кончился прошлый кадр.
     ContactForces contactForces;
+    std::vector<ContactPair> contactPairs; // к точкам этих пар они приложены
     ContactSolver::SlidingStop slidingStop; // пара, остановкой скольжения которой кончился прошлый точный шаг
     IslandSleep sleep;
 

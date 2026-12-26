@@ -16,6 +16,7 @@ void RealtimeStep::run(std::vector<Body>& bodies, const JointSet& joints, Vector
                        const StepSettings& settings, const SleepRule& sleep, const StageObserver& observer) {
     if (!(dt > 0)) return;
     m_started = true;
+    m_substepTime = dt / std::max(1, settings.substeps);
 
     // Потоки перенимают режим чисел у того, кто их создал: пул — раньше смены режима.
     WorkerPool::shared();

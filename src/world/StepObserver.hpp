@@ -20,8 +20,7 @@ public:
 
     // Внутренности последнего шага. Ссылки годятся до следующего.
 
-    // Пары тел с точками касания: у основного шага — касания кадра.
-    // Точный шаг пар не хранит.
+    // Пары тел с точками касания: у основного шага — касания кадра, у точного — последнего отрезка.
     static const std::vector<ContactPair>& contactPairs(const World& world);
     static const RealtimeStep& realtimeStep(const World& world);
 };

@@ -318,6 +318,49 @@ void drivenBodies() {
     drivenBodyWakes();
 }
 
+// Сила, с которой тело lower держит тело upper: сумма по точкам касания, Н.
+Vector3 supportForce(const World& world, BodyId lower, BodyId upper) {
+    Vector3 sum;
+    for (const PointForce& force : contactForces(world)) {
+        const Vector3 onB = force.normalForce * force.normal + force.friction;
+        if (force.a == lower && force.b == upper) sum += onB;
+        if (force.a == upper && force.b == lower) sum += -1 * onB;
+    }
+    return sum;
+}
+
+// Стопка из трёх кубов по 64 кг стоит: каждая опора держит вес всего, что над ней. Допуск — 1 % веса куба. Уснувший
+// остров основного шага показывает те же силы.
+void contactsCarryWeight(StepMethod method, bool sleeping) {
+    World world = worldOf(method);
+    world.sleeping = sleeping;
+    CHECK(contactForces(world).empty(), "%s шаг: силы касаний до первого шага", nameOf(method));
+    world.addBody(slab());
+    for (int i = 0; i < 3; ++i) world.addBody(Body::box({0.2, 0.2, 0.2}, 1000, {0, Real(0.2 + 0.4 * i), 0}));
+    run(world, 120);
+    CHECK(world.asleep(BodyId(1)) == sleeping, "%s шаг: стопка %s", nameOf(method), sleeping ? "не уснула" : "спит");
+    const double weight = 64 * 9.81;
+    for (int i = 0; i < 3; ++i) {
+        const Vector3 force = supportForce(world, BodyId(i), BodyId(i + 1));
+        CHECK((force - Vector3{0, Real((3 - i) * weight), 0}).length() < 0.01 * weight,
+              "%s шаг, опора %d: сила (%.2f %.2f %.2f) Н, ждали %.2f", nameOf(method), i, double(force.x),
+              double(force.y), double(force.z), (3 - i) * weight);
+    }
+}
+
+// Куб стоит на полу, а тяжесть наклонена на треть: трение держит его поперёк. Сила опоры целиком — минус вес.
+void contactsShowFriction(StepMethod method) {
+    World world = worldOf(method);
+    world.gravity = {3, -9, 0};
+    world.addBody(slab());
+    const BodyId cube = world.addBody(Body::box({0.2, 0.2, 0.2}, 1000, {0, 0.2, 0}));
+    run(world, 60);
+    const Vector3 force = supportForce(world, BodyId(0), cube);
+    CHECK((force - Vector3{-192, 576, 0}).length() < 6,
+          "%s шаг: опора с трением (%.2f %.2f %.2f) Н, ждали (-192 576 0)", nameOf(method), double(force.x),
+          double(force.y), double(force.z));
+}
+
 } // namespace
 
 void forceTests() {
@@ -326,4 +369,9 @@ void forceTests() {
     blastSpinsCube();
     drivenBodies();
     realtimeStepTurntableCarries();
+    for (const StepMethod method : kStepMethods) {
+        contactsCarryWeight(method, false);
+        contactsShowFriction(method);
+    }
+    contactsCarryWeight(StepMethod::Realtime, true);
 }

@@ -36,6 +36,8 @@ public:
 
     void run(Real dt);
 
+    std::vector<ContactPair> lastPairs; // пары последнего отрезка: к их точкам приложены contactForces
+
 private:
     // Силы на отрезке и момент, когда на нём остановится скольжение какой-нибудь точки.
     struct Forces {

@@ -6,6 +6,7 @@
 
 #include "collision/ContactPair.hpp"
 #include "collision/ContactSearch.hpp"
+#include "dynamics/ContactForces.hpp"
 #include "dynamics/StepSettings.hpp"
 #include "dynamics/StepStage.hpp"
 #include "dynamics/RestingIslands.hpp"
@@ -36,6 +37,8 @@ public:
 
     // Касания последнего кадра парами тел; точки — в мире, по позам его начала.
     void observe(std::vector<ContactPair>& pairs) const;
+    // Силы в их точках в конце кадра: импульс последнего подшага, делённый на его время.
+    void observe(ContactForces& forces) const;
 
 private:
     void runStages(FrameData& frame, const SleepRule& sleep);
@@ -49,6 +52,7 @@ private:
     std::vector<std::vector<Real>> m_jointImpulses;
     std::vector<JointReaction> m_reactions;
     bool m_started = false;
+    Real m_substepTime = 0; // с, в последнем кадре
     int m_wideContacts = 0;
 };
 

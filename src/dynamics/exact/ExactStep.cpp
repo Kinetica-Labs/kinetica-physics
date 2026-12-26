@@ -152,7 +152,7 @@ Real ExactStep::advance(Real h) {
     resolveImpacts(touching);
     notify(StepStage::Impact);
 
-    const std::vector<ContactPair> pairs = contacts(h);
+    std::vector<ContactPair> pairs = contacts(h);
     Real time = h;
     Forces forces = forcesWithin(pairs, time);
     Cut cut = Cut::None;
@@ -173,6 +173,7 @@ Real ExactStep::advance(Real h) {
     m_stopped = stopped;
     notify(StepStage::Forces);
     move(pairs, forces, time);
+    lastPairs = std::move(pairs);
     notify(StepStage::Motion);
     return time;
 }
