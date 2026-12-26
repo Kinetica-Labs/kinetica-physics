@@ -105,7 +105,7 @@ void integrateVelocity(BodyState& state, const BodySolverData& data, float h) {
 // Момент считается в главных осях: ω переводится в них, поправляется и идёт обратно.
 void applyGyroscopicTorque(BodyState& state, const BodySolverData& data, const Body& body, float h) {
     if (!data.hasGyroscopicTorque) return;
-    const auto orientation = product(state.deltaRotation, toFloat(body.orientation));
+    const auto orientation = orientationNow(state, body.orientation);
     state.angularVelocity = orientation.rotate(
         solveGyroscopic(orientation.rotateInverse(state.angularVelocity), data.principalInertia, h));
 }
@@ -138,7 +138,7 @@ void integratePose(BodyState& state, float h, float maxSpin) { advancePose(state
 // теряет прибавку тяжести за непройденную часть. Угловая скорость вытянутого тела меняется вместе с его поворотом:
 // оставить её от конца кадра значит прибавить до 4 % энергии.
 void restrictMotion(BodyState& state, const BodySolverData& data, const Body& body, float fraction, Float3 gravityDt) {
-    const auto endOrientation = product(state.deltaRotation, toFloat(body.orientation));
+    const auto endOrientation = orientationNow(state, body.orientation);
     state.deltaPosition = fraction * state.deltaPosition;
     auto turn = state.deltaRotation;
     // q и −q задают один поворот; берётся тот, у которого scalarPart ≥ 0, — укорочение идёт по короткой дуге.
@@ -146,7 +146,7 @@ void restrictMotion(BodyState& state, const BodySolverData& data, const Body& bo
     state.deltaRotation = normalized<float>({fraction * turn.vectorPart, 1.0f + fraction * (turn.scalarPart - 1.0f)});
     state.linearVelocity = state.linearVelocity - (1.0f - fraction) * gravityDt;
     if (data.hasGyroscopicTorque) {
-        const auto orientation = product(state.deltaRotation, toFloat(body.orientation));
+        const auto orientation = orientationNow(state, body.orientation);
         state.angularVelocity = spinAfterTurn(state.angularVelocity, endOrientation, orientation,
                                               data.principalInertia);
     }

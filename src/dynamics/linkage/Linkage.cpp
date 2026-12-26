@@ -150,8 +150,7 @@ void Linkage::refreshAxes(LinkedJoint& link, PointLockRow& row, const StepArray<
     link.pointError = pointError(row, a, b);
     if (row.turns == TurnLock::none) return;
 
-    const FloatRotation frame = product(a.deltaRotation, row.frameA);
-    const FloatRotation turn = relativeTurn(frame, product(b.deltaRotation, row.frameB));
+    const auto [frame, turn] = jointTurn(row, a, b);
     if (row.turns == TurnLock::acrossAxis) {
         setHingeAxes(frame, turn, row);
         link.axes[0] = row.perpY;

@@ -7,6 +7,7 @@
 #include "collision/narrowphase/ContactCandidate.hpp"
 #include "collision/shapes/Support.hpp"
 #include "Sat.hpp"
+#include "math/ForceInline.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -85,30 +86,39 @@ struct BodyFace {
     Wall wall(int k) const { return {(corner(k + 1) - corner(k)).cross(normal()), corner(k)}; }
 };
 
-// Обрезает многоугольник from стеной над стороной side опорной грани; что осталось — в to. Точка не дальше boundary за
-// стеной остаётся, а на каждой стороне многоугольника, пересекающей стену, появляется новая.
-inline void cutByWall(const ClipPolygon& from, const Wall& wall, int side, Real boundary, ClipPolygon& to) {
-    to.count = 0;
-    if (from.count == 0) return;
-    const Real wallLength = wall.outward.length();
-    const auto distance = [&](int i) { return wall.outward.dot(from.points[i].point - wall.corner) / wallLength; };
-
+// Обрезка многоугольника плоскостью (Сазерленд — Ходжман), одна на все виды граней. distance(i) — насколько вершина i
+// за плоскостью, м. Вершина не дальше boundary остаётся: keep(i). На каждой стороне, пересекающей плоскость, появляется
+// новая вершина: cross(i, next, share, outer), где share — доля пути от i к next, а outer — тот из двух концов, который
+// снаружи. По нему новая вершина и называется: кусок стороны по эту сторону плоскости остаётся парой исходных вершин.
+template<class Distance, class Keep, class Cross>
+KP_FORCE_INLINE void cutPolygon(int count, Real boundary, const Distance& distance, const Keep& keep,
+                                const Cross& cross) {
+    if (count == 0) return;
     const Real first = distance(0);
-    Real here = first; // расстояние за стеной: у точки i и у следующей за ней, м
-    for (int i = 0; i < from.count; ++i) {
-        const int next = i + 1 == from.count ? 0 : i + 1;
+    Real here = first;
+    for (int i = 0; i < count; ++i) {
+        const int next = i + 1 == count ? 0 : i + 1;
         const Real there = next == 0 ? first : distance(next);
-        if (here <= boundary) to.add(from.points[i], from.vertexOf[i]);
-        if ((here < -boundary && there > boundary) || (here > boundary && there < -boundary)) {
-            const Real share = here / (here - there);
-            const Vector3 start = from.points[i].point;
-            const std::uint32_t id = crossingId(side, from.vertexOf[i], from.vertexOf[next]);
-            // Новая точка наследует ту вершину ребра, которая осталась снаружи: тогда кусок ребра по эту сторону стены
-            // по-прежнему называется парой исходных вершин.
-            to.add({start + share * (from.points[next].point - start), 0, id}, from.vertexOf[here < 0 ? next : i]);
-        }
+        if (here <= boundary) keep(i);
+        if ((here < -boundary && there > boundary) || (here > boundary && there < -boundary))
+            cross(i, next, here / (here - there), here < 0 ? next : i);
         here = there;
     }
+}
+
+// Обрезает многоугольник from стеной над стороной side опорной грани; что осталось — в to. Точка не дальше boundary за
+// стеной остаётся.
+inline void cutByWall(const ClipPolygon& from, const Wall& wall, int side, Real boundary, ClipPolygon& to) {
+    const Real wallLength = wall.outward.length();
+    const auto distance = [&](int i) { return wall.outward.dot(from.points[i].point - wall.corner) / wallLength; };
+    to.count = 0;
+    cutPolygon(
+        from.count, boundary, distance, [&](int i) { to.add(from.points[i], from.vertexOf[i]); },
+        [&](int i, int next, Real share, int outer) {
+            const Vector3 start = from.points[i].point;
+            const std::uint32_t id = crossingId(side, from.vertexOf[i], from.vertexOf[next]);
+            to.add({start + share * (from.points[next].point - start), 0, id}, from.vertexOf[outer]);
+        });
 }
 
 // Грань, которой тело обращено к плоскости с нормалью n: из граней при самой глубокой вершине —
@@ -187,8 +197,8 @@ inline Candidates wholePolygon(const ClipPolygon& polygon, const BodyFace& refer
 
 // Контакт по грани reference: обращённая к ней грань тела other обрезается стенами над её сторонами.
 //
-// adjacent — как в точном шаге: только точки ближе margin, но вместе с вершинами соседних граней. Иначе — как в основном:
-// вся обрезанная грань целиком (wholePolygon).
+// adjacent — как в точном шаге: только точки ближе margin, но вместе с вершинами соседних граней. Иначе — как в
+// основном: вся обрезанная грань целиком (wholePolygon).
 template<bool adjacent = true> inline Candidates clipAgainstFace(const BodyFace& reference,
                                                                  const TransformedView& other, Real margin,
                                                                  Real boundary, const ClipScratch& scratch) {

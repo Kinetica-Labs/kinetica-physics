@@ -135,10 +135,8 @@ struct ContactSearch::Sweep {
             const auto& faces = hull.faces();
             const size_t first = hull.outerFace < 0 ? 0 : size_t(hull.outerFace);
             const size_t end = hull.outerFace < 0 ? faces.size() : first + 1;
-            for (size_t f = first; f < end; ++f) {
-                const Vector3 n = faces[f].normal;
-                if (along(n.x * other.axes[0] + n.y * other.axes[1] + n.z * other.axes[2])) return true;
-            }
+            for (size_t f = first; f < end; ++f)
+                if (along(other.toWorldAxes(faces[f].normal))) return true;
             return false;
         };
 
@@ -153,39 +151,18 @@ struct ContactSearch::Sweep {
         return share;
     }
 
-    // Доля пути, на которой центр части подойдёт к other ближе reach, м; limit — не подойдёт. Точка в центре от
-    // поворота части не зависит, поэтому касающееся тело, которое решатель закрутил, вдоль препятствия идёт
-    // свободно, а вглубь — нет. Продвижение то же, что у firstHit; у точки, уже ближе reach, путь не режется.
-    Real coreHit(const Body& other, Real reach, Real limit) const {
-        static const Body point = Body::sphere(kReached, 1);
-        const Real rotation = 2 * chord / (1 + turn.w) * part.arm.length() + 2 * otherReach;
-        Real t = 0;
-        for (int i = 0; i < kMaxAdvances; ++i) {
-            const ClosestPoints gap = closestPoints(*other.shape, other.shapePose(), *point.shape, {pose(t).position, {}});
-            if (gap.coresOverlap || gap.distance <= reach + kReached) return t > 0 ? t : limit;
-
-            const Real approach = rotation - gap.normal.dot(delta);
-            if (approach <= 0) return limit;
-            t += (gap.distance - reach) / approach;
-            if (t >= limit) return limit;
-        }
-        return limit;
-    }
-
-    // Доля пути до касания с other, не меньше from; limit — касания нет. Продвижение консервативное: вдоль
-    // нормали n ближайших точек расстояние за единицу доли сокращается не больше чем на
-    // approach = −n · delta + ω r, где у нормированной интерполяции ω = 4 sin(θ/2) / (1 + cos(θ/2)). Поворот
-    // быстрого препятствия сближает не больше чем вдвое его сдвиг точек otherReach: 1 + cos(θ/2) ≥ 1.
-    // Поэтому по доле можно пройти (distance − target) / approach.
-    Real firstHit(const Body& other, Real target, Real from, Real limit, Real coreReach) const {
-        const Real rotation = 2 * chord / (1 + turn.w) * lever + 2 * otherReach;
+    // Консервативное продвижение: доля пути, на которой форма moving в позе poseAt(t) подойдёт к other на target, м.
+    // Нуль — она ближе уже в начале пути, limit — не подойдёт. Вдоль нормали n ближайших точек расстояние за единицу
+    // доли сокращается не больше чем на approach = −n · delta + ω r, поэтому по доле можно пройти
+    // (distance − target) / approach. У нормированной интерполяции ω = 4 sin(θ/2) / (1 + cos(θ/2)), r — плечо arm, м.
+    // Поворот быстрого препятствия сближает не больше чем вдвое его сдвиг точек otherReach: 1 + cos(θ/2) ≥ 1.
+    template<class PoseAt> Real advance(const Body& other, const ConvexShape& moving, const PoseAt& poseAt, Real arm,
+                                        Real target, Real from, Real limit) const {
+        const Real rotation = 2 * chord / (1 + turn.w) * arm + 2 * otherReach;
         Real t = from;
         for (int i = 0; i < kMaxAdvances; ++i) {
-            const ClosestPoints gap = closestPoints(*other.shape, other.shapePose(), *proxy.shape, pose(t));
-            // Цель достигнута на доле t. Если часть рядом уже в начале пути (t = 0), поверхность путь не
-            // укорачивает: это дело решателя, но центр части от препятствия не уйдёт глубже coreReach.
-            if (gap.coresOverlap || gap.distance <= target + kReached)
-                return t > 0 ? t : coreHit(other, coreReach, limit);
+            const ClosestPoints gap = closestPoints(*other.shape, other.shapePose(), moving, poseAt(t));
+            if (gap.coresOverlap || gap.distance <= target + kReached) return t;
 
             const Real approach = rotation - gap.normal.dot(delta);
             if (approach <= 0) return limit;
@@ -193,6 +170,23 @@ struct ContactSearch::Sweep {
             if (t >= limit) return limit;
         }
         return limit;
+    }
+
+    // Доля пути, на которой центр части подойдёт к other ближе reach, м; limit — не подойдёт. Точка в центре от
+    // поворота части не зависит, поэтому касающееся тело, которое решатель закрутил, вдоль препятствия идёт
+    // свободно, а вглубь — нет. У точки, уже ближе reach, путь не режется.
+    Real coreHit(const Body& other, Real reach, Real limit) const {
+        static const Body point = Body::sphere(kReached, 1);
+        const auto centreAt = [&](Real t) { return Transform{pose(t).position, {}}; };
+        const Real share = advance(other, *point.shape, centreAt, part.arm.length(), reach, 0, limit);
+        return share > 0 ? share : limit;
+    }
+
+    // Доля пути до касания с other, не меньше from; limit — касания нет. Если часть рядом уже в начале пути,
+    // поверхность путь не укорачивает: это дело решателя, но центр части от препятствия не уйдёт глубже coreReach.
+    Real firstHit(const Body& other, Real target, Real from, Real limit, Real coreReach) const {
+        const Real share = advance(other, *proxy.shape, [&](Real t) { return pose(t); }, lever, target, from, limit);
+        return share > 0 ? share : coreHit(other, coreReach, limit);
     }
 };
 

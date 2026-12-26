@@ -53,7 +53,7 @@ bool hasSlidingPressedPoint(ConeSystem& system, Real share, Real forceSpeed) {
         const Lanes wantedZ = share * patch.impulse.z - ownMass * u.z;
         const Lanes maxFriction = (share * patch.friction) * patch.impulse.x;
         const LaneMask isPressed = (patch.impulse.x > zero) & ~points.isLocked;
-        const LaneMask isMoving = u.y * u.y + u.z * u.z > all(slowSpeed * slowSpeed);
+        const LaneMask isMoving = tangentSquared(u) > all(slowSpeed * slowSpeed);
         const LaneMask isNotStopped = wantedY * wantedY + wantedZ * wantedZ > maxFriction * maxFriction;
         if (any(isPressed & isMoving & isNotStopped)) return true;
     }
@@ -281,8 +281,8 @@ Real ConeSolver::outsideWork() const {
 //
 //   λ = −s h k x − ¼ h² k (u₁ − u₀) − s h d u₁,   u₀ и u₁ — скорости растяжения до и после толчка.
 //
-// Это правило середины (Newmark 1959, β = ¼): оно устойчиво при любой жёсткости k и энергии колебаний не теряет. Решатель
-// видит его как J v + b + c λ = 0.
+// Это правило середины (Newmark 1959, β = ¼): оно устойчиво при любой жёсткости k и энергии колебаний не теряет.
+// Решатель видит его как J v + b + c λ = 0.
 void ConeSolver::loadSprings() {
     if (!m_system.hasSprings) return;
     const Real h = m_system.substep;

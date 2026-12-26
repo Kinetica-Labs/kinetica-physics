@@ -65,8 +65,7 @@ void solveAll(PointLockRow& joint, BodyState& a, BodyState& b, FloatRotation fra
 
 void solveTurns(PointLockRow& joint, BodyState& a, BodyState& b, FloatSoftness soft) {
     if (joint.turns == TurnLock::none) return;
-    const FloatRotation frame = product(a.deltaRotation, joint.frameA);
-    const FloatRotation turn = relativeTurn(frame, product(b.deltaRotation, joint.frameB));
+    const auto [frame, turn] = jointTurn(joint, a, b);
     if (joint.turns == TurnLock::acrossAxis) solveAcross(joint, a, b, frame, turn, soft);
     if (joint.turns == TurnLock::all) solveAll(joint, a, b, frame, turn, soft);
 }

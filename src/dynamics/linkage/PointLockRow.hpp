@@ -53,6 +53,11 @@ constexpr float kSingularDeterminant = 1000.0f * FLT_MIN; // матрица с �
 
 // Поворот системы B относительно A; знак B выбран так, чтобы угол лежал в [−π, π].
 FloatRotation relativeTurn(FloatRotation frameA, FloatRotation frameB);
+// Как повёрнуто сочленение сейчас: система тела a в мире и система B относительно неё.
+struct JointTurn {
+    FloatRotation frameA, relative;
+};
+JointTurn jointTurn(const PointLockRow& joint, const BodyState& a, const BodyState& b);
 // Вектор поворота, возвращающего q к тождественному.
 Float3 turnBackToIdentity(FloatRotation q);
 // Оси двух запертых поворотов шарнира, мир.

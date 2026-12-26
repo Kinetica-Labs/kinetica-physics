@@ -69,7 +69,7 @@ void ConeRounds::markSlidingPoints() {
 
     for (auto [patch, points] : m_system.eachPatch()) {
         const Lanes3 before = relativePointVelocity(patch, m_previousVelocity.data()) + patch.drivenVelocity;
-        const LaneMask isFast = before.y * before.y + before.z * before.z > all(slowSpeed * slowSpeed);
+        const LaneMask isFast = tangentSquared(before) > all(slowSpeed * slowSpeed);
         points.wasSliding = pick(isFast & ~points.isLocked, points.live, Lanes{});
         if (any(points.wasSliding > Lanes{})) evenPressure(patch);
         points.bias = biasVelocity(patch, points, m_system.substep);

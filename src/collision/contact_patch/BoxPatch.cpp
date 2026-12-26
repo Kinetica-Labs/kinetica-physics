@@ -84,9 +84,7 @@ unsigned closedAxes(const PlacedPart& box, const PlacedPart& other, const Real (
     unsigned closed = 0;
     for (int k = 0; k < 3; ++k) {
         const Real side = 2 * offset[k] > roundoff ? Real(1) : Real(-1);
-        int facing = 0;
-        for (int j = 1; j < 3; ++j)
-            if (abs(cosine(k, j)) > abs(cosine(k, facing))) facing = j;
+        const int facing = longestAxis([&](int j) { return cosine(k, j); });
         const bool isOnSealedFace = box.isSealed(k, side > 0) || other.isSealed(facing, side * cosine(k, facing) < 0);
         closed |= unsigned(isOnSealedFace) << k;
     }
@@ -228,9 +226,9 @@ struct Corner {
 };
 
 // Многоугольник касания. Опорная грань — грань одного бруска, обращённая к другому. У другого бруска берётся
-// грань, обращённая к ней сильнее всех, и обрезается четырьмя боковыми плоскостями опорной (Сазерленд — Ходжман,
-// как clip::cutByWall): вылезшее отброшено, а ребро, пересёкшее плоскость, получает новый угол на ней. Всё
-// считается в осях опорного бруска от его центра; боковые плоскости — position[m] = ±half[m].
+// грань, обращённая к ней сильнее всех, и обрезается четырьмя боковыми плоскостями опорной (clip::cutPolygon):
+// вылезшее отброшено, а ребро, пересёкшее плоскость, получает новый угол на ней. Всё считается в осях опорного
+// бруска от его центра; боковые плоскости — position[m] = ±half[m].
 class Clip {
 public:
     // face — опорная грань; half, other — полуразмеры опорного и другого брусков; offset — центр другого от центра
@@ -239,9 +237,7 @@ public:
                                 const Real (&offset)[3], const Cosine& cosine)
         : m_axis(face.axis), m_sign(face.sign), m_half(half) {
         // Четыре угла грани другого бруска, обращённой к опорной: её ось ближе всех к нормали опорной грани.
-        int facing = 0;
-        for (int j = 1; j < 3; ++j)
-            if (abs(cosine(m_axis, j)) > abs(cosine(m_axis, facing))) facing = j;
+        const int facing = longestAxis([&](int j) { return cosine(m_axis, j); });
 
         // Обращена та сторона оси, чья наружная нормаль направлена против нормали опорной грани.
         const bool isPositiveSide = m_sign * cosine(m_axis, facing) < 0;
@@ -292,20 +288,16 @@ private:
 
         Corner* to = m_points[1 - m_current];
         int kept = 0;
-        for (int i = 0; i < m_count; ++i) {
-            const int next = i + 1 == m_count ? 0 : i + 1;
-            if (outside[i] <= 0) to[kept++] = from[i];
-            const bool crosses = (outside[i] < 0 && outside[next] > 0) || (outside[i] > 0 && outside[next] < 0);
-            if (!crosses) continue;
-
-            const Real t = outside[i] / (outside[i] - outside[next]);
-            Corner& added = to[kept++];
-            for (int m = 0; m < 3; ++m)
-                added.position[m] = from[i].position[m] + t * (from[next].position[m] - from[i].position[m]);
-            added.position[axis] = sign * m_half[axis];
-            added.id = clip::crossingId(edge, from[i].vertex, from[next].vertex);
-            added.vertex = outside[i] < 0 ? from[next].vertex : from[i].vertex;
-        }
+        clip::cutPolygon(
+            m_count, 0, [&](int i) { return outside[i]; }, [&](int i) { to[kept++] = from[i]; },
+            [&](int i, int next, Real share, int outer) {
+                Corner& added = to[kept++];
+                for (int m = 0; m < 3; ++m)
+                    added.position[m] = from[i].position[m] + share * (from[next].position[m] - from[i].position[m]);
+                added.position[axis] = sign * m_half[axis];
+                added.id = clip::crossingId(edge, from[i].vertex, from[next].vertex);
+                added.vertex = from[outer].vertex;
+            });
         m_count = kept;
         m_current = 1 - m_current;
     }
@@ -370,14 +362,13 @@ void addCorners(const Clip& clip, const ReferenceFace& reference, const PlacedPa
     const PatchIndices chosen = chooseCorners(clip, reference, previous);
     const Vector3 outward = reference.outward();
     const Vector3 centre = reference.centreFromA();
-    const Vector3* axes = reference.own.axes;
     to.normal = toFloat(reference.onB ? -outward : outward);
 
     for (int k = 0; k < chosen.pointCount; ++k) {
         const Corner& corner = clip[chosen.indices[k]];
         const Real gap = clip.gap(corner);
-        const Vector3 fromA = centre + (corner.position[0] * axes[0] + corner.position[1] * axes[1] +
-                                        corner.position[2] * axes[2]);
+        const Vector3 fromA = centre + reference.own.toWorldAxes({corner.position[0], corner.position[1],
+                                                                  corner.position[2]});
         addPoint(to, a, b, fromA - Real(0.5) * gap * outward, gap, reference.featureMark() | corner.id);
     }
 }

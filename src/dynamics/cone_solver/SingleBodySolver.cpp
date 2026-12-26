@@ -109,7 +109,7 @@ bool SingleBodySolver::commitSolution(const Twist& from, Real share) {
         accumulateImpulses(p, c.currentImpulse - c.startImpulse, force);
         p.impulse = all(1 / share) * c.currentImpulse;
         const Lanes bound = p.friction * c.currentImpulse.x + m_tolerance * c.effectiveMass;
-        const Lanes tangent = c.projectionInput.y * c.projectionInput.y + c.projectionInput.z * c.projectionInput.z;
+        const Lanes tangent = tangentSquared(c.projectionInput);
         check.record(c, (c.projectionInput.x > Lanes{}) & (tangent <= bound * bound));
     }
     m_system.velocity[0] = from + velocityFromMomentum(m_system.bodies[0], force[0]);
@@ -232,7 +232,7 @@ KP_FORCE_INLINE Lanes SingleBodySolver::evaluateLaw(size_t patch) {
     const Lanes3 y = c.currentImpulse - c.effectiveMass * c.axisVelocity;
     const Lanes zero{};
     const Lanes one = all(1);
-    const Lanes squaredTangent = y.y * y.y + y.z * y.z;
+    const Lanes squaredTangent = tangentSquared(y);
     const Lanes limit = friction * y.x;
     const LaneMask inside = (y.x > zero) & (squaredTangent <= limit * limit);
     // При y.x ≤ 0 точка открыта, если она скользила до толчка или лежит в двойственном конусе;

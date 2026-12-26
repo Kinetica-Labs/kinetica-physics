@@ -186,7 +186,7 @@ private:
     }
 };
 
-// Грань тела, обращённая к треугольнику, обрезанная его стенами (Сазерленд — Ходжман, как clip::cutByWall): что
+// Грань тела, обращённая к треугольнику, обрезанная его стенами (clip::cutPolygon): что
 // вылезло за стену, отброшено, а ребро, пересёкшее стену, получает новый угол на ней. Расстояния до плоскостей
 // вдоль ребра линейны, поэтому новый угол получает их той же долей ребра, что и своё место.
 class FacetClip {
@@ -241,11 +241,8 @@ private:
         if (!m_pair.body.isBox())
             return clip::incidentPolygon(hull, hull.vertices, up, [&](int i) { return hull.faces[i].normal; });
 
-        const Real along[3] = {up.x, up.y, up.z}; // грани бруска: −x, +x, −y, …
-        int axis = 0;
-        for (int k = 1; k < 3; ++k)
-            if (abs(along[k]) > abs(along[axis])) axis = k;
-        return 2 * axis + (along[axis] < 0);
+        const int axis = longestAxis([&](int k) { return up[k]; });
+        return 2 * axis + (up[axis] < 0); // грани бруска: −x, +x, −y, …
     }
 
     // Отсекает углы, что вылезли за стену side. Угол ближе к стене, чем boundary, лежит на ней и остаётся.
@@ -261,19 +258,13 @@ private:
 
         Corner* to = m_points[1 - m_current];
         int kept = 0;
-        for (int i = 0; i < m_count; ++i) {
-            const int next = i + 1 == m_count ? 0 : i + 1;
-            if (outside[i] <= boundary) to[kept++] = from[i];
-            const bool crosses = (outside[i] < -boundary && outside[next] > boundary) ||
-                                 (outside[i] > boundary && outside[next] < -boundary);
-            if (!crosses) continue;
-
-            const Real t = outside[i] / (outside[i] - outside[next]);
-            to[kept++] = {from[i].position + t * (from[next].position - from[i].position),
-                          from[i].over + t * (from[next].over - from[i].over),
-                          clip::crossingId(side, from[i].vertex, from[next].vertex),
-                          outside[i] < 0 ? from[next].vertex : from[i].vertex};
-        }
+        clip::cutPolygon(
+            m_count, boundary, [&](int i) { return outside[i]; }, [&](int i) { to[kept++] = from[i]; },
+            [&](int i, int next, Real share, int outer) {
+                to[kept++] = {from[i].position + share * (from[next].position - from[i].position),
+                              from[i].over + share * (from[next].over - from[i].over),
+                              clip::crossingId(side, from[i].vertex, from[next].vertex), from[outer].vertex};
+            });
         m_count = kept;
         m_current = 1 - m_current;
     }
@@ -309,14 +300,12 @@ void addCorners(const FacetClip& clip, const FacetPair& pair, const Contact* pre
     const PatchIndices chosen = chooseCorners(clip, pair, mark, previous);
     const Vector3 up = pair.triangleNormal();
     const Vector3 centre = pair.prismIsB ? Vector3{} : pair.prismToBody;
-    const Vector3* axes = pair.body.axes;
     to.normal = toFloat(pair.prismIsB ? -up : up);
     to.pinnedA = to.pinnedB = true;
 
     for (int k = 0; k < chosen.pointCount; ++k) {
         const FacetClip::Corner& corner = clip[chosen.indices[k]];
-        const Vector3 fromA = centre + (corner.position[0] * axes[0] + corner.position[1] * axes[1] +
-                                        corner.position[2] * axes[2]);
+        const Vector3 fromA = centre + pair.body.toWorldAxes(unpacked(corner.position));
         addPoint(to, pair.prismIsB ? pair.body : pair.prism, pair.prismIsB ? pair.prism : pair.body,
                  fromA - Real(0.5) * corner.over[0] * up, corner.over[0], mark | corner.id);
     }

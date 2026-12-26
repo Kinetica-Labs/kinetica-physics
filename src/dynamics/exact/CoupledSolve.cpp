@@ -143,11 +143,7 @@ Real CoupledSolve::applyTogether(const System& s, const StepArray<Real>& force) 
         Pair& pair = m_state.pairs[s.pairs[p]];
         if (!m_state.stuck[s.pairs[p]]) continue;
         const Slip x = {force[n + 3 * p], force[n + 3 * p + 1], pair.reach > 0 ? force[n + 3 * p + 2] : Real(0)};
-        const Slip change = {x[0] - pair.impulse[0], x[1] - pair.impulse[1], x[2] - pair.impulse[2]};
-        m_friction.applyFriction(pair, change, true, true);
-        pair.impulse = x;
-        worst = std::max({worst, abs(change[0]) * pair.response[0], abs(change[1]) * pair.response[1],
-                          abs(change[2]) * pair.response[2] * pair.reach});
+        worst = std::max(worst, m_friction.setImpulse(pair, x));
     }
     for (size_t j = 0; j < m_state.bonds.size(); ++j) {
         if (!m_state.bondActive[j] || m_state.saturated[j]) continue;

@@ -38,7 +38,7 @@ StepArray<const ContactPair*> bottomUp(const std::vector<ContactPair>& pairs, Ve
 // Строка решателя для точки p пары тел a и b.
 ContactRows::Row rowOf(const ContactPair& pair, const ContactPoint& p, const Body& a, const Body& b) {
     ContactRows::Row row;
-    row.key = {pair.a, pair.b, p.id, pair.partA, pair.partB};
+    row.key = idOf(pair, p);
     // Общая точка приложения — середина между точками на двух поверхностях.
     row.point = Real(0.5) * (p.onA + p.onB);
     row.normal = pair.manifold.normal;

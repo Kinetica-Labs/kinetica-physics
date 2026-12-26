@@ -41,6 +41,14 @@ inline Real sqrt(Real x) { return rootOf(x); }
 inline Real abs(Real x) { return magnitudeOf(x); }
 inline bool isFinite(Real x) { return __builtin_isfinite(x); }
 
+// Номер оси, 0–2, вдоль которой число along(k) больше всех по модулю; из равных — первая.
+template<class Along> inline int longestAxis(const Along& along) {
+    int longest = 0;
+    for (int k = 1; k < 3; ++k)
+        if (abs(along(k)) > abs(along(longest))) longest = k;
+    return longest;
+}
+
 // Синус и косинус без библиотеки: только сложение, умножение и сравнение.
 //
 // Библиотечные sin и cos на разных машинах и компиляторах округляют по-разному, а сложение и

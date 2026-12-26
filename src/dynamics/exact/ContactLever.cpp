@@ -116,7 +116,7 @@ StepArray<Rate> leverRates(const std::vector<Body>& bodies, const StepArray<Tran
         SmallVector<Applied, 8> acting;
         int pushing = 0; // точек с нормальной силой: дальний конец линии касания в площадке есть, а силы в нём нет
         for (const ContactPoint& point : pair.manifold.points) {
-            const auto found = forces.find({pair.a, pair.b, point.id, pair.partA, pair.partB});
+            const auto found = forces.find(idOf(pair, point));
             if (found == forces.end()) continue;
             acting.push_back(
                 {point.onA, point.onB, found->second.normal * pair.manifold.normal + found->second.tangent});

@@ -63,6 +63,9 @@ inline Lanes3 toWorld(const ConePatch& patch, const Lanes3& axes) {
     return axes.x * patch.axes[0] + axes.y * patch.axes[1] + axes.z * patch.axes[2];
 }
 
+// Квадрат касательной части: векторы точек записаны в осях площадки, и x — вдоль нормали.
+inline Lanes tangentSquared(const Lanes3& v) { return v.y * v.y + v.z * v.z; }
+
 // Скорость точек вдоль осей площадки при скоростях тел v: J v = (v_b − v_a) + (ω_b × r_b − ω_a × r_a).
 inline Lanes3 relativePointVelocity(const ConePatch& p, const ConeSystem::Twist& a, const ConeSystem::Twist& b) {
     return toAxes(p, (wide(b.linear) - wide(a.linear)) +
@@ -122,7 +125,7 @@ struct ConeRegions {
 
 inline ConeRegions regionsOf(const ConePoints& c, const Lanes3& y, const Lanes& friction) {
     const Lanes zero{};
-    const Lanes tangent = y.y * y.y + y.z * y.z;
+    const Lanes tangent = tangentSquared(y);
     const Lanes limit = pick(c.coneFriction > zero, friction * y.x, c.cylinderLimit);
     const LaneMask inside = ((y.x > zero) & (tangent <= limit * limit)) | c.isLocked;
     // Ближайшая сила — ноль, если y в конусе, двойственном разрешённому: y_n ≤ 0 и μ |y_t| ≤ |y_n|.
@@ -172,7 +175,7 @@ inline Lanes3 projectOntoCoulomb(const ConePoints& c, const Lanes3& y, const Lan
     if (c.isLine) return projectOntoLine(c, y);
     const auto [inside, open] = regionsOf(c, y, friction);
     if (!any(~(inside | open))) return pick(inside, y, Lanes3{});
-    const auto [normal, tangentScale] = projectOntoSurface(c, y.x, root(y.y * y.y + y.z * y.z), friction);
+    const auto [normal, tangentScale] = projectOntoSurface(c, y.x, root(tangentSquared(y)), friction);
     return pick(inside, y, pick(open, Lanes3{}, Lanes3{normal, tangentScale * y.y, tangentScale * y.z}));
 }
 
@@ -218,7 +221,7 @@ inline void applyCoulombLaw(ConePoints& c, const Lanes& friction, Lanes3& projec
     const LaneMask surface = ~(inside | open);
     if (!any(surface)) return;
     c.state = ConePoints::State::Sliding;
-    const Lanes tangent = root(y.y * y.y + y.z * y.z);
+    const Lanes tangent = root(tangentSquared(y));
     const auto [normal, tangentScale] = projectOntoSurface(c, y.x, tangent, friction);
     c.derivative = surfaceDerivative(c, y, tangent, tangentScale, surface);
     projected = projected + pick(surface, Lanes3{normal, tangentScale * y.y, tangentScale * y.z}, Lanes3{});

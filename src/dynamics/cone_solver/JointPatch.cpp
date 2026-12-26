@@ -84,8 +84,8 @@ void storeJointImpulse(const ConePatch& patch, const BodyState& a, const BodySta
     row.angularImpulse = toFloat(angular);
     if (row.turns != TurnLock::acrossAxis) return;
     // У шарнира хранятся доли вдоль осей perpY и perpZ: они перпендикулярны.
-    const FloatRotation frameA = product(a.deltaRotation, row.frameA);
-    setHingeAxes(frameA, relativeTurn(frameA, product(b.deltaRotation, row.frameB)), row);
+    const auto [frameA, turn] = jointTurn(row, a, b);
+    setHingeAxes(frameA, turn, row);
     const auto along = [&](Float3 axis) { return toFloat(angular).dot(axis) / axis.dot(axis); };
     row.angularImpulse = {along(row.perpY), along(row.perpZ), 0};
 }

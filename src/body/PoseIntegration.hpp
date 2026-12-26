@@ -16,6 +16,11 @@ template<class T> inline Rotation<T> product(Rotation<T> a, Rotation<T> b) {
             a.scalarPart * b.scalarPart - a.vectorPart.dot(b.vectorPart)};
 }
 
+// Поза тела сейчас: start — в начале кадра, поворот с тех пор — в state.
+inline Rotation<float> orientationNow(const BodyState& state, const Quaternion& start) {
+    return product(state.deltaRotation, toFloat(start));
+}
+
 // q / |q|; у нулевого кватерниона — ноль.
 template<class T> inline Rotation<T> normalized(Rotation<T> q) {
     const T inverseLength = inversePositive(squareRoot(q.scalarPart * q.scalarPart + q.vectorPart.dot(q.vectorPart)));

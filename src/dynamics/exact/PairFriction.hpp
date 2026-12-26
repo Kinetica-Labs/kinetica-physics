@@ -30,6 +30,8 @@ public:
     Slip frictionImpulse(const Pair& pair, const StepArray<Real>& goal) const;
     // Наименьшее ½ xᵀ K x − pullᵀ x при (1 + |(x₀, x₁)|²/limit²)(1 + x₂²/twistLimit²) <= 2.
     static Slip withinLimit(const Response& k, const Slip& pull, Real limit, Real twistLimit);
+    // Заменяет накопленный импульс трения пары на impulse. Ответ — наибольшая поправка скорости, м/с.
+    Real setImpulse(Pair& pair, const Slip& impulse);
     Real solveFriction(Pair& pair, const StepArray<Real>& goal);
     // Трение скользящих пар системы по очереди, вперёд и назад; возвращает наибольшую поправку скорости.
     Real solveSliding(const System& system, const StepArray<Real>& goal);

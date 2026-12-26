@@ -38,6 +38,11 @@ FloatRotation relativeTurn(FloatRotation frameA, FloatRotation frameB) {
     return product(conjugate(frameA), frameB);
 }
 
+JointTurn jointTurn(const PointLockRow& joint, const BodyState& a, const BodyState& b) {
+    const FloatRotation frameA = product(a.deltaRotation, joint.frameA);
+    return {frameA, relativeTurn(frameA, product(b.deltaRotation, joint.frameB))};
+}
+
 // Вектор поворота, возвращающего q = (v, s) к тождественному: 2·vec((−v, 1 − s)·q*), как b3DeltaQuatToRotation
 // у Box3D. В точной арифметике это −2·v при s ≥ 0.
 Float3 turnBackToIdentity(FloatRotation q) {

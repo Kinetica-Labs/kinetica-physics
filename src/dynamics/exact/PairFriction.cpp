@@ -260,17 +260,20 @@ PairFriction::Slip PairFriction::frictionImpulse(const Pair& pair, const StepArr
     return x;
 }
 
+Real PairFriction::setImpulse(Pair& pair, const Slip& impulse) {
+    const Slip change = {impulse[0] - pair.impulse[0], impulse[1] - pair.impulse[1], impulse[2] - pair.impulse[2]};
+    applyFriction(pair, change, true, true);
+    pair.impulse = impulse;
+    return std::max({abs(change[0]) * pair.response[0], abs(change[1]) * pair.response[1],
+                     abs(change[2]) * pair.response[2] * pair.reach});
+}
+
 // Трение одной пары тел. Возвращает наибольшую поправку скорости.
 Real PairFriction::solveFriction(Pair& pair, const StepArray<Real>& goal) {
     bool active = false;
     for (size_t i = pair.first; i < pair.last; ++i) active = active || goal[i] != kIdle;
     if (!active) return 0;
-    const Slip x = frictionImpulse(pair, goal);
-    const Slip change = {x[0] - pair.impulse[0], x[1] - pair.impulse[1], x[2] - pair.impulse[2]};
-    applyFriction(pair, change, true, true);
-    pair.impulse = x;
-    return std::max({abs(change[0]) * pair.response[0], abs(change[1]) * pair.response[1],
-                     abs(change[2]) * pair.response[2] * pair.reach});
+    return setImpulse(pair, frictionImpulse(pair, goal));
 }
 
 Real PairFriction::solveSliding(const System& s, const StepArray<Real>& goal) {

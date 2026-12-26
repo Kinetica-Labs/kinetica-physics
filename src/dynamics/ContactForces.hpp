@@ -1,6 +1,7 @@
 #pragma once
 // Силы в точках контакта, запомненные между отрезками шага: тёплый старт решателя.
 
+#include "collision/ContactPair.hpp"
 #include "memory/Span.hpp"
 #include "math/Vector3.hpp"
 
@@ -23,6 +24,10 @@ struct ContactId {
     }
     bool operator<(const ContactId& o) const { return samePair(o) ? id < o.id : pairBefore(o); }
 };
+
+inline ContactId idOf(const ContactPair& pair, const ContactPoint& point) {
+    return {pair.a, pair.b, point.id, pair.partA, pair.partB};
+}
 
 // Сила в точке контакта: импульс за единицу времени. Хранится сила, а не импульс, потому что
 // отрезки шага бывают разной длины.

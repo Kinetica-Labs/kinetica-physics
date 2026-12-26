@@ -45,7 +45,7 @@ Real impulseToStop(const StepArray<ConeBody>& bodies, const StepArray<ConeSystem
 LaneMask holdsAfterRound(const ConePoints& c, const Lanes& friction, Real tolerance) {
     const Lanes zero{};
     const Lanes limit = friction * pick(c.coneFriction > zero, c.projectionInput.x, c.currentImpulse.x);
-    const Lanes tangent = c.projectionInput.y * c.projectionInput.y + c.projectionInput.z * c.projectionInput.z;
+    const Lanes tangent = tangentSquared(c.projectionInput);
     const Lanes bound = limit + tolerance * c.effectiveMass;
     return ((c.projectionInput.x > zero) & (tangent <= bound * bound)) | c.isLocked;
 }

@@ -213,7 +213,7 @@ void FrameSolver::startFreeTurns(StageRunner& runner) {
         if (!turnsFreely(data)) return;
         BodyState& state = frame.states[i];
         capSpeed(state.angularVelocity, spinLimit(data, frame.maxSpin));
-        const auto orientation = product(state.deltaRotation, toFloat(frame.bodies[i].orientation));
+        const auto orientation = orientationNow(state, frame.bodies[i].orientation);
         const FreeTurn turn = freeTurn(state.angularVelocity, orientation, data, frame.step.h);
         state.angularVelocity = turn.middle;
         m_spinsAfterTurn[i] = turn.end;

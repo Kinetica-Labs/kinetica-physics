@@ -271,7 +271,7 @@ void ConePiece::startTurns(bool bodiesMove) {
         const size_t body = bodyAt(i);
         const BodySolverData& data = m_frame.list.bodyData[body];
         if (!data.hasGyroscopicTorque) continue;
-        const auto orientation = product(m_frame.states[body].deltaRotation, toFloat(m_frame.bodies[body].orientation));
+        const auto orientation = orientationNow(m_frame.states[body], m_frame.bodies[body].orientation);
         Lanes& angular = m_solver.bodies()[i].velocity.angular;
         angular = packed(m_turns[i].start(unpacked(angular), orientation, data, bodiesMove ? float(m_frame.h) : 0.0f));
     }

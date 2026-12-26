@@ -116,7 +116,7 @@ std::vector<PointForce> contactForces(const World& world) {
     std::vector<PointForce> result;
     for (const ContactPair& pair : StepObserver::contactPairs(world)) {
         for (const ContactPoint& point : pair.manifold.points) {
-            const auto found = forces.find({pair.a, pair.b, point.id, pair.partA, pair.partB});
+            const auto found = forces.find(idOf(pair, point));
             if (found == forces.end() || !(found->second.normal > 0)) continue;
             result.push_back({BodyId(pair.a), BodyId(pair.b), pair.partA, pair.partB, point.id,
                               Real(0.5) * (point.onA + point.onB), pair.manifold.normal, found->second.normal,
