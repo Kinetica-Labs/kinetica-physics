@@ -222,7 +222,7 @@ void restOnFacets(ConeSystem& system, Dice& dice) {
     body.mass = dice.between(1, 30);
     const Vector3 inertia = body.mass *
                             Vector3{dice.between(0.005, 0.02), dice.between(0.005, 0.02), dice.between(0.005, 0.02)};
-    for (int k = 0; k < 3; ++k) body.inertia[k][k] = (&inertia.x)[k], body.inverseInertia[k][k] = 1 / (&inertia.x)[k];
+    for (int k = 0; k < 3; ++k) body.inertia[k][k] = inertia[k], body.inverseInertia[k][k] = 1 / inertia[k];
     for (int i = dice.upTo(2); i >= 0; --i) {
         ConePatch& patch = system.patches.emplace_back();
         (dice.upTo(1) ? patch.a : patch.b) = 0, patch.pointCount = 1 + dice.upTo(3),
@@ -358,9 +358,9 @@ void recordsSplitFreely() {
                 ConePatch& part = split.patches().emplace_back(patch);
                 part.pointCount = from ? patch.pointCount - first : first, part.armA = part.armB = Lanes3{};
                 for (int k = 0; k < part.pointCount; ++k)
-                    for (int axis = 0; axis < 3; ++axis)
-                        (&part.armA.x)[axis][k] = (&patch.armA.x)[axis][from + k],
-                        (&part.armB.x)[axis][k] = (&patch.armB.x)[axis][from + k];
+                    for (Lanes Lanes3::*axis : {&Lanes3::x, &Lanes3::y, &Lanes3::z})
+                        (part.armA.*axis)[k] = (patch.armA.*axis)[from + k],
+                        (part.armB.*axis)[k] = (patch.armB.*axis)[from + k];
             }
         }
         for (ConeSolver* solver : {&whole, &split}) solver->build(Real(1) / 120), solver->solve(1, true, 30);

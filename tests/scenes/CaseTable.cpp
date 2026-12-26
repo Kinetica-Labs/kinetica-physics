@@ -159,19 +159,10 @@ Spot spotOf(const Body& body, Element element, std::uint64_t& random) {
     return {body.shape->support(outward) + body.shape->radius * outward, outward};
 }
 
-// Кратчайший поворот единичного вектора from в единичный to.
-Quaternion turning(Vector3 from, Vector3 to) {
-    const Real c = from.dot(to);
-    const Vector3 axis = c > Real(-0.999999)
-                             ? from.cross(to)
-                             : unit(from.cross(std::fabs(from.x) < Real(0.9) ? Vector3{1, 0, 0} : Vector3{0, 1, 0}));
-    return c > Real(-0.999999) ? Quaternion{1 + c, axis.x, axis.y, axis.z}.unit()
-                               : Quaternion{0, axis.x, axis.y, axis.z};
-}
-
 // Ставит тело так, чтобы его элемент смотрел в сторону facing, а точка элемента была в точке at.
 void place(Body& body, Spot spot, Vector3 facing, Vector3 at, Quaternion extraTurn) {
-    body.orientation = (extraTurn * turning(body.orientation.rotate(spot.outward), facing) * body.orientation).unit();
+    const Quaternion towardsFacing = Quaternion::between(body.orientation.rotate(spot.outward), facing);
+    body.orientation = (extraTurn * towardsFacing * body.orientation).unit();
     body.position = body.position + at - body.shapePose().point(spot.point);
 }
 

@@ -8,6 +8,9 @@ namespace kp {
 struct Vector3 {
     Real x = 0, y = 0, z = 0;
 
+    // Координата по номеру оси: 0 — x, 1 — y, 2 — z.
+    Real operator[](int axis) const { return axis == 0 ? x : axis == 1 ? y : z; }
+
     Real dot(Vector3 other) const { return x * other.x + y * other.y + z * other.z; }
     Vector3 cross(Vector3 other) const {
         return {y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x};

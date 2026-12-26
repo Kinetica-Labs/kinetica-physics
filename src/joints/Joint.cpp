@@ -13,16 +13,10 @@ Vector3 freeSpinUp(const Body& body) {
 
 } // namespace
 
-Quaternion Joint::turningXTo(Vector3 to) {
-    const Real c = to.x;                             // косинус угла между x и to
-    if (c < Real(-0.999999)) return {0, 0, 0, 1};    // пол-оборота вокруг z
-    return Quaternion{1 + c, 0, -to.z, to.y}.unit(); // вектор кватерниона — x × to
-}
-
 Joint::Joint(int m_a, const Body& bodyA, int m_b, const Body& bodyB, Vector3 anchor, Vector3 axis) : a(m_a), b(m_b) {
     anchorA = bodyA.pose().localPoint(anchor);
     anchorB = bodyB.pose().localPoint(anchor);
-    const Quaternion frame = turningXTo((1 / axis.length()) * axis);
+    const Quaternion frame = Quaternion::between({1, 0, 0}, (1 / axis.length()) * axis);
     frameA = bodyA.orientation.conjugate() * frame;
     frameB = bodyB.orientation.conjugate() * frame;
 }
@@ -95,7 +89,7 @@ void Joint::lockAllTurns(const Motion& m, std::vector<Bond>& bonds) const {
     const Vector3 turn = sign * Vector3{apartTurn.x, apartTurn.y, apartTurn.z};
     for (int k = 0; k < 3; ++k) {
         Bond bond = turnLine(m, k);
-        bond.error = k == 0 ? turn.x : k == 1 ? turn.y : turn.z;
+        bond.error = turn[k];
         bonds.push_back(bond);
     }
 }

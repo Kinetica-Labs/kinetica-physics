@@ -212,7 +212,7 @@ void nearlyParallelFaces() {
                              Vector3{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1)};
         const double gap = std::pow(10.0, random.between(-6, -1));
         const double reach = a.vertices()[7].x + b.vertices()[7].x; // сумма полуразмеров по X
-        const Transform pb{{reach + gap, random.between(-0.05, 0.05), 0}, Quaternion::cayley(tilt)};
+        const Transform pb{{reach + gap, random.between(-0.05, 0.05), 0}, Quaternion::fromRotationVector(tilt)};
         const SeparatingAxis sat = findSeparatingAxis(a, at({}), b, pb);
         falseOverlaps += closestPoints(a, at({}), b, pb).coresOverlap && sat.separation > 1e-9;
     }
@@ -269,7 +269,7 @@ void boxesAboutCommonAxis() {
         // Наклон на уровне округления — такой оставляет после себя интегрирование поворота.
         const Vector3 tilt = std::pow(10.0, random.between(-17, -13)) *
                              Vector3{random.between(-1, 1), random.between(-1, 1), 0};
-        const Quaternion turned = (Quaternion::cayley(tilt) * aboutAxis({0, 0, 1}, random.between(0, 360))).unit();
+        const Quaternion turned = (Quaternion::fromRotationVector(tilt) * aboutAxis({0, 0, 1}, random.between(0, 360))).unit();
         const Transform pa = at({}, aboutAxis({0, 0, 1}, random.between(0, 360)));
         const Transform pb = at({random.between(-0.35, 0.35), random.between(-0.35, 0.35), 0}, turned);
         const SeparatingAxis sat = findSeparatingAxis(wall, pa, plate, pb);
@@ -291,7 +291,7 @@ void contactPatchOfParallelFaces() {
         const Vector3 tilt = std::pow(10.0, random.between(-6, -4.5)) *
                              Vector3{random.between(-1, 1), 0, random.between(-1, 1)};
         Transform upper = at({random.between(-0.05, 0.05), 1, random.between(-0.05, 0.05)},
-                             (Quaternion::cayley(tilt) * aboutAxis({0, 1, 0}, random.between(0, 360))).unit());
+                             (Quaternion::fromRotationVector(tilt) * aboutAxis({0, 1, 0}, random.between(0, 360))).unit());
         upper.position.y -= findSeparatingAxis(brick, at({}), brick, upper).separation + 1e-6;
         if (findSeparatingAxis(brick, at({}), brick, upper).kind != SeparatingAxis::Kind::EdgePair) continue;
         ++edgeAxes;

@@ -37,14 +37,8 @@ struct Quaternion {
     // (Shepperd, «Quaternion from rotation matrix», J. Guidance and Control 1, 1978); знак
     // кватерниона при этом не выбирается: q и −q — один поворот.
     static Quaternion fromAxes(Vector3 x, Vector3 y, Vector3 z);
-    // Отображение Кэли: вектор поворота θ -> кватернион (1, θ/2) / |(1, θ/2)| — поворот на угол
-    // 2 arctg(|θ|/2) = |θ| − |θ|³/12 + …. Интегратор им больше не пользуется: при вращении он отстаёт
-    // по фазе. Осталось как дешёвый способ задать
-    // поворот в проверках.
-    static Quaternion cayley(Vector3 theta) {
-        const Vector3 half = Real(0.5) * theta;
-        return Quaternion{1, half.x, half.y, half.z}.unit();
-    }
+    // Кратчайший поворот единичного вектора from в единичный to.
+    static Quaternion between(Vector3 from, Vector3 to);
 };
 
 inline Quaternion operator*(Quaternion a, Quaternion b) {

@@ -90,9 +90,6 @@ protected:
     // anchor и axis — точка и главная ось сочленения в мире при нынешних позах тел.
     Joint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, Vector3 axis = {1, 0, 0});
 
-    // Кратчайший поворот оси x в единичное направление to.
-    static Quaternion turningXTo(Vector3 to);
-
     // Движение пары в точке сочленения: всё, из чего собираются связи.
     struct Motion {
         const Body *bodyA, *bodyB;        // тела в позах, для которых собираются связи

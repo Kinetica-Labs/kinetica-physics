@@ -36,11 +36,6 @@ constexpr Real kRoundoffUnits = 64;
 // режется. У ровно стоящих кубов углы совпадают, и от округления точки менялись бы каждый кадр.
 constexpr Real kOnEdge = Real(1e-6);
 
-Real component(Vector3 v, int k) {
-    if (k == 0) return v.x;
-    return k == 1 ? v.y : v.z;
-}
-
 // Два бруска в осях друг друга: косинусы между осями и сдвиг центров. Считается один раз на пару.
 struct RelativePose {
     Real cosine[3][3];       // [ось A][ось B]
@@ -52,8 +47,8 @@ struct RelativePose {
     RelativePose(const PlacedPart& a, const PlacedPart& b) {
         const Vector3 shift = b.centre - a.centre;
         for (int i = 0; i < 3; ++i) {
-            halfA[i] = component(a.halfExtents, i);
-            halfB[i] = component(b.halfExtents, i);
+            halfA[i] = a.halfExtents[i];
+            halfB[i] = b.halfExtents[i];
             offsetInA[i] = a.axes[i].dot(shift);
             offsetInB[i] = -b.axes[i].dot(shift);
             for (int j = 0; j < 3; ++j) {
@@ -196,7 +191,7 @@ int farthestVertex(const PlacedPart& box, Vector3 direction, int skip, Vector3& 
     for (int k = 0; k < 3; ++k) {
         const bool isPositive = k != skip && box.axes[k].dot(direction) > 0;
         vertex |= isPositive << k;
-        offset += (isPositive ? component(box.halfExtents, k) : -component(box.halfExtents, k)) * box.axes[k];
+        offset += (isPositive ? box.halfExtents[k] : -box.halfExtents[k]) * box.axes[k];
     }
     return vertex;
 }
@@ -210,8 +205,8 @@ bool touchEdges(const PlacedPart& a, const PlacedPart& b, const EdgeAxis& axis, 
     startB += b.centre - a.centre;
 
     Vector3 onA, onB;
-    const Vector3 edgeA = 2 * component(a.halfExtents, axis.axisA) * a.axes[axis.axisA];
-    const Vector3 edgeB = 2 * component(b.halfExtents, axis.axisB) * b.axes[axis.axisB];
+    const Vector3 edgeA = 2 * a.halfExtents[axis.axisA] * a.axes[axis.axisA];
+    const Vector3 edgeB = 2 * b.halfExtents[axis.axisB] * b.axes[axis.axisB];
     if (!clip::closestWithinEdges(startA, edgeA, startB, edgeB, onA, onB)) return false;
 
     const std::uint32_t edgeNumberA = kEdgeNumber[vertexA][axis.axisA];
@@ -393,7 +388,7 @@ void addDeepestVertex(const ReferenceFace& reference, const PlacedPart& a, const
     Vector3 vertexOffset;
     const int vertex = farthestVertex(reference.other, -outward, -1, vertexOffset);
     vertexOffset += reference.other.centre - reference.own.centre;
-    const Real gap = outward.dot(vertexOffset) - component(reference.own.halfExtents, reference.face.axis);
+    const Real gap = outward.dot(vertexOffset) - reference.own.halfExtents[reference.face.axis];
     to.normal = toFloat(reference.onB ? -outward : outward);
     addPoint(to, a, b, reference.centreFromA() + vertexOffset - Real(0.5) * gap * outward, gap,
              reference.featureMark() | clip::vertexId(vertex));

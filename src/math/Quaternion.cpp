@@ -22,4 +22,17 @@ Quaternion Quaternion::fromAxes(Vector3 x, Vector3 y, Vector3 z) {
     return {(x.y - y.x) / s, (z.x + x.z) / s, (z.y + y.z) / s, s / 4};
 }
 
+Quaternion Quaternion::between(Vector3 from, Vector3 to) {
+    constexpr Real kOppositeCosine = Real(-0.999999);
+    const Real cosine = from.dot(to);
+    if (cosine >= kOppositeCosine) {
+        const Vector3 axis = from.cross(to);
+        return Quaternion{1 + cosine, axis.x, axis.y, axis.z}.unit();
+    }
+    // Векторы противоположны: пол-оборота вокруг любой поперечной оси.
+    const Vector3 aside = abs(from.x) < Real(0.9) ? Vector3{1, 0, 0} : Vector3{0, 1, 0};
+    const Vector3 axis = from.cross(aside);
+    return Quaternion{0, axis.x, axis.y, axis.z}.unit();
+}
+
 } // namespace kp
