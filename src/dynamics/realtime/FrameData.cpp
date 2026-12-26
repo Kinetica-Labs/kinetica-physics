@@ -1,5 +1,6 @@
 #include "FrameData.hpp"
 
+#include "body/PoseIntegration.hpp"
 #include "dynamics/Islands.hpp"
 #include "dynamics/RestingIslands.hpp"
 
@@ -41,12 +42,19 @@ FrameData::FrameData(std::vector<Body>& bodies, const JointSet& joints, Vector3 
     if (gravity.lengthSquare() > 0) up = toFloat((-1 / gravity.length()) * gravity);
 }
 
+// Скорости берутся сразу в разумных пределах. Лёгкое тело от взрыва получает десятки тысяч м/с и сотни тысяч рад/с, а
+// касания, трение и гироскопический момент возводят их в квадрат и в четвёртую степень: во float это переполнение и
+// «не число» раньше, чем тело сдвинулось бы. Удар пули остаётся настоящим: она медленнее kFastestImpact.
 void FrameData::readVelocities(StageRunner runner) {
+    constexpr float kFastestImpact = 4000.0f; // м/с
     runner.run(FrameStage::States, bodies.size(), kParallelBodies, 32, [&](size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i) {
-            states[i].linearVelocity = toFloat(bodies[i].linearVelocity());
-            states[i].angularVelocity = toFloat(bodies[i].angularVelocity());
-            states[i].deltaRotation.scalarPart = 1;
+            BodyState& state = states[i];
+            state.linearVelocity = toFloat(bodies[i].linearVelocity());
+            state.angularVelocity = toFloat(bodies[i].angularVelocity());
+            state.deltaRotation.scalarPart = 1;
+            capSpeed(state.linearVelocity, kFastestImpact);
+            capSpeed(state.angularVelocity, kFastestSpin);
         }
     });
 }

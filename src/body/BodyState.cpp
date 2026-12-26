@@ -4,8 +4,23 @@
 
 #include "PoseIntegration.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace kp {
 namespace {
+
+// Подшаг, с, на котором гироскопический момент ещё считается верно. За время h он меняет ω на долю h · rate, где
+// rate = |ω| · max |ΔI / I| — скорость прецессии. Пока доля меньше единицы, поправки ниже сходятся; у кувыркающегося
+// быстрее тела они множили бы скорость на каждом шаге. Такому телу прецессия считается медленнее настоящей, зато
+// скорость остаётся прежней. Вращения вокруг оси симметрии это не касается: там момента нет.
+float gyroscopicStep(Float3 omega, Float3 inertia, float h) {
+    const float ratio = std::max({std::fabs(inertia.y - inertia.z) / inertia.x,
+                                  std::fabs(inertia.z - inertia.x) / inertia.y,
+                                  std::fabs(inertia.x - inertia.y) / inertia.z});
+    const float share = h * squareRoot(omega.dot(omega)) * ratio;
+    return share > 1 ? h / share : h;
+}
 
 // Одна поправка Ньютона от ω₂ = ω₁ к уравнению неявной средней точки:
 //   I(ω₂ − ω₁) + h ω̄ × I ω̄ = 0, ω̄ = (ω₁ + ω₂) / 2.
@@ -15,6 +30,7 @@ Float3 solveGyroscopic(Float3 omega, Float3 inertia, float h) {
     const float inertiaX = inertia.x;
     const float inertiaY = inertia.y;
     const float inertiaZ = inertia.z;
+    h = gyroscopicStep(omega, inertia, h);
     const Float3 angularMomentum{inertiaX * omega.x, inertiaY * omega.y, inertiaZ * omega.z};
     const Float3 residual = h * omega.cross(angularMomentum);
     // Якобиан J = [columnX columnY columnZ] по ω₂.
@@ -119,11 +135,12 @@ FreeTurn freeTurn(Float3 spin, Rotation<float> orientation, const BodySolverData
     if (!data.hasGyroscopicTorque || isStill) return {spin, spin};
     const Float3 inertia = data.principalInertia;
     const Float3 start = orientation.rotateInverse(spin);
-    Float3 change = solveGyroscopic(start, inertia, h) - start;
+    const float step = gyroscopicStep(start, inertia, h);
+    Float3 change = solveGyroscopic(start, inertia, step) - start;
     for (int i = 0; i < 2; ++i) { // остаток после одной поправки Ньютона
         const Float3 middle = start + 0.5f * change;
         const Float3 momentum{inertia.x * middle.x, inertia.y * middle.y, inertia.z * middle.z};
-        const Float3 gain = h * momentum.cross(middle);
+        const Float3 gain = step * momentum.cross(middle);
         change = {gain.x / inertia.x, gain.y / inertia.y, gain.z / inertia.z};
     }
     const Float3 worldChange = orientation.rotate(change);

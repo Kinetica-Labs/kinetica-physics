@@ -31,6 +31,8 @@ private:
     void addCoupling(int j, int k, const StepArray<PointLockRow>& rows);
     void refreshAxes(LinkedJoint& link, PointLockRow& row, const StepArray<BodyState>& states);
     bool settlePush(StepArray<PointLockRow>& rows, StepArray<BodyState>& states, float h);
+    void undoPush(StepArray<PointLockRow>& rows, StepArray<BodyState>& states) const;
+    void pushStraight(StepArray<PointLockRow>& rows, StepArray<BodyState>& states);
     StepArray<Vector3> steadyInertia(const StepArray<PointLockRow>& rows, float h) const;
     void steady(StepArray<PointLockRow>& rows, const StepArray<BodyState>& states, const StepArray<Vector3>& least,
                 Real margin);

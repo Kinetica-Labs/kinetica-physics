@@ -4,6 +4,7 @@
 
 #include "world/AreaImpulse.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -124,18 +125,42 @@ void forceWakes() {
           double(world.body(cube).position.x));
 }
 
-// Взрыв: шар на оси получает импульс вдоль неё с линейным спадом (ближайшая точка в 0,9 м от центра,
-// доля 1 − 0,9/2); тело за радиусом действия и неподвижное тело не меняются.
+// Тень формы: шар — π r²; капсула сбоку — 2 r L + π r², с торца — π r²; брусок — ½ Σ |n · d| по граням, вдоль
+// главной диагонали куба со стороной 1 м это √3; цилиндр с торца — π r², где круг заменён многоугольником.
+void shadowsHaveTheirArea() {
+    const double pi = double(kPi);
+    const auto areaOf = [](const Body& body, Vector3 direction) {
+        return double(body.shape->shadowArea((1 / direction.length()) * direction));
+    };
+    const Body ball = Body::sphere(0.2, 1000);
+    const Body capsule = Body::capsule(0.5, 0.1, 1000);
+    const Body cube = Body::box({0.5, 0.5, 0.5}, 1000);
+    const Body plank = Body::box({1, 0.1, 0.25}, 1000);
+    CHECK_NEAR(areaOf(ball, {1, 2, 3}), pi * 0.04, 1e-12);
+    CHECK_NEAR(areaOf(cube, {0, 0, 1}), 1, 1e-12);
+    CHECK_NEAR(areaOf(cube, {1, 1, 1}), std::sqrt(3.0), 1e-12);
+    CHECK_NEAR(areaOf(plank, {0, 1, 0}), 1, 1e-12);
+    CHECK_NEAR(areaOf(plank, {1, 0, 0}), 0.1, 1e-12);
+    const double side = std::max({areaOf(capsule, {1, 0, 0}), areaOf(capsule, {0, 1, 0}), areaOf(capsule, {0, 0, 1})});
+    const double end = std::min({areaOf(capsule, {1, 0, 0}), areaOf(capsule, {0, 1, 0}), areaOf(capsule, {0, 0, 1})});
+    CHECK_NEAR(side, 2 * 0.1 * 1 + pi * 0.01, 1e-12);
+    CHECK_NEAR(end, pi * 0.01, 1e-12);
+    const Body drum = Body::cylinder(0.05, 0.2, 1000);
+    const double top = std::max({areaOf(drum, {1, 0, 0}), areaOf(drum, {0, 1, 0}), areaOf(drum, {0, 0, 1})});
+    CHECK_NEAR(top / (pi * 0.04), 1, 0.007);
+}
+
+// Взрыв 10 Н·с/м²: шар на оси получает импульс вдоль неё — 10 π r² с линейным спадом (ближайшая точка в 0,9 м от
+// центра, доля 1 − 0,9/2); тело за радиусом действия и неподвижное тело не меняются.
 void blastPushesAlongItsRay() {
     World world;
     const BodyId near = world.addBody(Body::sphere(0.1, 1000, {1, 0, 0})),
                  far = world.addBody(Body::sphere(0.1, 1000, {3, 0, 0}));
     world.addBody(Body::box({0.1, 0.1, 0.1}, 0, {0, 1, 0}));
-    CHECK(applyRadialImpulse(world, {}, 2, 10) == 1, "взрыв задел не одно тело");
-    CHECK_NEAR(double(world.body(near).linearMomentum.x), 5.5, 1e-9);
-    CHECK(double((world.body(near).linearMomentum - Vector3{Real(world.body(near).linearMomentum.x), 0, 0}).length()) <
-              1e-9,
-          "импульс шара не вдоль оси");
+    CHECK(applyBlast(world, {}, 2, 10) == 1, "взрыв задел не одно тело");
+    const Vector3 momentum = world.body(near).linearMomentum;
+    CHECK_NEAR(double(momentum.x), 5.5 * double(kPi) * 0.01, 1e-9);
+    CHECK(double((momentum - Vector3{momentum.x, 0, 0}).length()) < 1e-9, "импульс шара не вдоль оси");
     CHECK(double(world.body(near).angularMomentum.length()) < 1e-12, "взрыв закрутил шар на оси");
     CHECK(double(world.body(far).linearMomentum.length()) == 0, "взрыв задел тело за радиусом действия");
     // Толчок в направлении со спадом степени 2: доля (1 − 0,9/2)², в центре масс, без закрутки.
@@ -145,18 +170,57 @@ void blastPushesAlongItsRay() {
     CHECK(double(world.body(near).angularMomentum.length()) == 0, "толчок в центр масс закрутил тело");
 }
 
-// Взрыв сбоку от куба со стороной 1 м: импульс приложен в ближайшей точке (0,5; 0,3; 0) — момент
+// Взрыв 4 Н·с/м² сбоку от куба со стороной 1 м: тень 1 м², импульс приложен в ближайшей точке (0,5; 0,3; 0) — момент
 // импульса (p − c) × J = (0; 0; 0,6) при J = (−2; 0; 0).
 void blastSpinsCube() {
     World world;
     const BodyId cube = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000));
-    applyRadialImpulse(world, {2, Real(0.3), 0}, 3, 4);
+    applyBlast(world, {2, Real(0.3), 0}, 3, 4);
     CHECK(double((world.body(cube).linearMomentum - Vector3{-2, 0, 0}).length()) < 1e-9,
           "импульс куба (%.9f, %.9f, %.9f)", double(world.body(cube).linearMomentum.x),
           double(world.body(cube).linearMomentum.y), double(world.body(cube).linearMomentum.z));
     CHECK(double((world.body(cube).angularMomentum - Vector3{0, 0, Real(0.6)}).length()) < 1e-9,
           "момент импульса куба (%.9f, %.9f, %.9f)", double(world.body(cube).angularMomentum.x),
           double(world.body(cube).angularMomentum.y), double(world.body(cube).angularMomentum.z));
+}
+
+// Импульс push, Н·с, от одной точки, непомерный для лёгких тел: карты и звенья цепи получают тысячи м/с и сотни тысяч
+// рад/с. Ответ обязан остаться числом: скорость ограничена, а поправки на гироскопический момент и на дугу сочленения
+// себя не раскачивают.
+void hugeImpulseStaysFinite(const char* name, World world, Vector3 center, Real push) {
+    run(world, 5);
+    for (size_t i = 0; i < world.bodies().size(); ++i) {
+        Body& body = world.body(world.idAt(int(i)));
+        const Vector3 away = body.position - center;
+        const Vector3 corner = body.position + body.orientation.rotate(Real(0.5) * body.shape->coreExtents());
+        if (!body.hasInfiniteMass()) applyImpulse(body, (push / away.length()) * away, corner);
+    }
+    run(world, 20);
+    for (const Body& body : world.bodies())
+        CHECK(std::isfinite(double(body.position.x + body.position.y + body.position.z)),
+              "%s после толчка %.0f Н·с: положение тела — не число", name, double(push));
+}
+
+void hugeImpulsesStayFinite() {
+    World cards = worldOf(StepMethod::Realtime);
+    cards.addBody(slab());
+    for (int i = 0; i < 6; ++i)
+        cards.addBody(Body::box({0.1, 0.002, 0.075}, 700, {Real(0.03 * i), Real(0.002 + 0.004 * i), 0}));
+
+    World chain = worldOf(StepMethod::Realtime);
+    BodyId last = chain.addBody(anchor());
+    for (int i = 0; i < 10; ++i) { // на шарнирах, последнее звено в сто раз тяжелее
+        Body link = Body::box({0.1, 0.03, 0.03}, i == 9 ? 100000 : 1000, {Real(0.1 + 0.2 * i), 0, 0});
+        link.filter.group = 1;
+        const BodyId id = chain.addBody(link);
+        addHinge(chain, last, id, {Real(0.2 * i), 0, 0}, {0, 0, 1});
+        last = id;
+    }
+
+    for (const Real push : {Real(100), Real(1000), Real(10000)}) {
+        hugeImpulseStaysFinite("карты", cards, {Real(0.1), Real(-0.1), Real(0.05)}, push);
+        hugeImpulseStaysFinite("цепь", chain, {Real(0.4), Real(-0.1), Real(0.05)}, push);
+    }
 }
 
 // Тело без массы, движимое извне (Body::drivenVelocity, drivenSpin): идёт точно как задано.
@@ -365,8 +429,10 @@ void contactsShowFriction(StepMethod method) {
 
 void forceTests() {
     forcesAct();
+    shadowsHaveTheirArea();
     blastPushesAlongItsRay();
     blastSpinsCube();
+    hugeImpulsesStayFinite();
     drivenBodies();
     realtimeStepTurntableCarries();
     for (const StepMethod method : kStepMethods) {

@@ -191,11 +191,8 @@ bool Linkage::settlePush(StepArray<PointLockRow>& rows, StepArray<BodyState>& st
     constexpr Real kSettledRate = Real(1e-5);  // м/с и рад/с
     constexpr Real kRoundingRate = Real(1e-3); // ниже под тяжёлым грузом — округление импульсов во float
     constexpr Real kSlowest = Real(0.3);       // поправка обязана убывать быстрее: медленная прибавляет энергию
-    for (const LinkedJoint& link : m_links) rows[link.row].linearImpulse = rows[link.row].angularImpulse = {};
-    for (const LinkedBody& body : m_bodies) {
-        states[body.index].linearVelocity = body.startVelocity;
-        states[body.index].angularVelocity = body.startSpin;
-    }
+    undoPush(rows, states);
+    Real first = 0;
     Real previous = 0;
     for (int i = 0; i < kMostSolves; ++i) {
         for (LinkedBody& body : m_bodies) {
@@ -207,11 +204,30 @@ bool Linkage::settlePush(StepArray<PointLockRow>& rows, StepArray<BodyState>& st
         if (i > 2 && rate > kSlowest * previous) {
             if (rate < kRoundingRate) return true;
             m_energy.returnLoss();
-            return MidpointPush(m_links, m_couplings, m_matrix.front(), m_bodies, rows, h).solve(states);
+            if (MidpointPush(m_links, m_couplings, m_matrix.front(), m_bodies, rows, h).solve(states)) return true;
+            if (rate > first) pushStraight(rows, states);
+            return false;
         }
+        if (i == 0) first = rate;
         previous = rate;
     }
     return previous < kRoundingRate;
+}
+
+// Скорости — какими были до толчка, импульсов нет.
+void Linkage::undoPush(StepArray<PointLockRow>& rows, StepArray<BodyState>& states) const {
+    for (const LinkedJoint& link : m_links) rows[link.row].linearImpulse = rows[link.row].angularImpulse = {};
+    for (const LinkedBody& body : m_bodies) {
+        states[body.index].linearVelocity = body.startVelocity;
+        states[body.index].angularVelocity = body.startSpin;
+    }
+}
+
+// Уточнения разошлись: звенья крутятся так быстро, что поправка на дугу больше самой скорости. Толчок без неё только
+// гасит расхождение точек, J v = 0, поэтому энергии не прибавляет; разошедшиеся точки сведёт repairRate.
+void Linkage::pushStraight(StepArray<PointLockRow>& rows, StepArray<BodyState>& states) {
+    undoPush(rows, states);
+    solve(rows, states, 0);
 }
 
 // Моменты инерции тел, кг·м², при которых натяжение последнего толчка их качает не быстрее, чем успевает подшаг.

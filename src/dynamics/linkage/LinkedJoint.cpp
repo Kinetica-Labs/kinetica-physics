@@ -30,7 +30,16 @@ LinkageRow separationRate(const LinkedJoint& joint, const PointLockRow& row, con
     return rowOf(joint, pointSpeed(row, a, b), b.angularVelocity - a.angularVelocity, {});
 }
 
-// К скоростям добавлены уход концов плеч (turnDrift) и уход осей −½ h ω_a × ω_b.
+// turnDrift для сочленения. Толчок уточняется по прошлому ответу, и сходится это, пока тело поворачивается за подшаг
+// меньше чем на радиан; тело, которое крутится быстрее, получает уход одного радиана (как arcOf в JointArcs.cpp).
+static Float3 arcDrift(Float3 spin, Float3 arm, float h) {
+    constexpr float kMostTurn = 1.0f; // рад
+    const float turnSquared = h * h * spin.dot(spin);
+    if (turnSquared > kMostTurn * kMostTurn) spin = (kMostTurn / squareRoot(turnSquared)) * spin;
+    return turnDrift(spin, arm, h);
+}
+
+// К скоростям добавлены уход концов плеч (arcDrift) и уход осей −½ h ω_a × ω_b.
 LinkageRow averageSeparationRate(const LinkedJoint& joint, const PointLockRow& row, const StepArray<BodyState>& states,
                                  const StepArray<LinkedBody>& bodies, float h) {
     const BodyState& a = states[row.a];
@@ -38,8 +47,8 @@ LinkageRow averageSeparationRate(const LinkedJoint& joint, const PointLockRow& r
     const Float3 middleA = bodies[size_t(joint.a)].turn.middle;
     const Float3 middleB = bodies[size_t(joint.b)].turn.middle;
     const Float3 point = b.linearVelocity - a.linearVelocity + middleB.cross(row.currentArmB) -
-                         middleA.cross(row.currentArmA) + turnDrift(middleB, row.currentArmB, h) -
-                         turnDrift(middleA, row.currentArmA, h) + repairRate(joint.pointError, h);
+                         middleA.cross(row.currentArmA) + arcDrift(middleB, row.currentArmB, h) -
+                         arcDrift(middleA, row.currentArmA, h) + repairRate(joint.pointError, h);
     const Float3 spin = middleB - middleA - (0.5f * h) * middleA.cross(middleB);
     return rowOf(joint, point, spin, repairRate(joint.turnError, h));
 }

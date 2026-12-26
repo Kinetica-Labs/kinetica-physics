@@ -1,5 +1,5 @@
-// Взрыв: импульс всем телам в шаре действия, вдоль луча от центра; чем дальше тело, тем меньше ему достаётся.
-// Тело, задетое не по центру, закручивается.
+// Взрыв: давление толкает все тела в шаре действия от центра. Чем дальше тело и чем меньше поверхность, которой оно
+// обращено к взрыву, тем меньше ему достаётся. Тело, задетое не по центру, закручивается.
 
 #include <kphysics.hpp>
 
@@ -18,8 +18,8 @@ int main() {
 
     const Vector3 centre{0, 0.1, 0};
     const Real radius = 2;   // м: дальше взрыв не действует
-    const Real impulse = 40; // Н·с у самого центра; к границе шара линейно спадает до нуля
-    const int touched = applyRadialImpulse(world, centre, radius, impulse);
+    const Real impulsePerArea = 1000; // Н·с/м² у самого центра; к границе шара линейно спадает до нуля
+    const int touched = applyBlast(world, centre, radius, impulsePerArea);
     std::printf("взрыв задел тел: %d из 5\n", touched);
 
     for (const BodyId cube : cubes) {

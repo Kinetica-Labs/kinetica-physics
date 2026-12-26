@@ -6,10 +6,11 @@
 #include "body/Body.hpp"
 #include "math/LaneVectors.hpp"
 
-#include <limits>
 #include <type_traits>
 
 namespace kp {
+
+constexpr float kFastestSpin = 10000.0f; // рад/с, 95 тысяч оборотов в минуту: быстрее только турбины
 
 // Тело в подшаге, как b3BodyState у Box3D: скорости и сдвиг от позы начала кадра. Сдвиг мал рядом с самой
 // позой, поэтому округление вдали от начала координат не растёт. При T = float запись занимает 64 байта —
@@ -56,13 +57,11 @@ struct BodySolverData {
     bool isInConeIsland{};      // тело решает задание острова точным решателем, а не общий подшаг
     bool isFlying{};            // ни касаний, ни сочленений: положение по параболе, а не по скорости конца подшага
     bool isTouching{};          // в острове тела касания давят или сомкнутся за кадр: сочленения решаются с ними
-    bool fastRotation{};        // Body::allowFastRotation: предела поворота за кадр нет
+    bool fastRotation{};        // Body::allowFastRotation: предел вращения — kFastestSpin
 };
 
-// Предел угловой скорости тела, рад/с: maxSpin шага или никакого (b3_allowFastRotation у Box3D).
-inline float spinLimit(const BodySolverData& data, float maxSpin) {
-    return data.fastRotation ? std::numeric_limits<float>::infinity() : maxSpin;
-}
+// Предел угловой скорости тела, рад/с: maxSpin шага, а у тела с быстрым вращением — kFastestSpin.
+inline float spinLimit(const BodySolverData& data, float maxSpin) { return data.fastRotation ? kFastestSpin : maxSpin; }
 
 // Свойства тела на кадр. h — подшаг, с; функции ниже определены в BodyState.cpp.
 BodySolverData makeSolverData(const Body& body, Vector3 gravity, float h);

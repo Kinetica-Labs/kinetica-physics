@@ -11,8 +11,15 @@ using Twist = ConeSystem::Twist;
 
 // На сколько поворот тела за подшаг h уводит конец плеча от касательной, м/с: (R r − r) / h − ω × r. Поворот — как у
 // movePose: R r − r = 2 (t × r + t × (t × r)) / (1 + |t|²), t = ½ h ω.
+//
+// Решатель берёт дугу по прошлому ответу и решает снова. Пока тело поворачивается за подшаг меньше чем на радиан,
+// ответы сходятся. Дальше дуга растёт так же быстро, как сама скорость, и каждый ответ был бы больше прошлого. Поэтому
+// тело, которое крутится быстрее, получает дугу одного радиана.
 Lanes3 arcOf(const Twist& velocity, const Lanes3& arm, Real h) {
-    const Lanes halfTurn = (h / 2) * velocity.angular;
+    constexpr Real kMostHalfTurn = Real(0.5); // рад
+    Lanes halfTurn = (h / 2) * velocity.angular;
+    const Real squared = sum(halfTurn * halfTurn);
+    if (squared > kMostHalfTurn * kMostHalfTurn) halfTurn *= kMostHalfTurn / sqrt(squared);
     const Lanes3 t = wide(halfTurn);
     const Lanes3 across = cross(t, arm);
     const Lanes3 chord = all(2 / (1 + sum(halfTurn * halfTurn))) * (across + cross(t, across));

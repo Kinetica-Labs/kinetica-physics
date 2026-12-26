@@ -28,6 +28,9 @@ public:
     // Наибольшее расстояние от начала осей формы до её поверхности: радиус охватывающего шара.
     virtual Real boundingRadius() const = 0;
 
+    // Площадь тени формы, м²: какую поверхность она подставляет потоку, идущему вдоль единичного direction (оси формы).
+    Real shadowArea(Vector3 direction) const;
+
     // Форма простыми данными (Support.hpp): по ним считает GJK;
     // вершины многогранника — coreVertices().
     virtual ShapeData data() const = 0;

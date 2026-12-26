@@ -302,8 +302,8 @@ void ConePiece::limitSpeeds() {
     for (size_t i = 0; i < bodyCount(); ++i) {
         Twist& velocity = m_solver.bodies()[i].velocity;
         const bool wasTooFast = limitSpeed(velocity.linear, kMaxLinearSpeed);
-        const bool wasSpunTooFast =
-            limitSpeed(velocity.angular, spinLimit(m_frame.list.bodyData[bodyAt(i)], m_frame.maxSpin));
+        const Real mostSpin = spinLimit(m_frame.list.bodyData[bodyAt(i)], m_frame.maxSpin);
+        const bool wasSpunTooFast = limitSpeed(velocity.angular, mostSpin);
         if (wasTooFast || wasSpunTooFast) m_totals.isWorkCounted = false;
     }
 }

@@ -127,7 +127,9 @@ bool EnergyGuard::limitEnergyGrowth(StepArray<BodyState>& states, const StageRun
         const EnergySums& island = m_islandSums[m_runs[k].island];
         float& fraction = m_impulseFraction[m_runs[k].island];
         fraction = 1;
-        if (island.grown > kRoundingTolerance * std::abs(island.before)) {
+        // Так, а не «выросла больше»: разошедшиеся проходы дают «не число», а с ним не выполняется ни одно сравнение.
+        const bool isKept = island.grown <= kRoundingTolerance * std::abs(island.before);
+        if (!isKept) {
             fraction = shrinkIslandImpulses(k, states);
             shrunk = true;
         }
@@ -140,7 +142,8 @@ bool EnergyGuard::limitEnergyGrowth(StepArray<BodyState>& states, const StageRun
 // больше нуля при
 //   s² |p|² + 2 s p·v₋ ≤ |δ|²,
 // то есть при s не больше большего корня этого уравнения; доля не выше единицы. В коде |p|² — pushSquared,
-// p·v₋ — pushAlongVelocity, |δ|² — gainSquared; произведения взяты в норме энергии.
+// p·v₋ — pushAlongVelocity, |δ|² — gainSquared; произведения взяты в норме энергии. Если проходы разошлись до
+// бесконечности, такой доли нет: касания этого подшага отбрасываются, s = 0.
 float EnergyGuard::shrinkIslandImpulses(size_t firstRun, StepArray<BodyState>& states) const {
     const int island = m_runs[firstRun].island;
     // Отрезки одного острова идут не подряд: между ними бывают тела других островов, поэтому смотрим каждый.
@@ -163,6 +166,13 @@ float EnergyGuard::shrinkIslandImpulses(size_t firstRun, StepArray<BodyState>& s
             energy.energyProduct(energy.linearGain, energy.angularGain, energy.linearGain, energy.angularGain));
     });
     const double root = std::sqrt(pushAlongVelocity * pushAlongVelocity + pushSquared * gainSquared);
+    if (!std::isfinite(root)) {
+        forEachBody([](const BodyEnergy&, const Velocities& freeVelocity, BodyState& now) {
+            now.linearVelocity = freeVelocity.linear;
+            now.angularVelocity = freeVelocity.angular;
+        });
+        return 0;
+    }
     const float fraction = float(std::min(1.0, pushAlongVelocity > 0 ? gainSquared / (root + pushAlongVelocity)
                                                                      : (root - pushAlongVelocity) / pushSquared));
     forEachBody([&](const BodyEnergy&, const Velocities& freeVelocity, BodyState& now) {
