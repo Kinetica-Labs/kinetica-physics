@@ -3,8 +3,11 @@
 // Тело стоит на том, кто даёт большую часть его опоры; это видно по импульсам прошлого кадра. Такая опора у тела
 // одна, поэтому столбики — деревья без общих тел. Точность нужна столбику, который ещё может устоять; тому, кто
 // уже падает, хватает проходов. Устоит ли тело со всем, что на нём стоит, решает точка захвата (canStand).
+//
+// Тот же обход говорит, в каких островах столбик рушится (findFallingIslands): целиком точно их не решают.
 
 #include "Pillars.hpp"
+#include "dynamics/Islands.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -32,10 +35,19 @@ struct PillarBody {
     int bodiesAbove = 0, bodiesBelow = 0;      // тел в самой длинной цепочке над ним, без него, и под ним, с ним
     float mass = 0;                            // его и всех, кто на нём стоит, кг
     bool isOverloaded = false;                 // эта масса велика рядом с ним самим или с его опорой
+    bool isFalling = false;                    // падает с опоры, стоит на том, кто падает, или летит
     Float3 massMoment{}, momentum{};           // их Σm(x − x тела), кг·м, и Σmv, кг·м/с
 
     bool isTall() const { return bodiesAbove + bodiesBelow >= kMinPillarBodies; }
-    bool needsBlock() const { return supportBody >= 0 && footBody >= 0 && (isTall() || isOverloaded); }
+    bool needsBlock() const {
+        return supportBody >= 0 && footBody >= 0 && ((isTall() && !isFalling) || isOverloaded);
+    }
+};
+
+// Столбики кадра. Тела идут сверху вниз: сначала те, кто стоит, потом тот, на ком они стоят.
+struct PillarForest {
+    StepArray<PillarBody> bodies; // по номерам тел
+    StepArray<int> fromTop;       // номера тел столбиков в этом порядке
 };
 
 // Касание c решает точный решатель: в exact — остров, а не −1.
@@ -150,19 +162,19 @@ struct Sector {
 //   capture = центр масс + tippingTime · relativeVelocity,   tippingTime = √(4 height / 3 gravity),
 // постоянная времени стержня высотой 2 height, опрокидывающегося вокруг конца. Снаружи подошвы столбик падает,
 // и удержать его могут только соседи.
-bool canStand(const ContactList& list, const StepArray<BodyState>& states, int body, const PillarBody& pillar,
-              const Sole& sole, Float3 up, float h) {
+bool canStand(const ContactPlanInput& input, int body, const PillarBody& pillar, const Sole& sole) {
+    const Float3 up = input.up;
     const Float3 lever = (1 / pillar.mass) * pillar.massMoment - sole.armFromBody;
     const float height = lever.dot(up);
-    const float gravity = -list.bodyData[body].linearGain.dot(up) / h;
+    const float gravity = -input.list.bodyData[body].linearGain.dot(up) / input.h;
     if (!(height > 0) || !(gravity > 0)) return true; // центр масс не выше подошвы или тяжести нет: падать нечему
 
-    const Float3 supportVelocity = pointVelocity(states[pillar.supportBody], sole.armFromSupport);
+    const Float3 supportVelocity = pointVelocity(input.states[pillar.supportBody], sole.armFromSupport);
     const Float3 relativeVelocity = (1 / pillar.mass) * pillar.momentum - supportVelocity;
     const float tippingTime = std::sqrt(4 * height / (3 * gravity));
     const Float3 capture = sole.armFromBody + lever + tippingTime * relativeVelocity;
     Sector sector{up};
-    forEachSolePoint(list, body, pillar,
+    forEachSolePoint(input.list, body, pillar,
                      [&](Float3 arm, Float3) { sector.add(arm - capture - (arm - capture).dot(up) * up); });
     return sector.isInside;
 }
@@ -180,7 +192,7 @@ bool isOverloaded(const ContactList& list, int body, const PillarBody& pillar, f
 }
 
 // Тело стоит на главной опоре, если она даёт не меньше kMainSupportShare импульсов вверх, иначе ни на ком.
-// Ответ — верхушки столбиков: тела, на которых никто не стоит.
+// Ответ — верхушки столбиков: тела, на которых никто не стоит. С них начинается обход сверху вниз.
 StepArray<int> findTops(const ContactList& list, StepArray<PillarBody>& bodies) {
     for (PillarBody& each : bodies) {
         if (each.mainImpulse < kMainSupportShare * each.upwardImpulse) each.supportBody = -1;
@@ -192,21 +204,23 @@ StepArray<int> findTops(const ContactList& list, StepArray<PillarBody>& bodies) 
     return tops;
 }
 
-// Сверху вниз: тело со всем, что на нём, складывается в опору под ним, если устоит. Опора попадает в order, когда
-// на ней не осталось необработанных тел; кольцо из опор порядка не имеет и столбиком не станет.
-void accumulateFromTop(const ContactList& list, const StepArray<BodyState>& states, Float3 up, float h, float ratio,
-                       StepArray<PillarBody>& bodies, StepArray<int>& order) {
-    for (size_t k = 0; k < order.size(); ++k) {
-        const int body = order[k];
-        const int support = bodies[body].supportBody; // прежняя опора: в order попадёт и если тело не устоит
+// Сверху вниз: тело со всем, что на нём, складывается в опору под ним, если устоит. Опора попадает в fromTop,
+// когда на ней не осталось необработанных тел; кольцо из опор порядка не имеет и столбиком не станет.
+void accumulateFromTop(const ContactPlanInput& input, PillarForest& forest) {
+    const ContactList& list = input.list;
+    auto& [bodies, fromTop] = forest;
+    for (size_t k = 0; k < fromTop.size(); ++k) {
+        const int body = fromTop[k];
+        const int support = bodies[body].supportBody; // прежняя опора: в fromTop попадёт и если тело не устоит
         PillarBody& top = bodies[body];
         const float mass = 1 / list.bodyData[body].inverseMass;
         top.mass += mass;
-        top.momentum = top.momentum + mass * states[body].linearVelocity;
+        top.momentum = top.momentum + mass * input.states[body].linearVelocity;
 
         const Sole sole = support < 0 ? Sole{} : soleOf(list, body, top);
-        const bool stays = support < 0 || canStand(list, states, body, top, sole, up, h);
-        top.isOverloaded = support >= 0 && isOverloaded(list, body, top, ratio);
+        const bool stays = support < 0 || canStand(input, body, top, sole);
+        top.isOverloaded = support >= 0 && isOverloaded(list, body, top, input.supportRatio);
+        top.isFalling = !stays;
         if (stays)
             top.footBody = body;
         else
@@ -220,29 +234,60 @@ void accumulateFromTop(const ContactList& list, const StepArray<BodyState>& stat
             low.massMoment = low.massMoment + top.massMoment + top.mass * (sole.armFromSupport - sole.armFromBody);
             low.bodiesAbove = std::max(low.bodiesAbove, top.bodiesAbove + 1);
         }
-        if (--low.standingOnIt == 0) order.push_back(support);
+        if (--low.standingOnIt == 0) fromTop.push_back(support);
     }
 }
 
-// Снизу вверх: сколько тел в столбике ниже и какое тело его основание.
-void countFromBottom(const ContactList& list, StepArray<PillarBody>& bodies, const StepArray<int>& order) {
-    for (size_t k = order.size(); k-- > 0;) {
-        PillarBody& each = bodies[order[k]];
-        const PillarBody* low = isDynamicBody(list, each.supportBody) ? &bodies[each.supportBody] : nullptr;
-        each.bodiesBelow = 1 + (low ? low->bodiesBelow : 0);
-        if (low) each.footBody = low->footBody;
+// Острова, которым есть на чём держаться: касание с телом без массы или сочленение; отмечены по ключам.
+StepArray<char> findHeldIslands(const ContactPlanInput& input) {
+    StepArray<char> held(input.list.bodyData.size(), 0);
+    for (const ContactEdge& edge : input.list.edges)
+        if (edge.isActive() && !(edge.isActiveA && edge.isActiveB)) held[input.islands.of(edge)] = 1;
+    for (const Joint& joint : input.joints)
+        if (joint.holds()) held[input.islands.of(joint.a)] = held[input.islands.of(joint.b)] = 1;
+    return held;
+}
+
+// Снизу вверх: сколько тел в столбике ниже, какое тело его основание и падает ли тело вместе с тем, на чём стоит.
+void passUpFromFoot(const ContactPlanInput& input, PillarForest& forest) {
+    const StepArray<char> held = findHeldIslands(input);
+    for (size_t k = forest.fromTop.size(); k-- > 0;) {
+        const int body = forest.fromTop[k];
+        PillarBody& each = forest.bodies[body];
+        each.isFalling |= !held[input.islands.of(body)]; // весь остров летит
+        each.bodiesBelow = 1;
+        if (!isDynamicBody(input.list, each.supportBody)) continue;
+
+        const PillarBody& low = forest.bodies[each.supportBody];
+        each.bodiesBelow += low.bodiesBelow;
+        each.footBody = low.footBody;
+        each.isFalling |= low.isFalling;
     }
+}
+
+// exact — касания, которые и так решаются точно: столбики складываются из остальных. Без тяжести столбиков нет.
+PillarForest findPillars(const ContactPlanInput& input, const StepArray<int>& exact, const StageRunner& runner) {
+    if (!(input.up.dot(input.up) > 0)) return {};
+    PillarForest forest;
+    forest.bodies = findSupports(input.list, liftOfEachContact(input.list, exact, input.up, runner), exact);
+    forest.fromTop = findTops(input.list, forest.bodies);
+    accumulateFromTop(input, forest);
+    passUpFromFoot(input, forest);
+    return forest;
 }
 
 } // namespace
 
-StepArray<int> planPillars(const ContactList& list, const StepArray<BodyState>& states, const StepArray<int>& exact,
-                           Float3 up, float h, float supportRatio, const StageRunner& runner) {
-    if (!(up.dot(up) > 0)) return {};
-    StepArray<PillarBody> bodies = findSupports(list, liftOfEachContact(list, exact, up, runner), exact);
-    StepArray<int> order = findTops(list, bodies);
-    accumulateFromTop(list, states, up, h, supportRatio, bodies, order);
-    countFromBottom(list, bodies, order);
+StepArray<char> findFallingIslands(const ContactPlanInput& input, const StageRunner& runner) {
+    const PillarForest forest = findPillars(input, {}, runner);
+    StepArray<char> falling(input.list.bodyData.size(), 0);
+    for (const int body : forest.fromTop) falling[input.islands.of(body)] |= forest.bodies[body].isFalling;
+    return falling;
+}
+
+StepArray<int> planPillars(const ContactPlanInput& input, const StepArray<int>& exact, const StageRunner& runner) {
+    const ContactList& list = input.list;
+    const StepArray<PillarBody> bodies = findPillars(input, exact, runner).bodies;
     if (std::none_of(bodies.begin(), bodies.end(), [](const PillarBody& each) { return each.needsBlock(); })) return {};
 
     StepArray<int> keys(list.edges.size(), -1);

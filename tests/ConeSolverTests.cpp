@@ -805,6 +805,20 @@ void pillarRocksDown() {
                1.1e-4 * kCubes); // глубина, которую касание не раздвигает
 }
 
+// Столбик, который стоит, решается точно; который уже не устоит — проходами: точность ему ни к чему, а кадр дорожает в несколько раз. Все кубы
+// получают одну скорость: точка захвата уходит от оси на v √(4 h / 3 g), 1 м/с — почти на метр, далеко за подошву.
+void fallingPillarIsLetGo() {
+    World world = pillar(60, Real(0.1));
+    for (int frame = 0; frame < 10; ++frame) world.step(kFrame);
+    const RealtimeStep& step = StepObserver::realtimeStep(world);
+    CHECK(step.wideContacts() == 0, "стоящий столбик: проходам отдано касаний %d", step.wideContacts());
+
+    for (int k = 2; k <= 60; ++k) world.body(BodyId(k)).linearMomentum.x = 1 / world.body(BodyId(k)).mass.inverseMass;
+    for (int frame = 0; frame < 6; ++frame) world.step(kFrame);
+    CHECK(2 * step.wideContacts() > step.solvedContacts(), "рушащийся столбик: проходам отдано %d касаний из %d",
+          step.wideContacts(), step.solvedContacts());
+}
+
 // Столбик у проходов едет на ведомой площадке против ветра: тормозит его только воздух, c v = 0,5 м/с², а сплошной столбик опрокинули бы g / 12 = 0,82.
 // Сопротивление, взятое и в блоке, и в общем подшаге, было бы вдвое больше и уронило бы его.
 void pillarRidesAgainstWind() {
@@ -914,5 +928,5 @@ void coneSolverTests() {
     for (const Real kick : {Real(1e-3), Real(1e-2)}) chainGainsNoEnergy(kick);
     tallColumnLands(400, 0, 0), tallColumnLands(400, Real(1e-3), Real(0.02)),
         tallColumnLands(1000, Real(1e-3), Real(0.02));
-    pillarRocksDown(), pillarRidesAgainstWind(), pillarBounces();
+    pillarRocksDown(), pillarRidesAgainstWind(), pillarBounces(), fallingPillarIsLetGo();
 }

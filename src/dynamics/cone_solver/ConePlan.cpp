@@ -4,13 +4,15 @@
 // maxPoints. Из остальных точный решатель берёт, сколько позволяет бюджет работы (IslandStats::work):
 //   1. Спокойный остров, который в прошлом кадре не решали проходы, остаётся у точного решателя: одно разложение
 //      не дороже проходов. Бурный или вернувшийся от проходов остров стоит десятков разложений.
-//   2. Высокий столбик и остров, где касаются тяжёлое и лёгкое, даже бурные, остаются у него, пока их общая работа
-//      не больше kLoadedWork: вес до земли проходы не доносят, а лёгкое тело раздвигают в пол.
+//   2. Высокий столбик, пока он может устоять, и остров, где касаются тяжёлое и лёгкое, даже бурные, остаются у
+//      него, пока их общая работа не больше kLoadedWork: вес до земли проходы не доносят, а лёгкое тело раздвигают
+//      в пол. Рушащийся столбик до земли веса уже не несёт, и проходы считают его в несколько раз быстрее.
 //   3. Пока работа прочих островов не больше kSmallSceneWork, точными берутся все.
 //   4. Иначе бурные остаются проходам, а спокойные возвращаются от самых спокойных: первый — если его работа не
 //      больше kLoneReturnWork, остальные — пока работа вернувшихся не больше kReturnWorkPerContact на касание.
 
 #include "ConeIslands.hpp"
+#include "Pillars.hpp"
 #include "dynamics/Islands.hpp"
 
 #include <algorithm>
@@ -73,15 +75,15 @@ bool isHeavyOnLight(const ContactList& list, const ContactEdge& edge, float rati
 }
 
 // keys — ключ острова каждого касания или −1; результат — по ключам.
-StepArray<IslandStats> measureIslands(const ContactList& list, const StepArray<BodyState>& states,
-                                      const StepArray<int>& keys, const Islands& islands, float supportRatio) {
+StepArray<IslandStats> measureIslands(const ContactPlanInput& input, const StepArray<int>& keys) {
+    const ContactList& list = input.list;
     StepArray<IslandStats> stats(list.bodyData.size());
     for (size_t c = 0; c < keys.size(); ++c) {
         if (keys[c] < 0) continue;
         IslandStats& island = stats[keys[c]];
         const size_t lastPoint = size_t(list.contacts[c].pointCount - 1);
         for (const size_t k : {size_t(0), lastPoint}) // крайние точки площадки
-            island.fastestSquared = std::max(island.fastestSquared, pointSpeedSquared(list, states, c, k));
+            island.fastestSquared = std::max(island.fastestSquared, pointSpeedSquared(list, input.states, c, k));
         const ContactEdge& edge = list.edges[c];
         const bool isBodyToBody = edge.isActiveA && edge.isActiveB;
         island.key = keys[c];
@@ -90,10 +92,11 @@ StepArray<IslandStats> measureIslands(const ContactList& list, const StepArray<B
         island.groundContacts += !isBodyToBody;
         island.pressedContacts += edge.hadImpulse;
         island.wasSolvedByPasses |= edge.solvedByPasses;
-        island.hasHeavyOnLight |= isHeavyOnLight(list, edge, supportRatio);
+        island.hasHeavyOnLight |= isHeavyOnLight(list, edge, input.supportRatio);
     }
     for (size_t body = 0; body < list.bodyData.size(); ++body)
-        if (list.bodyData[body].isDynamic && islands.hasContacts(int(body))) ++stats[islands.of(int(body))].bodies;
+        if (list.bodyData[body].isDynamic && input.islands.hasContacts(int(body)))
+            ++stats[input.islands.of(int(body))].bodies;
     return stats;
 }
 
@@ -129,12 +132,19 @@ StepArray<int> keyOfEachContact(const EdgeArray& edges, const Islands& islands, 
 }
 
 // Правила 1–4 из начала файла: отдаёт проходам острова, на которые не хватило бюджета.
-void limitByBudget(StepArray<IslandStats> islands, size_t contactCount, StepArray<char>& passOnly) {
+void limitByBudget(const ContactPlanInput& input, StepArray<IslandStats> islands, const StageRunner& runner,
+                   StepArray<char>& passOnly) {
+    StepArray<char> falling; // ищутся, только если в кадре есть бурный столбик
+    const auto isStandingTower = [&](const IslandStats& island) {
+        if (!island.isTower()) return false;
+        if (falling.empty()) falling = findFallingIslands(input, runner);
+        return !falling[island.key];
+    };
     float loadedWork = 0;
     // Решено без торга: не остров, уже у проходов или остаётся у точного решателя по правилу 1 или 2.
     const auto isSettled = [&](const IslandStats& island) {
         if (!island.contacts || passOnly[island.key] || (!island.wasSolvedByPasses && island.isCalm())) return true;
-        const bool isLoaded = island.isTower() || island.hasHeavyOnLight;
+        const bool isLoaded = island.hasHeavyOnLight || isStandingTower(island);
         const bool fits = isLoaded && loadedWork + island.work() <= kLoadedWork;
         loadedWork += fits ? island.work() : 0;
         return fits;
@@ -148,7 +158,7 @@ void limitByBudget(StepArray<IslandStats> islands, size_t contactCount, StepArra
     std::sort(islands.begin(), islands.end(), [](const IslandStats& a, const IslandStats& b) {
         return std::pair(a.fastestSquared, a.key) < std::pair(b.fastestSquared, b.key);
     });
-    const float budget = kReturnWorkPerContact * float(contactCount);
+    const float budget = kReturnWorkPerContact * float(input.list.edges.size());
     float spent = 0;
     for (const IslandStats& island : islands) {
         const float work = island.work();
@@ -161,12 +171,13 @@ void limitByBudget(StepArray<IslandStats> islands, size_t contactCount, StepArra
 
 } // namespace
 
-StepArray<int> planConeIslands(const ContactList& list, const StepArray<BodyState>& states, const JointSet& joints,
-                               StepArray<PointLockRow>& jointRows, const Islands& islands, size_t maxPoints,
-                               float supportRatio) {
-    StepArray<char> passOnly = findPassOnlyIslands(list, joints, jointRows, islands, maxPoints);
+StepArray<int> planConeIslands(const ContactPlanInput& input, StepArray<PointLockRow>& jointRows, size_t maxPoints,
+                               const StageRunner& runner) {
+    const ContactList& list = input.list;
+    const Islands& islands = input.islands;
+    StepArray<char> passOnly = findPassOnlyIslands(list, input.joints, jointRows, islands, maxPoints);
     StepArray<int> keys = keyOfEachContact(list.edges, islands, passOnly);
-    limitByBudget(measureIslands(list, states, keys, islands, supportRatio), keys.size(), passOnly);
+    limitByBudget(input, measureIslands(input, keys), runner, passOnly);
 
     bool anyExact = false; // острова, отданные проходам, уходят из ответа
     for (int& key : keys) {

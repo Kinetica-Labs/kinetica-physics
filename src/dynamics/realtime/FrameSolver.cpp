@@ -26,12 +26,11 @@ const ContactPlan& FrameSolver::planContacts(const Islands& islands, StepArray<P
     // На x86 без AVX2 все касания решаются поштучными проходами, и ответ тогда другой.
     const bool exact = frame.settings.conePoints > 0 && !(frame.settings.rollingResistance > 0);
     if (exact && cpuHasWideLanes()) {
-        const float supportRatio = float(frame.settings.supportRatio);
-        m_plan.coneIsland = planConeIslands(frame.contacts, frame.states, frame.joints, joints, islands,
-                                            size_t(frame.settings.conePoints), supportRatio);
+        const ContactPlanInput input{frame.contacts, frame.states, frame.joints, islands, frame.up, frame.step.h,
+                                     float(frame.settings.supportRatio)};
+        m_plan.coneIsland = planConeIslands(input, joints, size_t(frame.settings.conePoints), runner);
         giveJointsToConeIslands(islands, joints);
-        m_plan.pillar = planPillars(frame.contacts, frame.states, m_plan.coneIsland, frame.up, frame.step.h,
-                                    supportRatio, runner);
+        m_plan.pillar = planPillars(input, m_plan.coneIsland, runner);
     }
     return m_plan;
 }

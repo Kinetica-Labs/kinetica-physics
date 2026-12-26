@@ -7,9 +7,7 @@
 // решаются точно и вместе (ConePiece), а касания с соседями остаются проходам. Это блочный метод
 // Гаусса — Зейделя.
 
-#include "dynamics/sequential_impulse/ContactList.hpp"
-#include "dynamics/sequential_impulse/SubstepSettings.hpp"
-#include "threads/FrameScheduler.hpp"
+#include "ConeIslands.hpp"
 
 #include <memory>
 
@@ -17,10 +15,12 @@ namespace kp {
 
 // Какие касания складываются в столбики, высокие или перегруженные (PillarPlan.cpp).
 // Для каждого касания — столбик, то есть его нижнее тело, или −1. Пусто — столбиков нет. exact — ответ
-// planConeIslands: эти касания и так решаются точно. up — вектор против тяжести; h — подшаг, с;
-// supportRatio — с какого отношения масс столбик перегружен (StepSettings::supportRatio).
-StepArray<int> planPillars(const ContactList& list, const StepArray<BodyState>& states, const StepArray<int>& exact,
-                           Float3 up, float h, float supportRatio, const StageRunner& runner);
+// planConeIslands: эти касания и так решаются точно.
+StepArray<int> planPillars(const ContactPlanInput& input, const StepArray<int>& exact, const StageRunner& runner);
+
+// Острова, где какое-то тело уже падает: со своей опоры, с которой само не устоит, или вместе со всем островом, который
+// ни на чём не держится. Отмечены по ключам островов.
+StepArray<char> findFallingIslands(const ContactPlanInput& input, const StageRunner& runner);
 
 // Столбики кадра. В каждом подшаге сначала зовётся applyWarmStart, затем работают проходы, затем зовётся
 // solveContacts; после последнего подшага — finishFrame.

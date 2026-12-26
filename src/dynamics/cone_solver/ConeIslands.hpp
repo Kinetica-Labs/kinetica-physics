@@ -10,6 +10,7 @@
 #include "dynamics/sequential_impulse/SubstepSettings.hpp"
 #include "dynamics/RestingIslands.hpp"
 #include "joints/JointSet.hpp"
+#include "threads/FrameScheduler.hpp"
 
 #include <memory>
 
@@ -17,14 +18,23 @@ namespace kp {
 
 class Islands;
 
+// По чему решают, какие касания точные: касания и сочленения кадра, скорости тел, тяжесть.
+struct ContactPlanInput {
+    const ContactList& list;
+    const StepArray<BodyState>& states;
+    const JointSet& joints;
+    const Islands& islands;
+    Float3 up;          // навстречу тяжести, длины 1; без тяжести — ноль
+    float h;            // подшаг, с
+    float supportRatio; // с какого отношения масс вес не доносят проходы (StepSettings::supportRatio)
+};
+
 // Какие острова решаются точно, а какие — проходами (ConePlan.cpp).
 // Для каждого касания — ключ его острова в точном решателе (подвижное тело острова с наименьшим номером) или −1,
 // если касание решают проходы. Ползуны и приводы точных островов узнают ключ здесь же (PointLockRow::coneIsland): у их
 // острова касаний может и не быть. Пусто — точных островов нет. Острова, где точек больше maxPoints, он не берёт.
-// supportRatio — с какого отношения масс касание считается «тяжёлое на лёгком» (StepSettings::supportRatio).
-StepArray<int> planConeIslands(const ContactList& list, const StepArray<BodyState>& states, const JointSet& joints,
-                               StepArray<PointLockRow>& jointRows, const Islands& islands, std::size_t maxPoints,
-                               float supportRatio);
+StepArray<int> planConeIslands(const ContactPlanInput& input, StepArray<PointLockRow>& jointRows,
+                               std::size_t maxPoints, const StageRunner& runner);
 
 struct ConeIslands {
     virtual ~ConeIslands() = default;
