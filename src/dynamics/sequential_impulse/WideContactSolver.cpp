@@ -1,6 +1,6 @@
 // Проходы по касаниям, восемь площадок одной командой (sequential_impulse/), как contact_solver_wide.inl у
 // Box3D. Восемь площадок без общих подвижных тел — пачка (Packet): число каждой площадки лежит в своей полосе
-// регистра AVX2, а формулы — те же ContactKernel.hpp, что у поштучного решателя. Тела читаются в полосы и
+// регистра, а формулы — те же ContactKernel.hpp, что у поштучного решателя. Тела читаются в полосы и
 // пишутся обратно транспонированием 8 × 8 (b3GatherBodies, b3ScatterBodies). Точный решатель островов
 // (cone_solver/) здесь не участвует.
 //
@@ -36,6 +36,12 @@ using LaneContacts = std::array<const Contact*, kLanes>; // касание в к
 // (по одному числу у всех восьми). Три шага: числа соседних строк чередуются, затем пары пар, затем половины
 // регистров.
 KP_FORCE_INLINE Tile transpose(const Tile& rows) {
+#ifndef __AVX2__
+    Tile columns;
+    for (int i = 0; i < 8; ++i)
+        for (int j = 0; j < 8; ++j) columns[j][i] = rows[i][j];
+    return columns;
+#else
     Tile pairs, quads, result;
     for (int i = 0; i < 8; i += 2) {
         pairs[i] = _mm256_unpacklo_ps(rows[i], rows[i + 1]);
@@ -52,6 +58,7 @@ KP_FORCE_INLINE Tile transpose(const Tile& rows) {
         result[k + 4] = _mm256_permute2f128_ps(quads[k], quads[k + 4], 0x31);
     }
     return result;
+#endif
 }
 
 // Раскладка BodyState, на которую рассчитаны блоки ниже: скорости и приращения позы — по 32 байта.
@@ -178,7 +185,7 @@ unsigned packBodyMasses(Symmetric<FloatLane8>& inverseInertia, FloatLane8& inver
     const Tile columns = transpose(rows);
     inverseInertia = {columns[0], columns[1], columns[2], columns[3], columns[4], columns[5]};
     inverseMass = columns[6];
-    return unsigned(_mm256_movemask_ps(_mm256_cmp_ps(inverseMass, _mm256_setzero_ps(), _CMP_GT_OQ)));
+    return lanesOf(inverseMass > FloatLane8{});
 }
 
 // Восемь касаний: по 32 байта записи с места offset — в восемь столбцов.
@@ -312,9 +319,9 @@ struct Packet {
     bool hasNoImpulses() const {
         std::array<FloatLane8, sizeof(ContactImpulses<float>) / sizeof(float)> rows;
         std::memcpy(rows.data(), static_cast<const ContactImpulses<FloatLane8>*>(&impulses), sizeof(rows));
-        FloatLane8 any = rows[0];
-        for (size_t k = 1; k < rows.size(); ++k) any = _mm256_or_ps(any, rows[k]);
-        return _mm256_movemask_ps(_mm256_cmp_ps(any, _mm256_setzero_ps(), _CMP_NEQ_UQ)) == 0;
+        FloatMask8 isNonZero{};
+        for (const FloatLane8& row : rows) isNonZero |= row != FloatLane8{};
+        return !anyLane(isNonZero);
     }
 };
 

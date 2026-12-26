@@ -4,6 +4,7 @@
 #include "WideHullAxes.hpp"
 #include "Sat.hpp"
 #include "TransformedHull.hpp"
+#include "math/FloatLanes.hpp"
 #include "memory/StepMemory.hpp"
 
 namespace kp {
@@ -65,19 +66,13 @@ struct AxisSearch {
     const TransformedHull& a;
     const TransformedHull& b;
     const SeparatingAxisCache* prior;
-#ifdef KP_WIDE_AXES
-    bool wide = prior && __builtin_cpu_supports("avx2") && wideaxes::supported(a.view.shape, b.view.shape);
-#endif
+    bool wide = prior && cpuHasWideLanes() && wideaxes::supported(a.view.shape, b.view.shape);
     SeparatingAxis faces(Real margin) const {
-#ifdef KP_WIDE_AXES
         if (wide) return wideaxes::faces(a.view, b.view, margin, *prior);
-#endif
         return referenceFace(a.view, b.view, margin);
     }
     SeparatingAxis edges(SeparatingAxis face, Real floor, Real margin) const {
-#ifdef KP_WIDE_AXES
         if (wide) return wideaxes::edges(a.view, b.view, face, floor, margin, *prior);
-#endif
         return findEdgeAbove(a, b, face, floor, margin, prior);
     }
 };

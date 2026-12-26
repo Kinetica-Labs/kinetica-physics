@@ -38,6 +38,7 @@ add_library(kinetica-physics STATIC
   collision/narrowphase/RoundVsRoundAlgorithm.cpp
   collision/narrowphase/Sat.cpp
   collision/narrowphase/TubeContact.cpp
+  collision/narrowphase/WideHullAxes.cpp
 
   # площадка касания основного шага
   collision/contact_patch/BoxPatch.cpp
@@ -96,6 +97,7 @@ add_library(kinetica-physics STATIC
   dynamics/sequential_impulse/EnergyGuard.cpp
   dynamics/sequential_impulse/HeavyOnLight.cpp
   dynamics/sequential_impulse/ScalarContactSolver.cpp
+  dynamics/sequential_impulse/WideContactSolver.cpp
 
   # удары
   dynamics/impacts/FlyingPairs.cpp
@@ -203,46 +205,41 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_
     -mmemset-strategy=vector_loop:-1:noalign -mmemcpy-strategy=vector_loop:-1:noalign)
 endif()
 
-# Команды AVX2 — только у файлов ниже. Есть ли они у процессора, основной шаг спрашивает при запуске
-# (dynamics/realtime/FrameSolver.cpp); прочие файлы идут на любом x86-64.
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  # Эти два написаны прямо командами AVX2, другого вида у них нет.
-  set(avx2_only
-    collision/narrowphase/WideHullAxes.cpp
-    dynamics/sequential_impulse/WideContactSolver.cpp)
-  # Эти считают по четыре числа векторами компилятора (math/RealLanes.hpp): AVX2 их только ускоряет.
-  set(avx2_faster
-    collision/contact_patch/FacetPatch.cpp
-    dynamics/cone_solver/ConeCoast.cpp
-    dynamics/cone_solver/ConeIslands.cpp
-    dynamics/cone_solver/ConeKick.cpp
-    dynamics/cone_solver/ConePiece.cpp
-    dynamics/cone_solver/ConePushOut.cpp
-    dynamics/cone_solver/ConeRounds.cpp
-    dynamics/cone_solver/ConeSolver.cpp
-    dynamics/cone_solver/ConeSystem.cpp
-    dynamics/cone_solver/ContactNow.cpp
-    dynamics/cone_solver/ContactSnapshot.cpp
-    dynamics/cone_solver/DrivenSupports.cpp
-    dynamics/cone_solver/IslandGraph.cpp
-    dynamics/cone_solver/HoldSubstitution.cpp
-    dynamics/cone_solver/JointArcs.cpp
-    dynamics/cone_solver/JointPatch.cpp
-    dynamics/cone_solver/JointedPieceEnergy.cpp
-    dynamics/cone_solver/LandingPrediction.cpp
-    dynamics/cone_solver/LinePatch.cpp
-    dynamics/cone_solver/PathLanes.cpp
-    dynamics/cone_solver/PieceContacts.cpp
-    dynamics/cone_solver/PieceProblem.cpp
-    dynamics/cone_solver/PieceProblemPoses.cpp
-    dynamics/cone_solver/Pillars.cpp
-    dynamics/cone_solver/ProximalRound.cpp
-    dynamics/cone_solver/SingleBodySolver.cpp
-    math/BodyMatrix.cpp)
-  target_sources(kinetica-physics PRIVATE ${avx2_only})
-  set_source_files_properties(${avx2_only} ${avx2_faster} PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
-  set_source_files_properties(collision/narrowphase/HullVsHullAlgorithm.cpp PROPERTIES COMPILE_DEFINITIONS KP_WIDE_AXES)
-  set_source_files_properties(dynamics/realtime/FrameSolver.cpp PROPERTIES COMPILE_DEFINITIONS KP_WIDE_SOLVER)
+# Эти файлы считают по четыре и по восемь чисел за команду (math/RealLanes.hpp, math/FloatLanes.hpp). На x86-64 им нужны
+# команды AVX2; есть ли они у процессора, шаг спрашивает при запуске. На ARM хватает обычных, и ответ тот же.
+set(wide_sources
+  collision/narrowphase/WideHullAxes.cpp
+  dynamics/sequential_impulse/WideContactSolver.cpp
+  collision/contact_patch/FacetPatch.cpp
+  dynamics/cone_solver/ConeCoast.cpp
+  dynamics/cone_solver/ConeIslands.cpp
+  dynamics/cone_solver/ConeKick.cpp
+  dynamics/cone_solver/ConePiece.cpp
+  dynamics/cone_solver/ConePushOut.cpp
+  dynamics/cone_solver/ConeRounds.cpp
+  dynamics/cone_solver/ConeSolver.cpp
+  dynamics/cone_solver/ConeSystem.cpp
+  dynamics/cone_solver/ContactNow.cpp
+  dynamics/cone_solver/ContactSnapshot.cpp
+  dynamics/cone_solver/DrivenSupports.cpp
+  dynamics/cone_solver/IslandGraph.cpp
+  dynamics/cone_solver/HoldSubstitution.cpp
+  dynamics/cone_solver/JointArcs.cpp
+  dynamics/cone_solver/JointPatch.cpp
+  dynamics/cone_solver/JointedPieceEnergy.cpp
+  dynamics/cone_solver/LandingPrediction.cpp
+  dynamics/cone_solver/LinePatch.cpp
+  dynamics/cone_solver/PathLanes.cpp
+  dynamics/cone_solver/PieceContacts.cpp
+  dynamics/cone_solver/PieceProblem.cpp
+  dynamics/cone_solver/PieceProblemPoses.cpp
+  dynamics/cone_solver/Pillars.cpp
+  dynamics/cone_solver/ProximalRound.cpp
+  dynamics/cone_solver/SingleBodySolver.cpp
+  math/BodyMatrix.cpp)
+set_source_files_properties(${wide_sources} PROPERTIES COMPILE_OPTIONS "-fno-math-errno")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$")
+  set_source_files_properties(${wide_sources} PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
   if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU") # стек там не выровнен на 32 байта
     set_property(SOURCE dynamics/sequential_impulse/WideContactSolver.cpp APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
   endif()

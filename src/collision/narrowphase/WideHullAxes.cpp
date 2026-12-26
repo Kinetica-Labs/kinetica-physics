@@ -1,10 +1,12 @@
-// Лучшая разделяющая ось двух выпуклых многогранников на AVX2. Восемь значений float лишь отбирают оси; в
+// Лучшая разделяющая ось двух выпуклых многогранников. Восемь значений float за команду лишь отбирают оси; в
 // споре за опорную вершину и при окончательном сравнении с границей считаются исходные вершины Real в осях A.
 //
 // Box3D be8c73189, convex_manifold_wide.inl:67–125,253–825, MIT, Erin Catto.
 
 #include "WideHullAxes.hpp"
-#include <immintrin.h>
+#include "math/FloatLanes.hpp"
+
+#include <cstring>
 
 namespace kp::wideaxes {
 namespace {
@@ -31,12 +33,17 @@ constexpr int kRefineWork = 10;
 // Грань пропускается, если оценка её зазора ниже лучшего найденного больше чем на столько ошибок округления.
 constexpr Real kSkipRoundoffs = 4;
 
-using Lanes = __m256; // восемь float в одном регистре
+using Lanes = FloatLane8;
 struct Vector3Lanes {
     Lanes x, y, z;
 };
 
-Lanes splat(Real value) { return _mm256_set1_ps(float(value)); }
+Lanes splat(Real value) { return kp::splat<Lanes>(float(value)); }
+Lanes loadLanes(const float* from) {
+    Lanes lanes;
+    std::memcpy(&lanes, from, sizeof lanes);
+    return lanes;
+}
 Lanes dot(Vector3Lanes a, Vector3 b) { return a.x * splat(b.x) + a.y * splat(b.y) + a.z * splat(b.z); }
 
 // Координаты по осям отдельно, во float: восемь вершин (или рёбер) загружаются в регистры за раз.
@@ -47,7 +54,7 @@ template<int capacity> struct alignas(32) Coordinates {
         y[i] = float(v.y);
         z[i] = float(v.z);
     }
-    Vector3Lanes load(int i) const { return {_mm256_load_ps(x + i), _mm256_load_ps(y + i), _mm256_load_ps(z + i)}; }
+    Vector3Lanes load(int i) const { return {loadLanes(x + i), loadLanes(y + i), loadLanes(z + i)}; }
 };
 
 // Вершины одного многогранника во float. Опорная вершина — b3GetSupportWide.
@@ -64,24 +71,20 @@ struct FloatVertices {
     // вершины, которые с учётом округления могли её дать (в пределах tolerance). В отличие от Box3D номер
     // вершины не кодируется в младших битах проекции.
     Vector3 deepest(const TransformedView& hull, Vector3 n, Real tolerance) const {
-        alignas(32) float projections[kMaxVertices];
+        Lanes projections[kMaxVertices / kLanes];
         Lanes lowest = splat(std::numeric_limits<float>::infinity());
         for (int i = 0; i < count; i += kLanes) {
-            const Lanes projection = dot(values.load(i), n);
-            _mm256_store_ps(projections + i, projection);
-            lowest = _mm256_min_ps(lowest, projection);
+            projections[i / kLanes] = dot(values.load(i), n);
+            lowest = smaller(lowest, projections[i / kLanes]);
         }
-        // Наименьшее из восьми значений во всех полосах: половины регистра, затем пары, затем соседи.
-        lowest = _mm256_min_ps(lowest, _mm256_permute2f128_ps(lowest, lowest, 1));
-        lowest = _mm256_min_ps(lowest, _mm256_permute_ps(lowest, 0x4e));
-        lowest = _mm256_min_ps(lowest, _mm256_permute_ps(lowest, 0xb1));
+        float lowestOfAll = lowest[0];
+        for (int lane = 1; lane < kLanes; ++lane) lowestOfAll = std::min(lowestOfAll, lowest[lane]);
+        const Lanes nearLowest = splat(lowestOfAll) + splat(tolerance);
 
         int best = -1;
         Real least = std::numeric_limits<Real>::infinity();
         for (int i = 0; i < count; i += kLanes) {
-            const auto nearLowest = _mm256_cmp_ps(_mm256_load_ps(projections + i), lowest + splat(tolerance),
-                                                  _CMP_LE_OQ);
-            for (unsigned mask = _mm256_movemask_ps(nearLowest); mask; mask &= mask - 1) {
+            for (unsigned mask = lanesOf(projections[i / kLanes] <= nearLowest); mask; mask &= mask - 1) {
                 const int k = i + __builtin_ctz(mask);
                 if (k >= count) break; // дальше только добивка
                 const Real projection = hull.vertices[k].dot(n);
@@ -210,32 +213,30 @@ unsigned candidateLanes(const EdgeLanes& edgesA, const Edge& edgeB, Real size, R
     const Lanes dba = dot(direction, -edgeB.right);
     const Lanes adc = dot(edgesA.left.load(0), -edgeB.direction);
     const Lanes bdc = dot(edgesA.right.load(0), -edgeB.direction);
-    const auto below = [](Lanes x, Lanes y) { return _mm256_cmp_ps(x, y, _CMP_LT_OQ); };
-    const Lanes largest = _mm256_max_ps(cba * dba, _mm256_max_ps(adc * bdc, cba * bdc));
+    const Lanes largest = larger(cba * dba, larger(adc * bdc, cba * bdc));
 
     // Около нуля пересечение не исключено, в том числе у короткого ребра.
-    const Lanes possible = below(largest, splat(kZeroShare * size * size));
-    const int mask = _mm256_movemask_ps(possible);
+    const unsigned mask = lanesOf(largest < splat(kZeroShare * size * size));
     if (!mask) return 0;
 
     const auto lengthSquared = direction.x * direction.x + direction.y * direction.y + direction.z * direction.z;
-    const auto certain = below(largest, splat(-kSlop * kSlop)); // порог Box3D для уверенного пересечения
-    const auto longEnough = below(splat(kSlop * kSlop) * lengthSquared, _mm256_max_ps(cba * cba, dba * dba));
-    const auto usable = _mm256_and_ps(certain, longEnough);
-    if (!_mm256_movemask_ps(usable)) return mask;
+    const FloatMask8 certain = largest < splat(-kSlop * kSlop); // порог Box3D для уверенного пересечения
+    const FloatMask8 longEnough = splat(kSlop * kSlop) * lengthSquared < larger(cba * cba, dba * dba);
+    const FloatMask8 usable = certain & longEnough;
+    if (!anyLane(usable)) return mask;
 
     // Ось перпендикулярна обоим рёбрам: n = C + t(D − C), где t подобрано так, чтобы n было перпендикулярно ребру
     // A. Нормаль оси от A к B равна −n / |n|. Здесь n без знака и без нормировки: зазор вдоль оси равен
     // support / length, и порог ниже умножен на length. У неиспользуемых полос деления на нуль нет.
-    const auto t = cba / _mm256_blendv_ps(splat(1), cba - dba, usable);
+    const auto t = cba / select(usable, cba - dba, splat(1));
     const auto blend = [&](Real from, Real to) { return splat(from) + t * splat(to - from); };
     const Vector3Lanes n{blend(edgeB.left.x, edgeB.right.x), blend(edgeB.left.y, edgeB.right.y),
                          blend(edgeB.left.z, edgeB.right.z)};
-    const auto length = _mm256_sqrt_ps(n.x * n.x + n.y * n.y + n.z * n.z);
+    const auto length = squareRoot(n.x * n.x + n.y * n.y + n.z * n.z);
     const auto tail = edgesA.point.load(0);
     const auto support = n.x * tail.x + n.y * tail.y + n.z * tail.z - dot(n, edgeB.point);
-    const auto tooLow = below(support, splat(floor - kSafetyShare * size) * length);
-    return mask & ~_mm256_movemask_ps(_mm256_and_ps(usable, tooLow));
+    const FloatMask8 tooLow = support < splat(floor - kSafetyShare * size) * length;
+    return mask & ~lanesOf(usable & tooLow);
 }
 
 // Пара рёбер в Real: образуют ли они грань разности Минковского и лучше ли их ось найденной. Победитель

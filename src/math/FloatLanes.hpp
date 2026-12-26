@@ -1,5 +1,5 @@
 #pragma once
-// Операции над полосами, записанные одинаково для одного float и для восьми полос FloatLane8 (AVX2): число
+// Операции над полосами, записанные одинаково для одного float и для восьми полос FloatLane8: число
 // во все полосы, выбор по маске, меньшее и большее, корень, обратная величина, касательная площадки.
 // Дополняют векторы LaneVectors.hpp, и формулы решателя пишутся один раз для обоих случаев.
 
@@ -19,18 +19,41 @@ inline bool anyLane(bool value) { return value; }
 inline unsigned lanesOf(bool value) { return value; } // по биту на полосу
 inline float squareRoot(float f) { return rootOf(f); }
 
-#ifdef __AVX2__
-// Восемь полос: FloatMask8 — результат сравнения, в полосе все биты нули или единицы.
+// Восемь полос идут одной командой AVX2, на ARM — двумя командами NEON, и ответ один. На x86 их видят только файлы,
+// собранные с AVX2; есть ли эти команды у процессора, говорит cpuHasWideLanes.
+#if defined(__AVX2__) || !defined(__x86_64__)
+// FloatMask8 — результат сравнения, в полосе все биты нули или единицы.
 using FloatLane8 = float __attribute__((vector_size(32)));
 using FloatMask8 = int __attribute__((vector_size(32)));
-template<> inline FloatLane8 splat<FloatLane8>(float f) { return _mm256_set1_ps(f); }
-inline FloatLane8 select(FloatMask8 mask, FloatLane8 yes, FloatLane8 no) {
-    return _mm256_blendv_ps(no, yes, _mm256_castsi256_ps((__m256i)mask));
-}
-inline unsigned lanesOf(FloatMask8 mask) { return unsigned(_mm256_movemask_ps(_mm256_castsi256_ps((__m256i)mask))); }
-inline bool anyLane(FloatMask8 mask) { return lanesOf(mask) != 0; }
-inline FloatLane8 squareRoot(FloatLane8 f) { return _mm256_sqrt_ps(f); }
+template<> inline FloatLane8 splat<FloatLane8>(float f) { return FloatLane8{f, f, f, f, f, f, f, f}; }
+inline FloatLane8 select(FloatMask8 mask, FloatLane8 yes, FloatLane8 no) { return mask ? yes : no; }
+inline unsigned lanesOf(FloatMask8 mask) {
+#ifdef __AVX2__
+    return unsigned(_mm256_movemask_ps(_mm256_castsi256_ps((__m256i)mask)));
+#else
+    unsigned lanes = 0;
+    for (int k = 0; k < 8; ++k) lanes |= unsigned(mask[k] & 1) << k;
+    return lanes;
 #endif
+}
+inline bool anyLane(FloatMask8 mask) { return lanesOf(mask) != 0; }
+inline FloatLane8 squareRoot(FloatLane8 f) {
+#ifdef __AVX2__
+    return _mm256_sqrt_ps(f);
+#else
+    for (int k = 0; k < 8; ++k) f[k] = rootOf(f[k]);
+    return f;
+#endif
+}
+#endif
+
+inline bool cpuHasWideLanes() {
+#ifdef __x86_64__
+    return __builtin_cpu_supports("avx2");
+#else
+    return true;
+#endif
+}
 
 template<class T> inline T smaller(T a, T b) { return select(a < b, a, b); }
 template<class T> inline T larger(T a, T b) { return select(a > b, a, b); }

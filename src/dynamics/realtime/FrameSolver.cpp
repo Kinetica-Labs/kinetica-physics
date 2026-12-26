@@ -8,21 +8,12 @@
 #include "dynamics/sequential_impulse/HeavyOnLight.hpp"
 #include "dynamics/sequential_impulse/ScalarContactSolver.hpp"
 #include "dynamics/sequential_impulse/SchedulePass.hpp"
+#include "math/FloatLanes.hpp"
 
 #include <algorithm>
 
 namespace kp {
 namespace {
-
-// Точный решатель и проходы по восемь площадок собраны с командами AVX2. Без этих команд все касания решаются
-// поштучными проходами, и ответ тогда другой.
-#ifdef KP_WIDE_SOLVER
-constexpr bool kBuiltWithAvx2 = true;
-bool cpuHasAvx2() { return __builtin_cpu_supports("avx2"); }
-#else
-constexpr bool kBuiltWithAvx2 = false;
-bool cpuHasAvx2() { return false; }
-#endif
 
 // Точному решателю есть что решать: касания или, если их нет, одни ползуны и приводы.
 bool hasConeIslands(const ContactPlan& plan, const StepArray<PointLockRow>& joints) {
@@ -37,16 +28,13 @@ const ContactPlan& FrameSolver::planContacts(const Islands& islands, StepArray<P
     const FrameData& frame = m_frame;
     m_supports = planSupports(frame.contacts, frame.up, float(frame.settings.supportRatio));
 
-    if constexpr (kBuiltWithAvx2) {
-        const bool exact = frame.settings.conePoints > 0 && !(frame.settings.rollingResistance > 0);
-        if (cpuHasAvx2() && exact) {
-            const size_t mostPoints = size_t(frame.settings.conePoints);
-            m_plan.coneIsland = planConeIslands(frame.contacts, frame.states, frame.joints, joints, islands,
-                                                mostPoints);
-            giveJointsToConeIslands(islands, joints);
-            m_plan.pillar = planPillars(frame.contacts, frame.states, m_plan.coneIsland, frame.up, frame.step.h,
-                                        runner);
-        }
+    // На x86 без AVX2 все касания решаются поштучными проходами, и ответ тогда другой.
+    const bool exact = frame.settings.conePoints > 0 && !(frame.settings.rollingResistance > 0);
+    if (exact && cpuHasWideLanes()) {
+        m_plan.coneIsland = planConeIslands(frame.contacts, frame.states, frame.joints, joints, islands,
+                                            size_t(frame.settings.conePoints));
+        giveJointsToConeIslands(islands, joints);
+        m_plan.pillar = planPillars(frame.contacts, frame.states, m_plan.coneIsland, frame.up, frame.step.h, runner);
     }
 
     const auto solvedExactly = [&](int contact) { return !m_plan.isSolvedByPasses(contact); };
@@ -86,17 +74,15 @@ void FrameSolver::prepare(const Islands& islands, const StepArray<PointLockRow>&
 
 void FrameSolver::buildSolvers(const StepArray<PointLockRow>& joints) {
     FrameData& frame = m_frame;
-    if constexpr (kBuiltWithAvx2) {
-        if (cpuHasAvx2()) m_wide = makeWideSolver(frame.contacts, m_schedule, frame.step);
-        if (hasConeIslands(m_plan, joints)) {
-            markConeIslandBodies(joints);
-            const size_t threads = size_t(WorkerPool::shared().threads());
-            m_coneIslands = makeConeIslands(frame.contacts, m_plan.coneIsland, joints, threads);
-        }
-        if (!m_plan.pillar.empty())
-            m_pillars = makePillars(frame.contacts, m_plan.pillar, frame.bodies, frame.states, frame.step,
-                                    frame.maxSpin, frame.substeps);
+    if (cpuHasWideLanes()) m_wide = makeWideSolver(frame.contacts, m_schedule, frame.step);
+    if (hasConeIslands(m_plan, joints)) {
+        markConeIslandBodies(joints);
+        const size_t threads = size_t(WorkerPool::shared().threads());
+        m_coneIslands = makeConeIslands(frame.contacts, m_plan.coneIsland, joints, threads);
     }
+    if (!m_plan.pillar.empty())
+        m_pillars = makePillars(frame.contacts, m_plan.pillar, frame.bodies, frame.states, frame.step, frame.maxSpin,
+                                frame.substeps);
     if (!m_wide) prepareScalarContacts(frame.contacts, frame.step);
 }
 
