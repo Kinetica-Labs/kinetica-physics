@@ -31,7 +31,7 @@ public:
           m_second(count),
           m_idsA(count),
           m_idsB(count),
-          scratch{{m_first.data(), m_second.data()}, {m_idsA.data(), m_idsB.data()}, count} {}
+          scratch{{m_first.data(), m_idsA.data(), count}, {m_second.data(), m_idsB.data(), count}} {}
     const ClipScratch scratch;
 };
 

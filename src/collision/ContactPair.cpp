@@ -52,15 +52,6 @@ ContactManifold manifoldOf(const Body& a, const Body& b, const ClosestPoints& ga
         .collide(*a.shape, a.shapePose(), *b.shape, b.shapePose(), gap, margin, boundary);
 }
 
-// Верхняя граница сближения за h: из полного пути убирается только вклад
-// переноса, который заведомо не уменьшает текущий зазор вдоль n.
-Real reachableAlong(const Body& a, const Body& b, Vector3 n, Real reach, Real h) {
-    const Vector3 va = a.linearVelocity();
-    const Vector3 vb = b.linearVelocity();
-    const Real closing = std::max(Real(0), n.dot(va - vb));
-    return std::max(Real(0), reach - h * (va.length() + vb.length() - closing));
-}
-
 // Грань неподвижной части заменяет полупространство, когда и тело, и его проекция
 // целиком за остальными гранями. Радиус и путь за интервал даны в метрах.
 const ConvexHull::Face* exposedPlane(const ConvexHull& fixed, Vector3 centre, Real radius) {
@@ -82,35 +73,28 @@ const ConvexHull::Face* exposedPlane(const ConvexHull& fixed, Vector3 centre, Re
     return closest;
 }
 
-// В пределах такой грани ограничения всех вершин эквивалентны непроникновению
-// выпуклой оболочки в плоскость. Идентификатор вершины совпадает с HullClip.
-template<bool adjacent> void verticesOnPlane(ContactManifold& patch, const ConvexHull& shape, const Transform& pose,
-                                             Vector3 local, Real height, Real margin) {
-    const auto add = [&](size_t i) {
-        const Vector3 vertex = shape.vertices()[i];
-        const Real gap = height + local.dot(vertex);
-        if constexpr (adjacent) {
-            if (gap > margin) return;
-        }
-        const Vector3 at = pose.point(vertex);
-        const auto id = static_cast<std::uint32_t>(i);
+// Площадка на такой грани: углы грани тела shape, обращённой к ней. Плоскость задана в осях тела: нормаль normal и
+// высота height центра тела над ней. Номера вершин — те же, что у обрезки (HullClip.hpp).
+void verticesOnPlane(ContactManifold& patch, const ConvexHull& shape, const Transform& pose, Vector3 normal,
+                     Real height) {
+    const HullView hull = viewOf(shape);
+    const int facing = clip::incidentPolygon(hull, hull.vertices, normal, [&](int i) { return hull.faces[i].normal; });
+    if (facing < 0) return;
+    for (int vertex : shape.faces()[facing].loop) {
+        const Vector3 local = shape.vertices()[size_t(vertex)];
+        const Real gap = height + normal.dot(local);
+        const Vector3 at = pose.point(local);
+        const auto id = std::uint32_t(vertex);
         if (patch.faceOnB)
             patch.add({at, at + gap * patch.normal, gap, 0x40000000u | id});
         else
             patch.add({at - gap * patch.normal, at, gap, id});
-    };
-    if constexpr (adjacent) {
-        for (size_t i = 0; i < shape.vertices().size(); ++i) add(i);
-    } else {
-        const HullView hull = viewOf(shape);
-        const int f = clip::incidentPolygon(hull, hull.vertices, local, [&](int i) { return hull.faces[i].normal; });
-        if (f >= 0)
-            for (int i : shape.faces()[f].loop) add(size_t(i));
     }
 }
 
-template<bool adjacent> bool againstPlane(const Body& a, const Body& b, Real reach, Real band, Real witnessTime,
-                                          FarBound* far, std::optional<ContactPair>& answer) {
+// Короткий путь: тело лежит над серединой грани неподвижного, и хватает одной её плоскости. Ложь — путь не годится, и
+// нужен общий поиск. Истина — answer готов; он пуст, если пара дальше reach.
+bool againstPlane(const Body& a, const Body& b, Real reach, Real* provenGap, std::optional<ContactPair>& answer) {
     if (a.hasInfiniteMass() == b.hasInfiniteMass()) return false;
     const Body& fixed = a.hasInfiniteMass() ? a : b;
     const Body& moving = a.hasInfiniteMass() ? b : a;
@@ -129,14 +113,8 @@ template<bool adjacent> bool againstPlane(const Body& a, const Body& b, Real rea
     const Real height = face->normal.dot(centre) - face->offset;
     const Real gap = height + local.dot(incident->support(-local));
     if (gap > reach + kContactDistance) {
-        if (far) *far = {gap, {}};
+        if (provenGap) *provenGap = gap;
         return true;
-    }
-    Real margin = kContactDistance + std::min(reach, band);
-    if (witnessTime > 0 && gap > margin) {
-        const Vector3 fromA = b.hasInfiniteMass() ? -normal : normal;
-        margin = kContactDistance + reachableAlong(a, b, fromA, reach, witnessTime);
-        if (gap > margin) return true;
     }
     ContactPair& pair = answer.emplace();
     pair.reach = reach;
@@ -144,11 +122,9 @@ template<bool adjacent> bool againstPlane(const Body& a, const Body& b, Real rea
     pair.manifold.onFace = true;
     pair.manifold.faceOnB = b.hasInfiniteMass();
     pair.manifold.normal = b.hasInfiniteMass() ? -normal : normal;
-    if (gap <= margin) verticesOnPlane<adjacent>(pair.manifold, *incident, pose, local, height, margin);
+    verticesOnPlane(pair.manifold, *incident, pose, local, height);
     return true;
 }
-
-bool hasSeams(const Body& b) { return b.shape->hull() && hasSeams(*b.shape->hull()); }
 
 } // namespace
 
@@ -197,81 +173,73 @@ std::optional<ContactPair> examinePair(const Body& a, const Body& b, Vector3 gra
 }
 
 Real sphereGap(const Body& a, const Body& b) {
-    return (b.shapePose().position - a.shapePose().position).length() - a.shape->boundingRadius() - b.shape->boundingRadius();
+    return (b.shapePose().position - a.shapePose().position).length() - a.shape->boundingRadius() -
+           b.shape->boundingRadius();
 }
 
 bool spheresApart(const Body& a, const Body& b, Real reach) { return sphereGap(a, b) > reach + kContactDistance; }
 
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary,
-                                             FarBound* separated, Real band) {
-    return examinePairWithin(a, b, reach, boundary, separated, band, 0);
+static bool isPairPossible(const Body& a, const Body& b) {
+    return a.shape && b.shape && !(a.hasInfiniteMass() && b.hasInfiniteMass());
 }
 
-// Свидетель разделённых тел: одна пара ближайших точек вместо площадки.
-static void addWitness(ContactManifold& manifold, const Body& a, const Body& b, const ClosestPoints& gap) {
-    manifold.normal = gap.normal;
-    manifold.roundA = a.shape->radius;
-    manifold.roundB = b.shape->radius;
-    manifold.add({gap.onA, gap.onB, gap.distance, kSeparatedWitness});
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary) {
+    if (!isPairPossible(a, b) || spheresApart(a, b, reach)) return std::nullopt;
+
+    const Real margin = reach + kContactDistance;
+    const ClosestPoints gap = closestPoints(*a.shape, a.shapePose(), *b.shape, b.shapePose(), margin);
+    const Real distance = gap.coresOverlap ? 0 : gap.distance;
+    if (gap.beyond || distance > margin) return std::nullopt;
+
+    ContactPair pair;
+    pair.distance = distance;
+    pair.reach = reach;
+    pair.manifold = manifoldOf(a, b, gap, margin, boundary);
+    return pair;
 }
 
 static bool areSharpHulls(const Body& a, const Body& b) {
     return a.shape->hull() && b.shape->hull() && a.shape->radius == 0 && b.shape->radius == 0;
 }
 
-template<bool adjacent> static std::optional<ContactPair> examineWithin(const Body& a, const Body& b, Real reach,
-                                                                        Real boundary, FarBound* separated, Real band,
-                                                                        Real witnessTime,
-                                                                        SimplexCache* simplex = nullptr) {
-    if (!a.shape || !b.shape || (a.hasInfiniteMass() && b.hasInfiniteMass())) return std::nullopt;
+// Общий путь основного шага — для скруглённых форм и призм рельефа: сначала расстояние, потом площадка.
+static std::optional<ContactPair> examineByDistance(const Body& a, const Body& b, Real reach, Real boundary,
+                                                    Real* provenGap, SimplexCache* simplex) {
     if (spheresApart(a, b, reach)) return std::nullopt;
+    if (std::optional<ContactPair> onPlane; againstPlane(a, b, reach, provenGap, onPlane)) return onPlane;
 
-    std::optional<ContactPair> plane;
-    if (band > 0 && againstPlane<adjacent>(a, b, reach, band, witnessTime, separated, plane)) return plane;
-
-    const ClosestPoints gap = closestPoints(*a.shape, a.shapePose(), *b.shape, b.shapePose(), reach + kContactDistance, simplex);
+    const Real margin = reach + kContactDistance;
+    const ClosestPoints gap = closestPoints(*a.shape, a.shapePose(), *b.shape, b.shapePose(), margin, simplex);
     const Real distance = gap.coresOverlap ? 0 : gap.distance;
-    if (gap.beyond || distance > reach + kContactDistance) {
-        // у beyond distance — доказанная нижняя граница
-        if (separated)
-            *separated = gap.beyond ? FarBound{distance, gap.axis} : FarBound{distance - gjk::kBeyondMargin, {}};
+    if (gap.beyond || distance > margin) {
+        // У beyond расстояние — уже доказанная нижняя граница.
+        if (provenGap) *provenGap = gap.beyond ? distance : distance - gjk::kBeyondMargin;
         return std::nullopt;
     }
 
     ContactPair pair;
     pair.distance = distance;
     pair.reach = reach;
-    if (witnessTime > 0 && distance > kContactDistance && !hasSeams(a) && !hasSeams(b)) {
-        if (distance > reachableAlong(a, b, gap.normal, reach, witnessTime) + kContactDistance) return std::nullopt;
-        addWitness(pair.manifold, a, b, gap);
-        return pair;
-    }
-    // Расстояние формы не меньше зазора лучшей оси: за полосой точек нет, и поиск оси (SAT) не нужен —
-    // Box3D так же не строит площадку дальше b3_speculativeDistance (convex_manifold.c:1132, 1313).
-    const Real margin = kContactDistance + (band > 0 ? std::min(reach, band) : reach);
-    if (band > 0 && distance > margin) {
-        pair.manifold.normal = gap.normal; // ось пустой пары для проверки сближения до сдвига
-        return pair;
-    }
-    if (!adjacent && areSharpHulls(a, b))
-        pair.manifold = HullVsHullAlgorithm::incidentPatch(*a.shape, a.shapePose(), *b.shape, b.shapePose(), gap, margin,
-                                                           boundary);
+    if (areSharpHulls(a, b))
+        pair.manifold = HullVsHullAlgorithm::incidentPatch(*a.shape, a.shapePose(), *b.shape, b.shapePose(), gap,
+                                                           margin, boundary);
     else
         pair.manifold = manifoldOf(a, b, gap, margin, boundary);
-    if (band > 0 && pair.manifold.count == 0 && !gap.coresOverlap) pair.manifold.normal = gap.normal;
+    if (pair.manifold.count == 0 && !gap.coresOverlap) pair.manifold.normal = gap.normal;
     return pair;
 }
 
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary,
-                                             FarBound* separated, Real band, Real witnessTime) {
-    return examineWithin<true>(a, b, reach, boundary, separated, band, witnessTime);
-}
+// Зазор вдоль оси axis, в осях A.
+struct AxisGap {
+    Real distance = 0;
+    Vector3 axis;
+};
 
 // Зазор вдоль оси прошлого кадра, как у Box3D (be8c73189, convex_manifold.c:1295–1451). Работа идёт в осях A, relative —
 // поза B в них. У грани зазор — от её плоскости до самой глубокой вершины другого тела; у пары рёбер, а без памяти у
 // линии центров, — между опорными вершинами обоих тел. Нет и оси — зазор −∞.
-static FarBound priorSeparation(const SeparatingAxisCache& prior, const ConvexHull& a, const ConvexHull& b,
-                                const Transform& relative) {
+static AxisGap priorSeparation(const SeparatingAxisCache& prior, const ConvexHull& a, const ConvexHull& b,
+                               const Transform& relative) {
     const auto supportOfA = [&](Vector3 direction) {
         return hullSupport(a.vertices().data(), int(a.vertices().size()), direction);
     };
@@ -314,39 +282,38 @@ Real PairMotion::needed(Vector3 n) const {
     return restingGap + rotationShift + std::max(Real(0), along + kTurned * (shift.length() - along));
 }
 
-std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary,
-                                               FarBound* separated, Real band, SeparatingAxisCache* axisCache,
-                                               SimplexCache* simplex, const PairMotion* motion) {
-    if (!a.shape || !b.shape || (a.hasInfiniteMass() && b.hasInfiniteMass())) return std::nullopt;
+std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary, Real* provenGap,
+                                               const PairHints& hints) {
+    if (!isPairPossible(a, b)) return std::nullopt;
     const auto* hullA = a.shape->hull();
     const auto* hullB = b.shape->hull();
-    if (!hullA || !hullB || hullA->outerFace >= 0 || hullB->outerFace >= 0 || hullA->radius || hullB->radius ||
-        band <= 0 || reach != band) {
-        return examineWithin<false>(a, b, reach, boundary, separated, band, 0, simplex);
-    }
-    // Для двух острых оболочек Box3D строит площадку сразу по SAT
-    // (b3CollideHullsAtWidth). К полосе в м добавляется запас касания.
-    std::optional<ContactPair> plane;
-    if (againstPlane<false>(a, b, reach, band, 0, separated, plane)) return plane;
-    band += kContactDistance;
-    const auto poseA = a.shapePose();
-    const auto poseB = b.shapePose();
-    SeparatingAxisCache empty;
-    auto& prior = axisCache ? *axisCache : empty;
-    const auto apart = [&](Real distance, Vector3 n) {
-        return motion && distance > motion->needed(poseA.direction(n)) + kContactDistance;
+    if (!areSharpHulls(a, b) || hullA->outerFace >= 0 || hullB->outerFace >= 0)
+        return examineByDistance(a, b, reach, boundary, provenGap, hints.simplex);
+
+    // Двум острым оболочкам расстояние не нужно: площадка строится сразу по разделяющей оси, как у Box3D
+    // (b3CollideHullsAtWidth).
+    if (std::optional<ContactPair> onPlane; againstPlane(a, b, reach, provenGap, onPlane)) return onPlane;
+    const Real margin = reach + kContactDistance;
+    const Transform poseA = a.shapePose();
+    const Transform poseB = b.shapePose();
+    SeparatingAxisCache forgotten;
+    SeparatingAxisCache& prior = hints.axis ? *hints.axis : forgotten;
+    const auto isFar = [&](Real distance, Vector3 n) {
+        return distance > margin ||
+               (hints.motion && distance > hints.motion->needed(poseA.direction(n)) + kContactDistance);
     };
-    if (const FarBound far = priorSeparation(prior, *hullA, *hullB, poseA.relative(poseB)); 
-        far.distance > band || apart(far.distance, -far.axis)) {
-        if (separated) *separated = far;
+    if (const AxisGap far = priorSeparation(prior, *hullA, *hullB, poseA.relative(poseB));
+        isFar(far.distance, -far.axis)) {
+        if (provenGap) *provenGap = far.distance;
         return std::nullopt;
     }
+
     SeparatingAxis best;
     ContactPair pair;
-    pair.manifold = HullVsHullAlgorithm::incidentPatch(*hullA, poseA, *hullB, poseB, band, best, prior);
+    pair.manifold = HullVsHullAlgorithm::incidentPatch(*hullA, poseA, *hullB, poseB, margin, best, prior);
     prior.save(best);
-    if (best.separation > band || apart(best.separation, best.normal)) {
-        if (separated) *separated = {best.separation, -best.normal};
+    if (isFar(best.separation, best.normal)) {
+        if (provenGap) *provenGap = best.separation;
         return std::nullopt;
     }
     pair.reach = reach;

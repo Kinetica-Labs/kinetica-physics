@@ -21,16 +21,15 @@ struct HullRoundPair {
     Vector3 roundCentre; // центр круглого тела в осях оболочки, м
     Vector3 roundAxis;   // его единичная ось: вдоль капсулы и цилиндра
 
-    HullRoundPair(const PlacedPart& hullPlaced, const PartCore& hullCore, const PlacedPart& roundPlaced,
-                  const PartCore& roundCore, bool hullIsSecond)
-        : hullPart(hullPlaced),
-          roundPart(roundPlaced),
-          core(roundCore),
-          hull(hullCore.facet ? hullCore.facet->view() : viewOf(*hullCore.hull)),
-          facet(hullCore.facet),
+    HullRoundPair(const ShapedPart& hullShape, const ShapedPart& round, bool hullIsSecond)
+        : hullPart(hullShape.placed),
+          roundPart(round.placed),
+          core(round.core),
+          hull(hullShape.core.facet ? hullShape.core.facet->view() : viewOf(*hullShape.core.hull)),
+          facet(hullShape.core.facet),
           hullIsB(hullIsSecond),
-          roundCentre(toHullAxes(roundPlaced.centre - hullPlaced.centre)),
-          roundAxis(toHullAxes(roundPlaced.axes[1])) {}
+          roundCentre(toHullAxes(roundPart.centre - hullPart.centre)),
+          roundAxis(toHullAxes(roundPart.axes[1])) {}
 
     Vector3 toHullAxes(Vector3 v) const {
         return {hullPart.axes[0].dot(v), hullPart.axes[1].dot(v), hullPart.axes[2].dot(v)};

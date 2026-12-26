@@ -9,7 +9,6 @@ namespace kp {
 
 // Нормаль и точки пишутся в to. Unknown — тела вошли друг в друга глубже скругления или цилиндры касаются торцами
 // и кромками: решает общий поиск.
-TouchResult collideTwoRounds(const PlacedPart& a, const PartCore& coreA, const PlacedPart& b, const PartCore& coreB,
-                             const Within& within, Contact& to);
+TouchResult collideTwoRounds(const ShapedPart& a, const ShapedPart& b, const Within& within, Contact& to);
 
 } // namespace kp

@@ -31,13 +31,6 @@ struct ContactPair {
     bool inContact() const { return distance <= kContactDistance; }
 };
 
-// Доказательство, что пара далёкая (examinePairWithin): расстояние между формами не меньше distance. axis — опорная ось
-// спуска GJK, по которой это доказано, в осях A (ClosestPoints::axis); ноль — границу дал расчёт расстояния.
-struct FarBound {
-    Real distance = 0;
-    Vector3 axis;
-};
-
 // Верхняя граница скорости любой точки тела, пока его импульсы прежние, — как бы оно ни повернулось.
 //
 // По ней поиск времени удара решает, насколько далеко можно шагнуть и не пропустить столкновение. Завышенная граница
@@ -87,26 +80,25 @@ inline Real approachReach(Real speedA, Real speedB, Vector3 gravity, Real h) {
     return (speedA + speedB + gravity.length() * h) * h;
 }
 // То же, что examinePair, когда путь сближения reach уже посчитан: поиск пар считает наибольшую скорость точки раз на
-// тело, а не на каждую его пару.
-//
-// separated — сюда пишется доказательство, если пара отвергнута как далёкая; иначе не меняется.
-//
-// band — полоса точек контакта, м. Пара в пределах пути reach остаётся в ответе, но точки площадки берутся только не
-// дальше kContactDistance + min(reach, band). У пары за полосой площадка пуста, а distance — расстояние для
-// перепроверки (MissedContacts). Ноль — полоса равна пути.
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary,
-                                             FarBound* separated = nullptr, Real band = 0);
-// При положительном witnessTime (с) раздельные формы получают строку ближайших
-// точек, если они могут достичь опорной плоскости к следующему обновлению.
-std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary,
-                                             FarBound* separated, Real band, Real witnessTime);
+// тело, а не на каждую его пару. Так ищет касания точный шаг.
+std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real reach, Real boundary = kOnBoundary);
+
 struct SeparatingAxisCache;
 struct SimplexCache;
-// Для шага с постоянной ценой кадра. У двух острых оболочек distance — неотрицательная часть зазора
-// по оси площадки (м). Для евклидова расстояния нужен closestPoints.
+
+// Что пара помнит с прошлого кадра и как движется в этом. Всё необязательно: без подсказок ответ тот же, но дольше.
+struct PairHints {
+    SeparatingAxisCache* axis = nullptr; // разделяющая ось; сюда же пишется новая
+    SimplexCache* simplex = nullptr;     // симплекс GJK; сюда же пишется новый
+    const PairMotion* motion = nullptr;  // движение за кадр: по нему отсеивается пара, которая расходится
+};
+
+// Касание для основного шага: площадка — обрезанная грань целиком. reach > 0 — на сколько вперёд ищутся касания, м. У
+// двух острых оболочек distance — неотрицательная часть зазора по оси площадки; для евклидова расстояния нужен
+// closestPoints. provenGap — сюда пишется доказанная нижняя граница зазора, м, если пара отвергнута как далёкая; иначе
+// не меняется.
 std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Real reach, Real boundary,
-                                               FarBound* separated, Real band, SeparatingAxisCache* axis = nullptr,
-                                               SimplexCache* simplex = nullptr, const PairMotion* motion = nullptr);
+                                               Real* provenGap = nullptr, const PairHints& hints = {});
 // Зазор между охватывающими шарами форм — нижняя граница расстояния между формами. Формы обязаны быть.
 Real sphereGap(const Body& a, const Body& b);
 // Первый отсев examinePairWithin: охватывающие шары форм дальше

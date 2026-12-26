@@ -61,26 +61,25 @@ private:
 };
 
 // Ось одного из тел (в a или b — по isOnB) как стержень: она — отрезок, а другое тело учитывается скруглением.
-Rod axisOf(const PlacedPart& a, const PartCore& coreA, const PlacedPart& b, const PartCore& coreB, const Within& within,
-           bool isOnB) {
-    const PlacedPart& part = isOnB ? b : a;
-    const PartCore& own = isOnB ? coreB : coreA;
-    const PartCore& other = isOnB ? coreA : coreB;
-    const Real radius = own.roundingRadius + own.coreRadius;
-    return {a, b, within, own.halfLength * part.axes[1], own.halfLength, radius, other.roundingRadius, isOnB};
+Rod axisOf(const ShapedPart& a, const ShapedPart& b, const Within& within, bool isOnB) {
+    const ShapedPart& own = isOnB ? b : a;
+    const PartCore& other = isOnB ? a.core : b.core;
+    const Real halfLength = own.core.halfLength;
+    const Real radius = own.core.roundingRadius + own.core.coreRadius;
+    return {a.placed, b.placed, within, halfLength * own.placed.axes[1], halfLength, radius, other.roundingRadius,
+            isOnB};
 }
 
 // Ось тела rod против цилиндра. Вектор до цилиндра вдоль его оси — касается торец, поперёк — бок; иначе ближайшее
 // место — кромка, и точка одна. Если сам rod — цилиндр, он должен касаться боком: у его торцов решает общий поиск.
-TouchResult onCylinder(const Rod& rod, const PartCore& rodCore, const PlacedPart& cylinder,
-                       const PartCore& cylinderCore, Contact& to) {
-    constexpr Real kFacesCap = Real(0.999);    // |cos| угла вектора до цилиндра и его оси, выше — торец
-    constexpr Real kFacesSide = Real(0.001);   // ниже — бок
+TouchResult onCylinder(const Rod& rod, const PartCore& rodCore, const ShapedPart& cylinder, Contact& to) {
+    constexpr Real kFacesCap = Real(0.999);  // |cos| угла вектора до цилиндра и его оси, выше — торец
+    constexpr Real kFacesSide = Real(0.001); // ниже — бок
 
     // Всё считается от центра стержня: середина его оси — в нуле (отсюда {} у closestParameter и clip).
     const Vector3 rodCentre = rod.isOnB ? rod.partB.centre : rod.partA.centre;
-    const SolidCylinder solid{cylinder.centre - rodCentre, cylinder.axes[1], cylinderCore.halfLength,
-                              cylinderCore.coreRadius};
+    const SolidCylinder solid{cylinder.placed.centre - rodCentre, cylinder.placed.axes[1], cylinder.core.halfLength,
+                              cylinder.core.coreRadius};
     const Real s = rodCore.halfLength > 0 ? solid.closestParameter({}, rod.along) : 0;
     if (rodCore.coreRadius > 0 && abs(s) == 1) return TouchResult::Unknown;
     const auto toCylinder = [&](Real place) {
@@ -117,16 +116,15 @@ TouchResult onAxes(const Rod& rodA, const PartCore& coreB, Contact& to) {
 
 } // namespace
 
-TouchResult collideTwoRounds(const PlacedPart& a, const PartCore& coreA, const PlacedPart& b, const PartCore& coreB,
-                             const Within& within, Contact& to) {
+TouchResult collideTwoRounds(const ShapedPart& a, const ShapedPart& b, const Within& within, Contact& to) {
     // Цилиндр встречает ось другого тела; у двух цилиндров сначала ось a против b, при отказе — ось b против a.
-    const Rod rodA = axisOf(a, coreA, b, coreB, within, false);
-    if (coreB.coreRadius > 0) {
-        const TouchResult result = onCylinder(rodA, coreA, b, coreB, to);
-        if (result != TouchResult::Unknown || coreA.coreRadius == 0) return result;
+    const Rod rodA = axisOf(a, b, within, false);
+    if (b.core.coreRadius > 0) {
+        const TouchResult result = onCylinder(rodA, a.core, b, to);
+        if (result != TouchResult::Unknown || a.core.coreRadius == 0) return result;
     }
-    if (coreA.coreRadius > 0) return onCylinder(axisOf(a, coreA, b, coreB, within, true), coreB, a, coreA, to);
-    return onAxes(rodA, coreB, to);
+    if (a.core.coreRadius > 0) return onCylinder(axisOf(a, b, within, true), b.core, a, to);
+    return onAxes(rodA, b.core, to);
 }
 
 } // namespace kp

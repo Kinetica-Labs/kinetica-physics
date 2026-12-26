@@ -10,12 +10,13 @@
 namespace kp {
 namespace {
 
-// Тела вошли друг в друга глубже запаса boundary (на столько ось грани предпочитается паре рёбер и
-// обрезка терпит совпадающие рёбра), а обрезка по контуру опорной грани не оставила точек: контакт у
-// края грани, где ось выбрана гранью. Без точки такая пара не расталкивалась вовсе и стояла в
-// перекрытии (куча из 64 составных тел: до 16 мм). Точка — самая глубокая вершина вошедшего тела вдоль
-// оси: её зазор — зазор оси, и тела расходятся по оси наименьшего проникновения. Как точки обрезки
-// (HullClip.hpp, contactPoints): у грани A точка лежит на B, у грани B — на A. У призмы рельефа
+// Запасная точка контакта: самая глубокая вершина вошедшего тела вдоль оси.
+//
+// Нужна, когда тела вошли друг в друга глубже запаса boundary, а обрезка по контуру опорной грани не оставила ни одной
+// точки: контакт у края грани. Без точки такую пару ничто не расталкивало бы. Зазор вершины равен зазору оси, поэтому
+// тела расходятся по оси наименьшего проникновения.
+//
+// Как и точки обрезки (HullClip.hpp, contactPoints), у грани A точка лежит на B, у грани B — на A. У призмы рельефа
 // (outerFace) контакт идёт только через наружную грань, и запасной точки нет.
 void addDeepestVertex(const TransformedView& A, const TransformedView& B, const SeparatingAxis& axis,
                       const Transform& poseA, ContactManifold& manifold) {
@@ -123,13 +124,12 @@ ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, 
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
                                                const Transform& poseB, Real margin, Real boundary) {
-    return clip<true>(a, poseA, b, poseB, margin, boundary, false, std::numeric_limits<Real>::infinity());
+    return clip<true>(a, poseA, b, poseB, margin, boundary, std::numeric_limits<Real>::infinity());
 }
 
 template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& poseA,
                                                                   const ConvexHull& b, const Transform& poseB,
-                                                                  Real margin, Real boundary, bool pushOut,
-                                                                  Real distance) {
+                                                                  Real margin, Real boundary, Real distance) {
     // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после
     // пары: следующая пара берёт ту же, ещё горячую память, а не сдвигает запас
     // шага дальше. Ответ — ContactManifold — в запасе не лежит.
@@ -152,7 +152,7 @@ template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHu
                                   [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
                                       manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
                                   });
-    if (pushOut && manifold.count == 0 && axis.separation < -boundary && axis.kind != SeparatingAxis::Kind::EdgePair &&
+    if (manifold.count == 0 && axis.separation < -boundary && axis.kind != SeparatingAxis::Kind::EdgePair &&
         a.outerFace < 0 && b.outerFace < 0)
         addDeepestVertex(A.view, B.view, axis, poseA, manifold);
     return manifold;
@@ -193,7 +193,7 @@ template<bool adjacent> ContactManifold HullVsHullAlgorithm::collideHulls(const 
                                                                           Real boundary) {
     const ConvexHull& hullA = *a.hull();
     const ConvexHull& hullB = *b.hull();
-    ContactManifold manifold = clip<adjacent>(hullA, poseA, hullB, poseB, margin, boundary, true,
+    ContactManifold manifold = clip<adjacent>(hullA, poseA, hullB, poseB, margin, boundary,
                                               closest.coresOverlap ? Real(0) : closest.distance);
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,

@@ -16,7 +16,7 @@ enum class TouchResult : unsigned char { Apart, Touching, Unknown };
 
 // Нормаль и точки пишутся в to; previous — касание этой пары в прошлом кадре, simplex — память спуска GJK.
 // Призму рельефа передаёт сюда только collideOnFacet: отсев по её плоскостям — там.
-TouchResult collideRound(const PlacedPart& a, const PartCore& coreA, const PlacedPart& b, const PartCore& coreB,
-                         const Within& within, const Contact* previous, SimplexCache& simplex, Contact& to);
+TouchResult collideRound(const ShapedPart& a, const ShapedPart& b, const Within& within, const Contact* previous,
+                         SimplexCache& simplex, Contact& to);
 
 } // namespace kp

@@ -23,9 +23,6 @@ struct ContactPoint {
     std::uint32_t id;
 };
 
-// ближайшие точки до касания, без постоянного номера ребра или вершины
-constexpr std::uint32_t kSeparatedWitness = 0x20000000u;
-
 struct ContactManifold {
     Vector3 normal; // единичная, от A к B, мир
     // Все вершины площадки касания и все точки, которые коснутся следующими (с зазором до запаса):

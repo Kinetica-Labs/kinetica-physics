@@ -270,27 +270,26 @@ private:
 
 } // namespace
 
-TouchResult collideRound(const PlacedPart& a, const PartCore& coreA, const PlacedPart& b, const PartCore& coreB,
-                         const Within& within, const Contact* previous, SimplexCache& simplex, Contact& to) {
-    if (coreA.hull && coreB.hull) return TouchResult::Unknown;
+TouchResult collideRound(const ShapedPart& a, const ShapedPart& b, const Within& within, const Contact* previous,
+                         SimplexCache& simplex, Contact& to) {
+    if (a.core.hull && b.core.hull) return TouchResult::Unknown;
 
-    const bool hullIsB = !coreA.hull;
-    const PlacedPart& hullPart = hullIsB ? b : a;
-    const PlacedPart& roundPart = hullIsB ? a : b;
-    const PartCore& hullCore = hullIsB ? coreB : coreA;
-    const PartCore& roundCore = hullIsB ? coreA : coreB;
+    const bool hullIsB = !a.core.hull;
+    const ShapedPart& hull = hullIsB ? b : a;
+    const ShapedPart& round = hullIsB ? a : b;
 
     // Зазор между охватывающими шарами — нижняя граница зазора тел; у призмы рельефа шар слишком велик.
-    const Real sphereGap = hullCore.facet ? Real(0)
-                                          : (b.centre - a.centre).length() - a.boundingRadius - b.boundingRadius;
+    const Real sphereGap = hull.core.facet ? Real(0)
+                                           : (b.placed.centre - a.placed.centre).length() - a.placed.boundingRadius -
+                                                 b.placed.boundingRadius;
     if (sphereGap > within.maxSeparation) {
         within.separationBound = sphereGap;
         return TouchResult::Apart;
     }
-    if (!hullCore.hull) return collideTwoRounds(a, coreA, b, coreB, within, to);
-    if (hullCore.roundingRadius > 0) return TouchResult::Unknown; // у скруглённой оболочки формул нет
+    if (!hull.core.hull) return collideTwoRounds(a, b, within, to);
+    if (hull.core.roundingRadius > 0) return TouchResult::Unknown; // у скруглённой оболочки формул нет
 
-    const HullRoundPair pair(hullPart, hullCore, roundPart, roundCore, hullIsB);
+    const HullRoundPair pair(hull, round, hullIsB);
     return RoundVsHull{pair, within, previous, simplex, to}.run();
 }
 

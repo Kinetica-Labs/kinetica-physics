@@ -32,13 +32,11 @@ private:
                                                                 const ConvexShape& b, const Transform& poseB,
                                                                 const ClosestPoints& closest, Real margin,
                                                                 Real boundary);
-    // clipFaces; pushOut — если тела вошли друг в друга глубже boundary, а обрезка не
-    // оставила точек, точка — самая глубокая вершина по оси; distance — верхняя граница
-    // зазора любой оси: расстояние между телами, у вошедших друг в друга — ноль
-    // (бесконечность — не известна): оси пар рёбер, которые не могут победить, не ищутся.
+    // distance — верхняя граница зазора любой оси: расстояние между телами, у вошедших друг в друга — ноль. По ней
+    // отбрасываются оси пар рёбер, которые не могут победить; бесконечность — расстояние не известно.
     template<bool adjacent> static ContactManifold clip(const ConvexHull& a, const Transform& poseA,
                                                         const ConvexHull& b, const Transform& poseB, Real margin,
-                                                        Real boundary, bool pushOut, Real distance);
+                                                        Real boundary, Real distance);
 };
 
 } // namespace kp

@@ -232,8 +232,7 @@ void contactsMatchAllPairs() {
                 if (!touches(one.filter, other.filter)) continue;
                 for (int i = 0; i < one.partCount(); ++i)
                     for (int j = 0; j < other.partCount(); ++j)
-                        if (examineIncidentPair(one.part(i), other.part(j), kSpeculativeDistance, kOnBoundary, nullptr,
-                                                kSpeculativeDistance))
+                        if (examineIncidentPair(one.part(i), other.part(j), kSpeculativeDistance, kOnBoundary))
                             expected.push_back({a, b, i, j});
             }
         CHECK(search.keys() == expected, "дерево частей и полный перебор, кадр %d", frame);
@@ -244,7 +243,7 @@ void wholeFace() {
     const Body floor = Body::box({2, 0.1, 2}, 0, {0, -0.1, 0});
     Body block = Body::box({0.2, 0.1, 0.15}, 1000, {0, 0.132, 0});
     block.orientation = Quaternion::fromRotationVector({0, 0, 0.15});
-    const auto pair = examineIncidentPair(floor, block, 0.02, kOnBoundary, nullptr, 0.02);
+    const auto pair = examineIncidentPair(floor, block, 0.02, kOnBoundary);
     CHECK(pair && pair->manifold.count == 4, "четыре вершины наклонной грани");
     if (!pair) return;
     Real low = 1, high = -1;
@@ -259,10 +258,10 @@ void speculativeBand() {
     for (const Real gap : {-0.009, -0.005, 0.0, 0.01999, 0.02001, 0.02009, 0.02011}) {
         const Body b = Body::box({0.1, 0.1, 0.1}, 1000, {0.2 + gap, 0, 0});
         for (const bool swap : {false, true}) {
-            FarBound far;
-            const auto pair = examineIncidentPair(swap ? b : a, swap ? a : b, 0.02, kOnBoundary, &far, 0.02);
+            Real far = 0;
+            const auto pair = examineIncidentPair(swap ? b : a, swap ? a : b, 0.02, kOnBoundary, &far);
             if (gap > 0.02 + kContactDistance) {
-                CHECK(!pair && far.distance > 0.02 + kContactDistance, "зазор %.8g м за полосой", gap);
+                CHECK(!pair && far > 0.02 + kContactDistance, "зазор %.8g м за полосой", gap);
                 continue;
             }
             CHECK(pair && pair->manifold.count == 4, "зазор %.8g м, ожидалось четыре точки", gap);
@@ -281,7 +280,7 @@ void cachedAxis() {
     const Body a = Body::box({0.1, 0.1, 0.1}, 780, {});
     Body b = Body::box({0.1, 0.1, 0.1}, 780, {0.199, 0, 0});
     SeparatingAxisCache cache;
-    const auto next = [&] { return examineIncidentPair(a, b, 0.02, kOnBoundary, nullptr, 0.02, &cache); };
+    const auto next = [&] { return examineIncidentPair(a, b, 0.02, kOnBoundary, nullptr, {&cache}); };
     const auto initial = next();
     CHECK(initial && initial->manifold.count == 4 && cache.featureA >= 0, "первый контакт по x");
     b.position = {0, 0.199, 0};
@@ -298,7 +297,7 @@ void finiteFeatures() {
     const Body a = Body::box({0.1, 0.1, 0.1}, 1000, {});
     Body b = Body::box({0.1, 0.1, 0.1}, 1000, {0.205, 0.206, 0});
     const auto count = [&] {
-        const auto pair = examineIncidentPair(a, b, 0.02, kOnBoundary, nullptr, 0.02);
+        const auto pair = examineIncidentPair(a, b, 0.02, kOnBoundary);
         return pair ? pair->manifold.count : 0;
     };
     CHECK(count() == 0, "пустые многоугольники в полосе дали контакт");
@@ -431,7 +430,7 @@ void roundsMatchGjk(Kind other, Kind round, Real tolerance) {
         SimplexCache simplex{};
         const Real margin = kSpeculativeDistance + kContactDistance;
         Real far = 0;
-        const TouchResult met = collideRound(placed(a), coreOf(a), placed(b), coreOf(b), {margin, nullptr, far},
+        const TouchResult met = collideRound({placed(a), coreOf(a)}, {placed(b), coreOf(b)}, {margin, nullptr, far},
                                              nullptr, simplex, contact);
         if (met == TouchResult::Unknown) continue;
         if (met ==
@@ -519,7 +518,7 @@ void facetTakesLowest(Kind kind) {
         Real far = 0;
         const Within within{kSpeculativeDistance + kContactDistance, nullptr, far};
         const Body &a = swap ? body : prism, &b = swap ? prism : body;
-        const TouchResult met = collideOnFacet(placed(a), coreOf(a), placed(b), coreOf(b), within, kOnBoundary, nullptr,
+        const TouchResult met = collideOnFacet({placed(a), coreOf(a)}, {placed(b), coreOf(b)}, within, kOnBoundary, nullptr,
                                                simplex, contact);
         if (inside) ++tried, wrong += met != TouchResult::Touching;
         if (met != TouchResult::Touching) continue;
@@ -607,9 +606,9 @@ void facetSpareHolds(Kind kind) {
                 SimplexCache simplex{};
                 const Within within{kBand, nullptr, far};
                 const PlacedPart prism = placed(part), other = placed(at);
-                return (sifted ? collideOnFacet(prism, coreOf(part), other, coreOf(at), within, kOnBoundary, nullptr,
+                return (sifted ? collideOnFacet({prism, coreOf(part)}, {other, coreOf(at)}, within, kOnBoundary, nullptr,
                                                 simplex, contact)
-                               : collideRound(prism, coreOf(part), other, coreOf(at), within, nullptr, simplex,
+                               : collideRound({prism, coreOf(part)}, {other, coreOf(at)}, within, nullptr, simplex,
                                               contact)) == TouchResult::Touching &&
                        contact.points[0].separation <= kBand;
             };
@@ -712,7 +711,7 @@ void terrainHasNoHoles(Kind round, Real bump) {
                 SimplexCache simplex{};
                 Real far = 0;
                 const Within within{kSpeculativeDistance + kContactDistance, nullptr, far};
-                if (collideOnFacet(placed(terrain.part(p)), coreOf(terrain.part(p)), placed(body), coreOf(body), within,
+                if (collideOnFacet({placed(terrain.part(p)), coreOf(terrain.part(p))}, {placed(body), coreOf(body)}, within,
                                    kOnBoundary, nullptr, simplex, contact) != TouchResult::Touching)
                     continue;
                 for (size_t k = 0; k < contact.pointCount; ++k)

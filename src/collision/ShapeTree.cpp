@@ -24,7 +24,8 @@ constexpr float kOutwardShare = 1.2e-7f;
 // Запас рамки сверх досягаемости, м (b3ComputeShapeMargin и b3UpdateShapeAABBs, shape.c): у подвижной части —
 // kMarginShare радиуса, но не больше kMaxMargin, у неподвижной — зазор упреждения.
 Real marginOf(const Body& partBody) {
-    return partBody.hasInfiniteMass() ? kSpeculativeDistance : std::min(kMaxMargin, kMarginShare * partBody.boundingRadius());
+    return partBody.hasInfiniteMass() ? kSpeculativeDistance
+                                      : std::min(kMaxMargin, kMarginShare * partBody.boundingRadius());
 }
 
 // Рамка держит часть, пока её точки не ушли от позы замера дальше запаса. Уход самой далёкой точки — сдвиг
@@ -51,9 +52,7 @@ Bounds shapeBounds(const Body& partBody, Real padding) {
     const ConvexHull* hull = partBody.shape->hull();
     if (!hull) {
         const auto support = [&](Vector3 local) { return partBody.shape->support(local); };
-        // Часть не движется: скорость, тяжесть и время равны нулю, а зазор — padding.
-        return reachBoundsOf(partBody.position, partBody.orientation, partBody.shape->radius, support, 0, {}, 0,
-                             padding, 0);
+        return reachBoundsOf(partBody.position, partBody.orientation, support, partBody.shape->radius, padding);
     }
 
     const Quaternion& q = partBody.orientation;

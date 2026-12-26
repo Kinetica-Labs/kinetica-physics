@@ -10,8 +10,7 @@ namespace kp {
 
 // Одно из тел — призма рельефа. boundary, м: точка так близко к краю треугольника лежит на нём. Остальное — как
 // у collideRound.
-TouchResult collideOnFacet(const PlacedPart& a, const PartCore& coreA, const PlacedPart& b, const PartCore& coreB,
-                           const Within& within, Real boundary, const Contact* previous, SimplexCache& simplex,
-                           Contact& to);
+TouchResult collideOnFacet(const ShapedPart& a, const ShapedPart& b, const Within& within, Real boundary,
+                           const Contact* previous, SimplexCache& simplex, Contact& to);
 
 } // namespace kp

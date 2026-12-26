@@ -32,11 +32,10 @@ Vector3 halfExtents(const ConvexShape& shape, const Quaternion& turn) {
 // пола 4 × 4 м (радиус 2,8 м) захватывал всю сцену, шар стойки — всё вокруг неё.
 Bounds reachBounds(const Body& body, Real fastest, Vector3 gravity, Real h) {
     const ConvexShape& shape = *body.shape;
-    const Bounds whole = reachBoundsOf(
-        body.position, body.shapePose().orientation, shape.radius, [&](Vector3 d) { return shape.support(d); }, fastest,
-        gravity, h, kContactDistance, 0);
-    if (!body.parts) return whole;
     const Real reach = (fastest + gravity.length() * h) * h + kContactDistance;
+    const Bounds whole = reachBoundsOf(
+        body.position, body.shapePose().orientation, [&](Vector3 d) { return shape.support(d); }, shape.radius, reach);
+    if (!body.parts) return whole;
     const Real far = std::numeric_limits<Real>::infinity();
     Bounds parts{{far, far, far}, {-far, -far, -far}};
     for (const Body::Part& part : *body.parts) {

@@ -407,13 +407,12 @@ struct ContactSearch::FrameSearch {
             return true;
         }
 
-        const PartCore& coreA = placement.shapes[pair.partA].core;
-        const PartCore& coreB = placement.shapes[pair.partB].core;
-        const bool isOnFacet = coreA.facet || coreB.facet;
-        const TouchResult result = isOnFacet
-                                       ? collideOnFacet(a, coreA, b, coreB, within, rules.boundary, previous,
-                                                        pair.simplexCache, contact)
-                                       : collideRound(a, coreA, b, coreB, within, previous, pair.simplexCache, contact);
+        const ShapedPart shapeA{a, placement.shapes[pair.partA].core};
+        const ShapedPart shapeB{b, placement.shapes[pair.partB].core};
+        const bool isOnFacet = shapeA.core.facet || shapeB.core.facet;
+        const TouchResult result = isOnFacet ? collideOnFacet(shapeA, shapeB, within, rules.boundary, previous,
+                                                              pair.simplexCache, contact)
+                                             : collideRound(shapeA, shapeB, within, previous, pair.simplexCache, contact);
         if (result == TouchResult::Apart) return false;
         return result == TouchResult::Touching || collideGeneral(pair, within, previous, contact);
     }
@@ -427,12 +426,12 @@ struct ContactSearch::FrameSearch {
             return false;
         }
 
-        const Real band = within.maxSeparation - kContactDistance;
-        FarBound farBound;
-        auto found = examineIncidentPair(a, b, band, rules.boundary, &farBound, band, &pair.axisCache,
-                                         &pair.simplexCache, within.motion);
+        const Real reach = within.maxSeparation - kContactDistance;
+        Real provenGap = 0;
+        auto found = examineIncidentPair(a, b, reach, rules.boundary, &provenGap,
+                                         {&pair.axisCache, &pair.simplexCache, within.motion});
         if (!found) {
-            within.separationBound = farBound.distance;
+            within.separationBound = provenGap;
             return false;
         }
         found->a = pair.key[0];

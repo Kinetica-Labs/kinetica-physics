@@ -29,6 +29,12 @@ struct Within {
     }
 };
 
+// Часть тела: где она стоит и какое у неё ядро.
+struct ShapedPart {
+    const PlacedPart& placed;
+    const PartCore& core;
+};
+
 // Дописывает в касание точку посередине между телами. middle — её место от центра части A: плечи считаются от
 // него, а не от начала мира, и вдали от начала точность не падает.
 inline void addPoint(Contact& to, const PlacedPart& a, const PlacedPart& b, Vector3 middle, Real gap,

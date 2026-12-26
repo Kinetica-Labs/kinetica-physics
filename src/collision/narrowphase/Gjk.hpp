@@ -28,9 +28,6 @@ struct ClosestPoints {
     // distance — нижняя граница расстояния между поверхностями (опорная плоскость последнего шага спуска), не меньше
     // farther.
     bool beyond = false;
-    // При beyond — нормаль той опорной плоскости в осях A, не единичная: по ней граница
-    // пересчитывается при других позах (одна пара опорных точек вместо спуска). Без beyond — ноль.
-    Vector3 axis;
 };
 
 // Симплекс прошлого кадра номерами опорных точек обеих форм. За кадр тела сдвигаются мало, и ближайшие точки обычно
@@ -85,7 +82,6 @@ template<class Support> bool descend(Support&& support, Simplex& simplex, Vector
         const Vertex next = support(-closest);
         const Real along = closest.dot(next.difference);
         if (along > 0 && along * along > apart * apart * distanceSquare) {
-            result.axis = closest;
             result.distance = along / closest.length();
             result.beyond = true;
             return true;

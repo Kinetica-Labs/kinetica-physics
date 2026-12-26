@@ -41,16 +41,15 @@ struct FacetPair {
     // остальные две — нули.
     Lanes cosine[3] = {};
 
-    FacetPair(const PlacedPart& prismPart, const Facet& triangle, const PlacedPart& bodyPart, const PartCore& bodyCore,
-              bool isPrismB)
-        : prism(prismPart),
-          body(bodyPart),
-          facet(triangle),
-          core(bodyCore),
+    FacetPair(const ShapedPart& prismPart, const ShapedPart& bodyPart, bool isPrismB)
+        : prism(prismPart.placed),
+          body(bodyPart.placed),
+          facet(*prismPart.core.facet),
+          core(bodyPart.core),
           prismIsB(isPrismB),
-          prismToBody(bodyPart.centre - prismPart.centre),
+          prismToBody(body.centre - prism.centre),
           bodyCentre(toPrismAxes(prismToBody)),
-          height(dotNormals(bodyCentre) - triangle.offset) {
+          height(dotNormals(bodyCentre) - facet.offset) {
         cosine[1] = dotNormals(toPrismAxes(body.axes[1]));
         if (core.hull) {
             cosine[0] = dotNormals(toPrismAxes(body.axes[0]));
@@ -191,7 +190,7 @@ private:
     }
 };
 
-// Грань тела, обращённая к треугольнику, обрезанная его стенами (Сазерленд — Ходжман, как clip::halfPlane): что
+// Грань тела, обращённая к треугольнику, обрезанная его стенами (Сазерленд — Ходжман, как clip::cutByWall): что
 // вылезло за стену, отброшено, а ребро, пересёкшее стену, получает новый угол на ней. Расстояния до плоскостей
 // вдоль ребра линейны, поэтому новый угол получает их той же долей ребра, что и своё место.
 class FacetClip {
@@ -343,12 +342,10 @@ TouchResult collidePolyhedron(const FacetPair& pair, const Within& within, Real 
 
 } // namespace
 
-TouchResult collideOnFacet(const PlacedPart& a, const PartCore& coreA, const PlacedPart& b, const PartCore& coreB,
-                           const Within& within, Real boundary, const Contact* previous, SimplexCache& simplex,
-                           Contact& to) {
-    const bool prismIsB = coreB.facet;
-    const FacetPair pair(prismIsB ? b : a, prismIsB ? *coreB.facet : *coreA.facet, prismIsB ? a : b,
-                         prismIsB ? coreA : coreB, prismIsB);
+TouchResult collideOnFacet(const ShapedPart& a, const ShapedPart& b, const Within& within, Real boundary,
+                           const Contact* previous, SimplexCache& simplex, Contact& to) {
+    const bool prismIsB = b.core.facet;
+    const FacetPair pair(prismIsB ? b : a, prismIsB ? a : b, prismIsB);
 
     const Lanes reach = pair.reach();
     const bool isApart = pair.excludes(within, pair.height - reach);
@@ -361,7 +358,7 @@ TouchResult collideOnFacet(const PlacedPart& a, const PartCore& coreA, const Pla
     if (isApart || slack > 0) return TouchResult::Apart;
 
     return pair.core.hull ? collidePolyhedron(pair, within, boundary, previous, to)
-                          : collideRound(a, coreA, b, coreB, within, previous, simplex, to);
+                          : collideRound(a, b, within, previous, simplex, to);
 }
 
 } // namespace kp

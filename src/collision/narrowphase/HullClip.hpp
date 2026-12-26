@@ -10,19 +10,32 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace kp {
 
-// Два многоугольника с номерами вершин: обрезка переходит из
-// одного в другой. Ёмкость каждого — capacity точек.
-struct ClipScratch {
-    ContactCandidate* points[2];
-    int* vertexOf[2];
+// Многоугольник, который растёт точка за точкой. vertexOf[i] — вершина обрезаемой грани, от которой произошла точка i.
+// Точка сверх capacity не пишется.
+struct ClipPolygon {
+    ContactCandidate* points;
+    int* vertexOf;
     int capacity;
+    int count = 0;
+
+    void add(const ContactCandidate& point, int vertex) {
+        if (count == capacity) return;
+        points[count] = point;
+        vertexOf[count++] = vertex;
+    }
+};
+
+// Место для двух многоугольников: обрезка переходит из одного в другой.
+struct ClipScratch {
+    ClipPolygon polygon, spare;
 };
 
 // Ёмкости хватает: у площадки двух выпуклых граней вершин не больше, чем у обеих граней вместе, и к ним
-// добавляются вершины соседних граней. Сверх ёмкости точки не пишутся — у выпуклых граней этого не бывает.
+// добавляются вершины соседних граней.
 inline int clipCapacity(const HullView& a, const HullView& b) { return 3 * std::max(a.vertexCount, b.vertexCount); }
 
 // Точки-кандидаты в массиве вызывающего.
@@ -51,38 +64,50 @@ inline bool onLoop(const HullView& shape, int face, int vertex) {
     return false;
 }
 
-// Обрезает многоугольник from полуплоскостью side · (x − onPlane) <= 0 в to; ответ — число точек в
-// to. Вершины внутри остаются, на каждом ребре, пересекающем границу, появляется новая вершина.
-inline int halfPlane(const ContactCandidate* from, const int* vertexOf, int count, Vector3 side, Vector3 onPlane,
-                     Real boundary, int referenceEdge, ContactCandidate* to, int* vertexOfTo, int capacity) {
-    int kept = 0;
-    const auto put = [&](const ContactCandidate& p, int vertex) {
-        if (kept < capacity) {
-            to[kept] = p;
-            vertexOfTo[kept++] = vertex;
+// Стена над стороной грани: плоскость через угол corner. outward смотрит наружу грани, длина его — длина стороны.
+struct Wall {
+    Vector3 outward, corner;
+};
+
+// Грань face тела body.
+struct BodyFace {
+    const TransformedView& body;
+    int face;
+
+    Vector3 normal() const { return body.normals[face]; }
+    int cornerCount() const { return body.shape.faces[face].count; }
+    int vertex(int k) const { return clip::corner(body.shape, face, k); }
+    Vector3 corner(int k) const { return body.vertices[vertex(k)]; }
+    bool hasVertex(int index) const { return onLoop(body.shape, face, index); }
+    Real heightOf(Vector3 point) const { return normal().dot(point - body.pointOnFace(face)); } // над плоскостью грани
+    // Обход грани идёт против часовой стрелки, поэтому наружу от стороны k смотрит сторона × нормаль.
+    Wall wall(int k) const { return {(corner(k + 1) - corner(k)).cross(normal()), corner(k)}; }
+};
+
+// Обрезает многоугольник from стеной над стороной side опорной грани; что осталось — в to. Точка не дальше boundary за
+// стеной остаётся, а на каждой стороне многоугольника, пересекающей стену, появляется новая.
+inline void cutByWall(const ClipPolygon& from, const Wall& wall, int side, Real boundary, ClipPolygon& to) {
+    to.count = 0;
+    if (from.count == 0) return;
+    const Real wallLength = wall.outward.length();
+    const auto distance = [&](int i) { return wall.outward.dot(from.points[i].point - wall.corner) / wallLength; };
+
+    const Real first = distance(0);
+    Real here = first; // расстояние за стеной: у точки i и у следующей за ней, м
+    for (int i = 0; i < from.count; ++i) {
+        const int next = i + 1 == from.count ? 0 : i + 1;
+        const Real there = next == 0 ? first : distance(next);
+        if (here <= boundary) to.add(from.points[i], from.vertexOf[i]);
+        if ((here < -boundary && there > boundary) || (here > boundary && there < -boundary)) {
+            const Real share = here / (here - there);
+            const Vector3 start = from.points[i].point;
+            const std::uint32_t id = crossingId(side, from.vertexOf[i], from.vertexOf[next]);
+            // Новая точка наследует ту вершину ребра, которая осталась снаружи: тогда кусок ребра по эту сторону стены
+            // по-прежнему называется парой исходных вершин.
+            to.add({start + share * (from.points[next].point - start), 0, id}, from.vertexOf[here < 0 ? next : i]);
         }
-    };
-    const Real sideLength = side.length();
-    // side не единичный: расстояния до границы делятся на его
-    // длину. Расстояние точки j — это di следующего ребра.
-    const auto distance = [&](int i) { return side.dot(from[i].point - onPlane) / sideLength; };
-    const Real first = count > 0 ? distance(0) : 0;
-    Real di = first;
-    for (int i = 0; i < count; ++i) {
-        const int j = i + 1 == count ? 0 : i + 1;
-        const Real dj = j == 0 ? first : distance(j);
-        if (di <= boundary) put(from[i], vertexOf[i]);
-        if ((di < -boundary && dj > boundary) || (di > boundary && dj < -boundary)) {
-            const Real t = di / (di - dj);
-            // Новая точка наследует ту вершину ребра, которая осталась снаружи: тогда кусок
-            // ребра по эту сторону границы по-прежнему называется парой исходных вершин.
-            put({from[i].point + t * (from[j].point - from[i].point), 0,
-                 crossingId(referenceEdge, vertexOf[i], vertexOf[j])},
-                di < 0 ? vertexOf[j] : vertexOf[i]);
-        }
-        di = dj;
+        here = there;
     }
-    return kept;
 }
 
 // Номер вершины, самой далёкой против направления n; из равных — первая.
@@ -133,88 +158,84 @@ template<class Normal> int incidentPolygon(const HullView& hull, const Vector3* 
     return normal(best->left).dot(n) < normal(best->right).dot(n) ? best->left : best->right;
 }
 
-inline Real shortestEdge(const TransformedView& body, int face) {
+inline Real shortestEdge(const BodyFace& face) {
     Real shortest = std::numeric_limits<Real>::infinity();
-    for (int k = 0; k < body.shape.faces[face].count; ++k)
-        shortest = std::min(
-            shortest,
-            (body.vertices[corner(body.shape, face, k + 1)] - body.vertices[corner(body.shape, face, k)]).length());
+    for (int k = 0; k < face.cornerCount(); ++k)
+        shortest = std::min(shortest, (face.corner(k + 1) - face.corner(k)).length());
     return shortest;
 }
 
-// У тела с мелкими гранями к опорной грани близки и вершины соседних граней: конус, катящийся по полу,
-// касается его сначала одной боковой гранью, а уже подходит вершина следующей. Такие вершины тоже входят в
-// контакт — иначе о них не знают ни поиск времени удара, ни раздвигание, и тело постепенно уходит в опору.
-// У бруска соседних вершин рядом нет, и ничего не меняется. Ответ — число точек в near.
-inline int addNearVertices(const TransformedView& reference, int face, const TransformedView& incident,
-                           int incidentFace, Real margin, Real boundary, ContactCandidate* near, int count,
-                           int capacity) {
-    const Vector3 n = reference.normals[face];
-    for (int vertex = 0; vertex < incident.shape.vertexCount && count < capacity; ++vertex) {
-        if (onLoop(incident.shape, incidentFace, vertex)) continue;
-        const Vector3 point = incident.vertices[vertex];
-        const Real separation = n.dot(point - reference.pointOnFace(face));
+// Добавляет вершины соседних с incident граней, которые тоже близки к опорной грани.
+//
+// Конус, катящийся по полу, касается его одной боковой гранью, а рядом уже подходит вершина следующей. Без неё о ней не
+// знали бы ни поиск времени удара, ни раздвигание, и тело постепенно уходило бы в опору. У бруска соседних вершин рядом
+// нет, и ничего не меняется.
+inline void addNearVertices(const BodyFace& reference, const BodyFace& incident, Real margin, Real boundary,
+                            ClipPolygon& near) {
+    for (int vertex = 0; vertex < incident.body.shape.vertexCount; ++vertex) {
+        if (incident.hasVertex(vertex)) continue;
+        const Vector3 point = incident.body.vertices[vertex];
+        const Real separation = reference.heightOf(point);
         if (separation > margin) continue;
-        bool inside = true;
-        for (int k = 0; k < reference.shape.faces[face].count && inside; ++k) {
-            const Vector3 tail = reference.vertices[corner(reference.shape, face, k)];
-            const Vector3 side = (reference.vertices[corner(reference.shape, face, k + 1)] - tail).cross(n);
-            inside = side.dot(point - tail) <= boundary * side.length();
+        bool isInside = true;
+        for (int k = 0; k < reference.cornerCount() && isInside; ++k) {
+            const Wall wall = reference.wall(k);
+            isInside = wall.outward.dot(point - wall.corner) <= boundary * wall.outward.length();
         }
-        if (inside) near[count++] = {point, separation, vertexId(vertex)};
+        if (isInside) near.add({point, separation, vertexId(vertex)}, vertex);
     }
-    return count;
 }
 
-// В сравнительном шаге зазор в метрах включает всю грань, пока хотя бы одна вершина близка.
-inline Candidates wholePolygon(ContactCandidate* points, int count, Vector3 n, Vector3 origin, Real margin) {
+// Точки многоугольника все вместе, пока хотя бы одна ближе margin к опорной грани.
+inline Candidates wholePolygon(const ClipPolygon& polygon, const BodyFace& reference, Real margin) {
     Real least = std::numeric_limits<Real>::infinity();
-    for (int i = 0; i < count; ++i) {
-        points[i].separation = n.dot(points[i].point - origin);
-        least = std::min(least, points[i].separation);
+    for (int i = 0; i < polygon.count; ++i) {
+        polygon.points[i].separation = reference.heightOf(polygon.points[i].point);
+        least = std::min(least, polygon.points[i].separation);
     }
-    return {points, count >= 3 && least < margin ? count : 0};
+    return {polygon.points, polygon.count >= 3 && least < margin ? polygon.count : 0};
 }
 
-// Контакт по грани тела reference: обращённая к ней грань тела incident обрезается по её контуру.
-template<bool adjacent = true> inline Candidates clipAgainstFace(const TransformedView& reference, int face,
-                                                                 const TransformedView& incident, Real margin,
-                                                                 Real boundary, const ClipScratch& s) {
-    const Vector3 n = reference.normals[face];
-    int incidentFace;
+// Контакт по грани reference: обращённая к ней грань тела other обрезается стенами над её сторонами.
+//
+// adjacent — как в точном шаге: только точки ближе margin, но вместе с вершинами соседних граней. Иначе — как в основном:
+// вся обрезанная грань целиком (wholePolygon).
+template<bool adjacent = true> inline Candidates clipAgainstFace(const BodyFace& reference,
+                                                                 const TransformedView& other, Real margin,
+                                                                 Real boundary, const ClipScratch& scratch) {
+    const Vector3 n = reference.normal();
+    int facing;
     if constexpr (adjacent)
-        incidentFace = facingFace(incident, n);
+        facing = facingFace(other, n);
     else
-        incidentFace = incidentPolygon(incident.shape, incident.vertices, n,
-                                       [&](int i) { return incident.normals[i]; });
-    if (incidentFace < 0) return {s.points[0], 0};
-    int count = 0, at = 0;
-    for (int k = 0; k < incident.shape.faces[incidentFace].count && count < s.capacity; ++k, ++count) {
-        const int vertex = corner(incident.shape, incidentFace, k);
-        s.points[0][count] = {incident.vertices[vertex], 0, vertexId(vertex)};
-        s.vertexOf[0][count] = vertex;
+        facing = incidentPolygon(other.shape, other.vertices, n, [&](int i) { return other.normals[i]; });
+    if (facing < 0) return {scratch.polygon.points, 0};
+
+    const BodyFace incident{other, facing};
+    ClipPolygon polygon = scratch.polygon;
+    ClipPolygon spare = scratch.spare;
+    for (int k = 0; k < incident.cornerCount(); ++k)
+        polygon.add({incident.corner(k), 0, vertexId(incident.vertex(k))}, incident.vertex(k));
+
+    // Запас на границе — не больше сотой доли самого короткого ребра опорной грани: миллиметр, безобидный для куба, у
+    // узкого клина сдвигал бы опору.
+    boundary = std::min(boundary, shortestEdge(reference) / 100);
+    for (int k = 0; k < reference.cornerCount() && polygon.count > 0; ++k) {
+        cutByWall(polygon, reference.wall(k), k, boundary, spare);
+        std::swap(polygon, spare);
     }
-    // Запас на границе — не больше сотой доли самого короткого ребра опорной грани: миллиметр,
-    // безобидный для куба, у клина стенки ведра сдвигал опору, и вёдра съезжали на 16 мм.
-    boundary = std::min(boundary, shortestEdge(reference, face) / 100);
-    for (int k = 0; k < reference.shape.faces[face].count && count > 0; ++k, at = 1 - at) {
-        const Vector3 tail = reference.vertices[corner(reference.shape, face, k)];
-        const Vector3 head = reference.vertices[corner(reference.shape, face, k + 1)];
-        // Обход грани идёт против часовой стрелки, поэтому наружу от ребра смотрит edge × n.
-        count = halfPlane(s.points[at], s.vertexOf[at], count, (head - tail).cross(n), tail, boundary, k,
-                          s.points[1 - at], s.vertexOf[1 - at], s.capacity);
+    if constexpr (!adjacent) return wholePolygon(polygon, reference, margin);
+
+    ClipPolygon& near = spare;
+    near.count = 0;
+    for (int i = 0; i < polygon.count; ++i) {
+        ContactCandidate point = polygon.points[i];
+        point.separation = reference.heightOf(point.point);
+        if (point.separation <= margin) near.add(point, polygon.vertexOf[i]);
     }
-    if constexpr (!adjacent) return wholePolygon(s.points[at], count, n, reference.pointOnFace(face), margin);
-    ContactCandidate* near = s.points[1 - at];
-    int nearCount = 0;
-    for (int i = 0; i < count; ++i) {
-        ContactCandidate p = s.points[at][i];
-        p.separation = n.dot(p.point - reference.pointOnFace(face));
-        if (p.separation <= margin) near[nearCount++] = p;
-    }
-    nearCount = addNearVertices(reference, face, incident, incidentFace, margin, boundary, near, nearCount, s.capacity);
-    orderCandidates(near, nearCount, s.points[at]);
-    return {s.points[at], nearCount};
+    addNearVertices(reference, incident, margin, boundary, near);
+    orderCandidates(near.points, near.count, polygon.points);
+    return {polygon.points, near.count};
 }
 
 // Ближайшие точки двух скрещённых рёбер: начала tailA и tailB, направления alongA и alongB во всю длину ребра.
@@ -259,18 +280,17 @@ inline std::optional<SeparatingAxis> settleAxis(const AxisScan& scan, const Tran
         return outer;
     }
     const SeparatingAxis& face = scan.face;
-    // Ось пары рёбер даёт одну точку. Если ось грани хуже неё меньше чем на полосу касания, грани
-    // почти параллельны и касаются площадкой: все её точки уже в полосе, и удар обязан видеть их
-    // все. С одной точкой он останавливал сближение только в ней, а остальная грань шла насквозь:
-    // два бруска на 100 м/с входили друг в друга на 36 см. Зазор каждой точки площадки меряется
-    // от плоскости грани в самой точке, поэтому точность касания от замены оси не страдает.
+    // Ось пары рёбер даёт одну точку. Если ось грани хуже неё меньше чем на полосу касания, грани почти параллельны и
+    // касаются площадкой: все её точки уже в полосе, и удар обязан видеть их все. С одной точкой он остановил бы
+    // сближение только в ней, а остальная грань прошла бы насквозь. Зазор каждой точки площадки меряется от плоскости
+    // грани в самой точке, поэтому точность касания от замены оси не страдает.
     if (scan.best.kind != SeparatingAxis::Kind::EdgePair) return scan.best;
     // Замена оправдана, когда добавляет опору в нескольких точках. При одиночном
     // касании ребра с вершиной сохраняем точную ось SAT.
     if (scan.best.separation - face.separation > kContactDistance) return scan.best;
     const bool onB = face.kind == SeparatingAxis::Kind::FaceB;
-    const Candidates points = clipAgainstFace(onB ? B : A, onB ? face.featureB : face.featureA, onB ? A : B, margin,
-                                              boundary, scratch);
+    const BodyFace reference = onB ? BodyFace{B, face.featureB} : BodyFace{A, face.featureA};
+    const Candidates points = clipAgainstFace(reference, onB ? A : B, margin, boundary, scratch);
     const Real resolution = 64 * kEpsilon * (A.shape.boundingRadius + B.shape.boundingRadius);
     for (int i = 1; i < points.count; ++i)
         if ((points.points[i].point - points.points[0].point).cross(face.normal).lengthSquare() >
@@ -296,8 +316,8 @@ template<bool adjacent = true, class Add> void contactPoints(const TransformedVi
     // Опорная грань у A: точки лежат на грани B, на A — их проекции на плоскость опорной
     // грани. У B — наоборот, и нормаль от A к B противоположна нормали грани.
     const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
-    const Candidates points = onB ? clipAgainstFace<adjacent>(B, axis.featureB, A, margin, boundary, scratch)
-                                  : clipAgainstFace<adjacent>(A, axis.featureA, B, margin, boundary, scratch);
+    const BodyFace reference = onB ? BodyFace{B, axis.featureB} : BodyFace{A, axis.featureA};
+    const Candidates points = clipAgainstFace<adjacent>(reference, onB ? A : B, margin, boundary, scratch);
     for (int i = 0; i < points.count; ++i) {
         const ContactCandidate& p = points.points[i];
         if (onB)
