@@ -41,8 +41,7 @@ void subtractProduct(LinkageBlock& c, const LinkageBlock& a, const LinkageBlock&
 LinkageMatrix::LinkageMatrix(StepArray<StepArray<int>> neighbours) : m_diagonal(neighbours.size()) {
     for (size_t j = 0; j < neighbours.size(); ++j) {
         StepArray<int>& rows = neighbours[j];
-        std::sort(rows.begin(), rows.end());
-        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+        sortUnique(rows);
         rows.erase(rows.begin(), std::upper_bound(rows.begin(), rows.end(), int(j)));
     }
     addFill(neighbours);

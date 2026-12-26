@@ -17,6 +17,27 @@ void SingleFreedomJoint::prepareStep(const std::vector<Body>& bodies, Real dt) {
     m_approachSpeed = abs(away) > kAtTarget ? std::max(-fastest, std::min(fastest, away / dt)) : Real(0);
 }
 
+Vector3 SingleFreedomJoint::direction(const Body& bodyA, const Body&) const {
+    return (bodyA.orientation * frameA).rotate({1, 0, 0});
+}
+
+// Телу b — момент или сила вдоль свободы, телу a — противоположные. Сила приложена к обоим в точке сочленения тела b,
+// поэтому импульс и момент импульса пары не меняются.
+void SingleFreedomJoint::applyDrive(std::vector<Body>& bodies, Real h) const {
+    if (driveForce == 0) return;
+    Body& bodyA = bodies[a];
+    Body& bodyB = bodies[b];
+    const Vector3 push = (h * driveForce) * direction(bodyA, bodyB);
+    if (angular()) {
+        if (!bodyB.isStatic()) bodyB.angularMomentum += push;
+        if (!bodyA.isStatic()) bodyA.angularMomentum += -1 * push;
+        return;
+    }
+    const Vector3 at = bodyB.pose().point(anchorB);
+    applyImpulse(bodyB, push, at);
+    applyImpulse(bodyA, -1 * push, at);
+}
+
 LimitGap SingleFreedomJoint::limitGap(const Body& bodyA, const Body& bodyB) const {
     return limitGapAt(coordinate(bodyA, bodyB));
 }

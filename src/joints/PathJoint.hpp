@@ -19,7 +19,6 @@
 #include "joints/Path.hpp"
 #include "joints/SingleFreedomJoint.hpp"
 
-
 namespace kp {
 
 // Что сочленение делает с поворотом тела b (в Jolt — EPathRotationConstraintType).
@@ -51,7 +50,7 @@ public:
     using SingleFreedomJoint::coordinate;
     Real coordinate(const Body& bodyA, const Body& bodyB) const override;
     bool angular() const override { return false; }
-    void applyDrive(std::vector<Body>& bodies, Real h) const override;
+    Vector3 direction(const Body& bodyA, const Body& bodyB) const override; // касательная к кривой
 
 protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;

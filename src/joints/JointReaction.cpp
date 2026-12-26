@@ -22,13 +22,13 @@ void addDrive(const Joint& joint, const std::vector<Body>& bodies, Real dt, Join
     if (!reaction.known || !freedom || freedom->driveForce == 0) return;
     const Body& bodyA = bodies[joint.a];
     const Body& bodyB = bodies[joint.b];
-    const Vector3 push = (dt * freedom->driveForce) * (bodyA.orientation * joint.frameA).rotate({1, 0, 0});
+    const Vector3 push = (dt * freedom->driveForce) * freedom->direction(bodyA, bodyB);
     reaction.freedomImpulse += dt * freedom->driveForce;
     if (freedom->angular()) {
         reaction.angularImpulse -= push;
         return;
     }
-    reaction.impulse -= push; // ползун давит в точке anchorB (SliderJoint::applyDrive)
+    reaction.impulse -= push; // ползун давит в точке anchorB (SingleFreedomJoint::applyDrive)
     reaction.angularImpulse -= (bodyB.pose().point(joint.anchorB) - bodyA.position).cross(push);
 }
 

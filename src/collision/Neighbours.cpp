@@ -79,20 +79,6 @@ struct Neighbours::Findings {
     StepArray<std::uint64_t> pairs;
     StepArray<size_t> end;
 
-    // Сортировка подсчётом: порядок пар внутри корзины прежний.
-    template<class BucketOf> void sortByBucket(size_t buckets, const BucketOf& bucketOf) {
-        end.assign(buckets, 0);
-        for (const std::uint64_t pair : pairs) ++end[bucketOf(pair)];
-        for (size_t k = 1; k < buckets; ++k) end[k] += end[k - 1];
-
-        StepArray<std::uint64_t> sorted(pairs.size());
-        for (size_t i = pairs.size(); i-- > 0;) sorted[--end[bucketOf(pairs[i])]] = pairs[i];
-        // Сейчас end[k] — начало корзины k, а конец корзины — начало следующей.
-        for (size_t k = 0; k + 1 < buckets; ++k) end[k] = end[k + 1];
-        end.back() = pairs.size();
-        pairs.swap(sorted);
-    }
-
     // Приписывает пары корзины к found.
     void appendBucket(size_t bucket, StepArray<std::uint64_t>& found) const {
         const auto begin = pairs.begin() + std::ptrdiff_t(bucket ? end[bucket - 1] : 0);
@@ -168,7 +154,8 @@ void Neighbours::update(ShapeTree& tree, const Parts& parts, FrameScheduler* tas
     const auto search = [&](size_t job) {
         for (size_t i = job * chunks.size() / jobs; i < (job + 1) * chunks.size() / jobs; ++i)
             moved.findPairs(chunks[i], findings[job].pairs);
-        findings[job].sortByBucket(m_buckets.size(), bucketOf);
+        findings[job].end.assign(m_buckets.size(), 0);
+        groupByPlace(findings[job].pairs, bucketOf, findings[job].end);
     };
     // Корзина собирается из находок всех заданий, сортируется и вливается в прежние пары.
     const auto fillBucket = [&](size_t bucket) {

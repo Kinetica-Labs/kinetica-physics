@@ -14,7 +14,6 @@ public:
     using SingleFreedomJoint::coordinate;
     Real coordinate(const Body& bodyA, const Body& bodyB) const override;
     bool angular() const override { return false; }
-    void applyDrive(std::vector<Body>& bodies, Real h) const override;
 
 protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;

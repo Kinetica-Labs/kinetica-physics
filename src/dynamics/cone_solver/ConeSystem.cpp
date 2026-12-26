@@ -32,8 +32,7 @@ BodyMatrix::Pairs findLinks(StepArray<ConePatch>& patches, int bodyCount) {
         if (patch.b < 0) patch.b = bodyCount;
         if (patch.a < bodyCount && patch.b < bodyCount) links.push_back(orderedPair(patch));
     }
-    std::sort(links.begin(), links.end());
-    links.erase(std::unique(links.begin(), links.end()), links.end());
+    sortUnique(links);
     return links;
 }
 

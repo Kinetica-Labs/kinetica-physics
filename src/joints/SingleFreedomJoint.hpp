@@ -53,6 +53,8 @@ public:
     Real coordinate(const std::vector<Body>& bodies) const { return coordinate(bodies[a], bodies[b]); }
     // Свобода — поворот (шарнир), а не перемещение (ползун).
     virtual bool angular() const = 0;
+    // Куда свобода растёт, в мире: ось шарнира или направление хода.
+    virtual Vector3 direction(const Body& bodyA, const Body& bodyB) const;
 
     bool limited() const {
         return lower > -std::numeric_limits<Real>::infinity() || upper < std::numeric_limits<Real>::infinity();
@@ -61,6 +63,7 @@ public:
     // Скорость, которую привод держит в этом шаге, рад/с или м/с.
     Real motorSpeed() const { return holdPosition ? m_approachSpeed : driveSpeed; }
     void prepareStep(const std::vector<Body>& bodies, Real dt) override;
+    void applyDrive(std::vector<Body>& bodies, Real h) const override;
 
     // Свобода ничем не нагружена: ни привода, ни трения, ни пружины, ни пределов.
     bool idle() const {

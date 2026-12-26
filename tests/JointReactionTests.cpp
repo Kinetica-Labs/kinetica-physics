@@ -108,6 +108,19 @@ void driveForceReaction(Mode mode) {
     CHECK_NEAR(r.freedomImpulse / r.duration, Real(0.5), kShare * Real(0.5));
 }
 
+// Груз на вертикальном пути держит постоянная сила привода m g: опора получает её же вниз — вдоль пути, а не вдоль оси x.
+void driveForceAlongPath(Mode mode) {
+    World world;
+    setMode(world, mode);
+    const BodyId anchor = world.addBody(Body{});
+    const BodyId load = world.addBody(Body::sphere(Real(0.05), 8000, {0, 0, 0}));
+    PathJoint& path = addPathJoint(world, anchor, load, {}, {{0, -1, 0}, {0, 0, 0}, {0, 1, 0}});
+    const Real weight = weightOf(world, load);
+    path.driveForce = weight;
+    run(world, 60);
+    checkForce(reaction(world, 0), {0, -weight, 0}, {}, weight, "привод вдоль пути", mode);
+}
+
 void exactIsUnknown() {
     World world;
     setMode(world, kExact);
@@ -129,6 +142,6 @@ void jointReactionTests() {
     loadOnB(kRealtime);
     cantilever(kRealtime);
     motorHoldsArm(kRealtime);
-    driveForceReaction(kRealtime);
+    driveForceReaction(kRealtime), driveForceAlongPath(kRealtime);
     exactIsUnknown();
 }

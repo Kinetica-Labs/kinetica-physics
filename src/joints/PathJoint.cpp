@@ -63,16 +63,9 @@ Real PathJoint::coordinate(const Body& bodyA, const Body& bodyB) const {
     return placeOf(bodyA.pose().localPoint(bodyB.pose().point(anchorB))).along;
 }
 
-// Сила привода — вдоль касательной, к обоим телам в точке сочленения тела b.
-void PathJoint::applyDrive(std::vector<Body>& bodies, Real h) const {
-    if (driveForce == 0) return;
-    Body& bodyA = bodies[a];
-    Body& bodyB = bodies[b];
-    const Vector3 at = bodyB.pose().point(anchorB);
-    const Vector3 push = (h * driveForce) *
-                         bodyA.pose().direction(m_path->tangent(m_path->closest(bodyA.pose().localPoint(at))));
-    applyImpulse(bodyB, push, at);
-    applyImpulse(bodyA, -1 * push, at);
+Vector3 PathJoint::direction(const Body& bodyA, const Body& bodyB) const {
+    const Vector3 place = bodyA.pose().localPoint(bodyB.pose().point(anchorB));
+    return bodyA.pose().direction(m_path->tangent(m_path->closest(place)));
 }
 
 // Точка сочленения тела a — ближайшая точка кривой; связи собираются как у ползуна с осью вдоль

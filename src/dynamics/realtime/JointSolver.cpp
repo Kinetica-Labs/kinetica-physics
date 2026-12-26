@@ -63,8 +63,7 @@ void JointSolver::collectJointBodies() {
         m_jointBodies.push_back(m_joints[j].a);
         m_jointBodies.push_back(m_joints[j].b);
     }
-    std::sort(m_jointBodies.begin(), m_jointBodies.end());
-    m_jointBodies.erase(std::unique(m_jointBodies.begin(), m_jointBodies.end()), m_jointBodies.end());
+    sortUnique(m_jointBodies);
 }
 
 // Строки решателя — по связям каждого сочленения при нынешних позах. Строка копирует свою связь, поэтому m_bonds

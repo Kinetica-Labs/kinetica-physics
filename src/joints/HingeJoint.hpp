@@ -16,7 +16,6 @@ public:
     std::optional<TurnLock> pointLock() const override {
         return idle() ? std::optional(TurnLock::acrossAxis) : std::nullopt;
     }
-    void applyDrive(std::vector<Body>& bodies, Real h) const override;
 
 protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;

@@ -27,8 +27,7 @@ StepArray<LinkedBody> linkedBodies(const StepArray<int>& members, const StepArra
         indices.push_back(rows[member].a);
         indices.push_back(rows[member].b);
     }
-    std::sort(indices.begin(), indices.end());
-    indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+    sortUnique(indices);
 
     StepArray<LinkedBody> linked(indices.size());
     for (size_t i = 0; i < indices.size(); ++i) {
@@ -101,8 +100,7 @@ void Linkage::couple(const StepArray<StepArray<int>>& linksOfBody, const StepArr
                     neighbours[order[other]].push_back(order[one]);
                     m_couplings.emplace_back(order[one], order[other]);
                 }
-    std::sort(m_couplings.begin(), m_couplings.end());
-    m_couplings.erase(std::unique(m_couplings.begin(), m_couplings.end()), m_couplings.end());
+    sortUnique(m_couplings);
     m_matrix.emplace_back(std::move(neighbours));
 }
 

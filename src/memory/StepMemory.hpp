@@ -17,6 +17,7 @@
 // С переменной окружения KP_STEP_MEMORY=check запас при возврате затирается: массив, переживший шаг,
 // даёт мусор сразу, а не когда-нибудь (так проверяются правки).
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -84,5 +85,24 @@ template<class T> struct StepAllocator {
 
 // Массив, живущий не дольше шага мира.
 template<class T> using StepArray = std::vector<T, StepAllocator<T>>;
+
+// По возрастанию и каждое значение один раз.
+template<class Array> void sortUnique(Array& items) {
+    std::sort(items.begin(), items.end());
+    items.erase(std::unique(items.begin(), items.end()), items.end());
+}
+
+// Раскладывает items по группам placeOf(item), внутри группы порядок прежний. end — нули на входе; на выходе группа k —
+// items[end[k − 1], end[k]).
+template<class Item, class PlaceOf>
+void groupByPlace(StepArray<Item>& items, const PlaceOf& placeOf, StepArray<size_t>& end) {
+    for (const Item& item : items) ++end[placeOf(item)];
+    for (size_t k = 1; k < end.size(); ++k) end[k] += end[k - 1];
+    StepArray<Item> sorted(items.size());
+    for (size_t i = items.size(); i-- > 0;) sorted[--end[placeOf(items[i])]] = items[i];
+    for (size_t k = 0; k + 1 < end.size(); ++k) end[k] = end[k + 1]; // начало группы — конец предыдущей
+    end.back() = items.size();
+    items.swap(sorted);
+}
 
 } // namespace kp

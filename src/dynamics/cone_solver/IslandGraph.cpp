@@ -41,18 +41,6 @@ float meetsAt(const IslandEdge& edge, unsigned points, const Displacement& moveA
     return earliest;
 }
 
-// Устойчивая сортировка подсчётом по группам placeOf(item); end — нули на входе и концы групп на выходе.
-template<class Item, class PlaceOf>
-void groupByPlace(StepArray<Item>& items, const PlaceOf& placeOf, StepArray<size_t>& end) {
-    for (const Item& item : items) ++end[placeOf(item)];
-    std::partial_sum(end.begin(), end.end(), end.begin());
-    StepArray<Item> sorted(items.size());
-    for (size_t i = items.size(); i-- > 0;) sorted[--end[placeOf(items[i])]] = items[i];
-    for (size_t k = 0; k + 1 < end.size(); ++k) end[k] = end[k + 1]; // начало группы — конец предыдущей
-    end.back() = items.size();
-    items.swap(sorted);
-}
-
 } // namespace
 
 void IslandEdge::resetSeparations(const Contact& from) {
