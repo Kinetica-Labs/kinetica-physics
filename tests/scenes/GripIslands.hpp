@@ -10,7 +10,11 @@
 
 namespace grip {
 enum class Support { floor, weld, spring };
-struct Neighbour { const char* name; kp::Real x, gap; Support support = Support::floor; };
+struct Neighbour {
+    const char* name;
+    kp::Real x, gap;
+    Support support = Support::floor;
+};
 
 inline std::optional<kp::BodyId> addNeighbour(kp::World& world, kp::BodyId base, Neighbour scene) {
     if (scene.x == 0) return std::nullopt;
@@ -26,7 +30,7 @@ inline std::optional<kp::BodyId> addNeighbour(kp::World& world, kp::BodyId base,
     // Объём 0,008 м³ и плотность 125 кг/м³ дают 1 кг. Сила направлена только на этот куб.
     const auto cube = world.addBody(kp::Body::box({kp::Real(0.1), kp::Real(0.1), kp::Real(0.1)}, 125, at));
     if (scene.support == Support::spring) {
-        auto& slider = kp::addSlider(world, base, cube, at, {0,1,0});
+        auto& slider = kp::addSlider(world, base, cube, at, {0, 1, 0});
         slider.stiffness = 100;
         slider.restPosition = kp::Real(0.1); // F_y = −k (0 − 0,1 м) = +10 Н в начальном равновесии
     }
@@ -65,4 +69,4 @@ template<class MakeRig> int checkIslandIndependence(MakeRig makeRig, std::initia
     }
     return pass ? 0 : 1;
 }
-}
+} // namespace grip

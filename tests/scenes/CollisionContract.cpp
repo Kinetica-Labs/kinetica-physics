@@ -17,8 +17,8 @@
 
 namespace {
 using namespace kp;
-constexpr double lengthTolerance = 2e-7;  // 0,2 мкм на фигурах около 0,5 м
-constexpr double normalTolerance = 2e-4;  // норма разности единичных векторов
+constexpr double lengthTolerance = 2e-7; // 0,2 мкм на фигурах около 0,5 м
+constexpr double normalTolerance = 2e-4; // норма разности единичных векторов
 
 struct Fixture {
     const char* name;
@@ -27,7 +27,10 @@ struct Fixture {
     Quaternion orientation{};
 };
 
-struct Frame { const char* name; Transform pose; };
+struct Frame {
+    const char* name;
+    Transform pose;
+};
 
 struct Sample {
     int count;
@@ -36,9 +39,7 @@ struct Sample {
     bool valid = true;
 };
 
-bool finite(Vector3 v) {
-    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
+bool finite(Vector3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 Sample query(const Fixture& a, const Transform& pa, const Fixture& b, const Transform& pb, Real margin) {
     const auto closest = closestPoints(*a.shape, pa, *b.shape, pb);
@@ -99,19 +100,20 @@ int study(const Fixture& a, const Fixture& b, Real margin, const std::vector<Rea
                 const bool reversed = !swap || equivalent(s, forward[i], boundary);
                 const bool transformed = equivalent(s, baseline[i], boundary);
                 // Один и тот же вход на обратном пути: контакт должен воспроизводиться даже на границе.
-                const bool retraced = i <= n / 2 || (s.count == path[n - 1 - i].count && equivalent(s, path[n - 1 - i], false));
+                const bool retraced = i <= n / 2 ||
+                                      (s.count == path[n - 1 - i].count && equivalent(s, path[n - 1 - i], false));
                 const bool passed = s.valid && classified && depth && direction && reversed && transformed && retraced;
                 failures += !passed;
                 std::printf("%s,%s,%s,%s,%d,%zu,%.9g,%.9g,%d,%.12g,%d,%d,%d,%d,%d,%d,%d,%d\n",
-                            concentric ? "coincident" : "support", a.name, b.name, frame.name, swap, i,
-                            double(margin), double(gap), s.count, s.deepest, int(s.valid), int(classified),
-                            int(depth), int(direction), int(reversed), int(transformed), int(retraced), int(passed));
+                            concentric ? "coincident" : "support", a.name, b.name, frame.name, swap, i, double(margin),
+                            double(gap), s.count, s.deepest, int(s.valid), int(classified), int(depth), int(direction),
+                            int(reversed), int(transformed), int(retraced), int(passed));
             }
         }
     }
     return failures;
 }
-}
+} // namespace
 
 int main() {
     using namespace kp;
@@ -120,19 +122,24 @@ int main() {
     const Cylinder cylinder(.25, .18), rounded(.25, .18, .035);
     const auto box = ConvexHull::box({.18, .25, .14});
     const auto cube = ConvexHull::box({.25, .25, .25});
-    const auto prism = ConvexHull::fromPoints({{-.18,-.25,-.14},{.18,-.25,-.14},{0,-.25,.19},
-                                               {-.18,.25,-.14},{.18,.25,-.14},{0,.25,.19}});
+    const auto prism = ConvexHull::fromPoints(
+        {{-.18, -.25, -.14}, {.18, -.25, -.14}, {0, -.25, .19}, {-.18, .25, -.14}, {.18, .25, -.14}, {0, .25, .19}});
     // Поворот на 90°: локальная ось Y переходит в горизонтальную.
     const Quaternion sideways = Quaternion{1, 0, 0, 1}.unit();
-    const std::array<Fixture, 10> shapes{{
-        {"sphere", &sphere, .25}, {"capsule_end", &capsule, .25}, {"capsule_side", &capsule, .125, sideways},
-        {"cylinder_cap", &cylinder, .25}, {"cylinder_side", &cylinder, .18, sideways},
-        {"rounded_cap", &rounded, .25}, {"rounded_side", &rounded, .18, sideways},
-        {"box_face", &box, .25}, {"prism_face", &prism, .25}, {"zero_segment_capsule", &collapsedCapsule, .125}}};
-    const Quaternion q = Quaternion{.82,.19,-.31,.42}.unit();
-    const Vector3 shift{7.25,-3.75,12.5};
-    const std::vector<Frame> frames{{"identity", {}}, {"translated", {shift, {}}},
-                                    {"rotated", {{}, q}}, {"rotated_translated", {shift, q}}};
+    const std::array<Fixture, 10> shapes{{{"sphere", &sphere, .25},
+                                          {"capsule_end", &capsule, .25},
+                                          {"capsule_side", &capsule, .125, sideways},
+                                          {"cylinder_cap", &cylinder, .25},
+                                          {"cylinder_side", &cylinder, .18, sideways},
+                                          {"rounded_cap", &rounded, .25},
+                                          {"rounded_side", &rounded, .18, sideways},
+                                          {"box_face", &box, .25},
+                                          {"prism_face", &prism, .25},
+                                          {"zero_segment_capsule", &collapsedCapsule, .125}}};
+    const Quaternion q = Quaternion{.82, .19, -.31, .42}.unit();
+    const Vector3 shift{7.25, -3.75, 12.5};
+    const std::vector<Frame> frames{
+        {"identity", {}}, {"translated", {shift, {}}}, {"rotated", {{}, q}}, {"rotated_translated", {shift, q}}};
     // Подход и возврат. Проверяем запас 0 и 0,1 мм, обе стороны обоих порогов.
     const std::vector<Real> approach{.002, .0001001, .0001, .0000999, .0000001, 0, -.0000001, -.00001, -.001};
     std::vector<Real> gaps = approach;

@@ -4,6 +4,7 @@
 //   T = 2π √(I / (m g d)) / AGM(1, cos(θ₀/2)),  I = m ((hx² + hy²)/3 + d²),
 // энергия сохраняется, цепь в покое не получает энергии. Допуски записаны до прогона в pendulum-notes.md.
 #include "Check.hpp"
+#include "TestWorld.hpp"
 
 #include "collision/PairFinder.hpp"
 #include "world/World.hpp"
@@ -14,12 +15,13 @@
 
 namespace {
 using namespace kp;
+using namespace kp::test;
 
 constexpr double kGravity = 9.81;
 constexpr double kPiExact = 3.14159265358979323846;
-constexpr Real kFrame = Real(1) / 60;
 constexpr int kFrames = 6000; // 100 с
-constexpr int kBlockFrames = 600; // энергия берётся средней по 10 с: внутри периода она колеблется на десятые доли процента
+constexpr int kBlockFrames =
+    600; // энергия берётся средней по 10 с: внутри периода она колеблется на десятые доли процента
 const Vector3 kPivot{0, 3, 0};
 
 constexpr double kRodHalf = 0.4, kRodThickness = 0.03; // брусок 0,8 × 0,06 × 0,06 м на шарнире у торца
@@ -28,25 +30,12 @@ constexpr double kPeriodTolerance = 5e-3; // доля периода
 constexpr double kLossLimit = 1e-2;       // доля энергии размаха за 100 с
 constexpr double kSpinGrowthLimit = 1e-3; // рост энергии вертушки за 100 с, доля начальной (сейчас до 0,004 %)
 constexpr double kRiseLimit = 1e-3;       // превышение начальной энергии средним за 10 с, доля энергии размаха
-constexpr double kRippleLimit = 5e-3;     // превышение начальной энергии в любой кадр, доля энергии размаха: колебание схемы
-constexpr double kGapLimit = 5e-4;        // м: расхождение точек сочленения за 100 с
-constexpr double kChainRiseLimit = 1e-4;  // Дж: рост энергии цепи в покое после первой секунды
-constexpr double kChainReboundLimit = 4e-3; // Дж: отскок мягких связей цепи в первую секунду; было 3,55 мДж, не больше прежнего
-
-World makeWorld() {
-    World world;
-    world.method = StepMethod::Realtime;
-    return world;
-}
-
-double mass(const Body& body) { return 1 / double(body.mass.inverseMass); }
-
-double mechanicalEnergy(const World& world) {
-    double energy = 0;
-    for (const Body& body : world.bodies())
-        if (!body.isStatic()) energy += double(kineticEnergyOf(body)) - mass(body) * double(world.gravity.dot(body.position));
-    return energy;
-}
+constexpr double kRippleLimit =
+    5e-3;                          // превышение начальной энергии в любой кадр, доля энергии размаха: колебание схемы
+constexpr double kGapLimit = 5e-4; // м: расхождение точек сочленения за 100 с
+constexpr double kChainRiseLimit = 1e-4; // Дж: рост энергии цепи в покое после первой секунды
+constexpr double kChainReboundLimit =
+    4e-3; // Дж: отскок мягких связей цепи в первую секунду; было 3,55 мДж, не больше прежнего
 
 // Брусок, повёрнутый на угол angle от вертикали вокруг шарнира pivot у своего торца.
 Body rodAt(double angle, Vector3 pivot) {
@@ -57,7 +46,7 @@ Body rodAt(double angle, Vector3 pivot) {
 }
 
 World singlePendulum(double angle) {
-    World world = makeWorld();
+    World world = worldOf(StepMethod::Realtime);
     const BodyId base = world.addBody(Body{});
     addHinge(world, base, world.addBody(rodAt(angle, kPivot)), kPivot, {0, 0, 1});
     return world;
@@ -65,7 +54,7 @@ World singlePendulum(double angle) {
 
 // Второй брусок висит на конце первого под своим углом.
 World doublePendulum(double first, double second) {
-    World world = makeWorld();
+    World world = worldOf(StepMethod::Realtime);
     const BodyId base = world.addBody(Body{});
     const Body upper = rodAt(first, kPivot);
     const Vector3 elbow = kPivot + Real(2 * kRodHalf) * Vector3{Real(std::sin(first)), Real(-std::cos(first)), 0};
@@ -77,7 +66,7 @@ World doublePendulum(double first, double second) {
 
 // Десять звеньев по 0,2 м висят вертикально на шарнирах; тело 0 — неподвижная опора.
 World hangingChain() {
-    World world = makeWorld();
+    World world = worldOf(StepMethod::Realtime);
     BodyId previous = world.addBody(Body{});
     for (int i = 0; i < 10; ++i) {
         const Vector3 joint = kPivot - Vector3{0, Real(0.2 * i), 0};
@@ -107,14 +96,14 @@ struct Swing {
 
 // angleOf — угол маятника, рад; swingEnergy — энергия размаха (от нижнего положения), Дж.
 template<class Angle> Swing swingFor(World world, double swingEnergy, Angle angleOf) {
-    const double start = mechanicalEnergy(world);
+    const double start = energyOf(world);
     double block = 0;
     Swing swing;
     double last = angleOf(world), first = -1, latest = -1;
     int crossings = 0;
     for (int frame = 0; frame < kFrames; ++frame) {
         world.step(kFrame);
-        const double energy = mechanicalEnergy(world), angle = angleOf(world);
+        const double energy = energyOf(world), angle = angleOf(world);
         swing.ripple = std::max(swing.ripple, (energy - start) / swingEnergy);
         swing.gap = std::max(swing.gap, double(world.joints().largestError(world.bodies())));
         block += energy / kBlockFrames;
@@ -142,13 +131,15 @@ double rodAngle(const World& world) {
 // Брусок отпущен с размахом amplitude: период по формуле, потеря и рост энергии, расхождение шарнира.
 void checkRodSwing(double amplitude, const char* name) {
     const World start = singlePendulum(amplitude);
-    const double swingEnergy = mechanicalEnergy(start) - mechanicalEnergy(singlePendulum(0));
+    const double swingEnergy = energyOf(start) - energyOf(singlePendulum(0));
     const Swing swing = swingFor(start, swingEnergy, rodAngle);
     const double expected = formulaPeriod(amplitude);
-    std::printf("  %s: период %.5f с при формуле %.5f (%+.3f %%); за 100 с потеря %.3f %% энергии размаха, рост средней до %.3f %%, колебание до %.3f %%, расхождение %.3f мм\n",
-                name, swing.period, expected, 100 * (swing.period / expected - 1), 100 * swing.loss, 100 * swing.rise, 100 * swing.ripple, 1e3 * swing.gap);
-    CHECK(std::fabs(swing.period / expected - 1) < kPeriodTolerance, "%s: период %.5f с вместо %.5f (%+.3f %%)", name, swing.period, expected,
-          100 * (swing.period / expected - 1));
+    std::printf("  %s: период %.5f с при формуле %.5f (%+.3f %%); за 100 с потеря %.3f %% энергии размаха, рост "
+                "средней до %.3f %%, колебание до %.3f %%, расхождение %.3f мм\n",
+                name, swing.period, expected, 100 * (swing.period / expected - 1), 100 * swing.loss, 100 * swing.rise,
+                100 * swing.ripple, 1e3 * swing.gap);
+    CHECK(std::fabs(swing.period / expected - 1) < kPeriodTolerance, "%s: период %.5f с вместо %.5f (%+.3f %%)", name,
+          swing.period, expected, 100 * (swing.period / expected - 1));
     CHECK(swing.loss < kLossLimit, "%s: за 100 с потеряно %.3f %% энергии размаха", name, 100 * swing.loss);
     CHECK(swing.rise < kRiseLimit, "%s: энергия в среднем выросла на %.3f %% размаха", name, 100 * swing.rise);
     CHECK(swing.ripple < kRippleLimit, "%s: энергия в один кадр выросла на %.3f %% размаха", name, 100 * swing.ripple);
@@ -162,9 +153,10 @@ void largeSwingKeepsPeriodAndEnergy() { checkRodSwing(2 * kPiExact / 3, "бол�
 // Двойной маятник, отпущенный с углами first и second от вертикали, за 100 с.
 Swing doubleSwing(double first, double second) {
     const World start = doublePendulum(first, second);
-    const double swingEnergy = mechanicalEnergy(start) - mechanicalEnergy(doublePendulum(0, 0));
+    const double swingEnergy = energyOf(start) - energyOf(doublePendulum(0, 0));
     const Swing swing = swingFor(start, swingEnergy, [](const World& world) { return rodAngle(world); });
-    std::printf("  двойной маятник (%.2f, %.2f рад): за 100 с потеря %.3f %% энергии размаха, рост средней до %.3f %%, колебание до %.3f %%, расхождение %.3f мм\n",
+    std::printf("  двойной маятник (%.2f, %.2f рад): за 100 с потеря %.3f %% энергии размаха, рост средней до %.3f %%, "
+                "колебание до %.3f %%, расхождение %.3f мм\n",
                 first, second, 100 * swing.loss, 100 * swing.rise, 100 * swing.ripple, 1e3 * swing.gap);
     return swing;
 }
@@ -188,7 +180,7 @@ void burstDoublePendulumKeepsEnergy() {
 // Груз тяжелее звена в ratio раз на цепи из десяти звеньев, отпущенной под углом angle от вертикали.
 World loadedChain(double ratio, double angle) {
     constexpr double kLength = 0.2, kThickness = 0.02, kDensity = 1000;
-    World world = makeWorld();
+    World world = worldOf(StepMethod::Realtime);
     const Vector3 along{Real(std::sin(angle)), Real(-std::cos(angle)), 0};
     const double half = (angle - kPiExact / 2) / 2; // звено вдоль своей оси x
     const Quaternion turn{Real(std::cos(half)), 0, 0, Real(std::sin(half))};
@@ -215,11 +207,11 @@ void loadedChainHolds(double ratio, double angle, double lossLimit, double gapLi
     World world = loadedChain(ratio, angle);
     const Body& load = world.bodies().back();
     const double scale = kGravity * 2 / double(load.mass.inverseMass); // вес груза на длине цепи
-    const double start = mechanicalEnergy(world);
+    const double start = energyOf(world);
     double lowest = 0, highest = 0, gap = 0;
     for (int frame = 0; frame < 600; ++frame) {
         world.step(kFrame);
-        const double change = (mechanicalEnergy(world) - start) / scale;
+        const double change = (energyOf(world) - start) / scale;
         lowest = std::min(lowest, change);
         highest = std::max(highest, change);
         gap = std::max(gap, double(world.joints().largestError(world.bodies())));
@@ -236,7 +228,8 @@ double deepestOverlap(const World& world) {
     double deepest = 0;
     for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0, world.joints()))
         if (pair.inContact())
-            deepest = std::max(deepest, double(overlapDepth(world.bodies()[size_t(pair.a)], world.bodies()[size_t(pair.b)])));
+            deepest = std::max(deepest,
+                               double(overlapDepth(world.bodies()[size_t(pair.a)], world.bodies()[size_t(pair.b)])));
     return deepest;
 }
 
@@ -249,11 +242,11 @@ void collidingChainHolds() {
     double scale = 0; // энергия падения всей цепи до вертикали: звенья тут не легче груза
     for (size_t i = 1; i < world.bodies().size(); ++i)
         scale += kGravity * 0.2 * (double(i) - 0.5) / double(world.bodies()[i].mass.inverseMass);
-    const double start = mechanicalEnergy(world);
+    const double start = energyOf(world);
     double highest = 0, gap = 0, overlap = 0;
     for (int frame = 0; frame < 900; ++frame) {
         world.step(kFrame);
-        highest = std::max(highest, (mechanicalEnergy(world) - start) / scale);
+        highest = std::max(highest, (energyOf(world) - start) / scale);
         gap = std::max(gap, double(world.joints().largestError(world.bodies())));
         overlap = std::max(overlap, deepestOverlap(world));
     }
@@ -269,33 +262,35 @@ void collidingChainHolds() {
 void hangingChainGainsNoEnergy() {
     constexpr int settleFrames = 60;
     World world = hangingChain();
-    const double start = mechanicalEnergy(world);
+    const double start = energyOf(world);
     double rebound = 0, drift = 0, lowest = 0, gap = 0;
     for (int frame = 1; frame <= kFrames; ++frame) {
         world.step(kFrame);
-        const double change = mechanicalEnergy(world) - start;
+        const double change = energyOf(world) - start;
         double& rise = frame <= settleFrames ? rebound : drift;
         if (frame == settleFrames + 1) lowest = change;
         rise = std::max(rise, change - lowest);
         lowest = std::min(lowest, change);
         gap = std::max(gap, double(world.joints().largestError(world.bodies())));
     }
-    std::printf("  цепь в покое: мягкие связи провисли на %.3f мДж, в первую секунду энергия отскочила на %.3f мДж, дальше за 100 с выросла не более чем на %.4f мДж, расхождение %.3f мм\n",
+    std::printf("  цепь в покое: мягкие связи провисли на %.3f мДж, в первую секунду энергия отскочила на %.3f мДж, "
+                "дальше за 100 с выросла не более чем на %.4f мДж, расхождение %.3f мм\n",
                 -1e3 * lowest, 1e3 * rebound, 1e3 * drift, 1e3 * gap);
-    CHECK(drift < kChainRiseLimit, "цепь в покое после первой секунды набрала %.4f мДж сверх достигнутого наименьшего", 1e3 * drift);
+    CHECK(drift < kChainRiseLimit, "цепь в покое после первой секунды набрала %.4f мДж сверх достигнутого наименьшего",
+          1e3 * drift);
     CHECK(rebound < kChainReboundLimit, "цепь в покое в первую секунду отскочила на %.3f мДж", 1e3 * rebound);
 }
 
 // Без тяжести брусок на оси вращается вечно: энергия постоянна. Потеря допустима до kLossLimit, рост — только до kSpinGrowthLimit:
 // энергия из ничего хуже потери.
 void checkSpin(World world, const char* name) {
-    const double start = mechanicalEnergy(world);
+    const double start = energyOf(world);
     double gap = 0;
     for (int frame = 0; frame < kFrames; ++frame) {
         world.step(kFrame);
         gap = std::max(gap, double(world.joints().largestError(world.bodies())));
     }
-    const double change = (mechanicalEnergy(world) - start) / start;
+    const double change = (energyOf(world) - start) / start;
     std::printf("  %s: за 100 с энергия %+.4f %%, расхождение %.3f мм\n", name, 100 * change, 1e3 * gap);
     CHECK(-change < kLossLimit, "%s: за 100 с потеряно %.4f %% энергии", name, -100 * change);
     CHECK(change < kSpinGrowthLimit, "%s: за 100 с набрано %.4f %% энергии из ничего", name, 100 * change);
@@ -310,17 +305,17 @@ void spinWithoutGravityKeepsEnergy() {
     Body& rod = world.body(BodyId(1));
     const Vector3 inertia{1 / rod.mass.inverseInertia.x, 1 / rod.mass.inverseInertia.y, 1 / rod.mass.inverseInertia.z};
     rod.angularMomentum = rod.orientation.rotate(inertia.scaled(rod.orientation.rotateInverse({0, 0, Real(omega)})));
-    rod.linearMomentum = Real(mass(rod)) * Vector3{0, 0, Real(omega)}.cross(rod.position - kPivot);
+    rod.linearMomentum = Real(massOf(rod)) * Vector3{0, 0, Real(omega)}.cross(rod.position - kPivot);
     checkSpin(world, "вращение без тяжести 7,4 рад/с");
 }
 
 // Брусок 0,8 × 0,1 × 0,1 м, ось на конце, скорость от 5 до 40 рад/с: поворот за подшаг — от 0,6° до 4,8°.
 World spinner(double omega) {
-    World world = makeWorld();
+    World world = worldOf(StepMethod::Realtime);
     world.gravity = {};
     const BodyId base = world.addBody(Body{});
     Body rod = Body::box({0.4, 0.05, 0.05}, 1000, {0.4, 0, 0});
-    rod.linearMomentum = {0, Real(mass(rod) * omega * 0.4), 0};
+    rod.linearMomentum = {0, Real(massOf(rod) * omega * 0.4), 0};
     rod.angularMomentum = {0, 0, Real(omega) / rod.mass.inverseInertia.z};
     addHinge(world, base, world.addBody(rod), {0, 0, 0}, {0, 0, 1});
     return world;
@@ -347,16 +342,14 @@ World tumblingPair(double spinA, double spinB, double tilt, bool isHinge) {
         const Vector3 center{Real(i == 0 ? -lengths[i] : lengths[i]), 0, 0};
         Body rod = Body::box({Real(lengths[i]), Real(0.05), Real(0.09)}, 1000, center);
         const Vector3 spin = common + Vector3{0, 0, Real(spins[i])};
-        rod.linearMomentum = Real(mass(rod)) * spin.cross(center);
+        rod.linearMomentum = Real(massOf(rod)) * spin.cross(center);
         const Vector3 inverse = rod.mass.inverseInertia;
         rod.angularMomentum = {spin.x / inverse.x, spin.y / inverse.y, spin.z / inverse.z};
         rod.filter.group = 1;
         ids[i] = world.addBody(rod);
     }
-    if (isHinge)
-        addHinge(world, ids[0], ids[1], {0, 0, 0}, {0, 0, 1});
-    else
-        addBallJoint(world, ids[0], ids[1], {0, 0, 0});
+    if (isHinge) addHinge(world, ids[0], ids[1], {0, 0, 0}, {0, 0, 1});
+    else addBallJoint(world, ids[0], ids[1], {0, 0, 0});
     return world;
 }
 

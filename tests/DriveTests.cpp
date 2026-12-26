@@ -1,6 +1,7 @@
 // Ползуны и шарниры с приводом, сухим трением и пределом хода в основном шаге против формул механики: v = F t / m,
 // ω = τ t / I, закон Кулона для схваченного груза. Допуски записаны до прогона.
 #include "Check.hpp"
+#include "TestWorld.hpp"
 
 #include "world/World.hpp"
 #include "world/WorldJoints.hpp"
@@ -10,22 +11,19 @@
 
 namespace {
 using namespace kp;
+using namespace kp::test;
 
-constexpr Real kFrame = Real(1) / 60;
 constexpr double kSpeedShare = 1e-3; // доля скорости по формуле
 constexpr double kStill = 1e-4;      // м или рад: стоит
 constexpr double kLimitDepth = 1e-4; // м или рад: заход за предел хода
 constexpr double kRailGap = 5e-4;    // м: расхождение ползунов под грузом в 100 раз тяжелее пальца
 
 World makeWorld(Vector3 gravity = {}) {
-    World world;
-    world.method = StepMethod::Realtime;
-    world.sleeping = false;
+    World world = worldOf(StepMethod::Realtime);
     world.gravity = gravity;
     return world;
 }
 
-double mass(const Body& body) { return 1 / double(body.mass.inverseMass); }
 double inertiaAboutZ(const Body& body) { return 1 / double(body.mass.inverseInertia.z); }
 
 // Брусок 1 м длиной на неподвижном основании: ползун вдоль x или шарнир вокруг z.
@@ -49,7 +47,8 @@ struct Turn {
     HingeJoint& joint;
 
     explicit Turn(Vector3 gravity = {}, Vector3 pivot = {})
-        : world(makeWorld(gravity)), block(Slide::addBlock(world)),
+        : world(makeWorld(gravity)),
+          block(Slide::addBlock(world)),
           joint(addHinge(world, BodyId(0), block, pivot, {0, 0, 1})) {}
     const Body& body() const { return world.body(block); }
 };
@@ -57,25 +56,25 @@ struct Turn {
 void motorPushesWithItsStrength() {
     Slide slide;
     slide.joint.holdSpeed = true, slide.joint.driveSpeed = 2, slide.joint.driveStrength = 20;
-    for (int i = 0; i < 30; ++i) slide.world.step(kFrame);
-    CHECK_NEAR(slide.body().linearVelocity().x, 20 * 0.5 / mass(slide.body()), kSpeedShare * 0.5);
-    for (int i = 0; i < 270; ++i) slide.world.step(kFrame);
+    run(slide.world, 30);
+    CHECK_NEAR(slide.body().linearVelocity().x, 20 * 0.5 / massOf(slide.body()), kSpeedShare * 0.5);
+    run(slide.world, 270);
     CHECK_NEAR(slide.body().linearVelocity().x, 2, kSpeedShare * 2);
 
     Turn turn;
     turn.joint.holdSpeed = true, turn.joint.driveSpeed = 3, turn.joint.driveStrength = 1;
     const double inertia = inertiaAboutZ(turn.body());
-    for (int i = 0; i < 30; ++i) turn.world.step(kFrame);
+    run(turn.world, 30);
     CHECK_NEAR(turn.body().angularVelocity().z, 0.5 / inertia, kSpeedShare * 0.5 / inertia);
-    for (int i = 0; i < 570; ++i) turn.world.step(kFrame);
+    run(turn.world, 570);
     CHECK_NEAR(turn.body().angularVelocity().z, 3, kSpeedShare * 3);
 }
 
 void constantDriveForceAccelerates() {
     Slide slide;
     slide.joint.driveForce = 20;
-    for (int i = 0; i < 60; ++i) slide.world.step(kFrame);
-    CHECK_NEAR(slide.body().linearVelocity().x, 20 / mass(slide.body()), kSpeedShare * 20 / mass(slide.body()));
+    run(slide.world, 60);
+    CHECK_NEAR(slide.body().linearVelocity().x, 20 / massOf(slide.body()), kSpeedShare * 20 / massOf(slide.body()));
 }
 
 // Момент силы извне (Body::torque) складывается с моментом мотора: до предела мотор держит скорость, сверх — уступает.
@@ -100,7 +99,7 @@ void dryFrictionHoldsUpToItsStrength() {
             slide.world.body(slide.block).force += Vector3{Real(30 * load), 0, 0};
             slide.world.step(kFrame);
         }
-        const double speed = std::max(0.0, load - 1) * 30 / mass(slide.body());
+        const double speed = std::max(0.0, load - 1) * 30 / massOf(slide.body());
         CHECK_NEAR(slide.body().linearVelocity().x, speed, std::max(kSpeedShare * speed, kStill));
         if (load < 1) CHECK_NEAR(slide.body().position.x, 0, kStill);
     }
@@ -134,7 +133,7 @@ void limitStopsTheFall() {
 void gripFollowsCoulomb(double load, double margin) {
     constexpr double kHalf = 0.05, kMu = 0.5, kAcceleration = 2, kGravity = 9.81;
     World world = makeWorld({0, Real(-kGravity), 0});
-    const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, 3, 0}));
+    const BodyId base = world.addBody(anchor({0, 3, 0}));
     const BodyId carriage = world.addBody(Body::box({0.3, 0.03, 0.1}, 500, {0, 0.5, 0}));
     addSlider(world, base, carriage, {0, 0.5, 0}, {0, 1, 0}).holdSpeed = true;
     for (const double side : {-1.0, 1.0}) {
@@ -160,7 +159,8 @@ void gripFollowsCoulomb(double load, double margin) {
         gap = std::max(gap, double(world.joints().largestError(world.bodies())));
     }
     CHECK(gap < kRailGap, "груз %g кг, запас %g: ползуны разошлись на %.3f мм", load, margin, 1e3 * gap);
-    CHECK((std::abs(slip()) < 5e-3) == (margin > 1), "груз %g кг, запас %g: сполз на %.2f мм", load, margin, 1e3 * slip());
+    CHECK((std::abs(slip()) < 5e-3) == (margin > 1), "груз %g кг, запас %g: сполз на %.2f мм", load, margin,
+          1e3 * slip());
 }
 
 // Привод положения идёт к цели с заданной скоростью: приходит за «путь / скорость» и не проскакивает её.
@@ -177,7 +177,8 @@ void servoArrivesOnTime(StepMethod method) {
         if (i == 15) CHECK_NEAR(at, 0.25 * kSpeed, kSpeed / 60 + kStill);
         if (i >= 32) CHECK_NEAR(at, kTarget, kOvershoot);
     }
-    CHECK(farthest < kTarget + kOvershoot, "шаг %d: привод проскочил цель на %.6f рад", int(method), farthest - kTarget);
+    CHECK(farthest < kTarget + kOvershoot, "шаг %d: привод проскочил цель на %.6f рад", int(method),
+          farthest - kTarget);
 }
 
 // Груз на конце метрового рычага: момента хватает с запасом, и рычаг стоит под нужным углом.
@@ -205,7 +206,7 @@ void servoHoldsLoad(StepMethod method, double load) {
 void motorKeepsSpeedUnderLoad(double load) {
     constexpr double kLag = 1e-4; // доля скорости
     World world = makeWorld({0, Real(-9.81), 0});
-    world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, 0, -1}));
+    world.addBody(anchor({0, 0, -1}));
     const BodyId arm = world.addBody(Body::box({0.5, 0.03, 0.03}, 1000, {0.5, 0, 0}));
     const BodyId weight = world.addBody(Body::box({0.05, 0.05, 0.05}, Real(load / 0.001), {1, 0, 0}));
     world.body(arm).filter.group = world.body(weight).filter.group = 1;
@@ -213,9 +214,9 @@ void motorKeepsSpeedUnderLoad(double load) {
     motor.holdSpeed = true, motor.driveSpeed = 1;
     motor.driveStrength = Real(20 * 9.81 * (load + 4));
     addWeld(world, arm, weight, {1, 0, 0});
-    for (int i = 0; i < 5; ++i) world.step(kFrame);
+    run(world, 5);
     const double from = motor.coordinate(world.bodies());
-    for (int i = 0; i < 30; ++i) world.step(kFrame);
+    run(world, 30);
     const double passed = double(motor.coordinate(world.bodies())) - from;
     CHECK(std::abs(passed / 0.5 - 1) < kLag, "груз %g кг: за полсекунды %.6f рад вместо 0,5", load, passed);
 }
@@ -225,23 +226,23 @@ void servoYieldsToHeavyLoad() {
     Slide slide({0, Real(-9.81), 0}, {0, 1, 0});
     const double acceleration = 9.81 / 4;
     slide.joint.holdPosition = true, slide.joint.driveSpeed = 1;
-    slide.joint.driveStrength = Real(mass(slide.body()) * (9.81 - acceleration));
-    for (int i = 0; i < 60; ++i) slide.world.step(kFrame);
+    slide.joint.driveStrength = Real(massOf(slide.body()) * (9.81 - acceleration));
+    run(slide.world, 60);
     CHECK_NEAR(slide.body().linearVelocity().y, -acceleration, kSpeedShare * acceleration);
 }
 
 void servoTakesShortWayAndRespectsLimits() {
     Turn turn;
     turn.joint.holdPosition = true, turn.joint.driveSpeed = 3, turn.joint.drivePosition = 3;
-    for (int i = 0; i < 90; ++i) turn.world.step(kFrame);
+    run(turn.world, 90);
     turn.joint.drivePosition = -3; // через ±π — 0,28 рад, а назад — 6
-    for (int i = 0; i < 15; ++i) turn.world.step(kFrame);
+    run(turn.world, 15);
     CHECK_NEAR(turn.joint.coordinate(turn.world.bodies()), -3, kStill);
 
     Slide slide;
     slide.joint.upper = Real(0.3), slide.joint.lower = Real(-0.3);
     slide.joint.holdPosition = true, slide.joint.driveSpeed = 1, slide.joint.drivePosition = 1;
-    for (int i = 0; i < 60; ++i) slide.world.step(kFrame);
+    run(slide.world, 60);
     CHECK_NEAR(slide.joint.coordinate(slide.world.bodies()), 0.3, kStill);
 }
 
@@ -250,10 +251,10 @@ void servoWakesForNewTarget() {
     Slide slide({0, Real(-9.81), 0});
     slide.world.sleeping = true;
     slide.joint.holdPosition = true, slide.joint.driveSpeed = 1, slide.joint.drivePosition = Real(0.2);
-    for (int i = 0; i < 180; ++i) slide.world.step(kFrame);
+    run(slide.world, 180);
     CHECK(slide.world.report().asleep == 1, "у цели спит тел: %d", int(slide.world.report().asleep));
     slide.joint.drivePosition = Real(-0.2);
-    for (int i = 0; i < 60; ++i) slide.world.step(kFrame);
+    run(slide.world, 60);
     CHECK_NEAR(slide.joint.coordinate(slide.world.bodies()), -0.2, kStill);
 }
 } // namespace

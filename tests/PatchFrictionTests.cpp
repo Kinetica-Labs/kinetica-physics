@@ -46,8 +46,8 @@ Braking brakingOf(const Slab& slab, double speedX, double speedZ, double spin) {
         for (int corner = 0; corner < 4; ++corner) {
             const double x = corner & 1 ? slab.halfX : -slab.halfX;
             const double z = corner & 2 ? slab.halfZ : -slab.halfZ;
-            const double pressure =
-                0.25 * (1 + centerX * x / (slab.halfX * slab.halfX) + centerZ * z / (slab.halfZ * slab.halfZ));
+            const double pressure = 0.25 * (1 + centerX * x / (slab.halfX * slab.halfX) +
+                                            centerZ * z / (slab.halfZ * slab.halfZ));
             const double cornerX = speedX + spin * z;
             const double cornerZ = speedZ - spin * x;
             const double share = -slab.friction * pressure / std::max(std::hypot(cornerX, cornerZ), 1e-300);
@@ -138,10 +138,12 @@ void compareRest(const Slab& slab, const Motion& start, double mostShift, double
         const Motion rest = restInEngine(method, slab, start);
         const double shift = std::hypot(rest.x - exact.x, rest.z - exact.z) / path;
         const double turn = std::fabs(rest.turn - exact.turn);
-        CHECK(shift < mostShift, "%s: скорость %.1f м/с, вращение %.0f рад/с, поворот %.0f°: место мимо на %.1f %% пути",
-              method.name, std::hypot(start.speedX, start.speedZ), start.spin, start.turn * 180 / kPi, 100 * shift);
+        CHECK(shift < mostShift,
+              "%s: скорость %.1f м/с, вращение %.0f рад/с, поворот %.0f°: место мимо на %.1f %% пути", method.name,
+              std::hypot(start.speedX, start.speedZ), start.spin, start.turn * 180 / kPi, 100 * shift);
         CHECK(turn < mostTurn, "%s: скорость %.1f м/с, вращение %.0f рад/с, поворот %.0f°: повёрнут на %.1f° мимо",
-              method.name, std::hypot(start.speedX, start.speedZ), start.spin, start.turn * 180 / kPi, turn * 180 / kPi);
+              method.name, std::hypot(start.speedX, start.speedZ), start.spin, start.turn * 180 / kPi,
+              turn * 180 / kPi);
     }
 }
 

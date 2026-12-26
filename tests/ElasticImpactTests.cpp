@@ -3,6 +3,7 @@
 // тело касается поверхности, а не в начале кадра. Поймано на записях настоящих бросков кубика: удар шёл строго
 // вдоль нормали, трение терялось, и расчёт уходил от опыта на 40 % ребра.
 #include "Check.hpp"
+#include "TestWorld.hpp"
 
 #include "world/World.hpp"
 #include "world/WorldJoints.hpp"
@@ -14,9 +15,9 @@
 
 namespace {
 using namespace kp;
+using namespace kp::test;
 
-constexpr Real kFrame = Real(1) / 60; // с
-constexpr Real kDensity = 1000;       // кг/м³
+constexpr Real kDensity = 1000; // кг/м³
 
 // Каждая проверка идёт дважды: острова решает точный решатель и острова решают проходы.
 constexpr int kSolvers[] = {4096, 0}; // StepSettings::conePoints
@@ -36,9 +37,7 @@ Body withSurface(Body body, Real friction, Real restitution) {
     return body;
 }
 
-Body floorSlab(Real friction, Real restitution) {
-    return withSurface(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}), friction, restitution);
-}
+Body floorSlab(Real friction, Real restitution) { return withSurface(slab(), friction, restitution); }
 
 void setVelocity(Body& body, Vector3 linear, Vector3 angular = {}) {
     body.linearMomentum = (1 / body.mass.inverseMass) * linear;
@@ -162,7 +161,7 @@ void rowPassesTheHit() {
 
 // Маятник Ньютона: отлетает один крайний шар, в какой бы миг кадра ни пришёлся удар и спят ли соседи. Толчок первого
 // шара сдвигает этот миг: сто толчков проходят весь кадр.
-World cradle(Real push) { // м/с
+World cradle(Real push) {                                               // м/с
     constexpr Real kRadius = Real(0.1), kLength = 1, kGap = Real(5e-4); // м
     World world;
     const BodyId beam = world.addBody(Body::box({1, Real(0.02), Real(0.02)}, 0, {0, kLength, 0}));
@@ -213,7 +212,7 @@ void standingCratesReturnTheBall() {
                 world.addBody(floorSlab(Real(0.5), 0));
                 for (int k = 0; k < crates; ++k)
                     world.addBody(Body::box({kHalf, kHalf, kHalf}, 100, {0, kHalf + 2 * kHalf * Real(k), 0}));
-                for (int frame = 0; frame < 30; ++frame) world.step(kFrame);
+                run(world, 30);
 
                 const Vector3 place{Real(0.03), 2 * kHalf * Real(crates) + kRadius + kGap, Real(0.02)};
                 const Real crateMass = 1 / world.bodies().back().mass.inverseMass;

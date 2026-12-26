@@ -39,8 +39,11 @@ const Known* known(const char* key) {
 
 // Наибольший разрыв сочленений за 2 с у сцен с точным ответом, м: замер 2026-12-13 с запасом в полтора раза.
 double gapLimit(const char* key) {
-    const struct { const char* key; double limit; } m[] = {{"pendulum", 0.4e-3}, {"gyroscope", 0.9e-3}, {"cone", 0.3e-3},
-                                                           {"crank", 0.6e-3},    {"chain100", 18e-3},  {"beam", 66e-3}};
+    const struct {
+        const char* key;
+        double limit;
+    } m[] = {{"pendulum", 0.4e-3}, {"gyroscope", 0.9e-3}, {"cone", 0.3e-3},
+             {"crank", 0.6e-3},    {"chain100", 18e-3},   {"beam", 66e-3}};
     for (const auto& row : m)
         if (std::strcmp(row.key, key) == 0) return row.limit;
     return 1e-3;
@@ -97,7 +100,8 @@ int checkExact() {
         const double limit = gapLimit(scene.key);
         const bool held = gap <= limit;
         failures += !held;
-        std::printf("%-12s разрыв %8.3f мм  предел %.1f мм  %s\n", scene.key, 1e3 * gap, 1e3 * limit, held ? "держится" : "ОТКАЗ");
+        std::printf("%-12s разрыв %8.3f мм  предел %.1f мм  %s\n", scene.key, 1e3 * gap, 1e3 * limit,
+                    held ? "держится" : "ОТКАЗ");
     }
     return failures;
 }

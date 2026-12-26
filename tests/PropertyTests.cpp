@@ -32,14 +32,18 @@ struct Random {
     double unit() { return double(next() >> 11) * (1.0 / 9007199254740992.0); } // [0, 1)
     double between(double low, double high) { return low + (high - low) * unit(); }
     int below(int n) { return int(next() % std::uint64_t(n)); }
-    Vector3 vector(double size) { return {Real(between(-size, size)), Real(between(-size, size)), Real(between(-size, size))}; }
+    Vector3 vector(double size) {
+        return {Real(between(-size, size)), Real(between(-size, size)), Real(between(-size, size))};
+    }
 };
 
 // Итог серии входов: сколько из них нарушило утверждение и наибольшее нарушение.
 struct Tally {
     long cases = 0, failures = 0;
     double worst = 0;
-    void add(double violation, double tolerance) { ++cases, failures += !(violation <= tolerance), worst = std::fmax(worst, violation); }
+    void add(double violation, double tolerance) {
+        ++cases, failures += !(violation <= tolerance), worst = std::fmax(worst, violation);
+    }
 };
 
 // --- Разложение Холецкого по профилю (ProfileMatrix.hpp) -------------------------------------------
@@ -78,12 +82,17 @@ Tally choleskyProperty(std::uint64_t seed, int cases, bool singular) {
         double violation = 0;
         for (int i = 0; i < n; ++i) {
             double residual = -double(b[size_t(i)]), scale = 0;
-            for (int j = 0; j < n; ++j) residual += double(A[at(i, j)] * x[size_t(j)]), scale += std::fabs(double(A[at(i, j)])) * (std::fabs(double(x[size_t(j)])) + std::fabs(double(z[size_t(j)])));
+            for (int j = 0; j < n; ++j)
+                residual += double(A[at(i, j)] * x[size_t(j)]),
+                    scale += std::fabs(double(A[at(i, j)])) *
+                             (std::fabs(double(x[size_t(j)])) + std::fabs(double(z[size_t(j)])));
             if (scale > 0) violation = std::fmax(violation, std::fabs(residual) / scale);
             for (int j = first[size_t(i)]; j <= i && !singular; ++j) {
                 double product = 0;
-                for (int k = std::max(first[size_t(i)], first[size_t(j)]); k <= j; ++k) product += double(a.at(i, k) * a.at(j, k));
-                violation = std::fmax(violation, std::fabs(product - double(A[at(i, j)])) / std::sqrt(double(A[at(i, i)] * A[at(j, j)])));
+                for (int k = std::max(first[size_t(i)], first[size_t(j)]); k <= j; ++k)
+                    product += double(a.at(i, k) * a.at(j, k));
+                violation = std::fmax(violation, std::fabs(product - double(A[at(i, j)])) /
+                                                     std::sqrt(double(A[at(i, i)] * A[at(j, j)])));
             }
         }
         tally.add(violation, 1e-12);
@@ -96,7 +105,8 @@ Tally choleskyProperty(std::uint64_t seed, int cases, bool singular) {
 // A_S — подматрица A на нынешнем наборе линий в порядке их входа. A = L Lᵀ + I с профилем: наименьшее
 // собственное число не меньше единицы, зависимых строк нет. Профиль новой строки — от самой ранней
 // связанной с ней линии набора, как в SetFactor. Нарушение и допуск — как у choleskyProperty: 1e-12.
-double updatedResidual(Random& random, const UpdatedCholesky& factor, const std::vector<Real>& A, int n, const std::vector<int>& lines) {
+double updatedResidual(Random& random, const UpdatedCholesky& factor, const std::vector<Real>& A, int n,
+                       const std::vector<int>& lines) {
     const size_t m = lines.size();
     const auto a = [&](size_t i, size_t j) { return A[size_t(lines[i] * n + lines[j])]; };
     StepArray<Real> z(m), b(m, 0);
@@ -109,7 +119,9 @@ double updatedResidual(Random& random, const UpdatedCholesky& factor, const std:
     double violation = 0;
     for (size_t i = 0; i < m; ++i) {
         double residual = -double(b[i]), scale = 0;
-        for (size_t j = 0; j < m; ++j) residual += double(a(i, j) * x[j]), scale += std::fabs(double(a(i, j))) * (std::fabs(double(x[j])) + std::fabs(double(z[j])));
+        for (size_t j = 0; j < m; ++j)
+            residual += double(a(i, j) * x[j]),
+                scale += std::fabs(double(a(i, j))) * (std::fabs(double(x[j])) + std::fabs(double(z[j])));
         if (scale > 0) violation = std::fmax(violation, std::fabs(residual) / scale);
     }
     return violation;
@@ -212,7 +224,8 @@ std::vector<Body> touchingPair(Random& random, bool bounce) {
     for (Body& body : bodies) body.orientation = Quaternion::fromRotationVector(random.vector(3));
     Vector3 direction = random.vector(1);
     if (direction.length() < Real(0.1)) direction = {0, 1, 0};
-    bodies[1].position = ((bodies[0].boundingRadius() + bodies[1].boundingRadius() + 1) / direction.length()) * direction;
+    bodies[1].position = ((bodies[0].boundingRadius() + bodies[1].boundingRadius() + 1) / direction.length()) *
+                         direction;
     // Сдвиг вдоль линии ближайших точек на t уменьшает расстояние ровно на t.
     const Separation apart = separationOf(bodies[0], bodies[1]);
     bodies[1].position -= (apart.distance - Real(random.between(0, 0.5)) * kContactDistance) * apart.normal;
@@ -228,8 +241,11 @@ std::vector<Body> flushStack(Random& random, bool bounce) {
         if (k == 0) solid.body.orientation = Quaternion::fromRotationVector(random.vector(3));
         else {
             const Body& base = bodies.back();
-            const Vector3 seat{Real(random.between(-0.05, 0.05)), below + solid.halfHeight + Real(random.between(0, 0.5)) * kContactDistance, Real(random.between(-0.05, 0.05))};
-            solid.body.orientation = base.orientation * Quaternion::fromRotationVector({0, Real(random.between(-3, 3)), 0});
+            const Vector3 seat{Real(random.between(-0.05, 0.05)),
+                               below + solid.halfHeight + Real(random.between(0, 0.5)) * kContactDistance,
+                               Real(random.between(-0.05, 0.05))};
+            solid.body.orientation = base.orientation *
+                                     Quaternion::fromRotationVector({0, Real(random.between(-3, 3)), 0});
             solid.body.position = base.position + base.orientation.rotate(seat);
         }
         below = solid.halfHeight;
@@ -249,7 +265,8 @@ Momenta momentaOf(const std::vector<Body>& bodies) {
         total.linear += body.linearMomentum;
         total.angular += body.angularMomentum + body.position.cross(body.linearMomentum);
         total.linearScale += double(body.linearMomentum.length());
-        total.angularScale += double(body.angularMomentum.length() + body.position.length() * body.linearMomentum.length());
+        total.angularScale += double(body.angularMomentum.length() +
+                                     body.position.length() * body.linearMomentum.length());
         total.energy += double(kineticEnergyOf(body));
     }
     return total;
@@ -257,7 +274,8 @@ Momenta momentaOf(const std::vector<Body>& bodies) {
 
 Real closingSpeed(const std::vector<Body>& bodies, const ContactPair& pair, const ContactPoint& point) {
     const Vector3 at = Real(0.5) * (point.onA + point.onB);
-    return pair.manifold.normal.dot(pointVelocity(bodies[size_t(pair.b)], at) - pointVelocity(bodies[size_t(pair.a)], at));
+    return pair.manifold.normal.dot(pointVelocity(bodies[size_t(pair.b)], at) -
+                                    pointVelocity(bodies[size_t(pair.a)], at));
 }
 
 // Этап удара точного шага (ExactStep::resolveImpacts): два прохода, второй — с трением в центре
@@ -296,7 +314,8 @@ ImpactTallies impactProperty(std::uint64_t seed, int cases, bool stacked, bool b
                 if (point.separation > kContactDistance) continue;
                 const Real approach = closingSpeed(before, pair, point);
                 const Real bounce = std::max(before[size_t(pair.a)].restitution, before[size_t(pair.b)].restitution);
-                shortfall = std::fmax(shortfall, double((approach < 0 ? -bounce * approach : Real(0)) - closingSpeed(bodies, pair, point)));
+                shortfall = std::fmax(shortfall, double((approach < 0 ? -bounce * approach : Real(0)) -
+                                                        closingSpeed(bodies, pair, point)));
             }
         tally.speed.add(shortfall, 1e-6);
     }
@@ -309,10 +328,14 @@ Tally fromAxesProperty(std::uint64_t seed, int cases) {
     Random random{seed};
     Tally tally;
     for (int c = 0; c < cases; ++c) {
-        const Quaternion q = Quaternion{Real(random.between(-1, 1)), Real(random.between(-1, 1)), Real(random.between(-1, 1)), Real(random.between(-1, 1))}.unit();
+        const Quaternion q = Quaternion{Real(random.between(-1, 1)), Real(random.between(-1, 1)),
+                                        Real(random.between(-1, 1)), Real(random.between(-1, 1))}
+                                 .unit();
         const Quaternion back = Quaternion::fromAxes(q.rotate({1, 0, 0}), q.rotate({0, 1, 0}), q.rotate({0, 0, 1}));
-        const double same = std::fabs(double(back.w - q.w)) + std::fabs(double(back.x - q.x)) + std::fabs(double(back.y - q.y)) + std::fabs(double(back.z - q.z));
-        const double opposite = std::fabs(double(back.w + q.w)) + std::fabs(double(back.x + q.x)) + std::fabs(double(back.y + q.y)) + std::fabs(double(back.z + q.z));
+        const double same = std::fabs(double(back.w - q.w)) + std::fabs(double(back.x - q.x)) +
+                            std::fabs(double(back.y - q.y)) + std::fabs(double(back.z - q.z));
+        const double opposite = std::fabs(double(back.w + q.w)) + std::fabs(double(back.x + q.x)) +
+                                std::fabs(double(back.y + q.y)) + std::fabs(double(back.z + q.z));
         tally.add(std::fmin(same, opposite), 1e-12);
     }
     return tally;
@@ -331,7 +354,9 @@ GentlePath gentlePath(Random& random) {
     const bool closed = random.below(2) == 1;
     const double step = (closed ? 2.0 : 1.5) * 3.14159265358979323846 / (closed ? n : n - 1);
     std::vector<Vector3> through;
-    for (int k = 0; k < n; ++k) through.push_back(Vector3{Real(std::cos(step * k)), 0, Real(std::sin(step * k))} + random.vector(0.3 * step / 1.7320508));
+    for (int k = 0; k < n; ++k)
+        through.push_back(Vector3{Real(std::cos(step * k)), 0, Real(std::sin(step * k))} +
+                          random.vector(0.3 * step / 1.7320508));
     return {Path(through, closed), step, through};
 }
 
@@ -354,7 +379,8 @@ void checkKnot(Random& random, const GentlePath& curve, const std::vector<Vector
 // |d| — до 0,2 шага точек. Допуски 1e-12 м и 1e-9 м.
 void checkClosest(Random& random, const GentlePath& curve, PathTallies& tallies) {
     const Path& path = curve.path;
-    const Vector3 shift = random.vector(0.2 * curve.spacing / 1.7320508), x = path.point(Real(random.between(0, double(path.span())))) + shift;
+    const Vector3 shift = random.vector(0.2 * curve.spacing / 1.7320508),
+                  x = path.point(Real(random.between(0, double(path.span())))) + shift;
     const Real u = path.closest(x);
     const Vector3 gap = path.point(u) - x;
     const double along = double(gap.dot(path.tangent(u)));
@@ -370,15 +396,18 @@ void checkClosest(Random& random, const GentlePath& curve, PathTallies& tallies)
 // часть, она убывает вместе с шагом (при δ = 1/64 — до 1,1e-2 рад/м, при 1/1024 — 3e-4).
 // У замкнутой кривой нормаль смыкается: в конце круга та же, что в начале, до 1e-9.
 void checkNormal(Random& random, const Path& path, PathTallies& tallies) {
-    const Real u = Real(random.between(0, double(path.span()) - (path.closed() ? 0 : 1.0 / 1024))), next = u + Real(1) / 1024;
+    const Real u = Real(random.between(0, double(path.span()) - (path.closed() ? 0 : 1.0 / 1024))),
+               next = u + Real(1) / 1024;
     const Vector3 t1 = path.tangent(u), n1 = path.normal(u), t2 = path.tangent(next), n2 = path.normal(next);
     tallies.unit.add(std::fabs(double(n1.length()) - 1), 1e-12);
     tallies.across.add(std::fabs(double(n1.dot(t1))), 1e-12);
     double travelled = double(path.length(next) - path.length(u));
     if (travelled < 0) travelled += double(path.length()); // замкнутая кривая: переход через начало
     const double twist = 0.5 * std::fabs(double(n2.dot(t1.cross(n1)) - n1.dot(t2.cross(n2))));
-    tallies.twist.add(twist - ((path.closed() ? 3.14159265358979323846 / double(path.length()) : 0) + 1e-2) * travelled, 0);
-    if (path.closed()) tallies.seam.add(double((path.normal(0) - path.normal(path.span() * Real(1 - 1e-12))).length()), 1e-9);
+    tallies.twist.add(twist - ((path.closed() ? 3.14159265358979323846 / double(path.length()) : 0) + 1e-2) * travelled,
+                      0);
+    if (path.closed())
+        tallies.seam.add(double((path.normal(0) - path.normal(path.span() * Real(1 - 1e-12))).length()), 1e-9);
 }
 
 // Длина дуги до случайного u против сумм хорд: на каждом отрезке кривой 128 и 256 хорд и уточнение
@@ -390,7 +419,10 @@ double lengthError(Random& random, const Path& path) {
         const double from = segment, span = std::fmin(segment + 1.0, u) - from;
         double sum[2] = {0, 0};
         for (int fine = 0; fine < 2; ++fine)
-            for (int k = 0, pieces = 128 << fine; k < pieces; ++k) sum[fine] += double((path.point(Real(from + span * (k + 1) / pieces)) - path.point(Real(from + span * k / pieces))).length());
+            for (int k = 0, pieces = 128 << fine; k < pieces; ++k)
+                sum[fine] += double(
+                    (path.point(Real(from + span * (k + 1) / pieces)) - path.point(Real(from + span * k / pieces)))
+                        .length());
         reference += (4 * sum[1] - sum[0]) / 3;
     }
     return std::fabs(double(path.length(Real(u))) - reference);
@@ -413,31 +445,38 @@ PathTallies pathProperty(std::uint64_t seed, int cases) {
 // составляющая вдоль нормали плоскости постоянна.
 void planarPathKeepsNormal() {
     std::vector<Vector3> ring;
-    for (int k = 0; k < 8; ++k) ring.push_back({Real(std::cos(0.785398163397448 * k)), 0, Real(std::sin(0.785398163397448 * k))});
+    for (int k = 0; k < 8; ++k)
+        ring.push_back({Real(std::cos(0.785398163397448 * k)), 0, Real(std::sin(0.785398163397448 * k))});
     const Path path(ring, true);
     double out = 0;
-    for (int k = 0; k < 800; ++k) out = std::fmax(out, std::fabs(double(path.normal(Real(0.01 * k)).y - path.normal(0).y)));
+    for (int k = 0; k < 800; ++k)
+        out = std::fmax(out, std::fabs(double(path.normal(Real(0.01 * k)).y - path.normal(0).y)));
     CHECK(out < 1e-12, "нормаль плоского кольца повернулась относительно плоскости на %.2e", out);
     // То же кольцо — окружность радиуса 1 м через 8 точек: кривизна и длина близки к её собственным.
     double bend = 0;
-    for (int k = 0; k < 800; ++k) bend = std::fmax(bend, std::fabs(double(path.curvature(Real(0.01 * k)).length()) - 1));
+    for (int k = 0; k < 800; ++k)
+        bend = std::fmax(bend, std::fabs(double(path.curvature(Real(0.01 * k)).length()) - 1));
     CHECK(bend < 0.06, "кривизна кольца через 8 точек отличается от 1 на %.3f", bend);
     CHECK_NEAR(double(path.length()), 6.283185307179586, 5e-3);
 }
 
 void expectNone(const char* statement, const Tally& tally) {
-    CHECK(tally.failures == 0, "%s: нарушений %ld из %ld, наибольшее %.3g", statement, tally.failures, tally.cases, tally.worst);
+    CHECK(tally.failures == 0, "%s: нарушений %ld из %ld, наибольшее %.3g", statement, tally.failures, tally.cases,
+          tally.worst);
 }
 
 // Дыра: утверждение, про которое известно, что оно неверно. Проверка держит это знание: если
 // нарушения исчезли, алгоритм дыру закрыл — и утверждение пора переносить в доказуемые.
-void expectSome(const char* hole, const Tally& tally) { CHECK(tally.failures > 0, "%s: нарушений нет на %ld входах — дыра закрыта?", hole, tally.cases); }
+void expectSome(const char* hole, const Tally& tally) {
+    CHECK(tally.failures > 0, "%s: нарушений нет на %ld входах — дыра закрыта?", hole, tally.cases);
+}
 
 } // namespace
 
 void propertyTests() {
     expectNone("Холецкий по профилю, положительно определённая матрица", choleskyProperty(1, 100000, false));
-    expectNone("Холецкий по профилю, вырожденная матрица с совместной правой частью", choleskyProperty(2, 100000, true));
+    expectNone("Холецкий по профилю, вырожденная матрица с совместной правой частью",
+               choleskyProperty(2, 100000, true));
     expectNone("обновляемый Холецкий: добавления и удаления строк", updatedCholeskyProperty(5, 20000));
     updatedCholeskySkipsDependentRow();
     expectNone("кватернион из тройки осей возвращает поворот", fromAxesProperty(12, 100000));

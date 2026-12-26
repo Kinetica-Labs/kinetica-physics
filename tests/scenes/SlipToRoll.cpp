@@ -31,12 +31,13 @@ bool measure(Real speed, Real mu) {
     const Real dv = std::copysign(std::min(mu * gravity * h, Real(2) / 7 * std::abs(speed)), speed);
     const Real expectedCentre = speed - dv, expectedSlip = speed - Real(3.5) * dv;
     const Real centre = body.linearVelocity().x, slip = centre + radius * body.angularVelocity().z;
-    const bool ok = std::abs(centre - expectedCentre) <= speedTolerance && std::abs(slip - expectedSlip) <= speedTolerance;
-    std::printf("%.4g,%.4g,%.12g,%.12g,%.12g,%.12g,%d\n", double(mu), double(speed),
-                double(expectedCentre), double(centre), double(expectedSlip), double(slip), int(ok));
+    const bool ok = std::abs(centre - expectedCentre) <= speedTolerance &&
+                    std::abs(slip - expectedSlip) <= speedTolerance;
+    std::printf("%.4g,%.4g,%.12g,%.12g,%.12g,%.12g,%d\n", double(mu), double(speed), double(expectedCentre),
+                double(centre), double(expectedSlip), double(slip), int(ok));
     return ok;
 }
-}
+} // namespace
 
 int main() {
     std::puts("mu,initial_m_s,oracle_centre_m_s,centre_m_s,oracle_slip_m_s,slip_m_s,pass");

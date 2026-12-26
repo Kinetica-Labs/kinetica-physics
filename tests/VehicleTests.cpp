@@ -1,9 +1,61 @@
+// Колесо и подвеска по формулам, затем машина целиком.
 #include "Check.hpp"
+#include "TestWorld.hpp"
+
 #include "scenes/Vehicle.hpp"
+#include "scenes/WheelBench.hpp"
+
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace {
 using namespace kp;
+using namespace kp::test;
+
+void wheelLoads() {
+    const WheelContact wheel({10000, 100, 500, 300, .8, .4});
+    const auto unloaded = wheel.forces(-.01, 2, 1, -2);
+    const auto unloading = wheel.forces(.001, -1, 1, -2);
+    CHECK_NEAR(unloaded.normal + std::abs(unloaded.longitudinal) + std::abs(unloaded.lateral), 0, 0);
+    CHECK_NEAR(unloading.normal + std::abs(unloading.longitudinal) + std::abs(unloading.lateral), 0, 0);
+    const auto straight = wheel.forces(.01, 0, .04, 0);
+    CHECK_NEAR(straight.normal, 100, 1e-12);
+    CHECK_NEAR(straight.longitudinal, -20, 1e-12);
+    for (double u : {-2., 0., 2.})
+        for (double v : {-2., 0., 2.}) {
+            const auto f = wheel.forces(.01, 0, u, v);
+            const double ellipse = std::pow(f.longitudinal / 80, 2) + std::pow(f.lateral / 40, 2);
+            CHECK_NEAR(ellipse, (u == 0 && v == 0 ? 0. : 1.), 1e-12);
+            CHECK(f.longitudinal * u + f.lateral * v <= 0, "positive tire friction power");
+        }
+    const WheelContact freeRolling({10000, 100, 500, 300, 0, .4});
+    const auto ice = freeRolling.forces(.01, 0, 2, 2);
+    CHECK_NEAR(ice.longitudinal, 0, 0);
+    CHECK_NEAR(ice.lateral, -40, 1e-12);
+}
+
+void verticalSuspension(StepMethod method) {
+    using namespace wheel_bench;
+    World w = build();
+    w.method = method;
+    constexpr int hz = 480;
+    const double rate = std::sqrt(stiffness / mass);
+    double error = 0;
+    for (int i = 1; i <= hz; ++i) {
+        load(w, double(i - 1) / hz);
+        w.step(Real(1) / hz);
+        CHECK(!w.report().stalled && w.report().unfinished == 0, "suspension unfinished at %d", i);
+        const double u = rate * i / hz;
+        const double reference = equilibrium + lift * (1 + u) * std::exp(-u);
+        error = std::max(error, std::abs(double(w.body(chassis).position.y) - reference));
+    }
+    const auto n = tire().forces(restHeight - equilibrium, 0, 0, 0).normal;
+    std::printf("wheel,fast=%d,static_load_N=%.12g,max_height_error_m=%.12g\n", int(!isExact(method)), n, error);
+    CHECK_NEAR(n, mass * gravity, 1e-10);
+    CHECK_NEAR(error, 0, 5e-4);
+}
+
 using namespace vehicle_demo;
 
 void loadAndLift() {
@@ -33,7 +85,8 @@ void movingRoad() {
     road.linearMomentum = (1 / road.mass.inverseMass) * Vector3{0, 0, 1};
     car().apply(world, {});
     const Body& body = world.body(chassis);
-    const Vector3 moment = body.torque + road.torque + body.position.cross(body.force) + road.position.cross(road.force);
+    const Vector3 moment = body.torque + road.torque + body.position.cross(body.force) +
+                           road.position.cross(road.force);
     CHECK(body.force.z > 0, "движущаяся дорога должна тянуть шасси вперёд");
     CHECK_NEAR((body.force + road.force).length(), 0, 1e-9);
     CHECK_NEAR(moment.length(), 0, 1e-9);
@@ -64,7 +117,8 @@ void steeringAndBrake(bool soft) {
     advance(straight, {4, 0}, 360);
     advance(left, {4, -.35}, 360);
     advance(right, {4, .35}, 360);
-    const Vector3 a = straight.body(chassis).position, b = left.body(chassis).position, c = right.body(chassis).position;
+    const Vector3 a = straight.body(chassis).position, b = left.body(chassis).position,
+                  c = right.body(chassis).position;
     CHECK(a.z > 1 && kp::abs(a.x) < .002, "прямой ход x=%.6g z=%.6g м", a.x, a.z);
     CHECK(b.x < -.1 && c.x > .1 && b.z > .5 && c.z > .5, "повороты x=%.6g/%.6g м", b.x, c.x);
     CHECK_NEAR(b.x + c.x, 0, .002);
@@ -77,6 +131,8 @@ void steeringAndBrake(bool soft) {
 } // namespace
 
 void vehicleTests() {
+    wheelLoads();
+    for (const StepMethod method : kStepMethods) verticalSuspension(method);
     loadAndLift();
     movingRoad();
     slopeNormal();

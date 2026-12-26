@@ -1,5 +1,6 @@
 // Балка из жёстких брусков на упругих сварках против формул сопротивления материалов.
 #include "Check.hpp"
+#include "TestWorld.hpp"
 
 #include "world/WorldJoints.hpp"
 
@@ -7,6 +8,7 @@
 #include <cmath>
 
 using namespace kp;
+using namespace kp::test;
 
 namespace {
 
@@ -14,7 +16,6 @@ constexpr int kLinks = 12;
 constexpr Real kLength = 1.2, kSide = 0.06, kDensity = 1000; // м, м, кг/м³
 constexpr Real kLink = kLength / kLinks;
 constexpr Real kSectionInertia = kSide * kSide * kSide * kSide / 12; // м⁴
-constexpr Real kFrame = Real(1) / 60;
 
 // Балка заделана левым концом в мир; тяжести нет.
 World cantilever(StepMethod method, Real youngModulus, Real dampingTime) {

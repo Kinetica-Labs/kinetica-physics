@@ -25,7 +25,7 @@ double uniform(std::uint64_t& state) { // детерминированный г�
 void checkHull(const char* name, const ConvexHull& hull, const std::vector<Vector3>& points, double tolerance) {
     const ConvexShape& shape = hull;
     const Vector3 extent = shape.coreExtents();
-    for (const Vector3 axis : {Vector3{1,0,0}, Vector3{0,1,0}, Vector3{0,0,1}}) {
+    for (const Vector3 axis : {Vector3{1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, 0, 1}}) {
         const Real expected = std::max(axis.dot(hull.support(axis)), -axis.dot(hull.support(-axis)));
         CHECK_NEAR(axis.dot(extent), expected, 0);
     }
@@ -35,31 +35,34 @@ void checkHull(const char* name, const ConvexHull& hull, const std::vector<Vecto
         for (Vector3 p : points) worstOutside = std::fmax(worstOutside, face.normal.dot(p) - face.offset);
         const size_t n = face.loop.size();
         for (size_t i = 0; i < n; ++i) {
-            const Vector3 a = hull.vertices()[size_t(face.loop[i])], b = hull.vertices()[size_t(face.loop[(i + 1) % n])],
-                       c = hull.vertices()[size_t(face.loop[(i + 2) % n])];
+            const Vector3 a = hull.vertices()[size_t(face.loop[i])],
+                          b = hull.vertices()[size_t(face.loop[(i + 1) % n])],
+                          c = hull.vertices()[size_t(face.loop[(i + 2) % n])];
             worstFlatness = std::fmax(worstFlatness, std::fabs(face.normal.dot(a) - face.offset));
-            convex = convex && face.normal.dot((b - a).cross(c - b)) > 0; // поворот против часовой стрелки, без прямых углов в 180°
+            convex = convex && face.normal.dot((b - a).cross(c - b)) >
+                                   0; // поворот против часовой стрелки, без прямых углов в 180°
         }
     }
     CHECK(worstOutside <= tolerance, "%s: точка снаружи оболочки на %.3e", name, worstOutside);
     CHECK(worstFlatness <= tolerance, "%s: грань неплоская на %.3e", name, worstFlatness);
     CHECK(convex, "%s: у грани есть вогнутый или развёрнутый угол", name);
     const int euler = int(hull.vertices().size()) - int(hull.edges().size()) + int(hull.faces().size());
-    CHECK(euler == 2, "%s: В − Р + Г = %d (вершин %zu, рёбер %zu, граней %zu)", name, euler, hull.vertices().size(), hull.edges().size(),
-          hull.faces().size());
+    CHECK(euler == 2, "%s: В − Р + Г = %d (вершин %zu, рёбер %zu, граней %zu)", name, euler, hull.vertices().size(),
+          hull.edges().size(), hull.faces().size());
 }
 
 void checkCounts(const char* name, const ConvexHull& hull, size_t vertices, size_t faces, size_t edges) {
     CHECK(hull.vertices().size() == vertices && hull.faces().size() == faces && hull.edges().size() == edges,
-          "%s: вершин %zu, граней %zu, рёбер %zu; ожидалось %zu, %zu, %zu", name, hull.vertices().size(), hull.faces().size(),
-          hull.edges().size(), vertices, faces, edges);
+          "%s: вершин %zu, граней %zu, рёбер %zu; ожидалось %zu, %zu, %zu", name, hull.vertices().size(),
+          hull.faces().size(), hull.edges().size(), vertices, faces, edges);
 }
 
 // Куб, заданный с избытком: углы, точки внутри, сетка точек на каждой грани и на рёбрах.
 // Оболочка обязана вернуть ровно куб: 8 вершин, 6 четырёхугольных граней, 12 рёбер.
 std::vector<Vector3> cubeCloud(std::uint64_t& random) {
     std::vector<Vector3> points;
-    for (int i = 0; i < 300; ++i) points.push_back({2 * uniform(random) - 1, 2 * uniform(random) - 1, 2 * uniform(random) - 1});
+    for (int i = 0; i < 300; ++i)
+        points.push_back({2 * uniform(random) - 1, 2 * uniform(random) - 1, 2 * uniform(random) - 1});
     for (int axis = 0; axis < 3; ++axis)
         for (double side : {-1.0, 1.0})
             for (int u = 0; u <= 4; ++u)
@@ -76,7 +79,8 @@ void cubeFromRedundantPoints() {
     const ConvexHull hull = ConvexHull::fromPoints(points);
     checkHull("куб с избытком", hull, points, 1e-9);
     checkCounts("куб с избытком", hull, 8, 6, 12);
-    for (const ConvexHull::Face& face : hull.faces()) CHECK(face.loop.size() == 4, "куб: грань из %zu вершин", face.loop.size());
+    for (const ConvexHull::Face& face : hull.faces())
+        CHECK(face.loop.size() == 4, "куб: грань из %zu вершин", face.loop.size());
 
     // Тот же куб, повёрнутый так, что грани не идут вдоль осей.
     std::vector<Vector3> turned;
@@ -177,10 +181,10 @@ void flatCloudIsRejected() {
 }
 
 void offsetCoreExtents() {
-    const std::vector<Vector3> points{{3,-4,5}, {4,-4,5}, {3,-2,5}, {3,-4,8}};
+    const std::vector<Vector3> points{{3, -4, 5}, {4, -4, 5}, {3, -2, 5}, {3, -4, 8}};
     auto hull = std::make_shared<ConvexHull>(ConvexHull::fromPoints(points));
     const ConvexShape& shape = *hull;
-    Body body = Body::box({1,2,3}, 1);
+    Body body = Body::box({1, 2, 3}, 1);
     body.shape = hull;
     body.orientation = Quaternion{1, 2, -1, 3}.unit();
     for (Real skin : {Real(0), Real(.125)}) {
@@ -222,16 +226,19 @@ void massOfBox() {
     CHECK_NEAR((turned.position - (Vector3{10, 0, 0} + shift)).length(), 0, 1e-12); // центр масс
     // Главные моменты те же, в каком бы порядке ни нашлись оси.
     const Vector3 found = turned.mass.inverseInertia;
-    CHECK_NEAR(found.x + found.y + found.z, expected.inverseInertia.x + expected.inverseInertia.y + expected.inverseInertia.z,
+    CHECK_NEAR(found.x + found.y + found.z,
+               expected.inverseInertia.x + expected.inverseInertia.y + expected.inverseInertia.z,
                1e-10 * expected.inverseInertia.z);
-    CHECK_NEAR(found.x * found.y * found.z, expected.inverseInertia.x * expected.inverseInertia.y * expected.inverseInertia.z,
+    CHECK_NEAR(found.x * found.y * found.z,
+               expected.inverseInertia.x * expected.inverseInertia.y * expected.inverseInertia.z,
                1e-9 * expected.inverseInertia.x * expected.inverseInertia.y * expected.inverseInertia.z);
     // Каждая заданная точка — вершина тела в мире.
     const auto* shape = dynamic_cast<const ConvexHull*>(turned.shape.get());
     double worst = 0;
     for (Vector3 p : moved) {
         double nearest = 1e9;
-        for (Vector3 v : shape->vertices()) nearest = std::fmin(nearest, (turned.pose().point(v) - (Vector3{10, 0, 0} + p)).length());
+        for (Vector3 v : shape->vertices())
+            nearest = std::fmin(nearest, (turned.pose().point(v) - (Vector3{10, 0, 0} + p)).length());
         worst = std::fmax(worst, nearest);
     }
     CHECK(worst < 1e-12, "вершина тела не на своём месте: %.3e м", worst);

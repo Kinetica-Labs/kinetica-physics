@@ -33,7 +33,8 @@ void gearCoasts(bool soft, Real speed) {
         const Real expected = speed * i / 120;
         // Эталон на окружности. В отличие от показания шарнира полный оборот меняет expected на 2π.
         const auto error = [](Real angle) { return std::abs(std::remainder(angle, 2 * kPi)); };
-        worstAngle = std::max({worstAngle, error(coordinate(world, in) - expected), error(coordinate(world, out) + ratio * expected)});
+        worstAngle = std::max(
+            {worstAngle, error(coordinate(world, in) - expected), error(coordinate(world, out) + ratio * expected)});
         const Real energy = kineticEnergyOf(world.body(a)) + kineticEnergyOf(world.body(b));
         worstEnergy = std::max(worstEnergy, std::abs(energy / energy0 - 1));
     }
@@ -45,15 +46,18 @@ void rejectInvalidGear() {
     World world;
     const auto a = world.addBody(Body::sphere(1, 1)), b = world.addBody(Body::sphere(1, 1));
     const auto rejected = [&](BodyId other, Vector3 axis, int na, int nb) {
-        try { addGear(world, a, other, axis, na, nb); }
-        catch (const std::invalid_argument&) { return true; }
+        try {
+            addGear(world, a, other, axis, na, nb);
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
         return false;
     };
-    CHECK(rejected(b, {0,1,0}, 0, 40), "zero input teeth");
-    CHECK(rejected(b, {0,1,0}, 20, -1), "negative output teeth");
+    CHECK(rejected(b, {0, 1, 0}, 0, 40), "zero input teeth");
+    CHECK(rejected(b, {0, 1, 0}, 20, -1), "negative output teeth");
     CHECK(rejected(b, {}, 20, 40), "zero shaft axis");
-    CHECK(rejected(a, {0,1,0}, 20, 40), "same rotor");
-    CHECK(rejected(b, {0,1,std::numeric_limits<Real>::quiet_NaN()}, 20, 40), "non-finite shaft");
+    CHECK(rejected(a, {0, 1, 0}, 20, 40), "same rotor");
+    CHECK(rejected(b, {0, 1, std::numeric_limits<Real>::quiet_NaN()}, 20, 40), "non-finite shaft");
     CHECK(world.joints().empty(), "invalid gear inserted into world");
 }
 
@@ -74,7 +78,7 @@ void gearMeasuresPhase() {
         if (rows.size() == 1) CHECK_NEAR(rows[0].error, offset, 1e-8);
     }
 }
-}
+} // namespace
 
 void gearTests() {
     for (bool soft : {false, true})

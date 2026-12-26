@@ -2,6 +2,7 @@
 // период и размах, у зацепления — отношение скоростей. Допуски записаны до прогона.
 
 #include "Check.hpp"
+#include "TestWorld.hpp"
 
 #include "joints/PathJoint.hpp"
 #include "world/World.hpp"
@@ -12,10 +13,10 @@
 #include <vector>
 
 using namespace kp;
+using namespace kp::test;
 
 namespace {
 
-constexpr Real kFrame = Real(1) / 60;
 constexpr double kGravity = 9.81;
 
 World emptyWorld(double gravity) {
@@ -23,7 +24,7 @@ World emptyWorld(double gravity) {
     world.method = StepMethod::Realtime;
     world.sleeping = false;
     world.gravity = {0, Real(-gravity), 0};
-    world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, 0, -3}));
+    world.addBody(anchor({0, 0, -3}));
     return world;
 }
 
@@ -31,13 +32,6 @@ double kineticEnergy(const World& world) {
     double energy = 0;
     for (const Body& body : world.bodies())
         if (!body.isStatic()) energy += double(kineticEnergyOf(body));
-    return energy;
-}
-
-double energyOf(const World& world) {
-    double energy = kineticEnergy(world);
-    for (const Body& body : world.bodies())
-        if (!body.isStatic()) energy -= double(world.gravity.dot(body.position) / body.mass.inverseMass);
     return energy;
 }
 
@@ -74,7 +68,8 @@ void ridesCurve(const char* name, double mass, PathRotation rotation, double han
                                     {Real(0.8), Real(-0.3), 0},
                                     {Real(1.2), Real(0.4), 0}};
     const Vector3 start = bowl[3];
-    const BodyId cart = world.addBody(Body::box({0.1, 0.05, 0.05}, Real(mass / 0.002), start - Vector3{0, Real(hangs), 0}));
+    const BodyId cart = world.addBody(
+        Body::box({0.1, 0.05, 0.05}, Real(mass / 0.002), start - Vector3{0, Real(hangs), 0}));
     addPathJoint(world, BodyId(0), cart, start, bowl).rotation = rotation;
     keepsEnergy(world, name, 5e-4, 0.01);
 }
@@ -84,10 +79,8 @@ void springKeepsSwinging(double stiffness, double mass, bool isTether) {
     constexpr double kReach = 0.1, kSeconds = 20;
     World world = emptyWorld(0);
     const BodyId load = world.addBody(Body::box({0.1, 0.1, 0.1}, Real(mass / 0.008)));
-    if (isTether)
-        addTether(world, BodyId(0), {}, load, {}, Real(stiffness), 0);
-    else
-        addSlider(world, BodyId(0), load, {}, {1, 0, 0}).stiffness = Real(stiffness);
+    if (isTether) addTether(world, BodyId(0), {}, load, {}, Real(stiffness), 0);
+    else addSlider(world, BodyId(0), load, {}, {1, 0, 0}).stiffness = Real(stiffness);
     world.body(load).position.x = Real(kReach);
 
     int crossings = 0;
@@ -104,8 +97,10 @@ void springKeepsSwinging(double stiffness, double mass, bool isTether) {
     }
     const double period = 2 * (last - first) / 60 / (crossings - 1);
     const double wanted = 2 * 3.14159265358979 * std::sqrt(mass / stiffness);
-    CHECK(std::abs(period / wanted - 1) < 0.01, "пружина %g Н/м, %g кг: период %.4f с, верно %.4f", stiffness, mass, period, wanted);
-    CHECK(reach > 0.98 * kReach && reach < 1.01 * kReach, "пружина %g Н/м, %g кг: размах %.4f м из %.1f", stiffness, mass, reach, kReach);
+    CHECK(std::abs(period / wanted - 1) < 0.01, "пружина %g Н/м, %g кг: период %.4f с, верно %.4f", stiffness, mass,
+          period, wanted);
+    CHECK(reach > 0.98 * kReach && reach < 1.01 * kReach, "пружина %g Н/м, %g кг: размах %.4f м из %.1f", stiffness,
+          mass, reach, kReach);
 }
 
 // Балку из шести сваренных брусков дёргают за конец привязью, как мышью в окне, и держат: прогиба нет.
@@ -114,13 +109,15 @@ void weldedBeamStaysStraight(Vector3 pull) {
     World world = emptyWorld(kGravity);
     BodyId last = BodyId(0);
     for (int i = 0; i < 6; ++i) {
-        const BodyId link = world.addBody(Body::box({Real(kHalf), 0.03, 0.03}, 1000, {Real(kHalf * (1 + 2 * i)), 0, 0}));
+        const BodyId link = world.addBody(
+            Body::box({Real(kHalf), 0.03, 0.03}, 1000, {Real(kHalf * (1 + 2 * i)), 0, 0}));
         addWeld(world, last, link, {Real(2 * kHalf * i), 0, 0});
         last = link;
     }
     const Vector3 rest = world.body(last).position;
     const double omega = 2 * 3.14159265358979 * kHertz, mass = 1 / double(world.body(last).mass.inverseMass);
-    TetherJoint& hand = addTether(world, BodyId(0), rest, last, rest, Real(mass * omega * omega), Real(2 * mass * omega));
+    TetherJoint& hand = addTether(world, BodyId(0), rest, last, rest, Real(mass * omega * omega),
+                                  Real(2 * mass * omega));
     double bend = 0;
     for (int frame = 0; frame < 60; ++frame) {
         hand.anchorA = world.body(BodyId(0)).pose().localPoint(rest + Real(std::min(1.0, frame / 6.0)) * pull);
@@ -136,7 +133,7 @@ void damperStops() {
     const BodyId load = world.addBody(Body::box({0.1, 0.1, 0.1}, 125));
     addSlider(world, BodyId(0), load, {}, {1, 0, 0}).damping = 1;
     world.body(load).linearMomentum = {1, 0, 0};
-    for (int frame = 0; frame < 60; ++frame) world.step(kFrame);
+    run(world, 60);
     CHECK_NEAR(double(world.body(load).linearVelocity().x), std::exp(-1.0), 0.01 * std::exp(-1.0));
 }
 

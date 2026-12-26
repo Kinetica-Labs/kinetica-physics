@@ -18,24 +18,22 @@ constexpr double cubeMass = 8 * cube.halfX * cube.halfY * cube.halfZ * cube.dens
 
 struct Load {
     double friction, squeeze, down; // μ, сила одного пальца [Н], нагрузка на куб вниз [Н]
-    bool open = false; // контроль датчика: при начальном зазоре 1 м губки не достигают куба
+    bool open = false;              // контроль датчика: при начальном зазоре 1 м губки не достигают куба
 };
 inline Box jawPosition(Box jaw, bool open) {
     if (open) jaw.x += std::copysign(1.0, jaw.x);
     return jaw;
 }
 struct Reading {
-    double relativeY; // высота центра куба над средней высотой центров пальцев [м]
+    double relativeY;       // высота центра куба над средней высотой центров пальцев [м]
     double leftPx, rightPx; // импульсы пальцев по оси x [Н·с]
-    bool valid() const {
-        return std::isfinite(relativeY) && std::isfinite(leftPx) && std::isfinite(rightPx);
-    }
+    bool valid() const { return std::isfinite(relativeY) && std::isfinite(leftPx) && std::isfinite(rightPx); }
 };
 struct Result {
     double drop = 0, maxTravel = 0, maxPathError = 0; // м, положительное падение — вниз
     double meanLeftN = 0, meanRightN = 0;
     double maxLeftError = 0, maxRightError = 0; // Н, худшая ошибка реакции за кадр
-    int firstViolation = 0; // номер нагруженного кадра, начиная с 1
+    int firstViolation = 0;                     // номер нагруженного кадра, начиная с 1
     bool complete = false;
 };
 
@@ -81,13 +79,14 @@ template<class Rig> Result measure(Rig& rig, Load load, int hz) {
 }
 
 inline void header() {
-    std::puts("engine,hz,mu,jaw_N,load_N,open,expected_drop_mm,drop_mm,max_travel_mm,max_path_error_mm,"
-              "mean_left_N,mean_right_N,max_left_force_error_N,max_right_force_error_N,first_violation_frame,complete,pass");
+    std::puts(
+        "engine,hz,mu,jaw_N,load_N,open,expected_drop_mm,drop_mm,max_travel_mm,max_path_error_mm,"
+        "mean_left_N,mean_right_N,max_left_force_error_N,max_right_force_error_N,first_violation_frame,complete,pass");
 }
 template<class MakeRig> bool sweep(const char* engine, MakeRig makeRig) {
-    const Load cases[] = {{0.5,10,0}, {0.5,10,8}, {0.5,10,9.8}, {0.5,10,9.9}, {0.5,10,10},
-                          {0.5,10,10.1}, {0.5,10,10.2}, {0.5,10,12}, {0.5,10,-12}, {0,10,10}, {0.5,0,10},
-                          {0.5,10,10,true}};
+    const Load cases[] = {{0.5, 10, 0},   {0.5, 10, 8},    {0.5, 10, 9.8},  {0.5, 10, 9.9},
+                          {0.5, 10, 10},  {0.5, 10, 10.1}, {0.5, 10, 10.2}, {0.5, 10, 12},
+                          {0.5, 10, -12}, {0, 10, 10},     {0.5, 0, 10},    {0.5, 10, 10, true}};
     bool pass = true;
     for (int hz : {60, 120, 240}) {
         for (Load load : cases) {
@@ -95,10 +94,10 @@ template<class MakeRig> bool sweep(const char* engine, MakeRig makeRig) {
             const Result r = measure(rig, load, hz);
             const bool ok = r.complete && !r.firstViolation;
             const double expected = 1000 * 0.5 * acceleration(load) * 0.25 * 0.25;
-            std::printf("%s,%d,%.2f,%.1f,%.2f,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%d,%d\n",
-                        engine, hz, load.friction, load.squeeze, load.down, int(load.open), expected,
-                        1000 * r.drop, 1000 * r.maxTravel, 1000 * r.maxPathError, r.meanLeftN, r.meanRightN,
-                        r.maxLeftError, r.maxRightError, r.firstViolation, int(r.complete), int(ok));
+            std::printf("%s,%d,%.2f,%.1f,%.2f,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%d,%d\n", engine, hz,
+                        load.friction, load.squeeze, load.down, int(load.open), expected, 1000 * r.drop,
+                        1000 * r.maxTravel, 1000 * r.maxPathError, r.meanLeftN, r.meanRightN, r.maxLeftError,
+                        r.maxRightError, r.firstViolation, int(r.complete), int(ok));
             pass &= ok;
         }
     }

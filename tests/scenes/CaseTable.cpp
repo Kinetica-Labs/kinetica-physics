@@ -62,9 +62,21 @@ struct Variant {
     Shape shape;
     Element element;
 };
-const Variant kVariants[] = {{Ball, Bulge},          {CapsuleShape, Bulge},   {CapsuleShape, Side},  {SharpCylinder, Face}, {SharpCylinder, Edge},
-                             {SharpCylinder, Side},  {RoundedCylinder, Face}, {RoundedCylinder, Edge}, {RoundedCylinder, Side}, {Brick, Face},
-                             {Brick, Edge},          {Brick, Vertex},         {Hull, Face},          {Hull, Edge},          {Hull, Vertex}};
+const Variant kVariants[] = {{Ball, Bulge},
+                             {CapsuleShape, Bulge},
+                             {CapsuleShape, Side},
+                             {SharpCylinder, Face},
+                             {SharpCylinder, Edge},
+                             {SharpCylinder, Side},
+                             {RoundedCylinder, Face},
+                             {RoundedCylinder, Edge},
+                             {RoundedCylinder, Side},
+                             {Brick, Face},
+                             {Brick, Edge},
+                             {Brick, Vertex},
+                             {Hull, Face},
+                             {Hull, Edge},
+                             {Hull, Vertex}};
 const int kVariantCount = sizeof kVariants / sizeof *kVariants;
 
 const Real kSizes[] = {Real(0.2), 1, 5};
@@ -107,7 +119,9 @@ Body make(Shape shape, Real s, Real density, std::uint64_t& random) {
     case RoundedCylinder: return Body::cylinder(Real(0.2) * s, Real(0.25) * s, density, {}, Real(0.03) * s);
     case Brick: return Body::box({Real(0.25) * s, Real(0.15) * s, Real(0.2) * s}, density);
     default:
-        for (int k = 0; k < 12; ++k) points.push_back({s * Real(0.5 * uniform(random) - 0.25), s * Real(0.4 * uniform(random) - 0.2), s * Real(0.3 * uniform(random) - 0.15)});
+        for (int k = 0; k < 12; ++k)
+            points.push_back({s * Real(0.5 * uniform(random) - 0.25), s * Real(0.4 * uniform(random) - 0.2),
+                              s * Real(0.3 * uniform(random) - 0.15)});
         return Body::hull(points, density);
     }
 }
@@ -148,8 +162,11 @@ Spot spotOf(const Body& body, Element element, std::uint64_t& random) {
 // Кратчайший поворот единичного вектора from в единичный to.
 Quaternion turning(Vector3 from, Vector3 to) {
     const Real c = from.dot(to);
-    const Vector3 axis = c > Real(-0.999999) ? from.cross(to) : unit(from.cross(std::fabs(from.x) < Real(0.9) ? Vector3{1, 0, 0} : Vector3{0, 1, 0}));
-    return c > Real(-0.999999) ? Quaternion{1 + c, axis.x, axis.y, axis.z}.unit() : Quaternion{0, axis.x, axis.y, axis.z};
+    const Vector3 axis = c > Real(-0.999999)
+                             ? from.cross(to)
+                             : unit(from.cross(std::fabs(from.x) < Real(0.9) ? Vector3{1, 0, 0} : Vector3{0, 1, 0}));
+    return c > Real(-0.999999) ? Quaternion{1 + c, axis.x, axis.y, axis.z}.unit()
+                               : Quaternion{0, axis.x, axis.y, axis.z};
 }
 
 // Ставит тело так, чтобы его элемент смотрел в сторону facing, а точка элемента была в точке at.
@@ -190,12 +207,12 @@ struct DepthWatch final : StepObserver {
 };
 
 struct Outcome {
-    double deepest = 0;   // наибольшее перекрытие, м
-    double gain = 0;      // наибольший подъём энергии над уже достигнутым низшим уровнем, доля от её масштаба
-    double linear = 0;    // уход импульса пары, доля
-    double angular = 0;   // уход момента импульса пары относительно начала координат, доля
-    double drift = 0;     // скорость точек тела в конце, м/с
-    int segments = 0;     // наибольшее число отрезков в шаге
+    double deepest = 0; // наибольшее перекрытие, м
+    double gain = 0;    // наибольший подъём энергии над уже достигнутым низшим уровнем, доля от её масштаба
+    double linear = 0;  // уход импульса пары, доля
+    double angular = 0; // уход момента импульса пары относительно начала координат, доля
+    double drift = 0;   // скорость точек тела в конце, м/с
+    int segments = 0;   // наибольшее число отрезков в шаге
     bool hit = false, finite = true, endless = false;
 };
 
@@ -206,7 +223,8 @@ Outcome run(World world, Real dt, int steps) {
     const Real reach = body.shape->boundingRadius() + target.shape->boundingRadius();
     const auto momenta = [&](Vector3& linear, Vector3& angular) {
         linear = angular = {};
-        for (const Body& b : world.bodies()) linear += b.linearMomentum, angular += b.angularMomentum + b.position.cross(b.linearMomentum);
+        for (const Body& b : world.bodies())
+            linear += b.linearMomentum, angular += b.angularMomentum + b.position.cross(b.linearMomentum);
     };
     const Vector3 before = body.linearMomentum;
     Vector3 linear0, angular0, linear, angular;
@@ -214,11 +232,14 @@ Outcome run(World world, Real dt, int steps) {
     const bool conserving = !target.isStatic() && world.gravity.length() == 0;
     const auto finish = [&](Outcome& out) {
         momenta(linear, angular);
-        if (conserving) out.linear = (linear - linear0).length() / linear0.length(), out.angular = (angular - angular0).length() / (linear0.length() * reach + angular0.length());
+        if (conserving)
+            out.linear = (linear - linear0).length() / linear0.length(),
+            out.angular = (angular - angular0).length() / (linear0.length() * reach + angular0.length());
         out.deepest = watch.deepest;
         out.hit = (body.linearMomentum - before).length() > 1e-9 * (before.length() + 1e-300);
     };
-    const double scale = kineticEnergyOf(body) + world.gravity.length() * body.shape->boundingRadius() / body.mass.inverseMass;
+    const double scale = kineticEnergyOf(body) +
+                         world.gravity.length() * body.shape->boundingRadius() / body.mass.inverseMass;
     Outcome out;
     double lowest = energy(world); // самый низкий уровень энергии за пробу
     double weight = 0;             // вес подвижных тел, Н
@@ -273,16 +294,24 @@ World scene(Cell cell, int trial, std::uint64_t& random) {
     // в другой половине.
     const Real small = Real(0.05) * std::min(target.shape->boundingRadius(), body.shape->boundingRadius());
     const double twist = trial ? 6.283185307179586 * uniform(random) : 0, around = 6.283185307179586 * uniform(random);
-    const double tilt = !trial ? 0 : std::pow(10.0, regime.speed > 0 && trial % 2 == 0 ? -6 + 5.5 * uniform(random) : -16 + 7 * uniform(random));
-    const Vector3 offset = trial ? small * Vector3{Real(2 * uniform(random) - 1), 0, Real(2 * uniform(random) - 1)} : Vector3{};
+    const double tilt = !trial ? 0
+                               : std::pow(10.0, regime.speed > 0 && trial % 2 == 0 ? -6 + 5.5 * uniform(random)
+                                                                                   : -16 + 7 * uniform(random));
+    const Vector3 offset = trial ? small * Vector3{Real(2 * uniform(random) - 1), 0, Real(2 * uniform(random) - 1)}
+                                 : Vector3{};
     place(target, onTarget, {0, 1, 0}, {}, {});
     place(body, onBody, {0, -1, 0}, offset + Vector3{0, 10 * (1 + size), 0},
-          Quaternion::fromRotationVector(Real(tilt) * Vector3{Real(std::cos(around)), 0, Real(std::sin(around))}) * Quaternion::fromRotationVector({0, Real(twist), 0}));
+          Quaternion::fromRotationVector(Real(tilt) * Vector3{Real(std::cos(around)), 0, Real(std::sin(around))}) *
+              Quaternion::fromRotationVector({0, Real(twist), 0}));
     // Сдвиг вниз на (расстояние − зазор) оставляет между телами не меньше зазора.
-    body.position.y -= closestPoints(*target.shape, target.pose(), *body.shape, body.pose()).distance - regime.clearance;
+    body.position.y -= closestPoints(*target.shape, target.pose(), *body.shape, body.pose()).distance -
+                       regime.clearance;
 
     body.linearMomentum = {0, -regime.speed / body.mass.inverseMass, 0};
-    const Vector3 spin = regime.spinAboutNormal ? Vector3{0, regime.spin, 0} : regime.spin * unit({Real(2 * uniform(random) - 1), Real(2 * uniform(random) - 1), Real(2 * uniform(random) - 1)});
+    const Vector3 spin = regime.spinAboutNormal
+                             ? Vector3{0, regime.spin, 0}
+                             : regime.spin * unit({Real(2 * uniform(random) - 1), Real(2 * uniform(random) - 1),
+                                                   Real(2 * uniform(random) - 1)});
     const Vector3 local = body.orientation.rotateInverse(spin), inverse = body.mass.inverseInertia;
     body.angularMomentum = body.orientation.rotate({local.x / inverse.x, local.y / inverse.y, local.z / inverse.z});
     world.addBody(target);
@@ -307,12 +336,17 @@ struct Result {
     bool lostMomentum() const { return worst.linear > 1e-9; }
     bool lostSpin() const { return worst.angular > 1e-9; }
     bool drifted() const { return judgedRest && worst.drift > 1e-3; }
-    bool bad() const { return passed || !worst.finite || worst.endless || overlapped() || gained() || lostMomentum() || lostSpin() || drifted(); }
+    bool bad() const {
+        return passed || !worst.finite || worst.endless || overlapped() || gained() || lostMomentum() || lostSpin() ||
+               drifted();
+    }
 };
 
 Result measure(Cell cell, int trials) {
     const Regime& regime = kRegimes[cell.regime];
-    std::uint64_t random = 2026 + 7919ull * std::uint64_t(((cell.a * kVariantCount + cell.b) * 3 + cell.size) * kRegimeCount + cell.regime);
+    std::uint64_t random = 2026 +
+                           7919ull * std::uint64_t(((cell.a * kVariantCount + cell.b) * 3 + cell.size) * kRegimeCount +
+                                                   cell.regime);
     Result result;
     result.judgedRest = mustRest(cell);
     result.trials = trials;
@@ -321,7 +355,8 @@ Result measure(Cell cell, int trials) {
         const Outcome out = run(world, Real(1) / 60, regime.steps);
         Outcome& worst = result.worst;
         worst.deepest = std::fmax(worst.deepest, out.deepest), worst.gain = std::fmax(worst.gain, out.gain);
-        worst.linear = std::fmax(worst.linear, out.linear), worst.angular = std::fmax(worst.angular, out.angular), worst.drift = std::fmax(worst.drift, out.drift);
+        worst.linear = std::fmax(worst.linear, out.linear), worst.angular = std::fmax(worst.angular, out.angular),
+        worst.drift = std::fmax(worst.drift, out.drift);
         worst.segments = std::max(worst.segments, out.segments);
         worst.finite = worst.finite && out.finite, worst.endless = worst.endless || out.endless;
         if (regime.speed == 0 || out.hit || out.endless) continue;
@@ -350,15 +385,17 @@ const Measure kMeasures[] = {
     {"шаг без конца", [](const Result& r) { return r.worst.endless; }, 0},
 };
 
-std::string variantName(int v) { return std::string(kShapes[kVariants[v].shape]) + ": " + kElements[kVariants[v].element]; }
+std::string variantName(int v) {
+    return std::string(kShapes[kVariants[v].shape]) + ": " + kElements[kVariants[v].element];
+}
 
 void printCell(Cell cell, const Result& r) {
     std::printf("%s | %s | %s | %s | пролётов %d промахов %d перекрытие %.4f мм энергия %.1e импульс %.1e момент %.1e "
                 "покой %.1e м/с отрезков %d%s%s\n",
-                variantName(cell.a).c_str(), variantName(cell.b).c_str(), kSizeNames[cell.size], kRegimes[cell.regime].name,
-                r.passed, r.missed, 1e3 * r.worst.deepest, r.worst.gain, r.worst.linear, r.worst.angular,
-                r.judgedRest ? r.worst.drift : 0.0, r.worst.segments, r.worst.finite ? "" : " НЕ ЧИСЛО",
-                r.worst.endless ? " ШАГ БЕЗ КОНЦА" : "");
+                variantName(cell.a).c_str(), variantName(cell.b).c_str(), kSizeNames[cell.size],
+                kRegimes[cell.regime].name, r.passed, r.missed, 1e3 * r.worst.deepest, r.worst.gain, r.worst.linear,
+                r.worst.angular, r.judgedRest ? r.worst.drift : 0.0, r.worst.segments,
+                r.worst.finite ? "" : " НЕ ЧИСЛО", r.worst.endless ? " ШАГ БЕЗ КОНЦА" : "");
 }
 
 std::vector<Cell> allCells() {

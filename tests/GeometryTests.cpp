@@ -46,7 +46,8 @@ void polytopeTopology() {
         CHECK_NEAR((box.faces()[size_t(i)].normal - normals[i]).length(), 0, kExact);
         CHECK_NEAR(box.faces()[size_t(i)].offset, offsets[i], kExact);
     }
-    for (const ConvexHull::Edge& e : box.edges()) CHECK(e.left != e.right, "ребро %d-%d лежит в одной грани", e.tail, e.head);
+    for (const ConvexHull::Edge& e : box.edges())
+        CHECK(e.left != e.right, "ребро %d-%d лежит в одной грани", e.tail, e.head);
 }
 
 void spheres() {
@@ -105,14 +106,17 @@ void pointCoreWitnesses() {
 
 void boxes() {
     const ConvexHull big = ConvexHull::box({1, 1, 1}), small = ConvexHull::box({0.5, 0.5, 0.5});
-    CHECK_NEAR(closestPoints(big, at({}), small, at({3, 0, 0})).distance, 1.5, kExact);                   // грань к грани
-    CHECK_NEAR(closestPoints(big, at({}), small, at({2, 2, 0})).distance, 0.5 * std::sqrt(2.0), kExact);  // ребро к ребру
-    CHECK_NEAR(closestPoints(big, at({}), small, at({2, 2, 2})).distance, 0.5 * std::sqrt(3.0), kExact);  // вершина к вершине
+    CHECK_NEAR(closestPoints(big, at({}), small, at({3, 0, 0})).distance, 1.5, kExact); // грань к грани
+    CHECK_NEAR(closestPoints(big, at({}), small, at({2, 2, 0})).distance, 0.5 * std::sqrt(2.0),
+               kExact); // ребро к ребру
+    CHECK_NEAR(closestPoints(big, at({}), small, at({2, 2, 2})).distance, 0.5 * std::sqrt(3.0),
+               kExact); // вершина к вершине
     // Куб, повёрнутый на 45° вокруг Z, обращён к соседу ребром: оно на расстоянии √2 от центра.
     const ClosestPoints edgeOn = closestPoints(big, at({}), big, at({3, 0, 0}, aboutAxis({0, 0, 1}, 45)));
     CHECK_NEAR(edgeOn.distance, 3 - std::sqrt(2.0) - 1, kExact);
     CHECK_NEAR((edgeOn.normal - Vector3{1, 0, 0}).length(), 0, 1e-9);
-    CHECK(closestPoints(big, at({}), big, at({1.5, 0.3, 0.2})).coresOverlap, "пересекающиеся кубы должны дать перекрытие");
+    CHECK(closestPoints(big, at({}), big, at({1.5, 0.3, 0.2})).coresOverlap,
+          "пересекающиеся кубы должны дать перекрытие");
 }
 
 void roundedShapes() {
@@ -124,7 +128,8 @@ void roundedShapes() {
     CHECK_NEAR(onTop.distance, 1.5, kExact);
     CHECK_NEAR((onTop.onA - Vector3{0.2, 1, -0.3}).length(), 0, 1e-9);
     // Капсула, лежащая поперёк: отрезок вдоль X после поворота на 90° вокруг Z.
-    CHECK_NEAR(closestPoints(capsule, at({0, 0, 0}, aboutAxis({0, 0, 1}, 90)), ball, at({3, 0, 0})).distance, 3 - 1 - 0.25 - 0.5, kExact);
+    CHECK_NEAR(closestPoints(capsule, at({0, 0, 0}, aboutAxis({0, 0, 1}, 90)), ball, at({3, 0, 0})).distance,
+               3 - 1 - 0.25 - 0.5, kExact);
 }
 
 void separatingAxes() {
@@ -138,7 +143,8 @@ void separatingAxes() {
     // Скрещённые рёбра: A повёрнут на 45° вокруг Z (ребро вдоль Z на x = √2), B — на 45° вокруг Y
     // (ребро вдоль Y на x = c − √2). Наименьшее перекрытие — вдоль X, и даёт его пара рёбер.
     const double c = 2 * std::sqrt(2.0) - 0.1;
-    const SeparatingAxis crossed = findSeparatingAxis(cube, at({}, aboutAxis({0, 0, 1}, 45)), cube, at({c, 0, 0}, aboutAxis({0, 1, 0}, 45)));
+    const SeparatingAxis crossed = findSeparatingAxis(cube, at({}, aboutAxis({0, 0, 1}, 45)), cube,
+                                                      at({c, 0, 0}, aboutAxis({0, 1, 0}, 45)));
     CHECK(crossed.kind == SeparatingAxis::Kind::EdgePair, "ожидалась пара рёбер");
     CHECK_NEAR(crossed.separation, -0.1, 1e-9);
     CHECK_NEAR((crossed.normal - Vector3{1, 0, 0}).length(), 0, 1e-9);
@@ -154,16 +160,22 @@ struct Sequence {
     double between(double lo, double hi) { return lo + (hi - lo) * next(); }
 };
 
+ConvexHull randomBox(Sequence& random, double least, double most) {
+    return ConvexHull::box({random.between(least, most), random.between(least, most), random.between(least, most)});
+}
+
 // Две независимые теоремы обязаны согласиться на любых позах: GJK говорит «ядра перекрылись»
 // тогда и только тогда, когда разделяющей оси нет; а зазор вдоль любой оси не больше расстояния.
 void gjkAgreesWithSat() {
     Sequence random;
     int separated = 0, overlapping = 0, worstIterations = 0;
     for (int trial = 0; trial < 5000; ++trial) {
-        const ConvexHull a = ConvexHull::box({random.between(0.2, 1.5), random.between(0.2, 1.5), random.between(0.2, 1.5)});
-        const ConvexHull b = ConvexHull::box({random.between(0.2, 1.5), random.between(0.2, 1.5), random.between(0.2, 1.5)});
+        const ConvexHull a = randomBox(random, 0.2, 1.5);
+        const ConvexHull b = randomBox(random, 0.2, 1.5);
         const auto pose = [&] {
-            const Quaternion q = Quaternion{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1), random.between(-1, 1)}.unit();
+            const Quaternion q = Quaternion{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1),
+                                            random.between(-1, 1)}
+                                     .unit();
             return Transform{{random.between(-2, 2), random.between(-2, 2), random.between(-2, 2)}, q};
         };
         const Transform pa = pose(), pb = pose();
@@ -175,8 +187,10 @@ void gjkAgreesWithSat() {
             CHECK(sat.separation <= 1e-9, "проба %d: GJK — перекрытие, а SAT нашёл зазор %.3g", trial, sat.separation);
         } else {
             ++separated;
-            CHECK(sat.separation > -1e-9, "проба %d: GJK — расстояние %.3g, а SAT — перекрытие %.3g", trial, gjk.distance, sat.separation);
-            CHECK(sat.separation <= gjk.distance + 1e-9, "проба %d: зазор по оси %.12g больше расстояния %.12g", trial, sat.separation, gjk.distance);
+            CHECK(sat.separation > -1e-9, "проба %d: GJK — расстояние %.3g, а SAT — перекрытие %.3g", trial,
+                  gjk.distance, sat.separation);
+            CHECK(sat.separation <= gjk.distance + 1e-9, "проба %d: зазор по оси %.12g больше расстояния %.12g", trial,
+                  sat.separation, gjk.distance);
             CHECK_NEAR((gjk.onB - gjk.onA).length(), gjk.distance, 1e-9);
             CHECK_NEAR(gjk.normal.dot(gjk.onB - gjk.onA), gjk.distance, 1e-9);
         }
@@ -192,9 +206,10 @@ void nearlyParallelFaces() {
     Sequence random;
     int falseOverlaps = 0;
     for (int trial = 0; trial < 5000; ++trial) {
-        const ConvexHull a = ConvexHull::box({random.between(0.1, 2), random.between(0.1, 2), random.between(0.1, 2)});
-        const ConvexHull b = ConvexHull::box({random.between(0.1, 2), random.between(0.1, 2), random.between(0.1, 2)});
-        const Vector3 tilt = std::pow(10.0, random.between(-12, -1)) * Vector3{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1)};
+        const ConvexHull a = randomBox(random, 0.1, 2);
+        const ConvexHull b = randomBox(random, 0.1, 2);
+        const Vector3 tilt = std::pow(10.0, random.between(-12, -1)) *
+                             Vector3{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1)};
         const double gap = std::pow(10.0, random.between(-6, -1));
         const double reach = a.vertices()[7].x + b.vertices()[7].x; // сумма полуразмеров по X
         const Transform pb{{reach + gap, random.between(-0.05, 0.05), 0}, Quaternion::cayley(tilt)};
@@ -210,10 +225,14 @@ void nearlyParallelFaces() {
 void cylinderEdgeDistance() {
     Sequence random;
     int wrong = 0, falseGaps = 0, tooDeep = 0, trials = 0;
-    const auto turn = [&] { return Quaternion{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1), random.between(-1, 1)}.unit(); };
+    const auto turn = [&] {
+        return Quaternion{random.between(-1, 1), random.between(-1, 1), random.between(-1, 1), random.between(-1, 1)}
+            .unit();
+    };
     const auto side = [&] { return random.between(0.05, 0.5); };
     for (int trial = 0; trial < 20000; ++trial) {
-        const Vector3 size{side(), side(), side()}, round{side(), side(), 0}; // в скобках {} порядок чисел задан, у аргументов — нет
+        const Vector3 size{side(), side(), side()},
+            round{side(), side(), 0}; // в скобках {} порядок чисел задан, у аргументов — нет
         Body brick = Body::box(size, 1000), cylinder = Body::cylinder(round.x, round.y, 1000);
         brick.orientation = trial % 2 ? turn() : Quaternion{}, cylinder.orientation = turn();
         cylinder.position = 3 * Vector3{random.between(-1, 1), random.between(-1, 1), 1};
@@ -248,7 +267,8 @@ void boxesAboutCommonAxis() {
     const ConvexHull plate = ConvexHull::box({0.3, 0.2, 0.01}), wall = ConvexHull::box({0.01, 0.002, 0.3});
     for (int trial = 0; trial < 5000; ++trial) {
         // Наклон на уровне округления — такой оставляет после себя интегрирование поворота.
-        const Vector3 tilt = std::pow(10.0, random.between(-17, -13)) * Vector3{random.between(-1, 1), random.between(-1, 1), 0};
+        const Vector3 tilt = std::pow(10.0, random.between(-17, -13)) *
+                             Vector3{random.between(-1, 1), random.between(-1, 1), 0};
         const Quaternion turned = (Quaternion::cayley(tilt) * aboutAxis({0, 0, 1}, random.between(0, 360))).unit();
         const Transform pa = at({}, aboutAxis({0, 0, 1}, random.between(0, 360)));
         const Transform pb = at({random.between(-0.35, 0.35), random.between(-0.35, 0.35), 0}, turned);
@@ -268,15 +288,18 @@ void contactPatchOfParallelFaces() {
     int edgeAxes = 0, singlePoints = 0;
     const ConvexHull brick = ConvexHull::box({0.25, 0.15, 0.2});
     for (int trial = 0; trial < 2000; ++trial) {
-        const Vector3 tilt = std::pow(10.0, random.between(-6, -4.5)) * Vector3{random.between(-1, 1), 0, random.between(-1, 1)};
-        Transform upper = at({random.between(-0.05, 0.05), 1, random.between(-0.05, 0.05)}, (Quaternion::cayley(tilt) * aboutAxis({0, 1, 0}, random.between(0, 360))).unit());
+        const Vector3 tilt = std::pow(10.0, random.between(-6, -4.5)) *
+                             Vector3{random.between(-1, 1), 0, random.between(-1, 1)};
+        Transform upper = at({random.between(-0.05, 0.05), 1, random.between(-0.05, 0.05)},
+                             (Quaternion::cayley(tilt) * aboutAxis({0, 1, 0}, random.between(0, 360))).unit());
         upper.position.y -= findSeparatingAxis(brick, at({}), brick, upper).separation + 1e-6;
         if (findSeparatingAxis(brick, at({}), brick, upper).kind != SeparatingAxis::Kind::EdgePair) continue;
         ++edgeAxes;
         singlePoints += HullVsHullAlgorithm::clipFaces(brick, at({}), brick, upper, 1e-4, 1e-4).count < 3;
     }
     CHECK(edgeAxes > 100, "проверка не попала в нужный случай: ось пары рёбер только в %d пробах", edgeAxes);
-    CHECK(singlePoints == 0, "площадка почти параллельных граней дала меньше трёх точек в %d пробах из %d", singlePoints, edgeAxes);
+    CHECK(singlePoints == 0, "площадка почти параллельных граней дала меньше трёх точек в %d пробах из %d",
+          singlePoints, edgeAxes);
 }
 
 // --- Точки контакта --------------------------------------------------------------------------
@@ -295,7 +318,8 @@ double patchArea(const ContactManifold& m) {
     }
     std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     double doubled = 0;
-    for (size_t i = 0; i < ordered.size(); ++i) doubled += ordered[i].second.cross(ordered[(i + 1) % ordered.size()].second).dot(m.normal);
+    for (size_t i = 0; i < ordered.size(); ++i)
+        doubled += ordered[i].second.cross(ordered[(i + 1) % ordered.size()].second).dot(m.normal);
     return std::fabs(doubled) / 2;
 }
 
@@ -334,7 +358,8 @@ void contactPoints() {
 
     // Куб, повёрнутый на 45° вокруг вертикали: общая область — правильный восьмиугольник.
     // В контакт идут все восемь вершин: четыре точки не покрыли бы площадку.
-    const ContactManifold turned = HullVsHullAlgorithm::clipFaces(big, at({}), big, at({0, 2 - depth, 0}, aboutAxis({0, 1, 0}, 45)), margin);
+    const ContactManifold turned = HullVsHullAlgorithm::clipFaces(
+        big, at({}), big, at({0, 2 - depth, 0}, aboutAxis({0, 1, 0}, 45)), margin);
     const double octagon = 8 * (std::sqrt(2.0) - 1);
     CHECK(turned.count == 8, "точек %d вместо 8", turned.count);
     CHECK_NEAR(patchArea(turned), octagon, 1e-9);
@@ -343,13 +368,15 @@ void contactPoints() {
     // Куб, наклонённый на 10° и опирающийся ребром: дальняя сторона грани выше запаса, остаются две точки.
     const double lean = 10 * 3.14159265358979323846 / 180;
     const double lift = std::cos(lean) + std::sin(lean); // высота центра, при которой нижнее ребро на уровне грани
-    const ContactManifold leaning = HullVsHullAlgorithm::clipFaces(big, at({}), big, at({0, 1 + lift - depth, 0}, aboutAxis({0, 0, 1}, 10)), margin);
+    const ContactManifold leaning = HullVsHullAlgorithm::clipFaces(
+        big, at({}), big, at({0, 1 + lift - depth, 0}, aboutAxis({0, 0, 1}, 10)), margin);
     CHECK(leaning.count == 2, "точек %d вместо 2", leaning.count);
     for (int i = 0; i < leaning.count; ++i) CHECK_NEAR(leaning.points[i].separation, -depth, 1e-9);
 
     // Скрещённые рёбра (та же постановка, что в проверке разделяющей оси): одна точка на оси X.
     const double c = 2 * std::sqrt(2.0) - depth;
-    const ContactManifold crossed = HullVsHullAlgorithm::clipFaces(big, at({}, aboutAxis({0, 0, 1}, 45)), big, at({c, 0, 0}, aboutAxis({0, 1, 0}, 45)), margin);
+    const ContactManifold crossed = HullVsHullAlgorithm::clipFaces(big, at({}, aboutAxis({0, 0, 1}, 45)), big,
+                                                                   at({c, 0, 0}, aboutAxis({0, 1, 0}, 45)), margin);
     CHECK(crossed.count == 1, "точек %d вместо 1", crossed.count);
     CHECK_NEAR((crossed.points[0].onA - Vector3{std::sqrt(2.0), 0, 0}).length(), 0, 1e-9);
     CHECK_NEAR((crossed.points[0].onB - Vector3{c - std::sqrt(2.0), 0, 0}).length(), 0, 1e-9);
@@ -358,17 +385,24 @@ void contactPoints() {
     const ContactManifold ahead = HullVsHullAlgorithm::clipFaces(big, at({}), small, at({0, 1.5 + 0.005, 0}), margin);
     CHECK(ahead.count == 4, "точек %d вместо 4", ahead.count);
     for (int i = 0; i < ahead.count; ++i) CHECK_NEAR(ahead.points[i].separation, 0.005, kExact);
-    CHECK(HullVsHullAlgorithm::clipFaces(big, at({}), small, at({0, 1.5 + 0.05, 0}), margin).count == 0, "за пределами запаса контакта быть не должно");
+    CHECK(HullVsHullAlgorithm::clipFaces(big, at({}), small, at({0, 1.5 + 0.05, 0}), margin).count == 0,
+          "за пределами запаса контакта быть не должно");
 
     // Номера точек переживают шаг: чуть другая глубина и чуть другой сдвиг дают те же номера.
-    CHECK(sameIds(stacked, HullVsHullAlgorithm::clipFaces(big, at({}), small, at({0.001, 1.5 - 1.1 * depth, -0.002}), margin)), "номера точек изменились");
-    CHECK(sameIds(shifted, HullVsHullAlgorithm::clipFaces(big, at({}), big, at({1.001, 2 - 1.1 * depth, 0.499}), margin)), "номера точек изменились");
+    CHECK(sameIds(stacked,
+                  HullVsHullAlgorithm::clipFaces(big, at({}), small, at({0.001, 1.5 - 1.1 * depth, -0.002}), margin)),
+          "номера точек изменились");
+    CHECK(
+        sameIds(shifted, HullVsHullAlgorithm::clipFaces(big, at({}), big, at({1.001, 2 - 1.1 * depth, 0.499}), margin)),
+        "номера точек изменились");
     // Грани, совпадающие по контуру: вершины лежат на границе отсечения. Номера не должны зависеть от шума.
     const ContactManifold flush = HullVsHullAlgorithm::clipFaces(big, at({}), big, at({0, 2 - depth, 0}), margin);
     CHECK(flush.count == 4, "точек %d вместо 4", flush.count);
-    CHECK(sameIds(flush, HullVsHullAlgorithm::clipFaces(big, at({}), big, at({1e-12, 2 - depth, -1e-12}), margin)), "номера зависят от шума округления");
+    CHECK(sameIds(flush, HullVsHullAlgorithm::clipFaces(big, at({}), big, at({1e-12, 2 - depth, -1e-12}), margin)),
+          "номера зависят от шума округления");
     for (int i = 0; i < flush.count; ++i)
-        for (int j = i + 1; j < flush.count; ++j) CHECK(flush.points[i].id != flush.points[j].id, "два контакта с одним номером");
+        for (int j = i + 1; j < flush.count; ++j)
+            CHECK(flush.points[i].id != flush.points[j].id, "два контакта с одним номером");
 }
 
 // Точное знаковое расстояние: ядро цилиндра в радиально-осевом сечении — прямоугольник,
@@ -395,8 +429,9 @@ void cylinderCapWitnesses() {
                 const Transform& from = swap ? b : a;
                 const Transform& to = swap ? a : b;
                 const auto closest = closestPoints(first, from, second, to);
-                const auto patch = NarrowPhaseAlgorithm::between(first, second).collide(
-                    first, from, second, to, closest, kContactDistance, kContactDistance, kOnBoundary);
+                const auto patch = NarrowPhaseAlgorithm::between(first, second)
+                                       .collide(first, from, second, to, closest, kContactDistance, kContactDistance,
+                                                kOnBoundary);
                 CHECK(patch.count > 0, "пустая площадка при зазоре %.8g м", double(gap));
                 for (const ContactPoint& point : patch.points) {
                     CHECK_NEAR(cylinderSurfaceDistance(first, from.localPoint(point.onA)), 0, kOnBoundary);
@@ -405,8 +440,8 @@ void cylinderCapWitnesses() {
                     CHECK_NEAR((point.onB - point.onA - point.separation * patch.normal).length(), 0, kOnBoundary);
                 }
                 if (minArea > 0) {
-                    CHECK(patch.count >= 3 && patchArea(patch) > minArea,
-                          "площадь опоры меньше %.8g м², точек %d", double(minArea), patch.count);
+                    CHECK(patch.count >= 3 && patchArea(patch) > minArea, "площадь опоры меньше %.8g м², точек %d",
+                          double(minArea), patch.count);
                 }
             }
         };
@@ -417,8 +452,7 @@ void cylinderCapWitnesses() {
         const Transform flat = at({0, -.23, 0});
         check(flat, at({0, .23 + gap, 0}), upper.coreRadius * upper.coreRadius);
         const Real offset = lower.coreRadius + upper.coreRadius - lensDepth;
-        check(flat, at({.8 * offset, .23 + gap, .6 * offset}),
-              lensDepth * std::sqrt(upper.coreRadius * lensDepth) / 8);
+        check(flat, at({.8 * offset, .23 + gap, .6 * offset}), lensDepth * std::sqrt(upper.coreRadius * lensDepth) / 8);
     }
 }
 
@@ -426,7 +460,8 @@ void cylinderCapWitnesses() {
 void decomposition() {
     const auto volumeOf = [](const std::vector<std::vector<Vector3>>& parts) {
         double volume = 0;
-        for (const std::vector<Vector3>& points : parts) volume += double(MassFrame::of(ConvexHull::fromPoints(points), 0).volume);
+        for (const std::vector<Vector3>& points : parts)
+            volume += double(MassFrame::of(ConvexHull::fromPoints(points), 0).volume);
         return volume;
     };
     // На сколько точка снаружи всех частей: отрицательное — внутри какой-нибудь.
@@ -434,8 +469,10 @@ void decomposition() {
         double least = 1e30;
         for (const std::vector<Vector3>& points : parts) {
             double worst = -1e30;
-            const ConvexHull hull = ConvexHull::fromPoints(points); // не временный: цикл по faces() временного объекта читал бы освобождённую память
-            for (const ConvexHull::Face& face : hull.faces()) worst = std::fmax(worst, double(face.normal.dot(point) - face.offset));
+            const ConvexHull hull = ConvexHull::fromPoints(
+                points); // не временный: цикл по faces() временного объекта читал бы освобождённую память
+            for (const ConvexHull::Face& face : hull.faces())
+                worst = std::fmax(worst, double(face.normal.dot(point) - face.offset));
             least = std::fmin(least, worst);
         }
         return least;
@@ -452,14 +489,17 @@ void decomposition() {
         const TriangleMesh torus = torusMesh(0.2, 0.05);
         const std::vector<std::vector<Vector3>> parts = convexParts(torus);
         CHECK(parts.size() >= 8 && parts.size() <= 16, "тор разбит на %zu частей", parts.size());
-        CHECK(volumeOf(parts) > double(torus.volume()) && volumeOf(parts) < 1.06 * double(torus.volume()), "объём частей тора %.5f при объёме тора %.5f", volumeOf(parts), double(torus.volume()));
+        CHECK(volumeOf(parts) > double(torus.volume()) && volumeOf(parts) < 1.06 * double(torus.volume()),
+              "объём частей тора %.5f при объёме тора %.5f", volumeOf(parts), double(torus.volume()));
         // Диагональ тора — 0,71 м; допуск выступа в пустоту — воксель, 0,5 / 32 м.
         const double tolerance = 0.5 / 32;
-        CHECK(outside(parts, {0, 0, 0}) > 0.15 - 2 * tolerance, "части тора закрывают отверстие: до центра %.4f м", outside(parts, {0, 0, 0}));
+        CHECK(outside(parts, {0, 0, 0}) > 0.15 - 2 * tolerance, "части тора закрывают отверстие: до центра %.4f м",
+              outside(parts, {0, 0, 0}));
         double uncovered = 0;
         for (Vector3 v : torus.vertices) uncovered = std::fmax(uncovered, outside(parts, v));
         CHECK(uncovered < tolerance, "вершина тора в %.4f м снаружи частей", uncovered);
-        for (const std::vector<Vector3>& points : parts) CHECK(points.size() <= 32, "у части тора %zu вершин", points.size());
+        for (const std::vector<Vector3>& points : parts)
+            CHECK(points.size() <= 32, "у части тора %zu вершин", points.size());
         // Масса невыпуклого тела — плотность на объём сетки.
         const Body body = CompoundBodyBuilder::solid(torus, 800);
         CHECK_NEAR(1 / double(body.mass.inverseMass), 800 * double(torus.volume()), 1e-9);
@@ -472,10 +512,13 @@ void decomposition() {
         CHECK_NEAR(1 / double(torus.mass.inverseMass), 800 * double(torusMesh(0.2, 0.05, 16, 8).volume()), 1e-9);
         const Body bucket = CompoundBodyBuilder::bucket(0.15, 0.2, 0.3, 0.01, 800);
         CHECK(bucket.partCount() == 17, "у ведра частей %d", bucket.partCount());
-        CHECK_NEAR(1 / double(bucket.mass.inverseMass), 800 * double(bucketMesh(0.15, 0.2, 0.3, 0.01, 16).volume()), 1e-9);
+        CHECK_NEAR(1 / double(bucket.mass.inverseMass), 800 * double(bucketMesh(0.15, 0.2, 0.3, 0.01, 16).volume()),
+                   1e-9);
         // Центр масс ведра — на оси, ниже середины высоты (дно тяжелее пустоты).
-        CHECK(std::fabs(double(bucket.position.x)) < 1e-9 && std::fabs(double(bucket.position.z)) < 1e-9 && double(bucket.position.y) > 0.05 && double(bucket.position.y) < 0.15,
-              "центр масс ведра в (%.4f, %.4f, %.4f)", double(bucket.position.x), double(bucket.position.y), double(bucket.position.z));
+        CHECK(std::fabs(double(bucket.position.x)) < 1e-9 && std::fabs(double(bucket.position.z)) < 1e-9 &&
+                  double(bucket.position.y) > 0.05 && double(bucket.position.y) < 0.15,
+              "центр масс ведра в (%.4f, %.4f, %.4f)", double(bucket.position.x), double(bucket.position.y),
+              double(bucket.position.z));
     }
 }
 

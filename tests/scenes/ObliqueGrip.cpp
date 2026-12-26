@@ -17,7 +17,7 @@ public:
             auto jaw = kp::Body::box({kp::Real(jawHalfX), kp::Real(jawHalfYZ), kp::Real(jawHalfYZ)}, jawDensity, pos);
             jaw.friction = kp::Real(mu[i] * mu[i]); // геометрическое среднее с коэффициентом шара 1
             jaws[i] = world.addBody(jaw);
-            kp::addSlider(world, base, jaws[i], pos, {1,0,0});
+            kp::addSlider(world, base, jaws[i], pos, {1, 0, 0});
         }
         auto ball = kp::Body::sphere(radius, sphereDensity);
         ball.friction = 1;
@@ -32,8 +32,10 @@ public:
     void launch(Pair u) {
         auto& ball = world.body(sphere);
         const auto motion = initialMotion(u);
-        ball.linearMomentum = (1 / ball.mass.inverseMass) * kp::Vector3{0, kp::Real(motion.centre.real()), kp::Real(motion.centre.imag())};
-        ball.angularMomentum = (1 / ball.mass.inverseInertia.x) * kp::Vector3{0, kp::Real(motion.angular.real()), kp::Real(motion.angular.imag())};
+        ball.linearMomentum = (1 / ball.mass.inverseMass) *
+                              kp::Vector3{0, kp::Real(motion.centre.real()), kp::Real(motion.centre.imag())};
+        ball.angularMomentum = (1 / ball.mass.inverseInertia.x) *
+                               kp::Vector3{0, kp::Real(motion.angular.real()), kp::Real(motion.angular.imag())};
     }
     Pair poleVelocities() const {
         const auto& b = world.body(sphere);
@@ -53,14 +55,13 @@ public:
     std::array<double, 2> jawMomentaX() const {
         return {world.body(jaws[0]).linearMomentum.x, world.body(jaws[1]).linearMomentum.x};
     }
+
 private:
     kp::World world;
-    std::array<kp::BodyId,2> jaws;
+    std::array<kp::BodyId, 2> jaws;
     kp::BodyId sphere;
 };
 
-}
+} // namespace
 
-int main(int argc, char** argv) {
-    return oblique::run<Clamp>(argc, argv);
-}
+int main(int argc, char** argv) { return oblique::run<Clamp>(argc, argv); }

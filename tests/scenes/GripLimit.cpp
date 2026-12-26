@@ -20,8 +20,7 @@ public:
             else m_left = id;
         }
         m_cube = addBox(grip::cube, load.friction);
-        for (auto jaw : {m_left, m_right})
-            kp::addSlider(m_world, m_base, jaw, m_world.body(jaw).position, {1, 0, 0});
+        for (auto jaw : {m_left, m_right}) kp::addSlider(m_world, m_base, jaw, m_world.body(jaw).position, {1, 0, 0});
     }
     bool step(double dt, double squeeze, double down) {
         // Прибор передаёт секунды и ньютоны в double. Состояние и шаг мира имеют тип kp::Real.
@@ -44,9 +43,10 @@ public:
     kp::BodyId anchor() const { return m_base; }
     grip::Reading read() const {
         const auto &left = m_world.body(m_left), &right = m_world.body(m_right);
-        return {m_world.body(m_cube).position.y - (left.position.y + right.position.y) / 2,
-                left.linearMomentum.x, right.linearMomentum.x};
+        return {m_world.body(m_cube).position.y - (left.position.y + right.position.y) / 2, left.linearMomentum.x,
+                right.linearMomentum.x};
     }
+
 private:
     kp::BodyId addBox(grip::Box b, double friction) {
         const kp::Vector3 half{kp::Real(b.halfX), kp::Real(b.halfY), kp::Real(b.halfZ)};
@@ -59,13 +59,14 @@ private:
     kp::BodyId m_base, m_left, m_right, m_cube;
 };
 
-}
+} // namespace
 
 int main(int argc, char** argv) {
     const std::string_view mode = argc == 2 ? argv[1] : "";
     const auto clamp = [] { return Rig(1, {0.5, 10, 10}, true); };
     if (mode == "islands")
-        return grip::checkIslandIndependence(clamp, {{"alone", 0, 0}, {"separated", 50, 10}, {"touch-right", 50, 0}, {"touch-left", -50, 0}});
+        return grip::checkIslandIndependence(
+            clamp, {{"alone", 0, 0}, {"separated", 50, 10}, {"touch-right", 50, 0}, {"touch-left", -50, 0}});
     if (mode == "island-joints")
         return grip::checkIslandIndependence(clamp, {{"alone", 0, 0},
                                                      {"static-static", 50, 0, grip::Support::weld},

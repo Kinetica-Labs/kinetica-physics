@@ -9,7 +9,8 @@
 using namespace kp;
 namespace {
 Vector3 totalAngular(const Body& a, const Body& b) {
-    return a.position.cross(a.linearMomentum) + a.angularMomentum + b.position.cross(b.linearMomentum) + b.angularMomentum;
+    return a.position.cross(a.linearMomentum) + a.angularMomentum + b.position.cross(b.linearMomentum) +
+           b.angularMomentum;
 }
 
 void rotatingRod(bool fast) {
@@ -21,7 +22,7 @@ void rotatingRod(bool fast) {
     Real gap = 0, momentum = 0, angular = 0;
     for (int i = 0; i < 120; ++i) {
         w.step(Real(1) / 120);
-        CHECK(!w.report().stalled && w.report().unfinished == 0, "rigid rod did not finish frame %d", i+1);
+        CHECK(!w.report().stalled && w.report().unfinished == 0, "rigid rod did not finish frame %d", i + 1);
         gap = std::max(gap, std::abs((b.position - a.position).length() - rigid_rod::length));
         momentum = std::max(momentum, (a.linearMomentum + b.linearMomentum - p0).length());
         angular = std::max(angular, (totalAngular(a, b) - l0).length());
@@ -40,15 +41,15 @@ void reversingRack(bool fast) {
     for (int i = 0; i < 120; ++i) {
         rack_drive::drive(w, i * dt);
         w.step(dt);
-        CHECK(!w.report().stalled && w.report().unfinished == 0, "rack did not finish frame %d", i+1);
-        const Real t = (i+1)*dt;
-        const Real expected = rack_drive::radius * kPi * std::min(t, 1-t);
+        CHECK(!w.report().stalled && w.report().unfinished == 0, "rack did not finish frame %d", i + 1);
+        const Real t = (i + 1) * dt;
+        const Real expected = rack_drive::radius * kPi * std::min(t, 1 - t);
         const Real measured = w.body(rack_drive::rack).position.x;
         peak = std::max(peak, std::abs(measured - expected));
         if (i == 59) quarter = measured;
     }
-    std::printf("rack,fast=%d,quarter_m=%.12g,return_m=%.12g,max_error_m=%.12g\n",
-                int(fast), quarter, w.body(rack_drive::rack).position.x, peak);
+    std::printf("rack,fast=%d,quarter_m=%.12g,return_m=%.12g,max_error_m=%.12g\n", int(fast), quarter,
+                w.body(rack_drive::rack).position.x, peak);
     CHECK_NEAR(peak, 0, 5e-4);
 }
 
@@ -62,7 +63,8 @@ void hangingChainStaysCalm(Real bendDegrees) {
     BodyId previous = w.addBody(Body::box({.05, .05, .05}, 0, {}));
     Vector3 joint;
     for (int i = 0; i < kLinks; ++i) {
-        const Quaternion turn = Quaternion::fromRotationVector({0, 0, (i % 2 ? 1 : -1) * bendDegrees * kPi / 180 - kPi / 2});
+        const Quaternion turn = Quaternion::fromRotationVector(
+            {0, 0, (i % 2 ? 1 : -1) * bendDegrees * kPi / 180 - kPi / 2});
         const Vector3 along = turn.rotate({kLinkLength, 0, 0});
         Body link = Body::box({kLinkLength / 2, .03, .03}, i == kLinks - 1 ? 100000 : 1000, joint + Real(.5) * along);
         link.orientation = turn;
@@ -175,7 +177,8 @@ void foldingChainLosesEnergyInCollisions() {
     Real loss = 0;
     for (int seed = 0; seed < kStarts; ++seed) loss += FoldingChain(10, seed, true).lossAfter(1800) / kStarts;
     std::printf("folding chain,energy_loss=%.3g,true_loss=%.3g\n", double(loss), double(kTrueLoss));
-    CHECK(std::abs(loss - kTrueLoss) < kMostError, "folding chain lost %.3g, not %.3g", double(loss), double(kTrueLoss));
+    CHECK(std::abs(loss - kTrueLoss) < kMostError, "folding chain lost %.3g, not %.3g", double(loss),
+          double(kTrueLoss));
 }
 
 // Груз в тысячу раз тяжелее звена, ударов нет: терять энергию нечем. На хлёсте метод Ньютона (MidpointPush) расходился, и
@@ -224,26 +227,27 @@ void heavyLoadKeepsEnergyOnPath() {
 // Без сил у сферы постоянны v и ω. Независимо измеряем производные длины по трём позам произвольных анкеров.
 void rodAnchorDerivatives() {
     World w;
-    const auto a = w.addBody(Body::sphere(.2,1000,{1,2,3}));
-    const auto b = w.addBody(Body::sphere(.3,800, {2,1,4}));
-    const Vector3 va{.2,-.1,.3}, vb{-.4,.2,.1}, wa{.4,.7,-.3}, wb{.8,-.3,.2};
-    const Vector3 armA{.1,.05,-.12}, armB{-.05,.02,.12};
-    const Body& left = w.body(a); const Body& right = w.body(b);
-    w.body(a).linearMomentum = (1/left.mass.inverseMass)*va;
-    w.body(b).linearMomentum = (1/right.mass.inverseMass)*vb;
-    w.body(a).angularMomentum = (1/left.mass.inverseInertia.x)*wa;
-    w.body(b).angularMomentum = (1/right.mass.inverseInertia.x)*wb;
-    const auto& rod = addDistance(w, a, left.position+armA, b, right.position+armB);
+    const auto a = w.addBody(Body::sphere(.2, 1000, {1, 2, 3}));
+    const auto b = w.addBody(Body::sphere(.3, 800, {2, 1, 4}));
+    const Vector3 va{.2, -.1, .3}, vb{-.4, .2, .1}, wa{.4, .7, -.3}, wb{.8, -.3, .2};
+    const Vector3 armA{.1, .05, -.12}, armB{-.05, .02, .12};
+    const Body& left = w.body(a);
+    const Body& right = w.body(b);
+    w.body(a).linearMomentum = (1 / left.mass.inverseMass) * va;
+    w.body(b).linearMomentum = (1 / right.mass.inverseMass) * vb;
+    w.body(a).angularMomentum = (1 / left.mass.inverseInertia.x) * wa;
+    w.body(b).angularMomentum = (1 / right.mass.inverseInertia.x) * wb;
+    const auto& rod = addDistance(w, a, left.position + armA, b, right.position + armB);
     const auto row = rod.bonds(w.bodies(), w.bodies()).front();
     const auto distanceAt = [&](Real t) {
-        const Vector3 pa = left.position + t*va + Quaternion::fromRotationVector(t*wa).rotate(armA);
-        const Vector3 pb = right.position + t*vb + Quaternion::fromRotationVector(t*wb).rotate(armB);
-        return (pb-pa).length();
+        const Vector3 pa = left.position + t * va + Quaternion::fromRotationVector(t * wa).rotate(armA);
+        const Vector3 pb = right.position + t * vb + Quaternion::fromRotationVector(t * wb).rotate(armB);
+        return (pb - pa).length();
     };
-    constexpr Real dt=1e-4;
-    const Real derivative = row.linear.dot(vb-va) + row.angularB.dot(wb) - row.angularA.dot(wa);
-    CHECK_NEAR(derivative, (distanceAt(dt)-distanceAt(-dt))/(2*dt), 1e-8);
-    CHECK_NEAR(row.drift, (distanceAt(dt)-2*distanceAt(0)+distanceAt(-dt))/(dt*dt), 1e-6);
+    constexpr Real dt = 1e-4;
+    const Real derivative = row.linear.dot(vb - va) + row.angularB.dot(wb) - row.angularA.dot(wa);
+    CHECK_NEAR(derivative, (distanceAt(dt) - distanceAt(-dt)) / (2 * dt), 1e-8);
+    CHECK_NEAR(row.drift, (distanceAt(dt) - 2 * distanceAt(0) + distanceAt(-dt)) / (dt * dt), 1e-6);
     w.body(b).position = left.position + armA - armB;
     const auto collapsed = rod.bonds(w.bodies(), w.bodies()).front();
     CHECK(std::isfinite(collapsed.drift) && std::isfinite(collapsed.error), "finite row for collapsed anchors");
@@ -251,8 +255,11 @@ void rodAnchorDerivatives() {
 }
 
 template<class Create> bool rejected(Create create) {
-    try { create(); }
-    catch (const std::invalid_argument&) { return true; }
+    try {
+        create();
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
     return false;
 }
 
@@ -262,20 +269,22 @@ void linkageEdges() {
     auto& pinion = w.body(rack_drive::pinion);
     const auto phase = [&] { return w.joints()[2].bonds(w.bodies(), w.bodies()).front().error; };
     rack.position.x = rack_drive::radius * 12.25 * 2 * kPi + .001;
-    pinion.orientation = Quaternion::fromRotationVector((kPi/2) * rack_drive::shaft);
+    pinion.orientation = Quaternion::fromRotationVector((kPi / 2) * rack_drive::shaft);
     CHECK_NEAR(phase(), -.001, 1e-10);
     pinion.orientation = {-pinion.orientation.w, -pinion.orientation.x, -pinion.orientation.y, -pinion.orientation.z};
     CHECK_NEAR(phase(), -.001, 1e-10);
     const auto a = rack_drive::rack, b = rack_drive::pinion;
     CHECK(rejected([&] { addDistance(w, a, {}, b, {}); }), "coincident rod anchors");
-    CHECK(rejected([&] { addDistance(w, a, {}, a, {1,0,0}); }), "rod attached twice to one body");
-    CHECK(rejected([&] { addRackAndPinion(w, a, b, {}, {1,0,0}, {1,0,0}, .02); }), "parallel rack and shaft");
-    CHECK(rejected([&] { addRackAndPinion(w, a, b, {}, {0,1,0}, {1,0,0}, -1); }), "negative pitch radius");
-    CHECK(rejected([&] { addRackAndPinion(w, a, b, {}, {}, {1,0,0}, .02); }), "empty shaft axis");
-    CHECK(rejected([&] { addRackAndPinion(w, a, b, {}, {0,1,0}, {1,0,0}, std::numeric_limits<Real>::quiet_NaN()); }), "non-finite radius");
+    CHECK(rejected([&] { addDistance(w, a, {}, a, {1, 0, 0}); }), "rod attached twice to one body");
+    CHECK(rejected([&] { addRackAndPinion(w, a, b, {}, {1, 0, 0}, {1, 0, 0}, .02); }), "parallel rack and shaft");
+    CHECK(rejected([&] { addRackAndPinion(w, a, b, {}, {0, 1, 0}, {1, 0, 0}, -1); }), "negative pitch radius");
+    CHECK(rejected([&] { addRackAndPinion(w, a, b, {}, {}, {1, 0, 0}, .02); }), "empty shaft axis");
+    CHECK(
+        rejected([&] { addRackAndPinion(w, a, b, {}, {0, 1, 0}, {1, 0, 0}, std::numeric_limits<Real>::quiet_NaN()); }),
+        "non-finite radius");
     CHECK(w.joints().size() == 3, "invalid linkage inserted");
 }
-}
+} // namespace
 void linkageTests() {
     rodAnchorDerivatives();
     linkageEdges();

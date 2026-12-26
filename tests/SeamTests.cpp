@@ -8,6 +8,7 @@
 // Выпуклые тела не из брусков, шаров и круглых тел (призма) здесь не проверяются: их общий путь (examineIncidentPair)
 // закрытых граней не знает.
 #include "Check.hpp"
+#include "TestWorld.hpp"
 
 #include "body/CompoundBodyBuilder.hpp"
 #include "world/World.hpp"
@@ -20,9 +21,9 @@
 
 namespace {
 using namespace kp;
+using namespace kp::test;
 
 constexpr double kPi = 3.14159265358979323846;
-constexpr Real kFrame = Real(1) / 60;
 constexpr Real kCell = Real(0.5);                       // м: ящик разрезанного пола
 constexpr Real kFloorBegin = -1, kFloorEnd = Real(3.5); // м: пол по оси x
 constexpr Real kFloorHalfWidth = 3;                     // м: пол по оси z — от −3 до 3
@@ -47,7 +48,9 @@ const char* nameOf(Cut cut) {
     return "";
 }
 
-bool isCutAcross(Cut cut) { return cut == Cut::Across || cut == Cut::Grid || cut == Cut::CompoundAcross || cut == Cut::CompoundGrid; }
+bool isCutAcross(Cut cut) {
+    return cut == Cut::Across || cut == Cut::Grid || cut == Cut::CompoundAcross || cut == Cut::CompoundGrid;
+}
 bool isCutAlong(Cut cut) { return cut == Cut::Along || cut == Cut::Grid || cut == Cut::CompoundGrid; }
 bool isCompound(Cut cut) { return cut == Cut::CompoundAcross || cut == Cut::CompoundGrid; }
 
@@ -104,7 +107,8 @@ Body staticBox(Span x, Real top, Real bottom, Span z, Real friction) {
 
 // Ящики пола: верх на нуле, разрез по cut; у уступа и щели пол режется ещё и по их краю.
 std::vector<Body> floorPieces(Cut cut, Relief relief, Real friction) {
-    const std::optional<Span> slot = relief == Relief::Slot ? std::optional<Span>(Span{kSlotBegin, kSlotEnd}) : std::nullopt;
+    const std::optional<Span> slot = relief == Relief::Slot ? std::optional<Span>(Span{kSlotBegin, kSlotEnd})
+                                                            : std::nullopt;
     const std::optional<Real> split = relief == Relief::Raised ? std::optional<Real>(kRaisedX) : std::nullopt;
     std::vector<Body> pieces;
     for (const Span& x : spansOf(kFloorBegin, kFloorEnd, isCutAcross(cut), slot, split))
@@ -177,7 +181,8 @@ Body moverBody(const Mover& mover, Real x, Real z, Vector3 velocity) {
         body.orientation = Quaternion::fromRotationVector({Real(kPi / 2), 0, 0}); // ось вдоль z
         body.angularMomentum = {0, 0, -velocity.x / kCapsuleRadius / body.mass.inverseInertia.y};
     }
-    if (mover.shape == Shape::AxialCapsule) body.orientation = Quaternion::fromRotationVector({0, 0, -Real(kPi / 2)}); // ось вдоль x
+    if (mover.shape == Shape::AxialCapsule)
+        body.orientation = Quaternion::fromRotationVector({0, 0, -Real(kPi / 2)}); // ось вдоль x
     return body;
 }
 
@@ -254,10 +259,11 @@ void seamsAreInvisible() {
                 if (cut == Cut::Solid) continue;
                 cell.cut = cut;
                 const Outcome cutOutcome = ride(cell);
-                CHECK(std::fabs(cutOutcome.speed - solid.speed) <= kSpeedTolerance * mover.speed,
-                      "%s, пол «%s», %.0f°, z=%.2f: скорость %.4f м/с, на цельном полу %.4f (допуск %.1f %% от %.1f м/с)",
-                      mover.name, nameOf(cut), course.degrees, course.lane, cutOutcome.speed, solid.speed,
-                      100 * kSpeedTolerance, mover.speed);
+                CHECK(
+                    std::fabs(cutOutcome.speed - solid.speed) <= kSpeedTolerance * mover.speed,
+                    "%s, пол «%s», %.0f°, z=%.2f: скорость %.4f м/с, на цельном полу %.4f (допуск %.1f %% от %.1f м/с)",
+                    mover.name, nameOf(cut), course.degrees, course.lane, cutOutcome.speed, solid.speed,
+                    100 * kSpeedTolerance, mover.speed);
                 CHECK(std::fabs(cutOutcome.path - solid.path) <= kPathTolerance * solid.path,
                       "%s, пол «%s», %.0f°, z=%.2f: путь %.4f м, на цельном полу %.4f (допуск %.1f %%)", mover.name,
                       nameOf(cut), course.degrees, course.lane, cutOutcome.path, solid.path, 100 * kPathTolerance);
@@ -276,8 +282,10 @@ void realWallsStopAtTheWall() {
         Relief relief;
         Mover mover;
         Real wallX;
-    } trials[] = {{Relief::Threshold, kCubeAt3, kReliefX}, {Relief::Wall, kCubeAt3, kReliefX},
-                  {Relief::Wall, kBallAt2, kReliefX},      {Relief::Raised, kCubeAt3, kRaisedX},
+    } trials[] = {{Relief::Threshold, kCubeAt3, kReliefX},
+                  {Relief::Wall, kCubeAt3, kReliefX},
+                  {Relief::Wall, kBallAt2, kReliefX},
+                  {Relief::Raised, kCubeAt3, kRaisedX},
                   {Relief::Raised, kBallAt2, kRaisedX}};
     for (const auto& trial : trials) {
         const double wall = double(trial.wallX - kStartX - kSize);
@@ -285,8 +293,9 @@ void realWallsStopAtTheWall() {
             Ride cell{trial.mover, cut, trial.relief};
             cell.seconds = 1.5;
             const Outcome outcome = ride(cell);
-            CHECK(std::fabs(outcome.farthest - wall) <= 0.02, "%s, %s, пол «%s»: тело дошло до %.3f м, а стенка на %.3f",
-                  nameOf(trial.relief), trial.mover.name, nameOf(cut), outcome.farthest, wall);
+            CHECK(std::fabs(outcome.farthest - wall) <= 0.02,
+                  "%s, %s, пол «%s»: тело дошло до %.3f м, а стенка на %.3f", nameOf(trial.relief), trial.mover.name,
+                  nameOf(cut), outcome.farthest, wall);
         }
     }
 }
@@ -333,7 +342,7 @@ void movableCratesPushEachOther() {
         Mover pusher = kMovers[3];
         pusher.speed = 3;
         world.addBody(moverBody(pusher, kStartX, Real(0.13), {3, 0, 0}));
-        for (int frame = 0; frame < 90; ++frame) world.step(kFrame);
+        run(world, 90);
         const double third = double(world.body(row[2]).position.x);
         CHECK(third > 1.4 + 0.1, "пол «%s»: третий куб сдвинулся с 1,40 до %.3f м — стоящие рядом кубы приняты за пол",
               nameOf(cut), third);
@@ -361,8 +370,9 @@ void movableCrateStopsAtStaticWall() {
             world.step(kFrame);
             farthest = std::max(farthest, double(world.body(id).position.x));
         }
-        CHECK(farthest < 1.1 + 0.005, "пол «%s»: куб, стоявший вплотную к стене, ушёл в неё до %.3f м (стена на 1,200 м)",
-              nameOf(cut), farthest + 0.1);
+        CHECK(farthest < 1.1 + 0.005,
+              "пол «%s»: куб, стоявший вплотную к стене, ушёл в неё до %.3f м (стена на 1,200 м)", nameOf(cut),
+              farthest + 0.1);
     }
 }
 

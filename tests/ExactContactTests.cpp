@@ -18,7 +18,8 @@ using namespace kp;
 // Цилиндр наклонён на 45° кромкой вверх, шар впятеро меньше стоит на ней и скатывается. Удары неупругие, трение только отнимает
 // энергию.
 void ballOverRimGainsNoEnergy() {
-    const Real radius = Real(0.05), size = Real(0.25), top = size * std::sqrt(Real(2)), quarter = Real(3.14159265358979) / 4;
+    const Real radius = Real(0.05), size = Real(0.25), top = size * std::sqrt(Real(2)),
+               quarter = Real(3.14159265358979) / 4;
     Real worst = 0;
     for (int start = 0; start < 10; ++start) {
         World world;
@@ -41,13 +42,15 @@ void ballOverRimGainsNoEnergy() {
 // Точки опоры диска лежат на его кромке R, момент инерции m R²/2, и точка под углом α едет со скоростью (v + R ω sin α, R ω cos α):
 //   v' = −μ g ⟨(v + R ω sin α) / s⟩,  (R ω)' = −2 μ g ⟨(R ω + v sin α) / s⟩,  s — её длина, ⟨⟩ — среднее по кромке.
 void spinningDiskSlidesFarther() {
-    const Real radius = Real(0.3), friction = Real(0.5), gravity = Real(9.81), speed = 1, spin = 20, seconds = Real(0.5);
+    const Real radius = Real(0.3), friction = Real(0.5), gravity = Real(9.81), speed = 1, spin = 20,
+               seconds = Real(0.5);
     World world;
     Body floor = Body::box({5, 0.5, 5}, 0, {0, -0.5, 0});
     floor.friction = friction;
     world.addBody(floor);
     Body disk = Body::cylinder(0.01, radius, 1000, {0, Real(0.01) + Real(5e-5), 0});
-    disk.linearMomentum = {speed / disk.mass.inverseMass, 0, 0}, disk.angularMomentum = {0, spin / disk.mass.inverseInertia.y, 0};
+    disk.linearMomentum = {speed / disk.mass.inverseMass, 0, 0},
+    disk.angularMomentum = {0, spin / disk.mass.inverseInertia.y, 0};
     disk.friction = friction;
     const BodyId id = world.addBody(disk);
     for (int frame = 0; frame < int(seconds * 60); ++frame) world.step(Real(1) / 60);
@@ -64,23 +67,32 @@ void spinningDiskSlidesFarther() {
         path += v * t, v -= friction * gravity * slide * t, rim -= 2 * friction * gravity * twist * t;
     }
     const Body& after = world.body(id);
-    CHECK(std::fabs(after.position.x - path) < 0.01 * path, "путь вертящегося диска %.4f м вместо %.4f", after.position.x, path);
-    CHECK(std::fabs(after.angularVelocity().y * radius - rim) < 0.02 * rim, "скорость кромки %.4f м/с вместо %.4f", after.angularVelocity().y * radius, rim);
+    CHECK(std::fabs(after.position.x - path) < 0.01 * path, "путь вертящегося диска %.4f м вместо %.4f",
+          after.position.x, path);
+    CHECK(std::fabs(after.angularVelocity().y * radius - rim) < 0.02 * rim, "скорость кромки %.4f м/с вместо %.4f",
+          after.angularVelocity().y * radius, rim);
+}
+
+// Неподвижный куб, повёрнутый на 45°: ребро наверху, вдоль z.
+Body beamEdgeUp(Real half) {
+    Body beam = Body::box({half, half, half}, 0, {});
+    beam.orientation =
+        Quaternion{std::cos(Real(3.14159265358979) / 8), 0, 0, std::sin(Real(3.14159265358979) / 8)}.unit();
+    return beam;
 }
 
 // Цилиндр лежит образующей вдоль ребра бруса: касание — отрезок, и держат его два конца, а не случайная точка между ними.
 void edgeAlongCylinderTouchesInTwoPoints() {
     const Real half = Real(0.5), top = half * std::sqrt(Real(2)), radius = Real(0.1), length = Real(0.2);
     World world;
-    Body beam = Body::box({half, half, half}, 0, {});
-    beam.orientation = Quaternion{std::cos(Real(3.14159265358979) / 8), 0, 0, std::sin(Real(3.14159265358979) / 8)}.unit();
-    world.addBody(beam);
+    world.addBody(beamEdgeUp(half));
     Body cylinder = Body::cylinder(length, radius, 1000, {0, top + radius + Real(5e-5), 0});
     cylinder.orientation = Quaternion{1, 1, 0, 0}.unit();
     world.addBody(cylinder);
     std::vector<ContactPair> pairs = PairFinder(world.bodies(), world.gravity).pairs(0);
     spanEdgeLines(pairs, world.bodies());
-    CHECK(pairs.size() == 1 && pairs[0].manifold.count == 2, "точек касания ребра и цилиндра: %d", pairs.empty() ? 0 : pairs[0].manifold.count);
+    CHECK(pairs.size() == 1 && pairs[0].manifold.count == 2, "точек касания ребра и цилиндра: %d",
+          pairs.empty() ? 0 : pairs[0].manifold.count);
     if (pairs.empty()) return;
     for (const ContactPoint& point : pairs[0].manifold.points) {
         CHECK_NEAR(std::fabs(point.onB.z), length - kSharpestEdge, 1e-9); // острая кромка цилиндра скруглена на 32 мкм
@@ -91,11 +103,10 @@ void edgeAlongCylinderTouchesInTwoPoints() {
 // Капсула концом стоит на ребре бруса, ось вдоль ребра под углом: касание — точка шара. Линия из двух совпавших точек считала плечо
 // как у лежащей образующей и накачивала энергию.
 void edgeUnderCapsuleEndTouchesInOnePoint() {
-    const Real half = Real(0.5), top = half * std::sqrt(Real(2)), radius = Real(0.1), length = Real(0.2), lean = Real(0.3);
+    const Real half = Real(0.5), top = half * std::sqrt(Real(2)), radius = Real(0.1), length = Real(0.2),
+               lean = Real(0.3);
     World world;
-    Body beam = Body::box({half, half, half}, 0, {});
-    beam.orientation = Quaternion{std::cos(Real(3.14159265358979) / 8), 0, 0, std::sin(Real(3.14159265358979) / 8)}.unit();
-    world.addBody(beam);
+    world.addBody(beamEdgeUp(half));
     const Real tilt = Real(3.14159265358979) / 2 - lean; // ось капсулы в плоскости ребра, поднята над ним на lean
     Body capsule = Body::capsule(length, radius, 1000, {});
     capsule.orientation = Quaternion{std::cos(tilt / 2), std::sin(tilt / 2), 0, 0}.unit();
@@ -103,15 +114,18 @@ void edgeUnderCapsuleEndTouchesInOnePoint() {
     world.addBody(capsule);
     std::vector<ContactPair> pairs = PairFinder(world.bodies(), world.gravity).pairs(0);
     spanEdgeLines(pairs, world.bodies());
-    CHECK(pairs.size() == 1 && pairs[0].manifold.count == 1, "точек касания ребра и конца капсулы: %d", pairs.empty() ? 0 : pairs[0].manifold.count);
+    CHECK(pairs.size() == 1 && pairs[0].manifold.count == 1, "точек касания ребра и конца капсулы: %d",
+          pairs.empty() ? 0 : pairs[0].manifold.count);
 }
 
 // Цилиндр лежит почти вдоль края грани, повёрнут на 0,01 рад и наклонён на 0,001: вершина бруса уже вошла в него на 28 мкм, а оба конца
 // образующей внутри грани стоят выше. Глубочайшая точка обязана быть в площадке.
 void cylinderAlongFaceBorderKeepsDeepestPoint() {
     const Real half = Real(0.05), radius = Real(0.05), quarter = Real(3.14159265358979) / 2;
-    Body beam = Body::box({half, half, half}, 0, {0, -half, 0}), roll = Body::cylinder(2 * half, radius, 1000, {half, radius + Real(2e-5), 0});
-    roll.orientation = Quaternion::fromRotationVector({0, Real(0.01), 0}) * Quaternion::fromRotationVector({Real(0.001) + quarter, 0, 0});
+    Body beam = Body::box({half, half, half}, 0, {0, -half, 0}),
+         roll = Body::cylinder(2 * half, radius, 1000, {half, radius + Real(2e-5), 0});
+    roll.orientation = Quaternion::fromRotationVector({0, Real(0.01), 0}) *
+                       Quaternion::fromRotationVector({Real(0.001) + quarter, 0, 0});
     const std::vector<Body> bodies{beam, roll};
     std::vector<ContactPair> pairs = PairFinder(bodies, {}).pairs(0);
     addDeepestPoints(pairs, bodies);
@@ -134,7 +148,8 @@ void slidingBallKeepsItsGap() {
     const BodyId id = world.addBody(ball);
     Real worst = 0, before = big + small + gap;
     int frames = 0;
-    for (; frames < 60 && world.body(id).position.y > Real(0.75) * (big + small); ++frames) { // отрыв — при cos θ = 2/3 cos θ₀
+    for (; frames < 60 && world.body(id).position.y > Real(0.75) * (big + small);
+         ++frames) { // отрыв — при cos θ = 2/3 cos θ₀
         world.step(Real(1) / 60);
         const Real now = world.body(id).position.length();
         worst = std::max(worst, std::fabs(now - before)), before = now;
@@ -147,7 +162,8 @@ void slidingBallKeepsItsGap() {
 // силы внутри конусов, — 0,3470586975 (линейное программирование по силам в точках касания). Домик сдвинут на shift, м. Уход карт за
 // десять кадров, м.
 Real houseMoves(Real share, Real shift) {
-    const Real friction = share * Real(0.3470586975), height = Real(0.2), foot = Real(0.011), top = Real(0.003), sheet = Real(0.01), slope = Real(0.4663076581549986);
+    const Real friction = share * Real(0.3470586975), height = Real(0.2), foot = Real(0.011), top = Real(0.003),
+               sheet = Real(0.01), slope = Real(0.4663076581549986);
     const Real run = height * slope + top, pitch = 2 * run + Real(0.03);
     World world;
     const auto add = [&](Body body) { body.friction = friction, world.addBody(body); };
@@ -157,16 +173,21 @@ Real houseMoves(Real share, Real shift) {
         for (int card = 0; card < 2 * (4 - level); ++card) {
             const Real side = card % 2 ? 1 : -1, middle = pitch * (card / 2) - half;
             std::vector<Vector3> points;
-            for (const Vector3& p : {Vector3{-run, 0, 0}, Vector3{foot - run, 0, 0}, Vector3{0, height - (foot - top) / slope, 0}, Vector3{0, height, 0}, Vector3{-top, height, 0}})
-                for (Real z : {Real(-0.075), Real(0.075)}) points.push_back({shift + middle - side * p.x, base + p.y, z});
+            for (const Vector3& p :
+                 {Vector3{-run, 0, 0}, Vector3{foot - run, 0, 0}, Vector3{0, height - (foot - top) / slope, 0},
+                  Vector3{0, height, 0}, Vector3{-top, height, 0}})
+                for (Real z : {Real(-0.075), Real(0.075)})
+                    points.push_back({shift + middle - side * p.x, base + p.y, z});
             add(Body::hull(points, 700));
         }
-        if (level < 3) add(Body::box({half + Real(0.01), sheet / 2, 0.075}, 700, {shift, base + height + sheet / 2, 0}));
+        if (level < 3)
+            add(Body::box({half + Real(0.01), sheet / 2, 0.075}, 700, {shift, base + height + sheet / 2, 0}));
     }
     const std::vector<Body> start = world.bodies();
     for (int frame = 0; frame < 10; ++frame) world.step(Real(1) / 60);
     Real most = 0;
-    for (size_t i = 0; i < start.size(); ++i) most = std::max(most, (world.bodies()[i].position - start[i].position).length());
+    for (size_t i = 0; i < start.size(); ++i)
+        most = std::max(most, (world.bodies()[i].position - start[i].position).length());
     return most;
 }
 
@@ -184,7 +205,8 @@ void cardHouseStandsToTheFrictionLimit() {
 Real orderMatters(Vector3 tableSpin, Vector3 speed) {
     Body table = Body::box({3, 0.25, 3}, 0, {0, -0.25, 0}), cube = Body::box({0.05, 0.05, 0.05}, 1000, {0.5, 0.05, 0});
     table.friction = cube.friction = Real(0.5), table.drivenSpin = tableSpin;
-    cube.linearMomentum = (1 / cube.mass.inverseMass) * speed, cube.angularMomentum = {0, tableSpin.y / cube.mass.inverseInertia.y, 0};
+    cube.linearMomentum = (1 / cube.mass.inverseMass) * speed,
+    cube.angularMomentum = {0, tableSpin.y / cube.mass.inverseInertia.y, 0};
     World one, two;
     one.addBody(table), two.addBody(cube);
     const BodyId first = one.addBody(cube), second = BodyId(0);
@@ -208,7 +230,9 @@ void orderOfBodiesChangesNothing() {
 void mixingFindsFixedPointOfDivergingIteration() {
     AndersonMixing mixing(StepArray<Real>{1, 1, 1});
     StepArray<Real> z{0, 0, 0};
-    const auto image = [](const StepArray<Real>& at) { return StepArray<Real>{3 * at[0] + at[1] + 1, -2 * at[1] + at[2] - 1, Real(0.5) * at[2] + 2}; };
+    const auto image = [](const StepArray<Real>& at) {
+        return StepArray<Real>{3 * at[0] + at[1] + 1, -2 * at[1] + at[2] - 1, Real(0.5) * at[2] + 2};
+    };
     for (int round = 0; round < 5; ++round) z = mixing.next(z, image(z));
     const StepArray<Real> after = image(z);
     for (size_t i = 0; i < 3; ++i) CHECK_NEAR(after[i], z[i], 1e-10);
@@ -224,7 +248,8 @@ void pushedBoxNeedsFewRounds() {
     world.addBody(pusher);
     world.addBody(Body::box({Real(0.2), Real(0.2), Real(0.2)}, 1000, {Real(0.5), Real(0.2), 0}));
     int rounds = 0;
-    for (int frame = 0; frame < 240; ++frame) world.step(Real(1) / 60), rounds = std::max(rounds, world.report().solverIterations);
+    for (int frame = 0; frame < 240; ++frame)
+        world.step(Real(1) / 60), rounds = std::max(rounds, world.report().solverIterations);
     CHECK(rounds <= 25, "кругов подбора на отрезок: %d", rounds);
 }
 
@@ -242,19 +267,28 @@ void frictionLimitIsOptimal() {
     for (int trial = 0; trial < 20000; ++trial) {
         Real root[3][3];
         PairFriction::Response k{};
-        for (auto& row : root) for (Real& value : row) value = 2 * roll() - 1;
-        for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 3; ++j) k[i][j] = root[i][0] * root[j][0] + root[i][1] * root[j][1] + root[i][2] * root[j][2] + (i == j ? Real(0.01) : Real(0));
+        for (auto& row : root)
+            for (Real& value : row) value = 2 * roll() - 1;
+        for (size_t i = 0; i < 3; ++i)
+            for (size_t j = 0; j < 3; ++j)
+                k[i][j] = root[i][0] * root[j][0] + root[i][1] * root[j][1] + root[i][2] * root[j][2] +
+                          (i == j ? Real(0.01) : Real(0));
         const Real slide = std::pow(Real(10), 4 * roll() - 2), twist = std::pow(Real(10), 4 * roll() - 2);
-        const PairFriction::Slip pull = {2 * roll() - 1, 2 * roll() - 1, 2 * roll() - 1}, x = PairFriction::withinLimit(k, pull, slide, twist);
-        const Real slideShare = (x[0] * x[0] + x[1] * x[1]) / (slide * slide), twistShare = x[2] * x[2] / (twist * twist);
+        const PairFriction::Slip pull = {2 * roll() - 1, 2 * roll() - 1, 2 * roll() - 1},
+                                 x = PairFriction::withinLimit(k, pull, slide, twist);
+        const Real slideShare = (x[0] * x[0] + x[1] * x[1]) / (slide * slide),
+                   twistShare = x[2] * x[2] / (twist * twist);
         const Real share = slideShare + twistShare + slideShare * twistShare;
         outside = std::max(outside, share - 1);
         // В долях предела y нормаль — (y₀ (1 + τ²), y₁ (1 + τ²), y₂ (1 + t²)), и остаток g = λ · нормаль с λ >= 0.
         const Real scale[3] = {slide, slide, twist};
-        const Real normal[3] = {x[0] / slide * (1 + twistShare), x[1] / slide * (1 + twistShare), x[2] / twist * (1 + slideShare)};
+        const Real normal[3] = {x[0] / slide * (1 + twistShare), x[1] / slide * (1 + twistShare),
+                                x[2] / twist * (1 + slideShare)};
         const Real length = normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
         Real along = 0, size = 0, pulled = 0, rest = 0, g[3];
-        for (size_t i = 0; i < 3; ++i) g[i] = scale[i] * (pull[i] - k[i][0] * x[0] - k[i][1] * x[1] - k[i][2] * x[2]), along += g[i] * normal[i], pulled = std::max(pulled, std::fabs(scale[i] * pull[i]));
+        for (size_t i = 0; i < 3; ++i)
+            g[i] = scale[i] * (pull[i] - k[i][0] * x[0] - k[i][1] * x[1] - k[i][2] * x[2]), along += g[i] * normal[i],
+            pulled = std::max(pulled, std::fabs(scale[i] * pull[i]));
         size = share > Real(0.999999) ? std::max(along, Real(0)) / length : Real(0), onLimit += size > 0;
         for (size_t i = 0; i < 3; ++i) rest = std::max(rest, std::fabs(g[i] - size * normal[i]));
         unbalanced = std::max(unbalanced, rest / pulled);
@@ -262,6 +296,30 @@ void frictionLimitIsOptimal() {
     CHECK(outside < 1e-12, "трение вышло за предел на %.1e", outside);
     CHECK(unbalanced < 1e-9, "остаток скольжения не по нормали предела: %.1e", unbalanced);
     CHECK(onLimit > 1000 && onLimit < 19000, "на пределе %d проб из 20 000", onLimit);
+}
+
+// Два подвижных тела с обратными массами 1 и 2 кг⁻¹, ещё два неподвижны.
+// По оси x строки J равны (−1,+1), (+1,−1), (0,−1), (0,0). Оракул — J diag(1,2) Jᵀ.
+void contactResponseWithFixedBodies() {
+    std::vector<Body> bodies(4);
+    bodies[0].mass.inverseMass = 1;
+    bodies[1].mass.inverseMass = 2;
+    const StepArray<ContactSystem::Line> lines{
+        {0, 1, {1, 0, 0}, {}, {}}, {1, 0, {1, 0, 0}, {}, {}}, {1, 2, {1, 0, 0}, {}, {}}, {2, 3, {1, 0, 0}, {}, {}}};
+    const auto matrix = ContactSystem::responseMatrix(bodies, lines);
+    CHECK(matrix.size() == lines.size(), "получено %zu строк вместо %zu", matrix.size(), lines.size());
+    if (matrix.size() != lines.size()) return;
+    CHECK(matrix[3].empty(), "связь неподвижных тел получила %zu столбцов отклика", matrix[3].size());
+    const Real expected[3][3] = {{3, -3, -2}, {-3, 3, 2}, {-2, 2, 2}};
+    for (size_t i = 0; i < 3; ++i) {
+        const auto& row = matrix[i];
+        CHECK(row.size() == 3, "в строке %zu получено %zu столбцов вместо трёх", i, row.size());
+        if (row.size() != 3) continue;
+        for (size_t j = 0; j < 3; ++j)
+            CHECK(row[j].column == j && row[j].value == expected[i][j],
+                  "A[%zu,%zu]: столбец %zu, отклик %g, ожидалось %g", i, j, row[j].column, double(row[j].value),
+                  double(expected[i][j]));
+    }
 }
 
 } // namespace
@@ -278,4 +336,5 @@ void exactContactTests() {
     mixingFindsFixedPointOfDivergingIteration();
     pushedBoxNeedsFewRounds();
     frictionLimitIsOptimal();
+    contactResponseWithFixedBodies();
 }

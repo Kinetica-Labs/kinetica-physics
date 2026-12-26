@@ -1,5 +1,6 @@
 // Предел наклона шарового сочленения против точных ответов: стержень ложится на край конуса и кружит по нему.
 #include "Check.hpp"
+#include "TestWorld.hpp"
 
 #include "world/World.hpp"
 #include "world/WorldJoints.hpp"
@@ -8,10 +9,10 @@
 #include <cmath>
 
 using namespace kp;
+using namespace kp::test;
 
 namespace {
 
-constexpr Real kFrame = Real(1) / 60;
 constexpr double kGravity = 9.81, kHalfLength = 0.5;
 constexpr double kEdge = 0.5;     // рад
 constexpr double kOutside = 1e-3; // рад: за край не дальше
@@ -117,8 +118,8 @@ void circlesAlongTheEdge(StepMethod method) {
     constexpr double kLagShare = 1e-3;         // доля пройденного угла, как у приводов
     const Circling got = circleOnTheEdge(method, kSpin, kSeconds);
     CHECK(got.outside < kOutside, "шаг %d: стержень отошёл от края на %.6f рад", int(method), got.outside);
-    CHECK(std::abs(got.turned - kSpin * kSeconds) < kLagShare * kSpin * kSeconds,
-          "шаг %d: прошёл %.6f рад вместо %.0f", int(method), got.turned, kSpin * kSeconds);
+    CHECK(std::abs(got.turned - kSpin * kSeconds) < kLagShare * kSpin * kSeconds, "шаг %d: прошёл %.6f рад вместо %.0f",
+          int(method), got.turned, kSpin * kSeconds);
 }
 
 // 60 рад/с — 7° за подшаг: без поправки на поворот края ось отставала от него на 2,4 мрад.

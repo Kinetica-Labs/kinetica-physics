@@ -14,9 +14,9 @@ using namespace kp;
 
 namespace {
 
-constexpr Real kFrame = Real(1) / 60;       // с
-constexpr double kHalfWall = 0.005;         // половина толщины стенки ведра, м
-constexpr double kMouseFrequency = 8;       // собственная частота тела на привязи мыши, Гц, — как в окне
+constexpr Real kFrame = Real(1) / 60; // с
+constexpr double kHalfWall = 0.005;   // половина толщины стенки ведра, м
+constexpr double kMouseFrequency = 8; // собственная частота тела на привязи мыши, Гц, — как в окне
 constexpr double kPi = 3.14159265358979323846;
 
 struct Drag {
@@ -91,7 +91,8 @@ int main() {
                 const double depth = depthAfter(drag, buckets().build());
                 if (depth <= kHalfWall) continue;
                 ++stuck;
-                std::printf("застряло ведро %d: вбок %.2f м, вниз %.1f м, вошло на %.1f мм\n", held, aside, drag.down, 1e3 * depth);
+                std::printf("застряло ведро %d: вбок %.2f м, вниз %.1f м, вошло на %.1f мм\n", held, aside, drag.down,
+                            1e3 * depth);
             }
     std::printf("застряли %d из 54\n", stuck);
     return stuck == 0 ? 0 : 1;

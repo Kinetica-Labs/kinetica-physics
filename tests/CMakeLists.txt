@@ -9,7 +9,12 @@ add_executable(unit-tests
   ContactSearchTests.cpp
   PropertyTests.cpp
   # шаг мира
-  DynamicsTests.cpp
+  MotionTests.cpp
+  ContactMotionTests.cpp
+  ForceTests.cpp
+  CompoundBodyTests.cpp
+  FilterAndRayTests.cpp
+  ThreadsAndMemoryTests.cpp
   ExactContactTests.cpp
   PatchFrictionTests.cpp
   SeamTests.cpp
@@ -22,13 +27,14 @@ add_executable(unit-tests
   ConeSolverTests.cpp
   ElasticImpactTests.cpp
   HeadOnTests.cpp
-  SkewedPairsTests.cpp
   # сочленения и машина
+  JointTests.cpp
+  PathJointTests.cpp
+  JointForceTests.cpp
   JointReactionTests.cpp
   GearTests.cpp
   LinkageTests.cpp
   ElasticWeldTests.cpp
-  WheelTests.cpp
   VehicleTests.cpp)
 target_link_libraries(unit-tests PRIVATE kinetica-physics kinetica-scenes)
 target_compile_options(unit-tests PRIVATE -Wall -Wextra)

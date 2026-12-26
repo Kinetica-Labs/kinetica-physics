@@ -34,9 +34,11 @@ World robots() {
     const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {1.5, 0.5, 0}));
     const BodyId upper = world.addBody(Body::box({0.25, 0.03, 0.03}, 500, {1.75, 0.5, 0}));
     const BodyId lower = world.addBody(Body::box({0.2, 0.025, 0.025}, 500, {2.2, 0.5, 0}));
-    for (HingeJoint* joint : {&addHinge(world, base, upper, {1.5, 0.5, 0}, {0, 0, 1}), &addHinge(world, upper, lower, {2.0, 0.5, 0}, {0, 0, 1})})
+    for (HingeJoint* joint : {&addHinge(world, base, upper, {1.5, 0.5, 0}, {0, 0, 1}),
+                              &addHinge(world, upper, lower, {2.0, 0.5, 0}, {0, 0, 1})})
         joint->holdSpeed = true, joint->driveStrength = 60;
-    for (int i = 0; i < 6; ++i) world.addBody(Body::box({0.05, 0.05, 0.05}, 300, {Real(1.8 + 0.11 * i), 0.05, Real(i % 2 ? 0.02 : -0.02)}));
+    for (int i = 0; i < 6; ++i)
+        world.addBody(Body::box({0.05, 0.05, 0.05}, 300, {Real(1.8 + 0.11 * i), 0.05, Real(i % 2 ? 0.02 : -0.02)}));
     return world;
 }
 
@@ -49,7 +51,8 @@ struct Controller {
         lastTilt = tilt;
         cartSpeed -= (30 * tilt + 8 * turn) * h;
         world.joint<SliderJoint>(0).driveSpeed = cartSpeed;
-        const Real targets[2] = {Real(0.6) * sinCos(Real(1.3) * time).sin - Real(0.5), Real(0.8) * sinCos(Real(2.1) * time).sin};
+        const Real targets[2] = {Real(0.6) * sinCos(Real(1.3) * time).sin - Real(0.5),
+                                 Real(0.8) * sinCos(Real(2.1) * time).sin};
         for (int i = 0; i < 2; ++i) {
             HingeJoint& joint = world.joint<HingeJoint>(size_t(2 + i));
             joint.driveSpeed = 8 * (targets[i] - joint.coordinate(world.bodies()));
@@ -84,15 +87,18 @@ Answer run(const Mode& mode, int frames) {
     for (int i = 0; i < frames / 2; ++i) frame(world, control, mode.perSubstep);
     World copy = world;
     Controller copyControl = control;
-    for (int i = frames / 2; i < frames; ++i) frame(world, control, mode.perSubstep), frame(copy, copyControl, mode.perSubstep);
-    return {hashOf(world), hashOf(world) == hashOf(copy), world.joint<HingeJoint>(1).coordinate(world.bodies()), world.bodies()[2].position.x};
+    for (int i = frames / 2; i < frames; ++i)
+        frame(world, control, mode.perSubstep), frame(copy, copyControl, mode.perSubstep);
+    return {hashOf(world), hashOf(world) == hashOf(copy), world.joint<HingeJoint>(1).coordinate(world.bodies()),
+            world.bodies()[2].position.x};
 }
 
 } // namespace
 
 int main() {
     constexpr int frames = 240;
-    const Mode modes[] = {{"основной, регулятор по подшагам", StepMethod::Realtime, true}, {"основной, регулятор по кадрам", StepMethod::Realtime, false},
+    const Mode modes[] = {{"основной, регулятор по подшагам", StepMethod::Realtime, true},
+                          {"основной, регулятор по кадрам", StepMethod::Realtime, false},
                           {"точный, по подшагам", StepMethod::Exact, true}};
     bool same = true;
     for (const Mode& mode : modes) {

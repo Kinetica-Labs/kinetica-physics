@@ -7,12 +7,19 @@ void contactSearchTests();
 void coneSolverTests();
 void elasticImpactTests();
 void headOnTests();
-void skewedPairsTests();
 void geometryTests();
 void hullTests();
 void collisionTests();
 void contactPatchTests();
-void dynamicsTests();
+void motionTests();
+void contactMotionTests();
+void forceTests();
+void compoundBodyTests();
+void jointTests();
+void pathJointTests();
+void jointForceTests();
+void filterAndRayTests();
+void threadsAndMemoryTests();
 void exactContactTests();
 void patchFrictionTests();
 void seamTests();
@@ -24,7 +31,6 @@ void gearTests();
 void linkageTests();
 void elasticWeldTests();
 void jointReactionTests();
-void wheelTests();
 void vehicleTests();
 void propertyTests();
 
@@ -35,12 +41,19 @@ int main() {
     coneSolverTests();
     elasticImpactTests();
     headOnTests();
-    skewedPairsTests();
     geometryTests();
     hullTests();
     collisionTests();
     contactPatchTests();
-    dynamicsTests();
+    motionTests();
+    contactMotionTests();
+    forceTests();
+    compoundBodyTests();
+    jointTests();
+    pathJointTests();
+    jointForceTests();
+    filterAndRayTests();
+    threadsAndMemoryTests();
     exactContactTests();
     patchFrictionTests();
     seamTests();
@@ -52,12 +65,12 @@ int main() {
     linkageTests();
     elasticWeldTests();
     jointReactionTests();
-    wheelTests();
     vehicleTests();
     propertyTests();
     // Большая сцена увеличивает блоки StepMemory до конца процесса.
     // Оставляем её последней, чтобы check не затирал их на каждом малом шаге.
     realtimeStepParallelTests();
-    std::printf("проверок %d, отказов %d, известных пределов %d\n", kp::test::checks, kp::test::failures, kp::test::knownFailures);
+    std::printf("проверок %d, отказов %d, известных пределов %d\n", kp::test::checks, kp::test::failures,
+                kp::test::knownFailures);
     return kp::test::failures != 0;
 }
