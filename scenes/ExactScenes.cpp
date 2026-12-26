@@ -27,7 +27,7 @@ void spin(Body& body, Vector3 omega, Vector3 about) {
 double energy(const World& world) {
     double total = 0;
     for (const Body& body : world.bodies())
-        if (!body.isStatic()) total += double(kineticEnergyOf(body)) + massOf(body) * kG * double(body.position.y);
+        if (!body.hasInfiniteMass()) total += double(kineticEnergyOf(body)) + massOf(body) * kG * double(body.position.y);
     return total;
 }
 

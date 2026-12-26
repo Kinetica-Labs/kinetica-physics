@@ -25,6 +25,8 @@ inline Vector3 operator*(Real s, Vector3 v) { return {s * v.x, s * v.y, s * v.z}
 inline Vector3& operator+=(Vector3& a, Vector3 b) { return a = a + b; }
 inline Vector3& operator-=(Vector3& a, Vector3 b) { return a = a - b; }
 
+inline bool isZero(Vector3 v) { return v.x == 0 && v.y == 0 && v.z == 0; }
+
 // Меньшее и большее по каждой оси.
 inline Vector3 smaller(Vector3 a, Vector3 b) {
     return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z};

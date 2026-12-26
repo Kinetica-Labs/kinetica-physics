@@ -24,7 +24,7 @@ constexpr float kOutwardShare = 1.2e-7f;
 // Запас рамки сверх досягаемости, м (b3ComputeShapeMargin и b3UpdateShapeAABBs, shape.c): у подвижной части —
 // kMarginShare радиуса, но не больше kMaxMargin, у неподвижной — зазор упреждения.
 Real marginOf(const Body& partBody) {
-    return partBody.isStatic() ? kSpeculativeDistance : std::min(kMaxMargin, kMarginShare * partBody.boundingRadius());
+    return partBody.hasInfiniteMass() ? kSpeculativeDistance : std::min(kMaxMargin, kMarginShare * partBody.boundingRadius());
 }
 
 // Рамка держит часть, пока её точки не ушли от позы замера дальше запаса. Уход самой далёкой точки — сдвиг

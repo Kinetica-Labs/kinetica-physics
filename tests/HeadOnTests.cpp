@@ -339,7 +339,7 @@ void bucketsPulledApart() {
     double deepest = 0;
     for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {
         const Body &a = world.bodies()[size_t(pair.a)], &b = world.bodies()[size_t(pair.b)];
-        if (!a.isStatic() && !b.isStatic() && pair.inContact())
+        if (!a.hasInfiniteMass() && !b.hasInfiniteMass() && pair.inContact())
             deepest = std::max(deepest, double(overlapDepth(a.part(pair.partA), b.part(pair.partB))));
     }
     CHECK(deepest <= 0.005, "вёдра сцепились: стенки глубже %.1f мм друг в друге", 1000 * deepest);

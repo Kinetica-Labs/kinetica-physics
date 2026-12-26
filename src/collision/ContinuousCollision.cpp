@@ -77,7 +77,7 @@ struct ContactSearch::Sweep {
     // ближе kSpeculativeDistance к other (касание с настоящими гранями и рёбрами, а не издали).
     bool isHeld(const Body& other, Real thickness) const {
         if (shift.length() > thickness) return false;
-        const ClosestPoints gap = closestPoints(*other.shape, other.pose(), *proxy.shape, pose(0));
+        const ClosestPoints gap = closestPoints(*other.shape, other.shapePose(), *proxy.shape, pose(0));
         return gap.coresOverlap || gap.distance <= kSpeculativeDistance;
     }
 
@@ -161,7 +161,7 @@ struct ContactSearch::Sweep {
         const Real rotation = 2 * chord / (1 + turn.w) * part.arm.length() + 2 * otherReach;
         Real t = 0;
         for (int i = 0; i < kMaxAdvances; ++i) {
-            const ClosestPoints gap = closestPoints(*other.shape, other.pose(), *point.shape, {pose(t).position, {}});
+            const ClosestPoints gap = closestPoints(*other.shape, other.shapePose(), *point.shape, {pose(t).position, {}});
             if (gap.coresOverlap || gap.distance <= reach + kReached) return t > 0 ? t : limit;
 
             const Real approach = rotation - gap.normal.dot(delta);
@@ -181,7 +181,7 @@ struct ContactSearch::Sweep {
         const Real rotation = 2 * chord / (1 + turn.w) * lever + 2 * otherReach;
         Real t = from;
         for (int i = 0; i < kMaxAdvances; ++i) {
-            const ClosestPoints gap = closestPoints(*other.shape, other.pose(), *proxy.shape, pose(t));
+            const ClosestPoints gap = closestPoints(*other.shape, other.shapePose(), *proxy.shape, pose(t));
             // Цель достигнута на доле t. Если часть рядом уже в начале пути (t = 0), поверхность путь не
             // укорачивает: это дело решателя, но центр части от препятствия не уйдёт глубже coreReach.
             if (gap.coresOverlap || gap.distance <= target + kReached)

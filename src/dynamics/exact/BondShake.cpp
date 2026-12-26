@@ -29,7 +29,7 @@ BondShake::Verdict BondShake::judge(const StepArray<Rate>& rates) {
 // Поправка связей — малая добавка к движению без неё: нарушение C в конце отрезка второго порядка по повороту тел.
 // Если она меняет поворот тела за отрезок больше чем на kMaxTurn, подбор разошёлся (тяжёлый груз на лёгкой цепи):
 // касательная поправка «−2 C / h» отклик уже не описывает, а честно интегрировать такое пробное состояние — миллионы
-// частей поворота (integratePosition).
+// частей поворота (integratePose).
 bool BondShake::hasDiverged(const StepArray<Rate>& rates) {
     const std::vector<Body> middle = middleOf(m_before, rates, m_h);
     if (m_pass == 0) {

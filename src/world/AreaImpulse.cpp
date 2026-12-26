@@ -21,7 +21,7 @@ Nearest nearestPoint(const Body& body, Vector3 center) {
     for (int p = 0; p < body.partCount(); ++p) {
         const Body part = body.part(p);
         if (!part.shape) continue;
-        const ClosestPoints gap = closestPoints(probe, {center, {}}, *part.shape, part.pose());
+        const ClosestPoints gap = closestPoints(probe, {center, {}}, *part.shape, part.shapePose());
         if (gap.coresOverlap || gap.distance <= 0) return {center, 0, true};
         if (gap.distance < best.distance) best = {gap.onB, gap.distance, false};
     }
@@ -32,7 +32,7 @@ Nearest nearestPoint(const Body& body, Vector3 center) {
 template<class Push> int pushWithin(World& world, Vector3 center, Real radius, int falloff, Push&& push) {
     int touched = 0;
     for (size_t i = 0; i < world.bodies().size(); ++i) {
-        if (world.bodies()[i].isStatic()) continue;
+        if (world.bodies()[i].hasInfiniteMass()) continue;
         const Nearest nearest = nearestPoint(world.bodies()[i], center);
         if (!(nearest.distance < radius)) continue;
         Real share = 1;

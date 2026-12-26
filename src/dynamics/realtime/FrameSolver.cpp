@@ -236,7 +236,7 @@ void FrameSolver::integratePoses(StageRunner& runner) {
     forEachBody(runner, frame.bodyData.size(), [&](size_t i) {
         const BodySolverData& data = frame.bodyData[i];
         if (data.isMovable && !data.isInConeIsland)
-            integratePosition(frame.states[i], frame.step.h, spinLimit(data, frame.maxSpin));
+            integratePose(frame.states[i], frame.step.h, spinLimit(data, frame.maxSpin));
     });
 }
 

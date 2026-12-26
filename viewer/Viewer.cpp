@@ -89,10 +89,10 @@ bool Viewer::grabAt(Vector3 direction) {
     const RayHit hit = castRay(world, {camera.eye(), direction});
     if (!hit) return false;
     world.wake(BodyId(hit.body)); // спящее тело на время сна неподвижно: сначала разбудить
-    if (world.bodies()[size_t(hit.body)].isStatic()) return false;
+    if (world.bodies()[size_t(hit.body)].hasInfiniteMass()) return false;
     // Второй конец привязи держит неподвижное тело сцены; если такого нет — тело без формы.
     int hand = 0;
-    while (hand < int(world.bodies().size()) && (!world.bodies()[size_t(hand)].isStatic() || world.asleep(BodyId(hand)) || isDriven(world.bodies()[size_t(hand)]))) ++hand;
+    while (hand < int(world.bodies().size()) && (!world.bodies()[size_t(hand)].hasInfiniteMass() || world.asleep(BodyId(hand)) || isDriven(world.bodies()[size_t(hand)]))) ++hand;
     if (hand == int(world.bodies().size())) world.addBody(Body{});
     const BodyId held = BodyId(hit.body);
     const double mass = 1 / double(world.body(held).mass.inverseMass), omega = 2 * 3.14159265358979323846 * kGrabFrequency;

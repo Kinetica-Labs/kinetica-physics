@@ -113,11 +113,11 @@ DebugGeometry debugBodyGeometry(const World& world, bool withTree, bool withMovi
     if (withTree) geometry.add(PairFinder(world.bodies(), world.gravity).tree(0));
     for (size_t k = 0; k < world.bodies().size(); ++k) {
         const Body& body = world.bodies()[k];
-        const bool fixed = body.isStatic() && !isDriven(body);
+        const bool fixed = body.hasInfiniteMass() && !isDriven(body);
         if (!withMoving && (!fixed || world.asleep(BodyId(int(k))))) continue; // у спящего масса снята, но оно подвижно
         for (int i = 0; body.shape && i < body.partCount(); ++i) {
             const Body part = body.part(i);
-            geometry.add(*part.shape, part.pose(), fixed ? DebugKind::StaticShape : DebugKind::Shape);
+            geometry.add(*part.shape, part.shapePose(), fixed ? DebugKind::StaticShape : DebugKind::Shape);
         }
     }
     // Кривые сочленений по траектории — ломаной, шестнадцать звеньев на отрезок сплайна.
@@ -155,7 +155,7 @@ std::string debugText(const World& world) {
         const Vector3 p = body.position;
         const Vector3 v = body.linearVelocity();
         const Vector3 w = body.angularVelocity();
-        text += body.isStatic() ? line("тело %d: неподвижное, центр (%.3f, %.3f, %.3f) м\n", index, p.x, p.y, p.z)
+        text += body.hasInfiniteMass() ? line("тело %d: неподвижное, центр (%.3f, %.3f, %.3f) м\n", index, p.x, p.y, p.z)
                                 : line("тело %d: центр (%.3f, %.3f, %.3f) м, скорость (%.3f, %.3f, %.3f) м/с, вращение "
                                        "(%.3f, %.3f, %.3f) рад/с\n",
                                        index, p.x, p.y, p.z, v.x, v.y, v.z, w.x, w.y, w.z);

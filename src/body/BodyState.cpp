@@ -77,7 +77,7 @@ void setPrincipalInertia(BodySolverData& data, Quaternion orientation, Float3 in
 // затухания нет (множитель 1), остальное ноль.
 BodySolverData makeSolverData(const Body& body, Vector3 gravity, float h) {
     BodySolverData data{};
-    data.isDynamic = !body.isStatic();
+    data.isDynamic = !body.hasInfiniteMass();
     data.isMovable = data.isDynamic || isDriven(body);
     if (!data.isDynamic) {
         data.linearDampingFactor = data.angularDampingFactor = 1.0f;
@@ -137,7 +137,7 @@ FreeTurn freeTurn(Float3 spin, Rotation<float> orientation, const BodySolverData
     return {middle, spin + (worldChange + h * (middle.cross(unturned) + turnDrift(middle, unturned, h)))};
 }
 
-void integratePosition(BodyState& state, float h, float maxSpin) { advancePose(state, h, maxSpin); }
+void integratePose(BodyState& state, float h, float maxSpin) { advancePose(state, h, maxSpin); }
 
 // Непрерывное столкновение остановило тело на доле fraction кадра: сдвиг и поворот укорачиваются, а скорость
 // теряет прибавку тяжести за непройденную часть. Угловая скорость вытянутого тела меняется вместе с его поворотом:
@@ -167,7 +167,7 @@ void writeToBody(Body& body, const BodyState& state) {
                             orientation.vectorPart.z};
     }
     body.position += toReal(state.deltaPosition);
-    if (body.isStatic()) return;
+    if (body.hasInfiniteMass()) return;
 
     body.linearMomentum = (1 / body.mass.inverseMass) * toReal(state.linearVelocity);
     const auto omega = body.orientation.rotateInverse(toReal(state.angularVelocity));

@@ -8,7 +8,7 @@ Vector3 basis(int k) { return {Real(k == 0), Real(k == 1), Real(k == 2)}; }
 // Угловое ускорение свободного тела: у тела с неравными моментами инерции угловая скорость
 // меняется и без сил, α = I⁻¹ (L × ω).
 Vector3 freeSpinUp(const Body& body) {
-    return body.isStatic() ? Vector3{} : inverseInertiaTimes(body, body.angularMomentum.cross(body.angularVelocity()));
+    return body.hasInfiniteMass() ? Vector3{} : body.inverseInertiaTimes(body.angularMomentum.cross(body.angularVelocity()));
 }
 
 } // namespace
@@ -38,7 +38,7 @@ void Joint::writeBonds(const std::vector<Body>& bodies, const std::vector<Body>&
     result.clear();
     const Body& bodyA = bodies[a];
     const Body& bodyB = bodies[b];
-    if (bodyA.isStatic() && bodyB.isStatic()) return;
+    if (bodyA.hasInfiniteMass() && bodyB.hasInfiniteMass()) return;
     const Body& ma = moving[a];
     const Body& mb = moving[b];
     Motion m;

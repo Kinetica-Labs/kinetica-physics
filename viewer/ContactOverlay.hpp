@@ -38,7 +38,7 @@ private:
 
         Pose() = default;
         explicit Pose(const kp::Body& b) : transform(b.pose()), shape(b.shape.get()), parts(b.parts.get()),
-                                           radius(shape ? shape->boundingRadius() : 0), fixed(b.isStatic()) {}
+                                           radius(shape ? shape->boundingRadius() : 0), fixed(b.hasInfiniteMass()) {}
         bool sameShape(const Pose& b) const { return shape == b.shape && parts == b.parts && radius == b.radius && fixed == b.fixed; }
         bool identical(const Pose& b) const {
             const auto p = transform.position - b.transform.position;

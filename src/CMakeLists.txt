@@ -88,6 +88,7 @@ add_library(kinetica-physics STATIC
 
 
   # острова касаний, сон, колесо
+  dynamics/Integrator.cpp
   dynamics/Islands.cpp
   dynamics/RestingIslands.cpp
   dynamics/WheelContact.cpp

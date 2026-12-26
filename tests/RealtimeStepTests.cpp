@@ -573,7 +573,7 @@ void parallelFlight() {
     one.settings.substeps = 2;
     for (int i = 0; i < 2051; ++i) {
         Body cube = Body::box({0.1, 0.1, 0.1}, i % 97 ? 1000 : 0, {Real(i) * 20, 0, 0});
-        if (!cube.isStatic())
+        if (!cube.hasInfiniteMass())
             cube.linearMomentum = {i % 4 == 1 ? 3600.0 : 2.0 * i, -3, 1},
             cube.angularMomentum = {0.01 * i, i % 3 == 1 ? 5.0 : 0.0, -0.04};
         one.addBody(cube);

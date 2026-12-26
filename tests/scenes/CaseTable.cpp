@@ -172,7 +172,7 @@ Quaternion turning(Vector3 from, Vector3 to) {
 // Ставит тело так, чтобы его элемент смотрел в сторону facing, а точка элемента была в точке at.
 void place(Body& body, Spot spot, Vector3 facing, Vector3 at, Quaternion extraTurn) {
     body.orientation = (extraTurn * turning(body.orientation.rotate(spot.outward), facing) * body.orientation).unit();
-    body.position = body.position + at - body.pose().point(spot.point);
+    body.position = body.position + at - body.shapePose().point(spot.point);
 }
 
 // --- Одна проба ----------------------------------------------------------------------------------
@@ -186,7 +186,7 @@ struct Cell {
 double energy(const World& world) {
     double sum = 0;
     for (const Body& body : world.bodies())
-        if (!body.isStatic()) sum += kineticEnergyOf(body) - world.gravity.dot(body.position) / body.mass.inverseMass;
+        if (!body.hasInfiniteMass()) sum += kineticEnergyOf(body) - world.gravity.dot(body.position) / body.mass.inverseMass;
     return sum;
 }
 
@@ -229,7 +229,7 @@ Outcome run(World world, Real dt, int steps) {
     const Vector3 before = body.linearMomentum;
     Vector3 linear0, angular0, linear, angular;
     momenta(linear0, angular0);
-    const bool conserving = !target.isStatic() && world.gravity.length() == 0;
+    const bool conserving = !target.hasInfiniteMass() && world.gravity.length() == 0;
     const auto finish = [&](Outcome& out) {
         momenta(linear, angular);
         if (conserving)
@@ -244,7 +244,7 @@ Outcome run(World world, Real dt, int steps) {
     double lowest = energy(world); // самый низкий уровень энергии за пробу
     double weight = 0;             // вес подвижных тел, Н
     for (const Body& b : world.bodies())
-        if (!b.isStatic()) weight += double(world.gravity.length() / b.mass.inverseMass);
+        if (!b.hasInfiniteMass()) weight += double(world.gravity.length() / b.mass.inverseMass);
     const double pushOut = weight * 2 * double(kOverlap);
     for (int step = 0; step < steps; ++step) {
         watch.segments = 0;
@@ -304,7 +304,7 @@ World scene(Cell cell, int trial, std::uint64_t& random) {
           Quaternion::fromRotationVector(Real(tilt) * Vector3{Real(std::cos(around)), 0, Real(std::sin(around))}) *
               Quaternion::fromRotationVector({0, Real(twist), 0}));
     // Сдвиг вниз на (расстояние − зазор) оставляет между телами не меньше зазора.
-    body.position.y -= closestPoints(*target.shape, target.pose(), *body.shape, body.pose()).distance -
+    body.position.y -= closestPoints(*target.shape, target.shapePose(), *body.shape, body.shapePose()).distance -
                        regime.clearance;
 
     body.linearMomentum = {0, -regime.speed / body.mass.inverseMass, 0};

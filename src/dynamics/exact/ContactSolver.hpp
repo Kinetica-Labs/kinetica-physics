@@ -76,8 +76,7 @@ public:
     void biasBonds(const StepArray<Real>& bias) { m_state.bondBias = bias; }
 
     // Доля связей сочленений в найденных импульсах: что они дали каждому телу. Приводы, трение,
-    // пружины и демпферы не считаются: это силы, а не связи, и толкают тело весь отрезок (World,
-    // advanced).
+    // пружины и демпферы не считаются: это силы, а не связи, и толкают тело весь отрезок (bodyAfter).
     void bondImpulses(StepArray<Vector3>& linear, StepArray<Vector3>& angular) const;
 
     int iterations() const { return m_state.iterations; }

@@ -52,10 +52,10 @@ void turnOver(ContactManifold& manifold) {
 // тела до ребра: у ребра, лежащего косо, они завышены, и далёкий конец в площадку не попадает.
 // С зазором от ребра до оси в таблице случаев 764 нарушения вместо 755.
 void spanEdgeLine(ContactManifold& found, const Body& sharp, const Body& round, Real margin) {
-    const std::optional<Tube> tube = round.shape->tubeTowards(round.pose(), -1 * found.normal);
+    const std::optional<Tube> tube = round.shape->tubeTowards(round.shapePose(), -1 * found.normal);
     if (!tube) return;
     const ConvexHull& hull = *sharp.shape->hull();
-    const Transform pose = sharp.pose();
+    const Transform pose = sharp.shapePose();
     const int edge = edgeAlong(hull, pose.localPoint(found.points[0].onA), pose.localDirection(tube->axis));
     if (edge < 0) return;
     const ContactManifold line = TubeContact::along(found, tubeOf(hull, pose, edge), *tube, margin,
@@ -93,7 +93,7 @@ void addDeepestPoints(std::vector<ContactPair>& pairs, const std::vector<Body>& 
         Real least = std::numeric_limits<Real>::infinity();
         for (const ContactPoint& point : pair.manifold.points) least = std::min(least, point.separation);
         if (least < pair.distance + kOverlap / 10) continue;
-        const ClosestPoints gap = closestPoints(*a.shape, a.pose(), *b.shape, b.pose());
+        const ClosestPoints gap = closestPoints(*a.shape, a.shapePose(), *b.shape, b.shapePose());
         if (!gap.coresOverlap) pair.manifold.add({gap.onA, gap.onB, gap.distance, kDeepest});
     }
 }

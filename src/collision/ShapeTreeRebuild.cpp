@@ -49,7 +49,7 @@ public:
         leaves.reserve(parts.size());
         for (int i = 0; i < int(m_tree.m_nodes.size()); ++i) {
             const Node& node = m_tree.m_nodes[i];
-            leaves.push_back(Leaf(i, node, parts[node.part()].isStatic()));
+            leaves.push_back(Leaf(i, node, parts[node.part()].hasInfiniteMass()));
         }
         buildFrom(leaves);
     }

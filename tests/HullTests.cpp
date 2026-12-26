@@ -198,7 +198,7 @@ void offsetCoreExtents() {
     CHECK_NEAR(maxPointSpeed(body), 0, 0);
     body.angularMomentum = {3, -7, 1};
     for (Vector3 p : points) {
-        const Real speed = pointVelocity(body, body.pose().point(p)).length();
+        const Real speed = pointVelocity(body, body.shapePose().point(p)).length();
         CHECK(speed <= maxPointSpeed(body), "скорость вершины %.12g м/с выше оценки", double(speed));
     }
 }
@@ -238,7 +238,7 @@ void massOfBox() {
     for (Vector3 p : moved) {
         double nearest = 1e9;
         for (Vector3 v : shape->vertices())
-            nearest = std::fmin(nearest, (turned.pose().point(v) - (Vector3{10, 0, 0} + p)).length());
+            nearest = std::fmin(nearest, (turned.shapePose().point(v) - (Vector3{10, 0, 0} + p)).length());
         worst = std::fmax(worst, nearest);
     }
     CHECK(worst < 1e-12, "вершина тела не на своём месте: %.3e м", worst);

@@ -24,7 +24,7 @@ VehicleWheel VehicleConstraint::wheel(const World& world, size_t index, VehicleI
     const SinCos angle = sinCos(mount.steers ? input.steering : 0);
     const Vector3 up = body.orientation.rotate({0, 1, 0});
     const Vector3 heading = body.orientation.rotate({angle.sin, 0, angle.cos});
-    const Vector3 anchor = frameOf(body).point(mount.anchor);
+    const Vector3 anchor = body.pose().point(mount.anchor);
     VehicleWheel result{anchor - m_restLength * up, up.cross(heading), {}, {}};
     const Real reach = m_restLength + m_radius;
     const RayHit hit = castRay(world.bodies(), {anchor, -up, reach}, &body);

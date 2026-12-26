@@ -29,8 +29,8 @@ void SingleFreedomJoint::applyDrive(std::vector<Body>& bodies, Real h) const {
     Body& bodyB = bodies[b];
     const Vector3 push = (h * driveForce) * direction(bodyA, bodyB);
     if (angular()) {
-        if (!bodyB.isStatic()) bodyB.angularMomentum += push;
-        if (!bodyA.isStatic()) bodyA.angularMomentum += -1 * push;
+        if (!bodyB.hasInfiniteMass()) bodyB.angularMomentum += push;
+        if (!bodyA.hasInfiniteMass()) bodyA.angularMomentum += -1 * push;
         return;
     }
     const Vector3 at = bodyB.pose().point(anchorB);

@@ -27,15 +27,15 @@ constexpr Real kLeastDirection = Real(1e-6); // длина вектора: у б
 template<class BodiesAt> Real nextPointContact(const ContactPair& pair, const Body& a, const Body& b,
                                                BodiesAt&& bodiesAt, Real closingSpeed, Real horizon) {
     const ContactManifold& manifold = pair.manifold;
-    const Vector3 localNormal = (manifold.faceOnB ? b : a).pose().localDirection(manifold.normal);
+    const Vector3 localNormal = (manifold.faceOnB ? b : a).shapePose().localDirection(manifold.normal);
     for (int i = 0; i < manifold.count; ++i) {
         if (manifold.points[i].separation <= kContactDistance) continue;
-        const Vector3 localA = a.pose().localPoint(manifold.points[i].onA);
-        const Vector3 localB = b.pose().localPoint(manifold.points[i].onB);
+        const Vector3 localA = a.shapePose().localPoint(manifold.points[i].onA);
+        const Vector3 localB = b.shapePose().localPoint(manifold.points[i].onB);
         const auto gapAt = [&](Real t) {
             const auto [at, bt] = bodiesAt(t);
-            const Vector3 normal = (manifold.faceOnB ? bt : at).pose().direction(localNormal);
-            return normal.dot(bt.pose().point(localB) - at.pose().point(localA));
+            const Vector3 normal = (manifold.faceOnB ? bt : at).shapePose().direction(localNormal);
+            return normal.dot(bt.shapePose().point(localB) - at.shapePose().point(localA));
         };
         // У круглых форм зазор точки меряется между поверхностями вдоль своей нормали и с этим
         // зазором может расходиться: точка «ещё не касается», а здесь зазор уже в полосе. Следить за
@@ -81,7 +81,7 @@ Real spinBound(Vector3 inverse, Real momentumSquared, Real twiceEnergy) {
 MotionBounds motionBounds(const Body& body, Vector3 force, Vector3 torque, Real h) {
     MotionBounds bounds;
     bounds.radius = body.boundingRadius();
-    if (body.isStatic()) {
+    if (body.hasInfiniteMass()) {
         // скорости постоянны: ускорений нет
         if (isDriven(body)) {
             bounds.speed = body.drivenVelocity.length();
@@ -90,7 +90,7 @@ MotionBounds motionBounds(const Body& body, Vector3 force, Vector3 torque, Real 
         return bounds;
     }
     Body later = body;
-    integrateVelocity(later, force, torque, h);
+    integrateMomentum(later, force, torque, h);
     const Vector3 inverse = body.mass.inverseInertia;
     const Real stiffest = std::max({inverse.x, inverse.y, inverse.z});
     const Real momentum = std::max(body.angularMomentum.length(), later.angularMomentum.length());
@@ -152,12 +152,12 @@ Anchor anchorOf(const Body& a, const Body& b) {
     for (const Body* body : {&a, &b}) {
         const Real outward = body == &a ? Real(1) : Real(-1); // found направлена от a к b
         if (dynamic_cast<const Cylinder*>(body->shape.get())) {
-            const Vector3 axis = body->pose().direction({0, 1, 0});
+            const Vector3 axis = body->shapePose().direction({0, 1, 0});
             const Real along = found.dot(axis);
             consider(found - along * axis);                    // по радиусу
             consider((along > 0 ? Real(1) : Real(-1)) * axis); // по оси
         } else if (const ConvexHull* hull = body->shape->hull()) {
-            const Vector3 local = body->pose().localDirection(outward * found);
+            const Vector3 local = body->shapePose().localDirection(outward * found);
             const ConvexHull::Face *first = nullptr, *second = nullptr;
             for (const ConvexHull::Face& face : hull->faces()) {
                 if (!first || face.normal.dot(local) > first->normal.dot(local)) {
@@ -167,7 +167,7 @@ Anchor anchorOf(const Body& a, const Body& b) {
                     second = &face;
             }
             for (const ConvexHull::Face* face : {first, second})
-                if (face) consider(outward * body->pose().direction(face->normal));
+                if (face) consider(outward * body->shapePose().direction(face->normal));
         }
     }
     return best;
@@ -247,8 +247,8 @@ private:
     };
 
     Curvatures currentCurvatures() const {
-        const Vector3 directionA = m_a.pose().direction(m_inA);
-        const Vector3 directionB = m_b.pose().direction(m_inB);
+        const Vector3 directionA = m_a.shapePose().direction(m_inA);
+        const Vector3 directionB = m_b.shapePose().direction(m_inB);
         return {gapCurvature(m_boundsA, m_boundsB, directionA, m_opening, m_apart + m_boundsB.radius),
                 gapCurvature(m_boundsB, m_boundsA, directionB, m_opening, m_apart + m_boundsA.radius)};
     }
@@ -294,8 +294,8 @@ private:
     }
 
     bool advanceAlongOldNormals(const Body& a, const Body& b, Real span, const Curvatures& curvatures) {
-        const Real endA = gapAlong(a, b, a.pose().direction(m_inA));
-        const Real endB = gapAlong(a, b, b.pose().direction(m_inB));
+        const Real endA = gapAlong(a, b, a.shapePose().direction(m_inA));
+        const Real endB = gapAlong(a, b, b.shapePose().direction(m_inB));
         if (!isCertified(curvatures.alongA, m_gapA, endA, span) && !isCertified(curvatures.alongB, m_gapB, endB, span))
             return false;
 
@@ -328,8 +328,8 @@ private:
         m_b = b;
         m_anchor = anchor;
         m_isExact = true;
-        m_inA = a.pose().localDirection(anchor.normal);
-        m_inB = b.pose().localDirection(anchor.normal);
+        m_inA = a.shapePose().localDirection(anchor.normal);
+        m_inB = b.shapePose().localDirection(anchor.normal);
         m_gapA = m_gapB = anchor.gap;
         m_floor = std::max(m_floor, anchor.distance < m_level ? anchor.distance - m_allowance : m_level);
     }
@@ -368,7 +368,7 @@ Real EventSearch::contactTurn(const std::vector<ContactPair>& pairs, const StepA
     Real turn = 0;
     const auto consider = [&](int id) {
         Body later = m_bodies[size_t(id)];
-        integrateVelocity(later, rates[size_t(id)].force, rates[size_t(id)].torque, t);
+        integrateMomentum(later, rates[size_t(id)].force, rates[size_t(id)].torque, t);
         turn = std::max(
             turn, t * std::max(m_bodies[size_t(id)].angularVelocity().length(), later.angularVelocity().length()));
     };
@@ -401,12 +401,12 @@ Real EventSearch::impactOf(const ContactPair& pair, const Rate& ra, const Rate& 
     // отрезка или в его конце.
     const auto fastest = [&](const Body& body, const Rate& rate) {
         Body later = body;
-        integrateVelocity(later, rate.force, rate.torque, h);
+        integrateMomentum(later, rate.force, rate.torque, h);
         return std::max(maxPointSpeed(body), maxPointSpeed(later));
     };
     const Real closing = fastest(a, ra) + fastest(b, rb);
     const auto bodiesAt = [&](Real t) {
-        return std::make_pair(advanced(a, ra.force, ra.torque, t), advanced(b, rb.force, rb.torque, t));
+        return std::make_pair(bodyAfter(a, ra.force, ra.torque, t), bodyAfter(b, rb.force, rb.torque, t));
     };
     if (pair.inContact()) {
         earliest = nextPointContact(pair, a, b, bodiesAt, closing, earliest);
@@ -415,7 +415,7 @@ Real EventSearch::impactOf(const ContactPair& pair, const Rate& ra, const Rate& 
     }
     const auto distanceAt = [&](Real t) {
         const auto [at, bt] = bodiesAt(t);
-        const ClosestPoints gap = closestPoints(*at.shape, at.pose(), *bt.shape, bt.pose());
+        const ClosestPoints gap = closestPoints(*at.shape, at.shapePose(), *bt.shape, bt.shapePose());
         return gap.coresOverlap ? Real(0) : gap.distance;
     };
     // Сначала — продвижение «расстояние, делённое на скорость»: обычно ему хватает десятка
@@ -459,7 +459,7 @@ GapBounds limitBounds(const Joint& joint, const Body& a, const Body& b, const Mo
     const Real armA = joint.anchorA.length();
     const Real armB = joint.anchorB.length();
     const Real parting = ma.speed + mb.speed + ma.spin * armA + mb.spin * armB; // |dd/dt|
-    const Real apart = (b.pose().point(joint.anchorB) - a.pose().point(joint.anchorA)).length() + parting * h; // |d|
+    const Real apart = (b.shapePose().point(joint.anchorB) - a.shapePose().point(joint.anchorA)).length() + parting * h; // |d|
     return {parting + ma.spin * apart, (mb.acceleration - ma.acceleration).length() +
                                            (ma.spinUp + ma.spin * ma.spin) * (armA + apart) +
                                            (mb.spinUp + mb.spin * mb.spin) * armB + 2 * ma.spin * parting};
@@ -484,7 +484,7 @@ Real EventSearch::earliestLimit(const StepArray<Rate>& rates, Real h) const {
         const Real speed = bound.speed;
         const Real curvature = bound.curvature;
         const auto gapAt = [&](Real t) {
-            return joint.limit(advanced(a, ra.force, ra.torque, t), advanced(b, rb.force, rb.torque, t))->gap;
+            return joint.limit(bodyAfter(a, ra.force, ra.torque, t), bodyAfter(b, rb.force, rb.torque, t))->gap;
         };
         Real time = 0;
         while (time < earliest) {

@@ -23,7 +23,7 @@ inline std::vector<Body> middleOf(std::vector<Body> bodies, const StepArray<Rate
 
 // Те же тела в его конце.
 inline std::vector<Body> endOf(std::vector<Body> bodies, const StepArray<Rate>& rates, Real h) {
-    for (size_t i = 0; i < bodies.size(); ++i) bodies[i] = advanced(bodies[i], rates[i].force, rates[i].torque, h);
+    for (size_t i = 0; i < bodies.size(); ++i) bodies[i] = bodyAfter(bodies[i], rates[i].force, rates[i].torque, h);
     return bodies;
 }
 

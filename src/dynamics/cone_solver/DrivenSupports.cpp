@@ -18,7 +18,7 @@ int DrivenSupports::add(const Body& body) {
 }
 
 void DrivenSupports::advance(Real h) {
-    for (BodyState& state : m_states) integratePosition(state, float(h), std::numeric_limits<float>::infinity());
+    for (BodyState& state : m_states) integratePose(state, float(h), std::numeric_limits<float>::infinity());
 }
 
 // Скорость точки — v + ω × r, ускорение — ω × (ω × r); обе в осях точек, у тела A со знаком минус.

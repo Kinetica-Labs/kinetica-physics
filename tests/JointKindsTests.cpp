@@ -31,7 +31,7 @@ World emptyWorld(double gravity) {
 double kineticEnergy(const World& world) {
     double energy = 0;
     for (const Body& body : world.bodies())
-        if (!body.isStatic()) energy += double(kineticEnergyOf(body));
+        if (!body.hasInfiniteMass()) energy += double(kineticEnergyOf(body));
     return energy;
 }
 

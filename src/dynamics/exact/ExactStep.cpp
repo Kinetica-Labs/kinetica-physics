@@ -52,7 +52,7 @@ void ExactStep::run(Real dt) {
         idle = passed == 0 && std::equal(m_bodies.begin(), m_bodies.end(), before.begin(), unchanged) ? idle + 1 : 0;
         m_report.stalled = idle == 2;
     }
-    // Вторую половину толчка связей даёт удар в начале следующего отрезка (см. advanced); чтобы
+    // Вторую половину толчка связей даёт удар в начале следующего отрезка (см. move); чтобы
     // и в конце шага скорости тел не шли вдоль связей, он решается здесь.
     if (!m_joints.empty()) resolveImpacts(contacts(0));
 }
@@ -113,7 +113,7 @@ void ExactStep::cutAtEvents(const std::vector<ContactPair>& pairs, Real h, Real&
     }
 }
 
-// Движение тел на отрезке при постоянных силах: половина толчка, полёт, вторая половина (advanced).
+// Движение тел на отрезке при постоянных силах: половина толчка, полёт, вторая половина (bodyAfter).
 //
 // Сила связи сочленения направлена так, как связь стояла в начале отрезка;
 // в конце отрезка тело повёрнуто, и та же сила уже не перпендикулярна связи — её вторая половина
@@ -131,12 +131,12 @@ void ExactStep::move(const std::vector<ContactPair>& pairs, const Forces& forces
     StepArray<Transform> start(m_bodies.size());
     for (size_t i = 0; i < m_bodies.size(); ++i) {
         start[i] = m_bodies[i].pose();
-        integrateVelocity(m_bodies[i], forces.rates[i].force, forces.rates[i].torque, time / 2);
-        integratePosition(m_bodies[i], time);
+        integrateMomentum(m_bodies[i], forces.rates[i].force, forces.rates[i].torque, time / 2);
+        integratePose(m_bodies[i], time);
     }
     const StepArray<Rate> lever = leverRates(m_bodies, start, pairs, m_contactForces);
     for (size_t i = 0; i < m_bodies.size(); ++i) {
-        integrateVelocity(m_bodies[i], forces.rates[i].force - forces.bonds[i].force + lever[i].force,
+        integrateMomentum(m_bodies[i], forces.rates[i].force - forces.bonds[i].force + lever[i].force,
                           forces.rates[i].torque - forces.bonds[i].torque + lever[i].torque, time / 2);
         // Сопротивление среды за пройденное время (Body::linearDamping): p ← p / (1 + t c).
         m_bodies[i].linearMomentum = (1 / (1 + time * m_bodies[i].linearDamping)) * m_bodies[i].linearMomentum;
@@ -242,12 +242,12 @@ bool ExactStep::forcesPass(const std::vector<ContactPair>& pairs, Real h, int pa
 // Силы — изменение импульсов за отрезок, делённое на h; тела возвращаются к началу отрезка.
 void ExactStep::solveForces(ContactSolver& solver, Real h, const std::vector<Body>& before, Forces& forces) {
     for (Body& body : m_bodies) {
-        if (body.isStatic()) continue;
+        if (body.hasInfiniteMass()) continue;
         const Vector3 weight = (1 / body.mass.inverseMass) * m_gravity;
         if (isForced(body))
-            integrateVelocity(body, weight + body.force, body.torque, h);
+            integrateMomentum(body, weight + body.force, body.torque, h);
         else
-            integrateVelocity(body, weight, {}, h);
+            integrateMomentum(body, weight, {}, h);
     }
     for (const Joint& joint : m_joints) joint.applyDrive(m_bodies, h);
     m_contactForces = solver.solveRestingContacts(h, m_contactForces);

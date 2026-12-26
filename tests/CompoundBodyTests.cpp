@@ -24,8 +24,8 @@ void halvesMakeTheWhole() {
           double((halves.position - whole.position).length()));
     // Главные оси составного тела могут быть переставлены; сравниваются моменты вокруг осей мира.
     for (Vector3 axis : {Vector3{1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, 0, 1}}) {
-        const double expected = double(axis.dot(inverseInertiaTimes(whole, axis))),
-                     got = double(axis.dot(inverseInertiaTimes(halves, axis)));
+        const double expected = double(axis.dot(whole.inverseInertiaTimes(axis))),
+                     got = double(axis.dot(halves.inverseInertiaTimes(axis)));
         CHECK_NEAR(got, expected, 1e-10 * expected);
     }
     CHECK(halves.partCount() == 2, "у составного бруска частей %d", halves.partCount());
@@ -101,7 +101,7 @@ TriangleMesh squareFloor() {
 void boxRestsOnTriangles() {
     World world;
     world.addBody(CompoundBodyBuilder::ground(squareFloor()));
-    CHECK(world.bodies()[0].partCount() == 32 && world.bodies()[0].isStatic(), "пол из треугольников: частей %d",
+    CHECK(world.bodies()[0].partCount() == 32 && world.bodies()[0].hasInfiniteMass(), "пол из треугольников: частей %d",
           world.bodies()[0].partCount());
     const BodyId box = world.addBody(Body::box({0.3, 0.1, 0.3}, 1000, {0, 0.3, 0}));
     run(world, 120);

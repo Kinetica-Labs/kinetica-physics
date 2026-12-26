@@ -21,7 +21,6 @@ constexpr size_t kPlacementJobs = 32;    // на столько заданий �
 constexpr Real kFloatError = Real(3e-7); // доля координаты: ошибка округления рамки отсева до float
 constexpr Real kFacetLever = Real(1e4);  // м: условное плечо поворота рельефа, заведомо дальше любого соседа
 
-bool isZero(Vector3 v) { return v.x == 0 && v.y == 0 && v.z == 0; }
 
 // Место части в теле: у составного тела своё у каждой части, у простого — общее, если задано.
 Transform placementOf(const Body& body, int partNumber) {
@@ -183,7 +182,7 @@ KP_FORCE_INLINE void PartPlacement::placeBody(int id, const Body& body, const Bo
 // Тело без массы, которое ничто не двигает, — то же и там же, где в прошлом кадре.
 KP_FORCE_INLINE bool PartPlacement::isSameFixedBody(int id, const Body& body) {
     FixedBodySnapshot& snapshot = m_fixedBodies[size_t(id)];
-    const bool isFixed = body.isStatic() && !isDriven(body);
+    const bool isFixed = body.hasInfiniteMass() && !isDriven(body);
     if (!isFixed) {
         if (snapshot.shape || snapshot.parts) snapshot = {};
         return false;
@@ -214,7 +213,7 @@ bool PartPlacement::reshape(int id, const Body& body) {
 // тела проверяется на удар (ContinuousCollision.cpp).
 KP_FORCE_INLINE PlacedPart PartPlacement::motionOf(int id, const Body& body, const BodyState& state, Real dt) const {
     PlacedPart motion;
-    motion.isFixed = body.isStatic() && !isDriven(body);
+    motion.isFixed = body.hasInfiniteMass() && !isDriven(body);
     motion.compound = body.parts != nullptr;
     if (motion.isFixed) return motion;
 
@@ -222,11 +221,11 @@ KP_FORCE_INLINE PlacedPart PartPlacement::motionOf(int id, const Body& body, con
     Vector3 spin = toReal(state.angularVelocity);
     if (isForced(body)) { // берётся скорость конца кадра: больше внешняя сила за кадр не прибавит
         velocity += dt * body.mass.inverseMass * body.force;
-        spin += dt * inverseInertiaTimes(body, body.torque);
+        spin += dt * body.inverseInertiaTimes(body.torque);
     }
     motion.shift = dt * velocity;
     motion.rotationShift = rotationShiftOf(id, body, dt * spin);
-    motion.isFast = !body.isStatic() &&
+    motion.isFast = !body.hasInfiniteMass() &&
                     motion.shift.length() + motion.rotationShift > kFastShare * bodyExtents[size_t(id)].inscribedRadius;
     return motion;
 }
@@ -255,7 +254,7 @@ bool PartPlacement::placePart(size_t partIndex, const Body& body, int partNumber
     const ConvexHull* hull = proxy.shape ? proxy.shape->hull() : nullptr;
     PlacedPart placed = partInWorld(proxy, hull, pose, body.position, motion);
     placed.sealed = parts[partIndex].sealed; // не вход поиска: его даёт sealFaces после расстановки всех частей
-    const ContactProperties properties{body.filter, float(body.friction), float(body.restitution), body.isStatic()};
+    const ContactProperties properties{body.filter, float(body.friction), float(body.restitution), body.hasInfiniteMass()};
     const bool unchanged = sameInput(placed, parts[partIndex]) && properties == contactProperties[partIndex];
     if (!unchanged) {
         // Тело вращения от поворота вокруг своей оси не меняется, и его путь — поворот оси. Рельеф меряет

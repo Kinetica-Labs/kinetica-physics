@@ -162,14 +162,14 @@ void advancePoses(StepArray<BodyState>& states, const StepArray<BodySolverData>&
             continue;
         }
         if (data[i].fastRotation) {
-            integratePosition(states[i], h, spinLimit(data[i], maxSpin));
+            integratePose(states[i], h, spinLimit(data[i], maxSpin));
             ++i;
             continue;
         }
         size_t end = i + 1;
         while (end < last && movesInSharedSubstep(data[end]) && !data[end].fastRotation) ++end;
         for (; i + kLanes <= end; i += kLanes) advanceEightPoses(states, int(i), h, maxSpin);
-        for (; i < end; ++i) integratePosition(states[i], h, maxSpin);
+        for (; i < end; ++i) integratePose(states[i], h, maxSpin);
     }
 }
 

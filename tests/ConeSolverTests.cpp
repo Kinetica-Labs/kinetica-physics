@@ -602,7 +602,7 @@ void conservation() {
 double energyOf(const World& world) {
     double sum = 0;
     for (const Body& body : world.bodies())
-        if (!body.isStatic())
+        if (!body.hasInfiniteMass())
             sum += double(kineticEnergyOf(body)) - double(world.gravity.dot(body.position) / body.mass.inverseMass);
     return sum;
 }

@@ -16,7 +16,7 @@ constexpr Real kSliding = ContactRows::kSliding;
 StepArray<int> islandsOf(const ContactRows& state) {
     DisjointSets islands(state.bodies.size());
     const auto join = [&](int a, int b) {
-        if (!state.bodies[a].isStatic() && !state.bodies[b].isStatic()) islands.unite(a, b);
+        if (!state.bodies[a].hasInfiniteMass() && !state.bodies[b].hasInfiniteMass()) islands.unite(a, b);
     };
     for (const ContactRows::Pair& pair : state.pairs) join(pair.a, pair.b);
     for (const Bond& bond : state.bonds) join(bond.a, bond.b);
@@ -33,7 +33,7 @@ StepArray<int> islandsOf(const ContactRows& state) {
 // (math/ProfileMatrix.hpp), тратит время, пропорциональное числу неизвестных, а не его кубу.
 StepArray<size_t> ContactAssembly::eliminationOrder(const System& s) const {
     const StepArray<int> island = islandsOf(m_state);
-    const auto islandOf = [&](int a, int b) { return island[m_state.bodies[a].isStatic() ? b : a]; };
+    const auto islandOf = [&](int a, int b) { return island[m_state.bodies[a].hasInfiniteMass() ? b : a]; };
 
     // Блоки неизвестных: пары (уже упорядочены снизу вверх), за ними связи в порядке создания.
     // Устойчивая сортировка по острову сохраняет этот порядок внутри острова.

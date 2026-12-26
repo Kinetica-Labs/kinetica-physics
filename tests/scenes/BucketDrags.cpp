@@ -57,7 +57,7 @@ double depthAfter(const Drag& drag, World world) {
     run(world, 120);
 
     int hand = 0;
-    while (!world.bodies()[size_t(hand)].isStatic()) ++hand;
+    while (!world.bodies()[size_t(hand)].hasInfiniteMass()) ++hand;
     const Body& bucket = world.bodies()[size_t(drag.held)];
     const Vector3 grip = bucket.position;
     const double mass = 1 / double(bucket.mass.inverseMass);

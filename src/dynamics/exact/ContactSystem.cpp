@@ -16,10 +16,10 @@ struct Response {
 using Responses = StepArray<Response>;
 
 void addImpulse(Responses& responses, const Body& body, const ContactSystem::Line& source, size_t column, bool onB) {
-    if (body.isStatic()) return;
+    if (body.hasInfiniteMass()) return;
     const Real sign = onB ? Real(1) : Real(-1);
     responses.push_back({column, (sign * body.mass.inverseMass) * source.linear,
-                         sign * inverseInertiaTimes(body, onB ? source.angularB : source.angularA)});
+                         sign * body.inverseInertiaTimes(onB ? source.angularB : source.angularA)});
 }
 
 // Вклады двух тел идут в порядке номеров тел. При равном столбце сохраняется тот же порядок сложения.
@@ -58,13 +58,13 @@ ContactSystem::SparseMatrix ContactSystem::responseMatrix(Span<Body> bodies, con
     for (size_t i = 0; i < lines.size(); ++i) {
         const size_t a = size_t(lines[i].a);
         const size_t b = size_t(lines[i].b);
-        matrix[i].reserve((bodies[a].isStatic() ? 0 : count[a]) + (bodies[b].isStatic() ? 0 : count[b]));
+        matrix[i].reserve((bodies[a].hasInfiniteMass() ? 0 : count[a]) + (bodies[b].hasInfiniteMass() ? 0 : count[b]));
     }
     // Строкам уже хватает места. После сборки можно вернуть все временные отклики тел.
     const StepMemory::Scope scratch;
     StepArray<Responses> responses(bodies.size());
     for (size_t i = 0; i < bodies.size(); ++i)
-        if (!bodies[i].isStatic()) responses[i].reserve(count[i]);
+        if (!bodies[i].hasInfiniteMass()) responses[i].reserve(count[i]);
     for (size_t j = 0; j < lines.size(); ++j) {
         const Line& line = lines[j];
         addImpulse(responses[line.a], bodies[line.a], line, j, line.a == line.b);

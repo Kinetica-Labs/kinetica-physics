@@ -17,7 +17,7 @@ struct Applied {
 };
 
 bool cornerAt(const Body& body, Vector3 point) {
-    const Vector3 local = body.pose().localPoint(point);
+    const Vector3 local = body.shapePose().localPoint(point);
     const auto& vertices = body.shape->hull()->vertices();
     return std::any_of(vertices.begin(), vertices.end(),
                        [&](const Vector3& v) { return (v - local).length() <= kContactDistance; });
@@ -68,7 +68,7 @@ struct Drift {
         // катятся, деля сдвиг обратно радиусам; у пары рёбер — поровну.
         const Real rounding = m.roundA + m.roundB;
         const Real share = m.onFace ? (m.faceOnB ? Real(0) : Real(1)) : rounding > 0 ? m.roundA / rounding : Real(0.5);
-        const ClosestPoints now = closestPoints(*a.shape, a.pose(), *b.shape, b.pose());
+        const ClosestPoints now = closestPoints(*a.shape, a.shapePose(), *b.shape, b.shapePose());
         if (now.coresOverlap) return borne(pair, force, share, {});
         const Vector3 moved = Real(0.5) * (now.onA + now.onB - force.onA - force.onB);
         const bool touching = now.distance <= std::max(kContactDistance, kLiftedAway * moved.length());
@@ -99,7 +99,7 @@ constexpr Real kSharp = Real(1e-3);
 bool smoothAt(const Body& body, Vector3 point) {
     const ShapeData data = body.shape->data();
     return data.radius > kSharp || (data.kind == ShapeKind::Cylinder &&
-                                    abs(body.pose().localPoint(point).y) < data.halfLength - kContactDistance);
+                                    abs(body.shapePose().localPoint(point).y) < data.halfLength - kContactDistance);
 }
 
 } // namespace

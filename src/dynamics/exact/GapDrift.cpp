@@ -25,13 +25,13 @@ struct Gap {
 // Зазор двух тел и точка касания. Вошедшие ядра GJK не различает: тело b
 // поднимается вдоль normal, пока не выйдет, и подъём вычитается.
 Gap gapBetween(const Body& a, const Body& b, Vector3 normal) {
-    Transform pose = b.pose();
-    ClosestPoints now = closestPoints(*a.shape, a.pose(), *b.shape, pose);
+    Transform pose = b.shapePose();
+    ClosestPoints now = closestPoints(*a.shape, a.shapePose(), *b.shape, pose);
     Real raised = 0;
     while (now.coresOverlap && raised < b.shape->boundingRadius()) {
         raised = raised > 0 ? 4 * raised : 4 * kContactDistance;
         pose.position = b.position + raised * normal;
-        now = closestPoints(*a.shape, a.pose(), *b.shape, pose);
+        now = closestPoints(*a.shape, a.shapePose(), *b.shape, pose);
     }
     return {now.distance - raised * normal.dot(now.normal), Real(0.5) * (now.onA + now.onB)};
 }
@@ -39,14 +39,14 @@ Gap gapBetween(const Body& a, const Body& b, Vector3 normal) {
 // На какую долю изменилось за отрезок плечо точки касания: сила на отрезке постоянна.
 Real leverTurn(const Body& start, const Body& end, Vector3 was, Vector3 now) {
     const Vector3 lever = was - start.position;
-    return start.isStatic() ? Real(0) : (now - end.position - lever).length() / lever.length();
+    return start.hasInfiniteMass() ? Real(0) : (now - end.position - lever).length() / lever.length();
 }
 
 // Производная скорости тела в точке point, которая сама движется со
 // скоростью travel, без сил: ω × (travel − v) + α × r.
 Vector3 freeAcceleration(const Body& body, Vector3 point, Vector3 travel) {
     const Vector3 w = body.angularVelocity();
-    const Vector3 rate = body.isStatic() ? Vector3{} : inverseInertiaTimes(body, body.angularMomentum.cross(w));
+    const Vector3 rate = body.hasInfiniteMass() ? Vector3{} : body.inverseInertiaTimes(body.angularMomentum.cross(w));
     return w.cross(travel - body.linearVelocity()) + rate.cross(point - body.position);
 }
 

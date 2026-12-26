@@ -81,7 +81,7 @@ bool OverlapSeparation::separate(const std::vector<ContactPair>& touching) {
     ContactSolver(shadows, pushed, m_up, 0, nullptr, &m_joints).solveOverlap();
     StepArray<Vector3> shifts(m_bodies.size());
     for (size_t i = 0; i < m_bodies.size(); ++i) {
-        integratePosition(shadows[i], 1);
+        integratePose(shadows[i], 1);
         shifts[i] = shadows[i].position - m_bodies[i].position;
         m_bodies[i].position = shadows[i].position;
         m_bodies[i].orientation = shadows[i].orientation;
@@ -99,7 +99,7 @@ StepArray<int> OverlapSeparation::freeGroups(const std::vector<ContactPair>& pai
     const StepArray<int> roots = groups.roots();
     StepArray<char> grounded(m_bodies.size(), 0);
     for (size_t i = 0; i < m_bodies.size(); ++i)
-        if (m_bodies[i].isStatic()) grounded[roots[i]] = 1;
+        if (m_bodies[i].hasInfiniteMass()) grounded[roots[i]] = 1;
     StepArray<int> freeRoots = roots;
     for (int& root : freeRoots)
         if (grounded[root]) root = -1;

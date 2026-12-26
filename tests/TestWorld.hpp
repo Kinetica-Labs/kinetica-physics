@@ -41,7 +41,7 @@ inline double massOf(const Body& body) { return 1 / double(body.mass.inverseMass
 inline double energyOf(const World& world) {
     double energy = 0;
     for (const Body& body : world.bodies())
-        if (!body.isStatic())
+        if (!body.hasInfiniteMass())
             energy += double(kineticEnergyOf(body) - world.gravity.dot(body.position) / body.mass.inverseMass);
     return energy;
 }

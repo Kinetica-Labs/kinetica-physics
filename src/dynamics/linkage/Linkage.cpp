@@ -36,7 +36,7 @@ StepArray<LinkedBody> linkedBodies(const StepArray<int>& members, const StepArra
         linked[i].data = &data[indices[i]];
         linked[i].startPose = body.orientation;
         linked[i].orientation = toFloat(body.orientation);
-        if (body.isStatic()) continue;
+        if (body.hasInfiniteMass()) continue;
         const Vector3 inverse = body.mass.inverseInertia;
         linked[i].inertia = toFloat(Vector3{1 / inverse.x, 1 / inverse.y, 1 / inverse.z});
     }

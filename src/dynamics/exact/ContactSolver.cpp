@@ -87,11 +87,11 @@ void ContactSolver::bondImpulses(StepArray<Vector3>& linear, StepArray<Vector3>&
     for (size_t j = 0; j < m_state.bonds.size(); ++j) {
         const Bond& bond = m_state.bonds[j];
         if (bond.driven || bond.soft) continue;
-        if (!m_state.bodies[bond.b].isStatic()) {
+        if (!m_state.bodies[bond.b].hasInfiniteMass()) {
             linear[bond.b] += m_state.bondImpulse[j] * bond.linear;
             angular[bond.b] += m_state.bondImpulse[j] * bond.angularB;
         }
-        if (!m_state.bodies[bond.a].isStatic()) {
+        if (!m_state.bodies[bond.a].hasInfiniteMass()) {
             linear[bond.a] += -m_state.bondImpulse[j] * bond.linear;
             angular[bond.a] += -m_state.bondImpulse[j] * bond.angularA;
         }

@@ -48,7 +48,7 @@ bool BodySpaceSolve::lay(const StepArray<size_t>& active, Real cost, Layout& lay
     for (size_t p = 0; p < active.size(); ++p) {
         const ContactSystem::Line& line = m_system.lines[active[p]];
         for (int body : {line.a, line.b}) {
-            if (m_bodies[size_t(body)].isStatic() || place[size_t(body)] >= 0) continue;
+            if (m_bodies[size_t(body)].hasInfiniteMass() || place[size_t(body)] >= 0) continue;
             place[size_t(body)] = int(layout.listed.size());
             layout.listed.push_back(body);
             layout.first.push_back(place[size_t(body)]);

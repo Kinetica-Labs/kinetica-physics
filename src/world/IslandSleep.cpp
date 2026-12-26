@@ -59,7 +59,7 @@ void IslandSleep::wakeNearDriven(std::vector<Body>& bodies, Real dt) {
 // пара двух тел без массы контакта не даёт: без бодрствующего тела с массой будить некому, и дерево
 // брусков всех тел не строится (спящая пирамида из 385 кубов: треть кадра).
 void IslandSleep::wakeNearMoving(std::vector<Body>& bodies, Vector3 gravity, Real dt) {
-    if (std::all_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.isStatic(); })) return;
+    if (std::all_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.hasInfiniteMass(); })) return;
     // Разбуженный будит следующего: удар, который он примет, в том же кадре пойдёт дальше по ряду.
     for (bool isAnyWoken = true; isAnyWoken;) {
         isAnyWoken = false;
@@ -110,7 +110,7 @@ bool IslandSleep::restingLongEnough(const std::vector<Body>& bodies, Real dt, Re
     bool candidate = false;
     for (size_t i = 0; i < bodies.size(); ++i) {
         const Body& body = bodies[i];
-        if (body.isStatic()) continue;
+        if (body.hasInfiniteMass()) continue;
         const Real speed = body.linearVelocity().length() +
                            body.angularVelocity().length() * (body.shape ? body.boundingRadius() : Real(0));
         m_quiet[i] = speed < speedLimit ? m_quiet[i] + dt : Real(0);
@@ -124,7 +124,7 @@ bool IslandSleep::restingLongEnough(const std::vector<Body>& bodies, Real dt, Re
 void IslandSleep::putToSleep(std::vector<Body>& bodies, const StepArray<int>& root, const StepArray<char>& restless) {
     std::vector<int> number(bodies.size(), -1);
     for (size_t i = 0; i < bodies.size(); ++i) {
-        if (bodies[i].isStatic() || restless[root[i]]) continue;
+        if (bodies[i].hasInfiniteMass() || restless[root[i]]) continue;
         int& slept = number[root[i]];
         if (slept < 0) slept = m_sleptIslands++;
         m_asleep[i] = 1;
@@ -141,7 +141,7 @@ void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vect
     if (!restingLongEnough(bodies, dt, speedLimit, time)) return;
     DisjointSets islands(bodies.size());
     const auto join = [&](int a, int b) {
-        if (!bodies[a].isStatic() && !bodies[b].isStatic()) islands.unite(a, b);
+        if (!bodies[a].hasInfiniteMass() && !bodies[b].hasInfiniteMass()) islands.unite(a, b);
     };
     // Поиск пар заново стоил трети кадра кучи из 64 составных тел: он
     // идёт каждый кадр, пока хоть одно тело покоится дольше time.
@@ -156,9 +156,9 @@ void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vect
     const StepArray<int> root = islands.roots();
     StepArray<char> restless(bodies.size(), 0); // остров, которому спать нельзя, помечен в корне
     for (const Joint& joint : joints)
-        if (joint.pushes()) restless[root[bodies[joint.a].isStatic() ? joint.b : joint.a]] = 1;
+        if (joint.pushes()) restless[root[bodies[joint.a].hasInfiniteMass() ? joint.b : joint.a]] = 1;
     for (size_t i = 0; i < bodies.size(); ++i)
-        if (!bodies[i].isStatic() && m_quiet[i] < time) restless[root[i]] = 1;
+        if (!bodies[i].hasInfiniteMass() && m_quiet[i] < time) restless[root[i]] = 1;
     putToSleep(bodies, root, restless);
     m_sleepGravity = gravity;
 }

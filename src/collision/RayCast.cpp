@@ -61,7 +61,7 @@ RayHit castRay(const std::vector<Body>& bodies, const Ray& ray, const Body* excl
             continue;
         for (int p = 0; p < body.partCount(); ++p) {
             const Body piece = body.part(p);
-            const Transform pose = piece.pose();
+            const Transform pose = piece.shapePose();
             RayHit hit;
             if (!nearRay(origin, unit, reach, pose.position, piece.shape->boundingRadius()) ||
                 !castOnShape(*piece.shape, pose, origin, unit, reach, hit))

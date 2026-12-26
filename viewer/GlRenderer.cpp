@@ -108,7 +108,7 @@ void callShape(const std::shared_ptr<const ConvexShape>& shape) {
 void drawBody(const Body& body) {
     for (int k = 0; body.shape && k < body.partCount(); ++k) {
         const Body part = body.part(k);
-        const Transform pose = part.pose();
+        const Transform pose = part.shapePose();
         const Vector3 x = pose.direction({1, 0, 0}), y = pose.direction({0, 1, 0}), z = pose.direction({0, 0, 1}), p = pose.position;
         const double matrix[16] = {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, p.x, p.y, p.z, 1};
         glPushMatrix();
@@ -128,7 +128,7 @@ void drawFilled(const World& world) {
     glPolygonOffset(1, 1);
     glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, 1);
     glLightfv(GL_LIGHT0, GL_POSITION, direction), glLightfv(GL_LIGHT0, GL_AMBIENT, ambient), glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
-    const auto fixed = [&](size_t i) { return world.bodies()[i].isStatic() && !world.asleep(BodyId(int(i))) && !isDriven(world.bodies()[i]); };
+    const auto fixed = [&](size_t i) { return world.bodies()[i].hasInfiniteMass() && !world.asleep(BodyId(int(i))) && !isDriven(world.bodies()[i]); };
     useChecker(0.1);
     for (size_t i = 0; i < world.bodies().size(); ++i) {
         if (fixed(i)) continue;

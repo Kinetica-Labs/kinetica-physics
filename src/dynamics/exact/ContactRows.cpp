@@ -17,9 +17,9 @@ namespace {
 // У круглого тела точка касания перекатывается по поверхности, а вместе с телом движется точка
 // ядра moving — центр шара, точка оси цилиндра: по дуге идёт она, а не точка касания contact.
 Vector3 geometricAcceleration(const Body& body, Vector3 moving, Vector3 contact) {
-    if (body.isStatic() && !isDriven(body)) return {}; // у движимого тела ω задана и постоянна: остаётся ω × (ω × r)
+    if (body.hasInfiniteMass() && !isDriven(body)) return {}; // у движимого тела ω задана и постоянна: остаётся ω × (ω × r)
     const Vector3 w = body.angularVelocity();
-    const Vector3 alpha = inverseInertiaTimes(body, body.angularMomentum.cross(w));
+    const Vector3 alpha = body.inverseInertiaTimes(body.angularMomentum.cross(w));
     return w.cross(w.cross(moving - body.position)) + alpha.cross(contact - body.position);
 }
 
@@ -30,8 +30,8 @@ Vector3 geometricAcceleration(const Body& body, Vector3 moving, Vector3 contact)
 Real ContactRows::effectiveMass(const Body& a, const Body& b, Vector3 point, Vector3 d) {
     const Vector3 ra = point - a.position;
     const Vector3 rb = point - b.position;
-    const Real k = a.mass.inverseMass + b.mass.inverseMass + d.dot(inverseInertiaTimes(a, ra.cross(d)).cross(ra)) +
-                   d.dot(inverseInertiaTimes(b, rb.cross(d)).cross(rb));
+    const Real k = a.mass.inverseMass + b.mass.inverseMass + d.dot(a.inverseInertiaTimes(ra.cross(d)).cross(ra)) +
+                   d.dot(b.inverseInertiaTimes(rb.cross(d)).cross(rb));
     return 1 / k;
 }
 
@@ -60,8 +60,8 @@ Real ContactRows::setDrift(const std::vector<Body>& moving) {
         const Body& b = moving[pair.b];
         const Vector3 sliding = geometricAcceleration(b, pair.centre + pair.roundB * pair.normal, pair.centre) -
                                 geometricAcceleration(a, pair.centre - pair.roundA * pair.normal, pair.centre);
-        const Vector3 spinning = inverseInertiaTimes(b, b.angularMomentum.cross(b.angularVelocity())) -
-                                 inverseInertiaTimes(a, a.angularMomentum.cross(a.angularVelocity()));
+        const Vector3 spinning = b.inverseInertiaTimes(b.angularMomentum.cross(b.angularVelocity())) -
+                                 a.inverseInertiaTimes(a.angularMomentum.cross(a.angularVelocity()));
         pair.drift = {pair.tangent1.dot(sliding), pair.tangent2.dot(sliding),
                       pair.reach > 0 ? pair.normal.dot(spinning) : Real(0)};
         for (Real d : pair.drift) largest = std::max(largest, abs(d));
@@ -85,11 +85,11 @@ Real ContactRows::relativeSpeed(const Row& row, Vector3 direction) const {
 void ContactRows::applyLine(const Line& line, Real impulse) {
     Body& a = bodies[line.a];
     Body& b = bodies[line.b];
-    if (!b.isStatic()) {
+    if (!b.hasInfiniteMass()) {
         b.linearMomentum += impulse * line.linear;
         b.angularMomentum += impulse * line.angularB;
     }
-    if (!a.isStatic()) {
+    if (!a.hasInfiniteMass()) {
         a.linearMomentum += -impulse * line.linear;
         a.angularMomentum += -impulse * line.angularA;
     }
@@ -103,7 +103,7 @@ void ContactRows::apply(const Row& row, Vector3 impulse) {
 Real ContactRows::kineticEnergy() const {
     Real total = 0;
     for (const Body& body : bodies)
-        if (!body.isStatic()) total += kineticEnergyOf(body);
+        if (!body.hasInfiniteMass()) total += kineticEnergyOf(body);
     return total;
 }
 

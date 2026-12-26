@@ -23,4 +23,11 @@ inline Vector3 operator*(const Matrix3x3& m, Vector3 v) {
     return {m.rows[0].dot(v), m.rows[1].dot(v), m.rows[2].dot(v)};
 }
 
+// Решение x системы x₀ column0 + x₁ column1 + x₂ column2 = right по правилу Крамера.
+inline Vector3 solveColumns(Vector3 column0, Vector3 column1, Vector3 column2, Vector3 right) {
+    const Real determinant = column0.dot(column1.cross(column2));
+    return (1 / determinant) * Vector3{right.dot(column1.cross(column2)), column0.dot(right.cross(column2)),
+                                       column0.dot(column1.cross(right))};
+}
+
 } // namespace kp

@@ -95,7 +95,7 @@ void rotationKeepsPhase() {
         Body body = Body::sphere(0.1, 1000);
         body.angularMomentum = {0, 0, speed / body.mass.inverseInertia.z};
         const int steps = 600; // 10 с
-        for (int step = 0; step < steps; ++step) integratePosition(body, Real(1) / 60);
+        for (int step = 0; step < steps; ++step) integratePose(body, Real(1) / 60);
         // Ориентация — поворот вокруг Z на угол ω t: кватернион (cos, 0, 0, sin) половинного угла.
         const double half = 0.5 * speed * steps / 60.0;
         const double error = std::fmin(

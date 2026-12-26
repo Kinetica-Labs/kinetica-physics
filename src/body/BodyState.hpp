@@ -72,7 +72,7 @@ struct FreeTurn {
 // orientation — поза в начале подшага. У тела с почти равными главными моментами middle и end равны spin.
 FreeTurn freeTurn(Float3 spin, Rotation<float> orientation, const BodySolverData& data, float h);
 // Сдвиг и поворот за подшаг; скорости ограничены пределами (PoseIntegration.hpp).
-void integratePosition(BodyState& state, float h, float maxSpin);
+void integratePose(BodyState& state, float h, float maxSpin);
 // Укорачивает движение кадра до доли fraction (непрерывное столкновение остановило тело).
 void restrictMotion(BodyState& state, const BodySolverData& data, const Body& body, float fraction, Float3 gravityDt);
 // Итог кадра: поза, импульс и момент импульса тела.

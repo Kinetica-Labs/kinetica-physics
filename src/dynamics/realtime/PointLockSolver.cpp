@@ -125,7 +125,7 @@ PointLockSolver::PointLockSolver(const JointSet& joints, const std::vector<Body>
         const int b = joints[j].b;
         const bool areBothImmovable = data[a].inverseMass == 0 && data[b].inverseMass == 0;
         // Спящее сочленение не решается, и его импульсы остаются в памяти.
-        if (areBothImmovable && !(bodies[a].isStatic() && bodies[b].isStatic())) continue;
+        if (areBothImmovable && !(bodies[a].hasInfiniteMass() && bodies[b].hasInfiniteMass())) continue;
         if (!lock || areBothImmovable) {
             otherJoints.push_back(j);
             continue;

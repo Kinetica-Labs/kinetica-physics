@@ -73,7 +73,7 @@ std::shared_ptr<DynamicTree> treeOf(const std::vector<Body::Part>& parts) {
 // На торце клина наружная нормаль направлена по касательной к окружности.
 // QuickHull нумерует грани каждого клина независимо. Ищем грань в собственных осях формы.
 int sectorEnd(const Body& wedge, Vector3 outward) {
-    const Vector3 local = wedge.pose().localDirection(outward);
+    const Vector3 local = wedge.shapePose().localDirection(outward);
     const auto& faces = wedge.shape->hull()->faces();
     for (size_t i = 0; i < faces.size(); ++i)
         if (faces[i].normal.dot(local) >= 1 - 64 * kEpsilon) return int(i);
@@ -117,7 +117,7 @@ Body CompoundBodyBuilder::compound(const std::vector<Body>& pieces) {
     body.friction = pieces[0].friction;
     body.restitution = pieces[0].restitution;
     placeFrame(body, pieces,
-               std::any_of(pieces.begin(), pieces.end(), [](const Body& piece) { return piece.isStatic(); }));
+               std::any_of(pieces.begin(), pieces.end(), [](const Body& piece) { return piece.hasInfiniteMass(); }));
     // Части: каждая форма — в осях нового тела. Составная часть входит своими частями.
     auto parts = std::make_shared<std::vector<Body::Part>>();
     Real radius = 0;
@@ -125,7 +125,7 @@ Body CompoundBodyBuilder::compound(const std::vector<Body>& pieces) {
         for (int i = 0; i < piece.partCount(); ++i) {
             const Body part = piece.part(i);
             if (!part.shape) continue;
-            parts->push_back({part.shape, frameOf(body).relative(part.pose())});
+            parts->push_back({part.shape, body.pose().relative(part.shapePose())});
             radius = std::max(radius, parts->back().placement.position.length() + part.shape->boundingRadius());
         }
     }
@@ -216,7 +216,7 @@ Body CompoundBodyBuilder::ground(const TriangleMesh& surface, Real thickness) {
         Body piece = Body::hull({a, b, c, a + inward, b + inward, c + inward}, 0);
         // Наружная грань призмы — сам треугольник: грань, нормаль которой ближе всех к его нормали.
         auto prism = std::make_shared<ConvexHull>(*static_cast<const ConvexHull*>(piece.shape.get()));
-        const Vector3 outward = piece.pose().localDirection(normal);
+        const Vector3 outward = piece.shapePose().localDirection(normal);
         for (size_t f = 0; f < prism->faces().size(); ++f)
             if (prism->outerFace < 0 ||
                 prism->faces()[f].normal.dot(outward) > prism->faces()[prism->outerFace].normal.dot(outward))
@@ -225,12 +225,12 @@ Body CompoundBodyBuilder::ground(const TriangleMesh& surface, Real thickness) {
         Vector3 corners[3], across[3];
         for (size_t k = 0; k < 3; ++k) {
             corners[k] = prism->vertices()[outer.loop[k]];
-            const Vector3 at = piece.pose().point(corners[k]);
+            const Vector3 at = piece.shapePose().point(corners[k]);
             const auto far = [&](int v) { return (surface.vertices[v] - at).lengthSquare(); };
             const size_t from = size_t(
                 std::min_element(t.begin(), t.end(), [&](int p, int q) { return far(p) < far(q); }) - t.begin());
             const int beyond = sides.across(t[from], t[(from + 1) % 3]);
-            across[k] = piece.pose().localPoint(beyond < 0 ? at + inward : surface.vertices[beyond]);
+            across[k] = piece.shapePose().localPoint(beyond < 0 ? at + inward : surface.vertices[beyond]);
         }
         prism->facet = std::make_shared<Facet>(HullFace{outer.normal, outer.offset}, corners, across, thickness);
         piece.shape = prism;

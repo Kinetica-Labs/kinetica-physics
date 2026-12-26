@@ -72,7 +72,7 @@ void pointCoreWitnesses() {
     for (const Body* a : shapes) {
         for (const Body* b : shapes) {
             const Real ra = a->shape->radius, rb = b->shape->radius;
-            const auto gap = closestPoints(*a->shape, a->pose(), *b->shape, b->pose());
+            const auto gap = closestPoints(*a->shape, a->shapePose(), *b->shape, b->shapePose());
             CHECK(!gap.coresOverlap && !gap.beyond, "для двух точечных ядер глубина известна");
             CHECK_NEAR(gap.normal.length(), 1, kExact);
             CHECK_NEAR(gap.distance, -ra - rb, kExact);
@@ -236,7 +236,7 @@ void cylinderEdgeDistance() {
         Body brick = Body::box(size, 1000), cylinder = Body::cylinder(round.x, round.y, 1000);
         brick.orientation = trial % 2 ? turn() : Quaternion{}, cylinder.orientation = turn();
         cylinder.position = 3 * Vector3{random.between(-1, 1), random.between(-1, 1), 1};
-        const auto gap = [&] { return closestPoints(*brick.shape, brick.pose(), *cylinder.shape, cylinder.pose()); };
+        const auto gap = [&] { return closestPoints(*brick.shape, brick.shapePose(), *cylinder.shape, cylinder.shapePose()); };
         for (int step = 0; step < 4; ++step) { // подвести к касанию
             const ClosestPoints near = gap();
             wrong += std::fabs(near.distance - gapAlong(brick, cylinder, near.normal)) > 2e-5;

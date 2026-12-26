@@ -119,7 +119,7 @@ void swungChainKeepsEnergy(Real loadRatio) {
     const auto energy = [&] {
         Real sum = 0;
         for (const Body& body : w.bodies())
-            if (!body.isStatic()) sum += kineticEnergyOf(body) + kGravity * body.position.y / body.mass.inverseMass;
+            if (!body.hasInfiniteMass()) sum += kineticEnergyOf(body) + kGravity * body.position.y / body.mass.inverseMass;
         return sum;
     };
     const Real start = energy(), scale = loadRatio * kLinkMass * kGravity * kLinks * kLinkLength;
@@ -164,7 +164,7 @@ struct FoldingChain {
         for (int frame = 0; frame < frames; ++frame) world.step(Real(1) / 60);
         Real energy = 0;
         for (const Body& body : world.bodies())
-            if (!body.isStatic()) energy += kineticEnergyOf(body) + gravity * body.position.y / body.mass.inverseMass;
+            if (!body.hasInfiniteMass()) energy += kineticEnergyOf(body) + gravity * body.position.y / body.mass.inverseMass;
         return -energy / scale;
     }
 };
@@ -213,7 +213,7 @@ void heavyLoadKeepsEnergyOnPath() {
     for (int frame = 0; frame <= 600; ++frame) {
         Real kinetic = 0, height = 0;
         for (const Body& body : w.bodies())
-            if (!body.isStatic()) kinetic += kineticEnergyOf(body), height += body.position.y / body.mass.inverseMass;
+            if (!body.hasInfiniteMass()) kinetic += kineticEnergyOf(body), height += body.position.y / body.mass.inverseMass;
         const Real energy = kinetic + kGravity * height;
         if (frame == 0) first = energy;
         fastest = std::max(fastest, kinetic);

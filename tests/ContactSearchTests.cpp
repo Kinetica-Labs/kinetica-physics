@@ -95,14 +95,14 @@ void neighboursMatchOracle() {
         for (int i = 0; i < 513; ++i)
             for (int j = i + 1; j < 513; ++j) {
                 const Body &a = bodies[size_t(i)], &b = bodies[size_t(j)];
-                if (a.isStatic() && b.isStatic()) continue;
+                if (a.hasInfiniteMass() && b.hasInfiniteMass()) continue;
                 if (overlapping(tree.bounds(i), tree.bounds(j))) expected.emplace_back(i, j);
                 if (overlapping(shapeBounds(a, reach), shapeBounds(b, reach)))
                     lost += !std::binary_search(found.begin(), found.end(), ShapeTree::PartOwner{i, j});
             }
         found.erase(std::remove_if(found.begin(), found.end(),
                                    [&](ShapeTree::PartOwner p) {
-                                       return bodies[size_t(p.first)].isStatic() && bodies[size_t(p.second)].isStatic();
+                                       return bodies[size_t(p.first)].hasInfiniteMass() && bodies[size_t(p.second)].hasInfiniteMass();
                                    }),
                     found.end());
         CHECK(std::is_sorted(found.begin(), found.end()) && found == expected, "кадр %d: соседей %d, перебором %d",
@@ -351,7 +351,7 @@ struct Dice {
 
 PlacedPart placed(const Body& body) {
     PlacedPart part;
-    const Transform pose = body.pose();
+    const Transform pose = body.shapePose();
     part.centre = pose.position, part.boundingRadius = body.boundingRadius(), part.arm = pose.position - body.position;
     for (int k = 0; k < 3; ++k) part.axes[k] = pose.direction({Real(k == 0), Real(k == 1), Real(k == 2)});
     if (const ConvexHull* hull = body.shape->hull(); hull && hull->boxHalf()) part.halfExtents = *hull->boxHalf();
@@ -405,7 +405,7 @@ void fastObstacle() {
 void bringClose(const Body& ground, Body& body, Vector3 way, Real gap) {
     body.position = ground.position + (2 / way.length()) * way;
     for (int k = 0; k < 12; ++k) {
-        const ClosestPoints now = closestPoints(*ground.shape, ground.pose(), *body.shape, body.pose());
+        const ClosestPoints now = closestPoints(*ground.shape, ground.shapePose(), *body.shape, body.shapePose());
         if (now.coresOverlap) return;
         body.position = body.position - (Real(0.9) * (now.distance - gap) / way.length()) * way;
     }
@@ -423,7 +423,7 @@ void roundsMatchGjk(Kind other, Kind round, Real tolerance) {
         Body ground = anyOf(other, dice), body = anyOf(round, dice);
         ground.position = dice.inCube(1), ground.orientation = dice.turn(), body.orientation = dice.turn();
         bringClose(ground, body, dice.inCube(1), dice.between(-0.01, 0.03));
-        const ClosestPoints truth = closestPoints(*ground.shape, ground.pose(), *body.shape, body.pose());
+        const ClosestPoints truth = closestPoints(*ground.shape, ground.shapePose(), *body.shape, body.shapePose());
         if (truth.coresOverlap) continue;
         const bool swap = dice.coin();
         const Body &a = swap ? body : ground, &b = swap ? ground : body;
@@ -500,19 +500,19 @@ void facetTakesLowest(Kind kind) {
         Body body = anyOf(kind, dice);
         body.orientation = dice.turn(), body.position = {dice.between(-0.2, 0.2), 0, dice.between(-0.2, 0.2)};
         const auto over = [&](Vector3 at, int plane) { // место мира над плоскостью призмы
-            const Vector3 p = prism.pose().localPoint(at);
+            const Vector3 p = prism.shapePose().localPoint(at);
             return p.x * facet.normal.x[plane] + p.y * facet.normal.y[plane] + p.z * facet.normal.z[plane] -
                    facet.offset[plane];
         };
         const std::vector<Vector3>& vertices = body.shape->hull()->vertices();
-        const auto height = [&](Vector3 vertex) { return over(body.pose().point(vertex), 0); };
+        const auto height = [&](Vector3 vertex) { return over(body.shapePose().point(vertex), 0); };
         const auto lowest = [&] {
             return *std::min_element(vertices.begin(), vertices.end(),
                                      [&](Vector3 p, Vector3 q) { return height(p) < height(q); });
         };
         body.position = body.position +
-                        (dice.between(-0.02, 0.019) - height(lowest())) * prism.pose().direction(facet.face.normal);
-        const Vector3 low = body.pose().point(lowest());
+                        (dice.between(-0.02, 0.019) - height(lowest())) * prism.shapePose().direction(facet.face.normal);
+        const Vector3 low = body.shapePose().point(lowest());
         const bool inside = std::max({over(low, 1), over(low, 2), over(low, 3)}) < -1e-4, swap = dice.coin();
         Contact contact{};
         SimplexCache simplex{};
@@ -533,7 +533,7 @@ void facetTakesLowest(Kind kind) {
             wrong += std::max({over(at, 1), over(at, 2), over(at, 3)}) > kOnBoundary + 1e-6 || contact.pointCount > 4;
             Real outside = -1;
             for (const ConvexHull::Face& face : body.shape->hull()->faces())
-                outside = std::max(outside, face.normal.dot(body.pose().localPoint(at)) - face.offset);
+                outside = std::max(outside, face.normal.dot(body.shapePose().localPoint(at)) - face.offset);
             off = std::max(off, std::fabs(double(outside)));
         }
         if (inside)
@@ -575,7 +575,7 @@ TriangleMesh fan(Dice& dice) {
 // Многогранник не над треугольником: весь за одной из его стен или выше полосы.
 bool clearOf(const Body& prism, const Body& body, Real band) {
     const Facet& facet = *prism.shape->hull()->facet;
-    const Transform pose = body.pose(), ground = prism.pose();
+    const Transform pose = body.shapePose(), ground = prism.shapePose();
     for (int plane = 0; plane < 4; ++plane) {
         const Vector3 n{facet.normal.x[plane], facet.normal.y[plane], facet.normal.z[plane]};
         Real least = std::numeric_limits<Real>::infinity();
@@ -701,7 +701,7 @@ void terrainHasNoHoles(Kind round, Real bump) {
                 distance = 1e9;
                 for (int p = 0; p < terrain.partCount(); ++p) {
                     const ClosestPoints now = closestPoints(*(*terrain.parts)[size_t(p)].shape, terrain.partPose(p),
-                                                            *body.shape, body.pose());
+                                                            *body.shape, body.shapePose());
                     distance = std::min(distance, now.coresOverlap ? Real(-1) : now.distance);
                 }
             }

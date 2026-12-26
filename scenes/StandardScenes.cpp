@@ -41,7 +41,7 @@ World withFloor() {
 // перекрытия сцены оно попадало как наибольшее значение (куча без тяжести — 117 мм ещё до первого шага).
 bool overlapsPlaced(const World& world, const Body& body) {
     for (const Body& other : world.bodies())
-        if (!other.isStatic() && overlapDepth(other, body) > 0) return true;
+        if (!other.hasInfiniteMass() && overlapDepth(other, body) > 0) return true;
     return false;
 }
 
@@ -57,7 +57,7 @@ std::string stayed(const World& start, const World& now, double tolerance) {
     for (size_t i = 0; i < now.bodies().size(); ++i) {
         const double moved = (now.bodies()[i].position - start.bodies()[i].position).length();
         if (moved > tolerance) return text("тело %zu сдвинулось на %.1f мм", i, 1000 * moved);
-        if (!now.bodies()[i].isStatic() && speedOf(now.bodies()[i]) > 1e-3)
+        if (!now.bodies()[i].hasInfiniteMass() && speedOf(now.bodies()[i]) > 1e-3)
             return text("тело %zu движется со скоростью %.1f мм/с", i, 1000 * speedOf(now.bodies()[i]));
     }
     return "";
@@ -733,7 +733,7 @@ std::string hillsVerdict(const World&, const World& now) {
 double mechanicalEnergy(const World& world) {
     double energy = 0;
     for (const Body& body : world.bodies())
-        if (!body.isStatic())
+        if (!body.hasInfiniteMass())
             energy += kineticEnergyOf(body) - world.gravity.dot(body.position) / body.mass.inverseMass;
     return energy;
 }

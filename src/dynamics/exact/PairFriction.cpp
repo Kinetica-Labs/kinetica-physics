@@ -86,12 +86,12 @@ PairFriction::Response PairFriction::frictionResponse(const Pair& pair, bool wit
     } sides[2] = {{pair.a, -1, withA}, {pair.b, 1, withB}};
     for (const auto& side : sides) {
         const Body& body = m_state.bodies[side.index];
-        if (!side.moving || body.isStatic()) continue;
+        if (!side.moving || body.hasInfiniteMass()) continue;
         const Vector3 r = pair.centre - body.position;
         for (size_t j = 0; j < 3; ++j) {
             // Отклик тела на единичный импульс j: изменение скорости и угловой скорости.
             const Vector3 linear = j < 2 ? (side.sign * body.mass.inverseMass) * tangent[j] : Vector3{};
-            const Vector3 angular = side.sign * inverseInertiaTimes(body, j < 2 ? r.cross(tangent[j]) : pair.normal);
+            const Vector3 angular = side.sign * body.inverseInertiaTimes(j < 2 ? r.cross(tangent[j]) : pair.normal);
             for (size_t i = 0; i < 2; ++i) k[i][j] += side.sign * tangent[i].dot(linear + angular.cross(r));
             k[2][j] += side.sign * pair.normal.dot(angular);
         }
@@ -117,11 +117,11 @@ void PairFriction::applyFriction(const Pair& pair, const Slip& impulse, bool toA
     const Vector3 force = impulse[0] * pair.tangent1 + impulse[1] * pair.tangent2;
     Body& a = m_state.bodies[pair.a];
     Body& b = m_state.bodies[pair.b];
-    if (toB && !b.isStatic()) {
+    if (toB && !b.hasInfiniteMass()) {
         applyImpulse(b, force, pair.centre);
         b.angularMomentum += impulse[2] * pair.normal;
     }
-    if (toA && !a.isStatic()) {
+    if (toA && !a.hasInfiniteMass()) {
         applyImpulse(a, -force, pair.centre);
         a.angularMomentum += (-impulse[2]) * pair.normal;
     }

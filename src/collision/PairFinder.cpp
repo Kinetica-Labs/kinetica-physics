@@ -33,7 +33,7 @@ Vector3 halfExtents(const ConvexShape& shape, const Quaternion& turn) {
 Bounds reachBounds(const Body& body, Real fastest, Vector3 gravity, Real h) {
     const ConvexShape& shape = *body.shape;
     const Bounds whole = reachBoundsOf(
-        body.position, body.pose().orientation, shape.radius, [&](Vector3 d) { return shape.support(d); }, fastest,
+        body.position, body.shapePose().orientation, shape.radius, [&](Vector3 d) { return shape.support(d); }, fastest,
         gravity, h, kContactDistance, 0);
     if (!body.parts) return whole;
     const Real reach = (fastest + gravity.length() * h) * h + kContactDistance;
@@ -77,7 +77,7 @@ StepArray<std::pair<int, int>> PairFinder::candidates(Real h, const StepArray<Re
     // Пара двух тел без массы контакта не даёт (examinePairWithin) — её не проверяют: стоящая пирамида из 385
     // спящих кубов без этого тратила на такие пары 1,45 мс за кадр, у Box3D спящие стоят микросекунды.
     const auto keep = [&](int a, int b) {
-        const bool massless = m_bodies[a].isStatic() && m_bodies[b].isStatic();
+        const bool massless = m_bodies[a].hasInfiniteMass() && m_bodies[b].hasInfiniteMass();
         const bool wanted = !massless && (!involving || (*involving)[a] || (*involving)[b]);
         if (wanted && touches(m_bodies[a].filter, m_bodies[b].filter))
             candidates.emplace_back(std::min(a, b), std::max(a, b));
@@ -96,7 +96,7 @@ namespace {
 // at(i) годится до следующего at; у простого тела — оно само, без заготовки.
 class PartCursor {
 public:
-    explicit PartCursor(const Body& whole) : m_whole(whole), m_part(whole.parts ? whole.bare() : Body()) {}
+    explicit PartCursor(const Body& whole) : m_whole(whole), m_part(whole.parts ? whole.withoutShape() : Body()) {}
     const Body& at(int index) {
         if (!m_whole.parts) return m_whole;
         const Body::Part& part = (*m_whole.parts)[index];
@@ -128,12 +128,12 @@ StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 g
         PartCursor parts(other);
         for (int q = 0; q < other.partCount(); ++q) {
             const Body& part = parts.at(q);
-            const Vector3 centre = frameOf(treed).localPoint(part.pose().position);
+            const Vector3 centre = treed.pose().localPoint(part.shapePose().position);
             const Real reach = (fastest + maxPointSpeed(part) + forcedSpeedGain(part, h) + gravity.length() * h) * h +
                                kContactDistance;
             // Часть — брусок в осях treed (halfExtents), не шире
             // охватывающего шара: шар части-пола брал все части звена.
-            const Vector3 box = halfExtents(*part.shape, treed.orientation.conjugate() * part.pose().orientation);
+            const Vector3 box = halfExtents(*part.shape, treed.orientation.conjugate() * part.shapePose().orientation);
             const Real radius = part.shape->boundingRadius();
             const Vector3 grow{std::min(box.x, radius) + reach, std::min(box.y, radius) + reach,
                                std::min(box.z, radius) + reach};
@@ -182,7 +182,7 @@ StepArray<ContactPair> PairFinder::between(int i, int j, Real h, Real reach) con
             taken = p;
         }
         const Body& partB = cursorB.at(q);
-        if (!partA.shape || !partB.shape || (partA.isStatic() && partB.isStatic())) continue;
+        if (!partA.shape || !partB.shape || (partA.hasInfiniteMass() && partB.hasInfiniteMass())) continue;
         const Real speedB = maxPointSpeed(partB) + forcedSpeedGain(partB, h);
         examine(partA, partB, p, q, approachReach(speedA, speedB, m_gravity, h));
     }

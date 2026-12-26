@@ -43,16 +43,16 @@ StepArray<char> RestingIslands::disturbedBodies(const FrameContext& frame, size_
     StepArray<char> awake(bodies.size());
     for (size_t i = 0; i < bodies.size(); ++i) {
         const bool moved = !frame.contactSearch.isStationary(int(i));
-        const bool wasAwake = !m_resting[i] && !bodies[i].isStatic();
+        const bool wasAwake = !m_resting[i] && !bodies[i].hasInfiniteMass();
         const bool massChanged = m_resting[i] && !(Mass::of(bodies[i]) == m_mass[i]);
         awake[i] = moved || wasAwake || massChanged;
     }
 
-    const auto stands = [&](int body) { return bodies[body].isStatic() ? !awake[body] : asleep(size_t(body)); };
+    const auto stands = [&](int body) { return bodies[body].hasInfiniteMass() ? !awake[body] : asleep(size_t(body)); };
     for (size_t j = 0; j < frame.joints.size(); ++j) {
         const Joint& joint = frame.joints[j];
         if (j < knownJoints && !joint.pushes() && stands(joint.a) && stands(joint.b)) continue;
-        for (const int body : {joint.a, joint.b}) awake[body] |= !bodies[body].isStatic();
+        for (const int body : {joint.a, joint.b}) awake[body] |= !bodies[body].hasInfiniteMass();
     }
     return awake;
 }
@@ -121,7 +121,7 @@ StepArray<char> RestingIslands::restlessIslands(const FrameContext& frame, const
     const auto keepAwake = [&](int body) { restless[frame.islands.of(body)] = 1; };
     const auto isDrivenPair = [&](int a, int b) { return isDriven(bodies[a]) || isDriven(bodies[b]); };
     for (size_t i = 0; i < bodies.size(); ++i)
-        if (!bodies[i].isStatic() && m_quietTime[i] < rule.time) keepAwake(int(i));
+        if (!bodies[i].hasInfiniteMass() && m_quietTime[i] < rule.time) keepAwake(int(i));
     for (const ContactEdge& edge : frame.edges)
         if (isDrivenPair(edge.a, edge.b)) {
             keepAwake(edge.a);
@@ -144,7 +144,7 @@ void RestingIslands::putToSleep(const FrameContext& frame, StepArray<BodyState>&
     bool anyQuietLongEnough = false;
     for (size_t i = 0; i < bodies.size(); ++i) {
         const Body& body = bodies[i];
-        if (body.isStatic() || m_asleep[i]) continue;
+        if (body.hasInfiniteMass() || m_asleep[i]) continue;
         const bool quiet = body.shape && !isForced(body) && fastestPointSpeed(body, states[i], dt) < rule.speed;
         m_quietTime[i] = quiet ? m_quietTime[i] + dt : Real(0);
         anyQuietLongEnough |= m_quietTime[i] >= rule.time;
@@ -153,7 +153,7 @@ void RestingIslands::putToSleep(const FrameContext& frame, StepArray<BodyState>&
 
     const StepArray<char> restless = restlessIslands(frame, rule);
     for (size_t i = 0; i < bodies.size(); ++i) {
-        if (bodies[i].isStatic() || m_asleep[i] || restless[frame.islands.of(int(i))]) continue;
+        if (bodies[i].hasInfiniteMass() || m_asleep[i] || restless[frame.islands.of(int(i))]) continue;
         markResting(int(i), bodies[i]);
         m_asleep[i] = 1;
         states[i] = {};
