@@ -235,7 +235,7 @@ public:
         const ConeFrame frame{list, bodies, states, step, maxSpin, frameSubsteps, 1, Real(step.h), &joints, &jointRows};
         IslandSolver solver(frame, m_memberIndex, resting);
         for (size_t island = job ? m_jobEnd[job - 1] : 0; island < m_jobEnd[job]; ++island)
-            solver.run(&m_contacts[m_begin[island]], m_begin[island + 1] - m_begin[island],
+            solver.run(m_contacts.data() + m_begin[island], m_begin[island + 1] - m_begin[island],
                        m_joints.data() + m_jointBegin[island], m_jointBegin[island + 1] - m_jointBegin[island]);
     }
 
