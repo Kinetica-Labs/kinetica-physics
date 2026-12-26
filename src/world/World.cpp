@@ -60,6 +60,36 @@ const MassProperties& World::mass(BodyId id) const {
 }
 
 void World::step(Real dt) {
+    const bool isHeard = dt > 0 && listener;
+    if (isHeard) m_steps->touches.startStep(*this);
+    else if (dt > 0) m_steps->touches = {};
+    advance(dt);
+    if (isHeard) reportTouches(dt);
+}
+
+template<class Visit> void World::Steps::forEachPoint(const Visit& visit) const {
+    for (const ContactPair& pair : contactPairs)
+        for (const ContactPoint& point : pair.manifold.points) {
+            const auto force = contactForces.find(idOf(pair, point));
+            visit(TouchingPoint{pair.a, pair.b, Real(0.5) * (point.onA + point.onB), pair.manifold.normal,
+                                point.separation, force != contactForces.end() && force->second.normal > 0});
+        }
+}
+
+// Слушатель вправе менять мир, поэтому события сначала собраны все.
+void World::reportTouches(Real dt) {
+    TouchTracker& touches = m_steps->touches;
+    const auto see = [&](const TouchingPoint& point) { touches.addPoint(point, *this, dt); };
+    if (m_steps->realtime.started()) m_steps->realtime.forEachPoint(see);
+    else m_steps->forEachPoint(see);
+
+    const TouchTracker::Changes changes = touches.finishStep(*this);
+    EventListener& told = *listener; // слушатель может сам от мира отключиться
+    for (const Touch& touch : changes.ended) told.onTouchEnd(*this, touch.a, touch.b);
+    for (const Touch& touch : changes.began) told.onTouchBegin(*this, touch);
+}
+
+void World::advance(Real dt) {
     const StepMemory memory; // рабочие массивы шага — из запаса потока (memory/StepMemory.hpp)
     m_report = {};
     for (size_t j = 0; j < m_joints.size(); ++j) m_joints[j].prepareStep(m_bodies, dt);
@@ -81,6 +111,8 @@ void World::stepExact(Real dt) {
     ExactStep exact(m_bodies, m_joints, gravity, m_steps->contactForces, m_steps->slidingStop, m_report);
     exact.maxSegments = maxSegments;
     exact.observer = stageObserver();
+    if (listener)
+        exact.onStrike = [this](const auto&... strike) { m_steps->touches.addStrikes(strike...); };
     exact.run(dt);
     m_steps->contactPairs = std::move(exact.lastPairs);
 }

@@ -16,6 +16,7 @@ add_executable(unit-tests
   CompoundBodyTests.cpp
   FilterAndRayTests.cpp
   RemovalTests.cpp
+  TouchEventTests.cpp
   ThreadsAndMemoryTests.cpp
   ExactContactTests.cpp
   PatchFrictionTests.cpp

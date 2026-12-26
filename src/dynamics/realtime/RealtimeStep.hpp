@@ -43,6 +43,17 @@ public:
     // Силы в их точках в конце кадра: импульс последнего подшага, делённый на его время.
     void observe(ContactForces& forces) const;
 
+    // Точки касаний последнего кадра по возрастанию пар тел: visit(TouchingPoint).
+    template<class Visit> void forEachPoint(const Visit& visit) const {
+        for (const Contact& contact : m_now.contacts) {
+            const Vector3 origin = m_contactSearch.startPosition(contact.a());
+            const Vector3 normal = toReal(contact.normal);
+            for (size_t k = 0; k < contact.pointCount; ++k)
+                visit(TouchingPoint{contact.key[0], contact.key[1], origin + toReal(contact.points[k].armA), normal,
+                                    contact.points[k].separation, contact.impulse.normal[k] > 0});
+        }
+    }
+
 private:
     void runStages(FrameData& frame, const SleepRule& sleep);
     void findContacts(FrameData& frame, StageRunner runner);

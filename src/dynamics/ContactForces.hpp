@@ -29,6 +29,14 @@ inline ContactId idOf(const ContactPair& pair, const ContactPoint& point) {
     return {pair.a, pair.b, point.id, pair.partA, pair.partB};
 }
 
+// Точка касания в конце шага — для тех, кто смотрит на шаг снаружи.
+struct TouchingPoint {
+    int a, b;                 // тела
+    Vector3 position, normal; // в мире; нормаль — от a к b
+    Real gap;                 // м: зазор, меньше нуля — перекрытие
+    bool isPressed;           // в точке есть сила
+};
+
 // Сила в точке контакта: импульс за единицу времени. Хранится сила, а не импульс, потому что
 // отрезки шага бывают разной длины.
 struct ContactForce {

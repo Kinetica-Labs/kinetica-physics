@@ -191,6 +191,7 @@ void ExactStep::resolveImpacts(const std::vector<ContactPair>& touching) {
     const std::vector<Body> before = m_bodies;
     const ContactForces struck = strike(m_contactForces);
     if (std::none_of(struck.begin(), struck.end(), [](const auto& entry) { return entry.second.normal > 0; })) return;
+    if (onStrike) onStrike(touching, struck, before);
     m_bodies = before;
     strike(struck);
 }

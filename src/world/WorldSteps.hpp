@@ -8,6 +8,7 @@
 #include "dynamics/realtime/RealtimeStep.hpp"
 #include "joints/JointReaction.hpp"
 #include "IslandSleep.hpp"
+#include "TouchTracker.hpp"
 #include "world/World.hpp"
 
 #include <vector>
@@ -21,11 +22,15 @@ struct World::Steps {
     // Точный шаг начинает с сил, которыми кончился прошлый кадр.
     ContactForces contactForces;
     std::vector<ContactPair> contactPairs; // к точкам этих пар они приложены
+    template<class Visit> void forEachPoint(const Visit& visit) const; // visit(TouchingPoint)
     ContactSolver::SlidingStop slidingStop; // пара, остановкой скольжения которой кончился прошлый точный шаг
     IslandSleep sleep;
 
+    TouchTracker touches; // для слушателя событий
+
     std::vector<JointReaction> reactions;      // сочленений за последний шаг
     mutable std::vector<ContactPair> observed; // касания основного шага — парами, для приборов
+
 
     // Шаг, на который перешли, начинает без чужой памяти: она относится к старым позам.
     void forgetOtherMethod(StepMethod method, std::vector<Body>& bodies);

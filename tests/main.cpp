@@ -20,6 +20,7 @@ void pathJointTests();
 void jointForceTests();
 void filterAndRayTests();
 void removalTests();
+void touchEventTests();
 void threadsAndMemoryTests();
 void exactContactTests();
 void patchFrictionTests();
@@ -57,6 +58,7 @@ int main() {
     jointForceTests();
     filterAndRayTests();
     removalTests();
+    touchEventTests();
     threadsAndMemoryTests();
     exactContactTests();
     patchFrictionTests();

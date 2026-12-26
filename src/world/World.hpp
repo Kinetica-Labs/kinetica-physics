@@ -60,6 +60,33 @@ struct PointForce {
     Vector3 friction;         // Н: трение касания поровну между его точками
 };
 
+class World;
+
+// Тела коснулись. Нормаль — от a к b; если касаний у пары несколько, здесь самое быстрое.
+struct Touch {
+    BodyId a, b;
+    Vector3 position, normal; // в мире
+    Real speed = 0;           // м/с: с какой скоростью они сближались в этой точке
+};
+
+// Слушатель событий мира. Программа наследует его, переопределяет то, что ей интересно, и отдаёт миру:
+//
+//   class Sounds : public EventListener {
+//       void onTouchBegin(World&, const Touch& touch) override { playSound(touch.position, touch.speed); }
+//   };
+//   Sounds sounds;
+//   world.listener = &sounds;
+//
+// Мир зовёт его в конце step, когда всё уже посчитано: здесь можно толкать, добавлять и убирать тела.
+class EventListener {
+public:
+    virtual ~EventListener() = default;
+    // О каждом касании сообщается дважды: когда оно началось и когда кончилось. Тело к этому времени мог убрать
+    // сам слушатель или программа, поэтому номер стоит проверить (World::contains).
+    virtual void onTouchBegin(World&, const Touch&) {}
+    virtual void onTouchEnd(World&, BodyId, BodyId) {}
+};
+
 class World {
 public:
     World();
@@ -68,6 +95,7 @@ public:
     StepMethod method = StepMethod::Exact;
     StepSettings settings;            // шага Realtime; у точного настроек нет
     StepObserver* observer = nullptr; // прибор, которому шаг сообщает о каждой своей стадии
+    EventListener* listener = nullptr; // кому сообщать о событиях; никому — мир за ними и не следит
 
     // Точному шагу на один кадр — не больше стольких отрезков времени; ноль — без предела. Шаг, которому их не
     // хватило, кончается раньше dt (StepReport::unfinished): мир отстаёт от часов, зато окно не замирает.
@@ -132,9 +160,11 @@ private:
 
     static bool isTaken(int generation) { return generation % 2 == 0; }
 
+    void advance(Real dt);
     void stepExact(Real dt);
     void stepRealtime(Real dt);
     void collectReactions(Real dt);
+    void reportTouches(Real dt);
     void fallAsleep(Real dt);
     StageObserver stageObserver(); // сообщает прибору observer о каждой стадии; прибора нет — пустой
 

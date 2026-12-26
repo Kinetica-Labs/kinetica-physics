@@ -33,6 +33,8 @@ public:
 
     int maxSegments = 0; // наибольшее число отрезков; ноль — без предела
     std::function<void(StepStage)> observer;
+    // Каждый удар: пары, импульсы в их точках и тела перед ударом.
+    std::function<void(const std::vector<ContactPair>&, const ContactForces&, const std::vector<Body>&)> onStrike;
 
     void run(Real dt);
 

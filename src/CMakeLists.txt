@@ -181,6 +181,7 @@ add_library(kinetica-physics STATIC
   world/AreaImpulse.cpp
   world/DebugGeometry.cpp
   world/IslandSleep.cpp
+  world/TouchTracker.cpp
   world/VehicleConstraint.cpp
   world/World.cpp)
 target_include_directories(kinetica-physics
