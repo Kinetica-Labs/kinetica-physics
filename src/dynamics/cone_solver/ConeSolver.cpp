@@ -200,41 +200,49 @@ bool ConeSolver::settleArcs(int maxSteps, int mostSolves) {
     }
 }
 
-// Целый толчок сначала делится на две половины, как на границе кадра: первая заканчивает прошлый подшаг и приложена к
-// плечам его конца. Иначе плечи середины сдвинули бы на полподшага вперёд и её. Плечи берутся сперва по прежним
-// скоростям, потом по найденным; на время решения натянутые звенья получают жёсткость (stiffenByTension).
+// Импульсы приложены к плечам середины подшага. Где середина, зависит от ответа: первый раз плечи ставятся по скоростям
+// начала, дальше — по найденным. Последний раз на плечах остаются дольше, до установившихся дуг.
 void ConeSolver::solveOnMiddleArms(int maxSteps) {
     constexpr int kMostPlacements = 4;
     constexpr int kSolvesPerPlacement = 3;
     returnToStart();
-    if (m_kick.share == 1) {
-        m_kick.share = Real(0.5);
-        m_kick.bodiesMove = false;
-        solveKick(maxSteps);
-        m_outsideWork += outsideWork();
-        m_kick.bodiesMove = true;
-        for (size_t b = 0; b < m_system.bodies.size(); ++b) m_startVelocity[b] = m_system.bodies[b].velocity;
+    if (m_kick.share == 1) finishPreviousSubstep(maxSteps);
+    m_system.velocity = m_startVelocity;
+    for (int placement = 1; placement <= kMostPlacements; ++placement) {
+        moveArmsToMiddle(m_system);
+        solveStiffened(maxSteps, placement < kMostPlacements ? kSolvesPerPlacement : kMostMiddleSolves);
     }
-    for (size_t b = 0; b < m_system.bodies.size(); ++b) m_system.velocity[b] = m_startVelocity[b];
+    returnArmsToStart(m_system);
+    armsMoved();
+}
+
+// Целый толчок — две половины, как на границе кадра: первая заканчивает прошлый подшаг и приложена к плечам его конца.
+// Плечи середины сдвинули бы на полподшага вперёд и её. После неё толчку остаётся вторая половина.
+void ConeSolver::finishPreviousSubstep(int maxSteps) {
+    m_kick.share = Real(0.5);
+    m_kick.bodiesMove = false;
+    solveKick(maxSteps);
+    m_outsideWork += outsideWork();
+    m_kick.bodiesMove = true;
+    for (size_t b = 0; b < m_system.bodies.size(); ++b) m_startVelocity[b] = m_system.bodies[b].velocity;
+}
+
+// На время решения натянутые звенья получают жёсткость (stiffenByTension). Остаются от неё только найденные скорости:
+// инерция тел и скорости начала возвращаются к настоящим.
+void ConeSolver::solveStiffened(int maxSteps, int mostSolves) {
     const StepArray<ConeBody> bodies = m_system.bodies;
     const StepArray<Twist> start = m_startVelocity;
-    for (int placement = 1; placement <= kMostPlacements; ++placement) {
-        m_system.bodies = bodies;
-        m_startVelocity = start;
-        moveArmsToMiddle(m_system);
-        stiffenByTension(m_system, m_kick.share, m_startVelocity);
-        returnToStart();
-        armsMoved();
-        settleArcs(maxSteps, placement < kMostPlacements ? kSolvesPerPlacement : kMostMiddleSolves);
-    }
+    stiffenByTension(m_system, m_kick.share, m_startVelocity);
+    returnToStart();
+    armsMoved();
+    settleArcs(maxSteps, mostSolves);
+
     m_startVelocity = start;
     for (size_t b = 0; b < bodies.size(); ++b) {
         const Twist found = m_system.bodies[b].velocity;
         m_system.bodies[b] = bodies[b];
         m_system.bodies[b].velocity = found;
     }
-    returnArmsToStart(m_system);
-    armsMoved();
 }
 
 void ConeSolver::armsMoved() { m_system.isFactorForHolding = m_kick.isWarm = false; }

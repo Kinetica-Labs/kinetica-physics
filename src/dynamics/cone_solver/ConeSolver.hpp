@@ -107,6 +107,8 @@ private:
     void loadSprings();
     void solveWithArcs(int maxSteps);
     void solveOnMiddleArms(int maxSteps);
+    void finishPreviousSubstep(int maxSteps);
+    void solveStiffened(int maxSteps, int mostSolves);
     bool settleArcs(int maxSteps, int mostSolves);
     void rememberStart();
     void returnToStart();
