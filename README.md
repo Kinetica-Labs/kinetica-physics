@@ -36,6 +36,24 @@ add_subdirectory(kinetica-physics/src kinetica-build)
 target_link_libraries(my_program PRIVATE kinetica-physics)
 ```
 
+## Своя математика
+
+Программе со своим вектором переводить его руками не нужно. Один раз описываете свой тип — дальше движок принимает и отдаёт его сам:
+
+```cpp
+template<> struct kp::UserMath<glm::vec3> {
+    static Vector3 read(const glm::vec3& v) { return {v.x, v.y, v.z}; }
+    static glm::vec3 write(const Vector3& v) { return {float(v.x), float(v.y), float(v.z)}; }
+};
+
+body.position = glm::vec3(0, 3, 0);
+glm::vec3 seen = body.position;
+```
+
+Так же описываются кватернион (`Quaternion`) и матрица 4 × 4 (`Transform`): [`tests/UserMathTests.cpp`](tests/UserMathTests.cpp).
+Внутри движок считает на своих типах, поэтому ответ от чужой математики не зависит. Складывать свой вектор с нашим в одной
+формуле нельзя: программа не соберётся.
+
 ## Чем шагает мир
 
 | `world.method` | Для чего | Чем платит |

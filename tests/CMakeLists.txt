@@ -9,6 +9,7 @@ add_executable(unit-tests
   ContactSearchTests.cpp
   PropertyTests.cpp
   # шаг мира
+  UserMathTests.cpp
   MotionTests.cpp
   ContactMotionTests.cpp
   ForceTests.cpp

@@ -1,12 +1,23 @@
 #pragma once
 // Вектор в трёхмерном пространстве.
 
+#include "math/UserMath.hpp"
 #include "math/math_functions.hpp"
 
 namespace kp {
 
 struct Vector3 {
     Real x = 0, y = 0, z = 0;
+
+    constexpr Vector3() = default;
+    constexpr Vector3(Real x_, Real y_, Real z_) : x(x_), y(y_), z(z_) {}
+
+    // Вектор пользователя туда и обратно (UserMath).
+    template<class Theirs, class = IfReadAs<Theirs, Vector3>> Vector3(const Theirs& v)
+        : Vector3(UserMath<Theirs>::read(v)) {}
+    template<class Theirs, class = IfWrittenFrom<Theirs, Vector3>> operator Theirs() const {
+        return UserMath<Theirs>::write(*this);
+    }
 
     // Координата по номеру оси: 0 — x, 1 — y, 2 — z.
     Real operator[](int axis) const { return axis == 0 ? x : axis == 1 ? y : z; }

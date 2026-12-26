@@ -33,6 +33,7 @@ void elasticWeldTests();
 void jointReactionTests();
 void vehicleTests();
 void propertyTests();
+void userMathTests();
 
 int main() {
     realtimeStepTests();
@@ -45,6 +46,7 @@ int main() {
     hullTests();
     collisionTests();
     contactPatchTests();
+    userMathTests();
     motionTests();
     contactMotionTests();
     forceTests();

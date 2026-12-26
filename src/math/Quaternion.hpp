@@ -8,6 +8,16 @@ namespace kp {
 struct Quaternion {
     Real w = 1, x = 0, y = 0, z = 0;
 
+    constexpr Quaternion() = default;
+    constexpr Quaternion(Real w_, Real x_, Real y_, Real z_) : w(w_), x(x_), y(y_), z(z_) {}
+
+    // Поворот пользователя туда и обратно (UserMath).
+    template<class Theirs, class = IfReadAs<Theirs, Quaternion>> Quaternion(const Theirs& q)
+        : Quaternion(UserMath<Theirs>::read(q)) {}
+    template<class Theirs, class = IfWrittenFrom<Theirs, Quaternion>> operator Theirs() const {
+        return UserMath<Theirs>::write(*this);
+    }
+
     Quaternion conjugate() const { return {w, -x, -y, -z}; }
     Quaternion unit() const {
         const Real n = sqrt(w * w + x * x + y * y + z * z);

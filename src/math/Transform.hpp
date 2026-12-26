@@ -10,6 +10,16 @@ struct Transform {
     Vector3 position;
     Quaternion orientation;
 
+    Transform() = default;
+    Transform(Vector3 position_, Quaternion orientation_) : position(position_), orientation(orientation_) {}
+
+    // Матрица пользователя туда и обратно (UserMath).
+    template<class Theirs, class = IfReadAs<Theirs, Transform>> Transform(const Theirs& pose)
+        : Transform(UserMath<Theirs>::read(pose)) {}
+    template<class Theirs, class = IfWrittenFrom<Theirs, Transform>> operator Theirs() const {
+        return UserMath<Theirs>::write(*this);
+    }
+
     Vector3 point(Vector3 local) const { return position + orientation.rotate(local); }
     Vector3 direction(Vector3 local) const { return orientation.rotate(local); }
     Vector3 localDirection(Vector3 world) const { return orientation.rotateInverse(world); }
