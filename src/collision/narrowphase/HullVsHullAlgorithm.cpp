@@ -10,36 +10,48 @@
 namespace kp {
 namespace {
 
+// Пара многогранников в осях тела A. Память поиска возвращается в запас вместе с парой: следующая берёт ту же, ещё
+// горячую. Ответ, ContactManifold, в запасе не лежит.
+struct HullPair {
+    const StepMemory::Scope scope; // первым: тела ниже берут память уже из него
+    const TransformedHull hullA, hullB;
+    const Transform& toWorld;
+    const TransformedView& a = hullA.view;
+    const TransformedView& b = hullB.view;
+
+    HullPair(const ConvexHull& a, const Transform& poseA, const ConvexHull& b, const Transform& poseB)
+        : hullA(a), hullB(b, poseA.relative(poseB)), toWorld(poseA) {}
+
+    void setAxis(const SeparatingAxis& axis, ContactManifold& manifold) const {
+        manifold.normal = toWorld.direction(axis.normal);
+        manifold.onFace = axis.kind != SeparatingAxis::Kind::EdgePair;
+        manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
+    }
+    // Куда поиск складывает точки: из осей A — в мир.
+    auto addTo(ContactManifold& manifold) const {
+        return [this, &manifold](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
+            manifold.add({toWorld.point(onA), toWorld.point(onB), separation, id});
+        };
+    }
+};
+
 // Запасная точка контакта: самая глубокая вершина вошедшего тела вдоль оси.
 //
 // Нужна, когда тела вошли друг в друга глубже запаса boundary, а обрезка по контуру опорной грани не оставила ни одной
 // точки: контакт у края грани. Без точки такую пару ничто не расталкивало бы. Зазор вершины равен зазору оси, поэтому
-// тела расходятся по оси наименьшего проникновения.
-//
-// Как и точки обрезки (HullClip.hpp, contactPoints), у грани A точка лежит на B, у грани B — на A. У призмы рельефа
-// (outerFace) контакт идёт только через наружную грань, и запасной точки нет.
-void addDeepestVertex(const TransformedView& A, const TransformedView& B, const SeparatingAxis& axis,
-                      const Transform& poseA, ContactManifold& manifold) {
-    const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
-    const TransformedView& incident = onB ? A : B;
-    const Vector3 outward = onB ? -1 * axis.normal : axis.normal; // наружу опорного тела
-    const int deepest = hullSupportVertex(incident.vertices, incident.shape.vertexCount, -outward);
+// тела расходятся по оси наименьшего проникновения. У призмы рельефа (outerFace) контакт идёт только через наружную
+// грань, и запасной точки нет.
+void addDeepestVertex(const HullPair& pair, const SeparatingAxis& axis, ContactManifold& manifold) {
+    const clip::BodyFace reference = clip::referenceFace(pair.a, pair.b, axis);
+    const TransformedView& incident = axis.kind == SeparatingAxis::Kind::FaceB ? pair.a : pair.b;
+    const int deepest = hullSupportVertex(incident.vertices, incident.shape.vertexCount, -reference.normal());
     const Vector3 vertex = incident.vertices[deepest];
-    const std::uint32_t id = clip::vertexId(deepest);
-    if (onB) {
-        const Vector3 n = B.normals[axis.featureB];
-        const Real separation = n.dot(vertex - B.pointOnFace(axis.featureB));
-        manifold.add(
-            {poseA.point(vertex), poseA.point(vertex + separation * axis.normal), separation, 0x40000000u | id});
-    } else {
-        const Real separation = axis.normal.dot(vertex - A.pointOnFace(axis.featureA));
-        manifold.add({poseA.point(vertex - separation * axis.normal), poseA.point(vertex), separation, id});
-    }
+    clip::addOverFace(axis, vertex, reference.heightOf(vertex), clip::vertexId(deepest), pair.addTo(manifold));
 }
 
 // При равенстве зазоров в пределах округления — грань A: иначе у
 // зеркальных пар частей оси разные, и ровный удар закручивает тело.
-SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b, Real margin) {
+SeparatingAxis bestFaceAxis(const TransformedView& a, const TransformedView& b, Real margin) {
     const Real tie = sat::axisRoundoff(a, b);
     const sat::FaceChoice ofA = sat::faceAxis(a, b, tie);
     const SeparatingAxis onA{SeparatingAxis::Kind::FaceA, ofA.gap, a.normals[ofA.face], ofA.face, 0};
@@ -50,151 +62,113 @@ SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b,
     return {SeparatingAxis::Kind::FaceB, ofB.gap, -b.normals[ofB.face], 0, ofB.face};
 }
 
-void finiteEdgeContact(const TransformedView& a, const TransformedView& b, const Transform& pose,
-                       const SeparatingAxis& edge, ContactManifold& manifold) {
-    const auto ea = a.shape.edges[edge.featureA];
-    const auto eb = b.shape.edges[edge.featureB];
-    const Vector3 p = a.vertices[ea.tail];
-    const Vector3 q = b.vertices[eb.tail];
+// Общая нормаль двух рёбер проходит через оба, а не через их продолжения, — контакт в одной точке, на этой нормали.
+void replaceByEdgeContact(const HullPair& pair, const SeparatingAxis& edge, ContactManifold& manifold) {
+    const HullEdge& ea = pair.a.shape.edges[edge.featureA];
+    const HullEdge& eb = pair.b.shape.edges[edge.featureB];
+    const Vector3 p = pair.a.vertices[ea.tail];
+    const Vector3 q = pair.b.vertices[eb.tail];
     Vector3 onA, onB;
-    if (!clip::closestWithinEdges(p, a.vertices[ea.head] - p, q, b.vertices[eb.head] - q, onA, onB)) return;
+    if (!clip::closestWithinEdges(p, pair.a.vertices[ea.head] - p, q, pair.b.vertices[eb.head] - q, onA, onB)) return;
     manifold.points.clear();
-    manifold.normal = pose.direction(edge.normal);
-    manifold.onFace = manifold.faceOnB = false;
-    const auto id = 0xc0000000u | (std::uint32_t(edge.featureA) << 12) | std::uint32_t(edge.featureB);
-    manifold.add({pose.point(onA), pose.point(onB), edge.normal.dot(onB - onA), id});
+    pair.setAxis(edge, manifold);
+    pair.addTo(manifold)(onA, onB, edge.normal.dot(onB - onA), clip::edgePairId(edge));
 }
 
+// Поиск оси: по восемь чисел за команду, если процессор и размер тел это позволяют.
 struct AxisSearch {
-    const TransformedHull& a;
-    const TransformedHull& b;
-    const SeparatingAxisCache* prior;
-    bool wide = prior && cpuHasWideLanes() && wideaxes::supported(a.view.shape, b.view.shape);
+    const TransformedView& a;
+    const TransformedView& b;
+    const SeparatingAxisCache& prior;
+    bool wide = cpuHasWideLanes() && wideaxes::supported(a.shape, b.shape);
+
     SeparatingAxis faces(Real margin) const {
-        if (wide) return wideaxes::faces(a.view, b.view, margin, *prior);
-        return referenceFace(a.view, b.view, margin);
+        return wide ? wideaxes::faces(a, b, margin, prior) : bestFaceAxis(a, b, margin);
     }
     SeparatingAxis edges(SeparatingAxis face, Real floor, Real margin) const {
-        if (wide) return wideaxes::edges(a.view, b.view, face, floor, margin, *prior);
-        return findEdgeAbove(a.view, b.view, face, floor, margin, prior);
+        return wide ? wideaxes::edges(a, b, face, floor, margin, prior)
+                    : findEdgeAbove(a, b, face, floor, margin, prior);
     }
 };
 
-ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, const Transform& pose, Real margin,
-                            Real distance, SeparatingAxis& axis, const SeparatingAxisCache* prior = nullptr) {
-    const AxisSearch search{a, b, prior};
-    const auto face = search.faces(margin);
-    axis = face;
+// Обрезка грани. distance — верхняя граница зазора любой оси, м: расстояние между телами, у вошедших друг в друга —
+// ноль. По ней отбрасываются оси пар рёбер, которые не могут победить; бесконечность — расстояние не известно.
+template<bool adjacent>
+ContactManifold clipPair(const HullPair& pair, Real margin, Real boundary, Real distance) {
     ContactManifold manifold;
-    if (face.separation > margin) return manifold;
-    manifold.normal = pose.direction(face.normal);
-    manifold.onFace = true;
-    manifold.faceOnB = face.kind == SeparatingAxis::Kind::FaceB;
-    const ClipBuffers buffers(clipCapacity(a.view.shape, b.view.shape));
-    Real least = std::numeric_limits<Real>::infinity();
-    constexpr Real kOnEdge = Real(1e-6); // доля радиуса меньшего тела: вершина ближе к краю чужой грани — на нём
-    clip::contactPoints<false>(a.view, b.view, face, margin,
-                               kOnEdge * std::min(a.view.shape.boundingRadius, b.view.shape.boundingRadius),
-                               buffers.scratch, [&](Vector3 p, Vector3 q, Real gap, std::uint32_t id) {
-                                   manifold.add({pose.point(p), pose.point(q), gap, id});
-                                   least = std::min(least, gap);
-                               });
-    constexpr Real edgeTolerance = Real(0.005); // м, B3_LINEAR_SLOP
-    const Real floor = manifold.count ? least + edgeTolerance : std::min(face.separation, edgeTolerance);
-    // Точка среза и её проекция на грань дают верхнюю границу расстояния, м.
-    // Если она ниже порога выбора ребра и полосы, рёбра ничего не изменят.
-    const Real upper = std::min(distance, abs(least));
-    if (manifold.count && upper + sat::axisRoundoff(a.view, b.view) <= std::min(floor, margin)) return manifold;
-    // Выбор грани или пары конечных рёбер как в Box3D convex_manifold.c:1528–1596.
-    const auto edge = search.edges(face, floor, margin);
-    if (edge.kind == SeparatingAxis::Kind::EdgePair) {
-        axis = edge;
-        if (edge.separation > margin) return {};
-        finiteEdgeContact(a.view, b.view, pose, edge, manifold);
-    }
-    // Пустой срез одной треугольной грани ещё не означает разрыва.
-    // Лишь после проверки всех осей и только при пересечении берём опорную вершину.
-    if (!manifold.count && axis.kind != SeparatingAxis::Kind::EdgePair &&
-        axis.separation < -sat::axisRoundoff(a.view, b.view))
-        addDeepestVertex(a.view, b.view, axis, pose, manifold);
+    const AxisScan scan = scanAxes(pair.a, pair.b, boundary, distance);
+    if (scan.largestGap > margin) return manifold; // любая такая ось разделяет тела, даже ось закрытой грани
+    const ClipBuffers buffers(clipCapacity(pair.a.shape, pair.b.shape));
+    const std::optional<SeparatingAxis> axis =
+        clip::settleAxis(scan, pair.a, pair.b, margin, boundary, buffers.scratch);
+    if (!axis) return manifold;
+
+    pair.setAxis(*axis, manifold);
+    clip::contactPoints<adjacent>(pair.a, pair.b, *axis, margin, boundary, buffers.scratch, pair.addTo(manifold));
+    const bool isPrism = pair.a.shape.outerFace >= 0 || pair.b.shape.outerFace >= 0;
+    if (manifold.count == 0 && axis->separation < -boundary && manifold.onFace && !isPrism)
+        addDeepestVertex(pair, *axis, manifold);
     return manifold;
 }
+
+Real distanceBound(const ClosestPoints& closest) { return closest.coresOverlap ? Real(0) : closest.distance; }
 
 } // namespace
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
                                                const Transform& poseB, Real margin, Real boundary) {
-    return clip<true>(a, poseA, b, poseB, margin, boundary, std::numeric_limits<Real>::infinity());
+    return clipPair<true>({a, poseA, b, poseB}, margin, boundary, std::numeric_limits<Real>::infinity());
 }
 
-template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& poseA,
-                                                                  const ConvexHull& b, const Transform& poseB,
-                                                                  Real margin, Real boundary, Real distance) {
-    // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после
-    // пары: следующая пара берёт ту же, ещё горячую память, а не сдвигает запас
-    // шага дальше. Ответ — ContactManifold — в запасе не лежит.
-    const StepMemory::Scope scope;
+ContactManifold HullVsHullAlgorithm::prismPatch(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
+                                                const Transform& poseB, const ClosestPoints& closest, Real margin,
+                                                Real boundary) {
+    return clipPair<false>({a, poseA, b, poseB}, margin, boundary, distanceBound(closest));
+}
+
+// Выбор между гранью и парой конечных рёбер — как в Box3D, convex_manifold.c:1528–1596.
+ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
+                                                   const Transform& poseB, Real margin, SeparatingAxis& axis,
+                                                   const SeparatingAxisCache& prior) {
+    constexpr Real kOnEdge = Real(1e-6);        // доля радиуса меньшего тела: вершина ближе к краю чужой грани — на нём
+    constexpr Real kEdgeTolerance = Real(0.005); // м, B3_LINEAR_SLOP
+    const HullPair pair(a, poseA, b, poseB);
+    const AxisSearch search{pair.a, pair.b, prior};
     ContactManifold manifold;
-    // Как и разделяющая ось, работа идёт в осях тела A; в мир переводится ответ.
-    const TransformedHull A(a);
-    const TransformedHull B(b, poseA.relative(poseB));
-    const AxisScan scan = scanAxes(A.view, B.view, boundary, distance);
-    if (scan.largestGap > margin) return manifold; // любая такая ось разделяет тела, даже ось закрытой грани
-    const ClipBuffers buffers(clipCapacity(A.view.shape, B.view.shape));
-    const ClipScratch& scratch = buffers.scratch;
-    const std::optional<SeparatingAxis> settled = clip::settleAxis(scan, A.view, B.view, margin, boundary, scratch);
-    if (!settled) return manifold;
-    const SeparatingAxis& axis = *settled;
-    manifold.normal = poseA.direction(axis.normal);
-    manifold.onFace = axis.kind != SeparatingAxis::Kind::EdgePair;
-    manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
-    clip::contactPoints<adjacent>(A.view, B.view, axis, margin, boundary, scratch,
-                                  [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
-                                      manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
-                                  });
-    if (manifold.count == 0 && axis.separation < -boundary && axis.kind != SeparatingAxis::Kind::EdgePair &&
-        a.outerFace < 0 && b.outerFace < 0)
-        addDeepestVertex(A.view, B.view, axis, poseA, manifold);
+    axis = search.faces(margin);
+    if (axis.separation > margin) return manifold;
+
+    pair.setAxis(axis, manifold);
+    const ClipBuffers buffers(clipCapacity(pair.a.shape, pair.b.shape));
+    const Real boundary = kOnEdge * std::min(pair.a.shape.boundingRadius, pair.b.shape.boundingRadius);
+    clip::contactPoints<false>(pair.a, pair.b, axis, margin, boundary, buffers.scratch, pair.addTo(manifold));
+    Real least = std::numeric_limits<Real>::infinity();
+    for (int i = 0; i < manifold.count; ++i) least = std::min(least, manifold.points[i].separation);
+
+    // Точка среза и её проекция на грань дают верхнюю границу расстояния, м. Если она ниже порога, с которого ребро
+    // лучше грани, рёбра ничего не изменят.
+    const Real floor = manifold.count ? least + kEdgeTolerance : std::min(axis.separation, kEdgeTolerance);
+    const Real roundoff = sat::axisRoundoff(pair.a, pair.b);
+    if (manifold.count && abs(least) + roundoff <= std::min(floor, margin)) return manifold;
+
+    const SeparatingAxis edge = search.edges(axis, floor, margin);
+    if (edge.kind == SeparatingAxis::Kind::EdgePair) {
+        axis = edge;
+        if (edge.separation > margin) return {};
+        replaceByEdgeContact(pair, edge, manifold);
+    } else if (!manifold.count && axis.separation < -roundoff) {
+        // Пустой срез одной грани ещё не означает разрыва: ни одна ось тела не разделяет, и берётся опорная вершина.
+        addDeepestVertex(pair, axis, manifold);
+    }
     return manifold;
 }
 
 ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
                                              const Transform& poseB, const ClosestPoints& closest, Real margin,
                                              Real boundary) const {
-    return collideHulls<true>(a, poseA, b, poseB, closest, margin, boundary);
-}
-
-ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
-                                                   const Transform& poseB, const ClosestPoints& closest, Real margin,
-                                                   Real boundary) {
-    const auto& hullA = *a.hull();
-    const auto& hullB = *b.hull();
-    if (hullA.outerFace >= 0 || hullB.outerFace >= 0)
-        return collideHulls<false>(a, poseA, b, poseB, closest, margin, boundary);
-    const StepMemory::Scope scope;
-    const TransformedHull A(hullA);
-    const TransformedHull B(hullB, poseA.relative(poseB));
-    SeparatingAxis axis;
-    return finitePatch(A, B, poseA, margin, closest.coresOverlap ? Real(0) : closest.distance, axis);
-}
-
-ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
-                                                   const Transform& poseB, Real margin, SeparatingAxis& axis,
-                                                   const SeparatingAxisCache& prior) {
-    const StepMemory::Scope scope;
-    const TransformedHull A(a);
-    const TransformedHull B(b, poseA.relative(poseB));
-    return finitePatch(A, B, poseA, margin, std::numeric_limits<Real>::infinity(), axis, &prior);
-}
-
-template<bool adjacent> ContactManifold HullVsHullAlgorithm::collideHulls(const ConvexShape& a, const Transform& poseA,
-                                                                          const ConvexShape& b, const Transform& poseB,
-                                                                          const ClosestPoints& closest, Real margin,
-                                                                          Real boundary) {
     const ConvexHull& hullA = *a.hull();
     const ConvexHull& hullB = *b.hull();
-    ContactManifold manifold = clip<adjacent>(hullA, poseA, hullB, poseB, margin, boundary,
-                                              closest.coresOverlap ? Real(0) : closest.distance);
+    ContactManifold manifold = clipPair<true>({hullA, poseA, hullB, poseB}, margin, boundary, distanceBound(closest));
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,
     // хотя касание есть; тогда контакт — ближайшие точки, как у скруглённых форм.

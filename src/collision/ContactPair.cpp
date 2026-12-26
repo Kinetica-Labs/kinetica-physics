@@ -219,9 +219,9 @@ static std::optional<ContactPair> examineByDistance(const Body& a, const Body& b
     ContactPair pair;
     pair.distance = distance;
     pair.reach = reach;
-    if (areSharpHulls(a, b))
-        pair.manifold = HullVsHullAlgorithm::incidentPatch(*a.shape, a.shapePose(), *b.shape, b.shapePose(), gap,
-                                                           margin, boundary);
+    if (areSharpHulls(a, b)) // острые оболочки без призмы сюда не доходят
+        pair.manifold = HullVsHullAlgorithm::prismPatch(*a.shape->hull(), a.shapePose(), *b.shape->hull(),
+                                                        b.shapePose(), gap, margin, boundary);
     else
         pair.manifold = manifoldOf(a, b, gap, margin, boundary);
     if (pair.manifold.count == 0 && !gap.coresOverlap) pair.manifold.normal = gap.normal;

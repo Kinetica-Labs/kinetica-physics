@@ -55,6 +55,10 @@ inline std::uint32_t crossingId(int referenceEdge, int tail, int head) {
     return 0x80000000u | std::uint32_t(referenceEdge) << 16 | std::uint32_t(tail) << 8 | std::uint32_t(head);
 }
 
+inline std::uint32_t edgePairId(const SeparatingAxis& axis) {
+    return 0xC0000000u | std::uint32_t(axis.featureA) << 12 | std::uint32_t(axis.featureB);
+}
+
 // k-я вершина обхода грани face, по кругу.
 inline int corner(const HullView& shape, int face, int k) {
     return shape.loops[shape.faces[face].first + k % shape.faces[face].count];
@@ -85,6 +89,21 @@ struct BodyFace {
     // Обход грани идёт против часовой стрелки, поэтому наружу от стороны k смотрит сторона × нормаль.
     Wall wall(int k) const { return {(corner(k + 1) - corner(k)).cross(normal()), corner(k)}; }
 };
+
+// Опорная грань: та, чьей нормалью стала ось axis.
+inline BodyFace referenceFace(const TransformedView& A, const TransformedView& B, const SeparatingAxis& axis) {
+    return axis.kind == SeparatingAxis::Kind::FaceB ? BodyFace{B, axis.featureB} : BodyFace{A, axis.featureA};
+}
+
+// Точка над опорной гранью. У грани A точка лежит на теле B, а на A — её проекция на плоскость грани. У B — наоборот, и
+// нормаль от A к B противоположна нормали грани.
+template<class Add>
+void addOverFace(const SeparatingAxis& axis, Vector3 point, Real separation, std::uint32_t id, Add&& add) {
+    if (axis.kind == SeparatingAxis::Kind::FaceB)
+        add(point, point + separation * axis.normal, separation, 0x40000000u | id);
+    else
+        add(point - separation * axis.normal, point, separation, id);
+}
 
 // Обрезка многоугольника плоскостью (Сазерленд — Ходжман), одна на все виды граней. distance(i) — насколько вершина i
 // за плоскостью, м. Вершина не дальше boundary остаётся: keep(i). На каждой стороне, пересекающей плоскость, появляется
@@ -288,8 +307,7 @@ inline std::optional<SeparatingAxis> settleAxis(const AxisScan& scan, const Tran
     // касании ребра с вершиной сохраняем точную ось SAT.
     if (scan.best.separation - face.separation > kContactDistance) return scan.best;
     const bool onB = face.kind == SeparatingAxis::Kind::FaceB;
-    const BodyFace reference = onB ? BodyFace{B, face.featureB} : BodyFace{A, face.featureA};
-    const Candidates points = clipAgainstFace(reference, onB ? A : B, margin, boundary, scratch);
+    const Candidates points = clipAgainstFace(referenceFace(A, B, face), onB ? A : B, margin, boundary, scratch);
     const Real resolution = 64 * kEpsilon * (A.shape.boundingRadius + B.shape.boundingRadius);
     for (int i = 1; i < points.count; ++i)
         if ((points.points[i].point - points.points[0].point).cross(face.normal).lengthSquare() >
@@ -309,20 +327,15 @@ template<bool adjacent = true, class Add> void contactPoints(const TransformedVi
         Vector3 onA, onB;
         closestOnEdges(A.vertices[ea.tail], A.vertices[ea.head] - A.vertices[ea.tail], B.vertices[eb.tail],
                        B.vertices[eb.head] - B.vertices[eb.tail], onA, onB);
-        add(onA, onB, axis.separation, 0xC0000000u | std::uint32_t(axis.featureA) << 12 | std::uint32_t(axis.featureB));
+        add(onA, onB, axis.separation, edgePairId(axis));
         return;
     }
-    // Опорная грань у A: точки лежат на грани B, на A — их проекции на плоскость опорной
-    // грани. У B — наоборот, и нормаль от A к B противоположна нормали грани.
     const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
-    const BodyFace reference = onB ? BodyFace{B, axis.featureB} : BodyFace{A, axis.featureA};
-    const Candidates points = clipAgainstFace<adjacent>(reference, onB ? A : B, margin, boundary, scratch);
+    const Candidates points =
+        clipAgainstFace<adjacent>(referenceFace(A, B, axis), onB ? A : B, margin, boundary, scratch);
     for (int i = 0; i < points.count; ++i) {
         const ContactCandidate& p = points.points[i];
-        if (onB)
-            add(p.point, p.point + p.separation * axis.normal, p.separation, 0x40000000u | p.id);
-        else
-            add(p.point - p.separation * axis.normal, p.point, p.separation, p.id);
+        addOverFace(axis, p.point, p.separation, p.id, add);
     }
 }
 

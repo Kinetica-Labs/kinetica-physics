@@ -212,13 +212,13 @@ AxisScan scanAxes(const TransformedView& A, const TransformedView& B, Real prefe
 }
 
 SeparatingAxis findEdgeAbove(const TransformedView& A, const TransformedView& B, SeparatingAxis face, Real floor,
-                             Real margin, const SeparatingAxisCache* prior) {
+                             Real margin, const SeparatingAxisCache& prior) {
     AxisScan scan{face, face, face.separation};
     scan.best.separation = floor;
 
     // Пара рёбер прошлого кадра чаще всего побеждает и теперь, а её зазор поднимает порог для прочих.
-    if (prior && prior->holdsEdges(A.shape.edgeCount, B.shape.edgeCount)) {
-        const std::optional<SeparatingAxis> held = sat::edgePairAxis(A, B, prior->featureA, prior->featureB);
+    if (prior.holdsEdges(A.shape.edgeCount, B.shape.edgeCount)) {
+        const std::optional<SeparatingAxis> held = sat::edgePairAxis(A, B, prior.featureA, prior.featureB);
         if (held && held->separation > floor) {
             scan.best = *held;
             scan.largestGap = std::max(scan.largestGap, held->separation);

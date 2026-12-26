@@ -37,6 +37,6 @@ AxisScan scanAxes(const TransformedView& A, const TransformedView& B, Real prefe
 // Лучшая ось пары рёбер с зазором больше floor; нет такой — face. Зазор больше margin разделяет тела, и перебор кончается
 // на нём. prior — ось прошлого кадра: с неё он начинается.
 SeparatingAxis findEdgeAbove(const TransformedView& A, const TransformedView& B, SeparatingAxis face, Real floor,
-                             Real margin, const SeparatingAxisCache* prior = nullptr);
+                             Real margin, const SeparatingAxisCache& prior);
 
 } // namespace kp

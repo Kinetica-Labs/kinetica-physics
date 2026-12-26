@@ -426,7 +426,8 @@ bool collideBoxes(const PlacedPart& a, const PlacedPart& b, const Within& within
     const Real lowest = clip.lowestGap();
     const bool hasPoints = clip.count() >= 3 && lowest < within.maxSeparation;
 
-    // Грань или пара рёбер — как в общем пути (finitePatch): точка обрезки ближе порога — рёбра ничего не изменят.
+    // Грань или пара рёбер — как в HullVsHullAlgorithm::incidentPatch. Точка обрезки ближе порога — рёбра ничего не
+    // изменят.
     const Real limit = hasPoints ? lowest + kEdgePreference : std::min(reference.face.gap, kEdgePreference);
     const Real bound = std::min(limit, within.maxSeparation);
     const bool mayPreferEdges = !hasPoints || abs(lowest) + roundoff > bound;
