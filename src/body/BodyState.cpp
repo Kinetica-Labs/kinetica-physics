@@ -132,6 +132,21 @@ FreeTurn freeTurn(Float3 spin, Rotation<float> orientation, const BodySolverData
     return {middle, spin + (worldChange + h * (middle.cross(unturned) + turnDrift(middle, unturned, h)))};
 }
 
+Vector3 GyroscopicTurn::start(Vector3 velocity, const Rotation<float>& orientation, const BodySolverData& data,
+                              float h) {
+    const Float3 inertia = data.principalInertia;
+    if (!m_isTurning) {
+        const Float3 spin = orientation.rotateInverse(toFloat(velocity));
+        m_momentum = toReal(orientation.rotate(Float3{inertia.x * spin.x, inertia.y * spin.y, inertia.z * spin.z}));
+        m_isTurning = true;
+    }
+    const Float3 momentum = orientation.rotateInverse(toFloat(m_momentum));
+    const Float3 spin =
+        orientation.rotate(Float3{momentum.x / inertia.x, momentum.y / inertia.y, momentum.z / inertia.z});
+    m_startSpin = toReal(h > 0 ? freeTurn(spin, orientation, data, h).middle : spin);
+    return m_startSpin;
+}
+
 void integratePose(BodyState& state, float h, float maxSpin) { advancePose(state, h, maxSpin); }
 
 // Непрерывное столкновение остановило тело на доле fraction кадра: сдвиг и поворот укорачиваются, а скорость

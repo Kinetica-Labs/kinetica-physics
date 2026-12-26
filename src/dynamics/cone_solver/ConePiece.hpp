@@ -14,39 +14,6 @@
 
 namespace kp {
 
-// Свободный поворот тела с неравными главными моментами. Помнит момент импульса: его меняют только толчки, а угловая
-// скорость каждый раз находится из него и позы. Пересчёт из скорости терял бы на каждом подшаге долю вращения вокруг
-// вертикали.
-class GyroscopicTurn {
-public:
-    bool isTurning() const { return m_isTurning; }
-
-    // Угловая скорость перед толчком, рад/с. Если тело после него поворачивается, это скорость середины подшага h, с
-    // (FreeTurn::middle); перед последним толчком h = 0, и это скорость в самой позе.
-    Vector3 start(Vector3 velocity, const FloatRotation& orientation, const BodySolverData& data, float h) {
-        const Float3 inertia = data.principalInertia;
-        if (!m_isTurning) {
-            const Float3 spin = orientation.rotateInverse(toFloat(velocity));
-            m_momentum = toReal(orientation.rotate(Float3{inertia.x * spin.x, inertia.y * spin.y, inertia.z * spin.z}));
-            m_isTurning = true;
-        }
-        const Float3 momentum = orientation.rotateInverse(toFloat(m_momentum));
-        const Float3 spin = orientation.rotate(
-            Float3{momentum.x / inertia.x, momentum.y / inertia.y, momentum.z / inertia.z});
-        m_startSpin = toReal(h > 0 ? freeTurn(spin, orientation, data, h).middle : spin);
-        return m_startSpin;
-    }
-    Vector3 startSpin() const { return m_startSpin; }
-
-    // Толчок состоялся: impulse — момент, который он передал телу, Н·м·с.
-    void finish(Vector3 impulse) { m_momentum += impulse; }
-
-private:
-    Vector3 m_momentum;  // кг·м²/с
-    Vector3 m_startSpin; // рад/с: угловая скорость до толчка
-    bool m_isTurning = false;
-};
-
 class ConePiece {
 public:
     ConePiece(const ConeFrame& frame, IslandGraph& island) : m_frame(frame), m_island(island) {}
@@ -71,59 +38,68 @@ private:
     // Один из n + 1 толчков кадра.
     struct Kick {
         bool moves;   // последний толчок тела не двигает
-        Real part;    // доля прибавки скорости от сил: крайние толчки — половинные
-        size_t stage; // этап, на который записываются сдвиги тел
+        Real share;   // доля прибавки скорости от сил: крайние толчки — половинные
+        size_t stage; // этап, на котором сдвиги тел сверяются с точками вне задачи
+    };
+    // Что накопилось с начала кадра.
+    struct FrameTotals {
+        Real path = 0;             // м: путь самой быстрой точки
+        Real outsideWork = 0;      // Дж: работа касаний, упоров и сопротивления среды
+        bool isWorkCounted = true; // такая работа посчитана вся: не было наката и предела скорости
+        int raisedInertia = 0;     // раз поднята инерция натянутых звеньев
+        int cancelledKicks = 0;    // отменено толчков
     };
 
-    // Кусок и его i-е тело: место в острове, номер в мире и состояние.
+    // Ход по кадру. Ответ finishCoast и solveKick — состоялись ли толчки: если нет, их проходят снова.
+    void begin(const Piece& piece, int kicks, int leastNewtonSteps);
+    bool finishCoast(int firstKick);
+    bool solveKick(const Kick& kick);
+    Kick kickAt(int number) const;
+    void pushOut();
+    bool wasStill();
+    Real largestForceAcceleration();
+
+    // Перед толчком: точки — по позам тел, угловые скорости — с гироскопическим моментом.
+    void updateProblem();
+    void turnFreely(const Kick& kick);
+    void applyGyroscopicTorque(Real duration);
+    void startTurns(bool bodiesMove);
+    void finishTurns();
+
+    // Отмена толчка: скорости тел возвращаются к тем, что были до него.
+    void rememberVelocities();
+    void restoreVelocities();
+    bool steadyStretchedJoints();
+    bool cancelsKick(const Kick& kick);
+
+    // Сдвиги тел m_travel: откуда берутся, куда записываются.
+    void travelBySubstep();
+    void travelBySolver();
+    void recordTravel(size_t stage);
+    void moveBodies();
+
+    // Скорости тел между решателем и состояниями кадра.
+    void limitSpeeds();
+    void readVelocities();
+    void writeVelocities();
+    void stopBodies();
+
+    // i-е тело куска: место в острове, номер в мире и состояние.
     size_t bodyCount() const { return m_problem.piece().bodyCount(); }
     int memberAt(size_t i) const { return m_island.memberOf(m_problem.piece(), i); }
     size_t bodyAt(size_t i) const { return size_t(m_island.members[memberAt(i)].body); }
     BodyState& stateAt(size_t i) { return m_frame.states[bodyAt(i)]; }
-    // Сдвиг и поворот каждого тела за подшаг по скоростям толчка, м и рад.
-    auto substepTravel();
-
-    // Ход по толчкам кадра.
-    int newtonStepsFor(int kicks) const;
-    Real runKicks(int mostNewtonSteps);
-    int coastKicks(int kick, int idleKicks, Real& moved);
-    int solveKick(int number, int mostNewtonSteps, Real& moved);
-    Kick kickAt(int number) const;
-    void updateProblem();
-    void applyGyroscopicEffects(const Kick& kick);
-    void finishHalvedKick(const Kick& kick);
-    bool steadyStretchedJoints();
-    void pushOut(int mostNewtonSteps);
-    bool wasStill(Real moved);
-    Real largestForceAcceleration();
-
-    // Сверка с точками вне задачи.
-    void rememberVelocities();
-    void restoreVelocities();
-    template<class DisplacementOf> void recordDisplacements(size_t stage, const DisplacementOf& displacementOf);
-    template<class DisplacementOf>
-    bool cancelsKick(size_t stage, bool commitsShift, const DisplacementOf& displacementOf);
-
-    // Скорости и позы тел.
-    void applyGyroscopicTorque(Real duration);
-    void startTurns(bool bodiesMove);
-    void finishTurns();
-    void limitSpeeds();
-    void shiftBodies(Real share);
-    void advanceBodies();
-    void readBodyVelocities();
-    void writeBodyVelocities(bool still);
 
     const ConeFrame& m_frame;
     IslandGraph& m_island;
     ConeSolver m_solver;
     PieceProblem m_problem{m_frame, m_island, m_solver};
-    StepArray<GyroscopicTurn> m_turns;       // по телам куска; пусто, если момент импульса ещё не посчитан
-    StepArray<Twist> m_velocitiesBeforeKick; // по телам куска: к ним толчок возвращается, если его отменили
-    int m_raisedInertia = 0;                 // раз за кадр поднята инерция натянутых звеньев
-    int m_cancelledKicks = 0;                // толчков, отменённых за кадр
-    Real m_outsideWork = 0;                  // Дж за кадр: работа касаний, упоров и сопротивления среды
-    bool m_isEnergyCounted = true;           // вся такая работа кадра посчитана: не было наката и предела скорости
+    FrameTotals m_totals;
+    int m_mostNewtonSteps = 0; // шагов Ньютона за толчок, не больше
+    // По телам куска:
+    StepArray<Twist> m_velocitiesBeforeKick; // м/с и рад/с
+    StepArray<Twist> m_travel;               // м и рад: сдвиг и поворот, которые проверяются или делаются
+    StepArray<GyroscopicTurn> m_turns;       // пусто, если момент импульса ещё не посчитан
 };
 
 } // namespace kp

@@ -80,6 +80,28 @@ struct FreeTurn {
 };
 // orientation — поза в начале подшага. У тела с почти равными главными моментами middle и end равны spin.
 FreeTurn freeTurn(Float3 spin, Rotation<float> orientation, const BodySolverData& data, float h);
+
+// Свободный поворот, который идёт подшаг за подшагом. Помнит момент импульса: его меняют только толчки, а угловая
+// скорость каждый раз находится из него и позы. Пересчёт из скорости терял бы на каждом подшаге долю вращения вокруг
+// вертикали.
+class GyroscopicTurn {
+public:
+    bool isTurning() const { return m_isTurning; }
+
+    // Угловая скорость перед толчком, рад/с. Если тело после него поворачивается, это скорость середины подшага h, с
+    // (FreeTurn::middle); перед последним толчком h = 0, и это скорость в самой позе.
+    Vector3 start(Vector3 velocity, const Rotation<float>& orientation, const BodySolverData& data, float h);
+    Vector3 startSpin() const { return m_startSpin; }
+
+    // Толчок состоялся: impulse — момент, который он передал телу, Н·м·с.
+    void finish(Vector3 impulse) { m_momentum += impulse; }
+
+private:
+    Vector3 m_momentum;  // кг·м²/с
+    Vector3 m_startSpin; // рад/с: угловая скорость до толчка
+    bool m_isTurning = false;
+};
+
 // Сдвиг и поворот за подшаг; скорости ограничены пределами (PoseIntegration.hpp).
 void integratePose(BodyState& state, float h, float maxSpin);
 // Укорачивает движение кадра до доли fraction (непрерывное столкновение остановило тело).
