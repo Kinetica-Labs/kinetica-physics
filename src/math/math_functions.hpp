@@ -102,6 +102,9 @@ inline SinCos sinCos(Real angle) {
     }
 }
 
+// Угол k-й из count точек, расставленных по окружности поровну.
+inline SinCos evenTurn(int k, int count) { return sinCos(2 * kPi * Real(k) / Real(count)); }
+
 // Два угла φ, при которых a cos φ + b sin φ = c: места, где окружность пересекает прямую. visit получает SinCos угла и
 // номер места, 0 или 1. Если прямая окружность не пересекает или только касается её, мест нет.
 template<class Visit> inline void visitCircleCrossings(Real a, Real b, Real c, Visit&& visit) {

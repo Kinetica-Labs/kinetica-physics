@@ -17,12 +17,8 @@ public:
     // Ложь — ядра вошли друг в друга. Дальше distanceLimit, м, расстояние не нужно.
     bool run(const Contact* previous, SimplexCache& cache, Real distanceLimit) {
         const auto support = [this](Vector3 direction) { return supportAlong(direction); };
-        if (!previous || !recall(cache, directionToHull(*previous))) {
-            m_simplex.vertex[0] = support(m_pair.roundCentre);
-            m_simplex.weight[0] = 1;
-            m_simplex.count = 1;
-            m_nearest = m_simplex.vertex[0].difference;
-        }
+        if (!previous || !recall(cache, directionToHull(*previous)))
+            m_nearest = m_simplex.startFrom(support(m_pair.roundCentre));
         const Real tolerance = m_pair.core.coreRadius > 0 ? kCylinderTolerance : kDefaultTolerance;
         if (!gjk::descend(support, m_simplex, m_nearest, m_result, distanceLimit, tolerance)) {
             cache = {};

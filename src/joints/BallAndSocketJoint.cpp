@@ -31,7 +31,7 @@ void BallAndSocketJoint::build(const Motion& m, std::vector<Bond>& bonds) const 
     Vector3 turning;
     if (sine > kParallelSine) {
         n = (1 / sine) * across;
-        const Vector3 change = m.wa.cross(axisA).cross(axisB) + axisA.cross(m.wb.cross(axisB));
+        const Vector3 change = -crossRate(m, axisB, axisA); // x_a × x_b = −(x_b × x_a)
         turning = (1 / sine) * (change - n.dot(change) * n);
     }
     const Real drift = -(n.dot(m.spinUpB - m.spinUpA) + turning.dot(m.wb - m.wa));

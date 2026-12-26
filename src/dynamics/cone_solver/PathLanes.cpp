@@ -36,7 +36,7 @@ LaneNow placeOnPath(const LineJoint& joint, const LineJoint::Lane& lane, const P
     to.armB = orientationB.rotate(path.anchorB + offsetOnB);
     to.axis = orientationA.rotate(axis);
     to.change = place.along - joint.startCoordinate;
-    if (lane.isLimit) to.gap = lane.lever * (joint.gap + joint.side * to.change);
+    if (lane.isLimit) to.gap = joint.gapToLimit(lane, to.change);
     to.bend = lane.isPlaced ? axis.dot(curvature) : 0;
     to.along = orientationA.rotate(along);
     return to;

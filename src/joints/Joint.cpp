@@ -88,10 +88,14 @@ void Joint::lockAllTurns(const Motion& m, std::vector<Bond>& bonds) const {
     }
 }
 
+Vector3 Joint::crossRate(const Motion& m, Vector3 ofB, Vector3 ofA) {
+    return m.wb.cross(ofB).cross(ofA) + ofB.cross(m.wa.cross(ofA));
+}
+
 // C = ofB · ofA, dC/dt = (ω_b − ω_a) · n, где n = ofB × ofA.
 Bond Joint::perpendicularLine(const Motion& m, Vector3 ofA, Vector3 ofB) const {
     const Vector3 n = ofB.cross(ofA);
-    const Vector3 turning = m.wb.cross(ofB).cross(ofA) + ofB.cross(m.wa.cross(ofA)); // dn/dt
+    const Vector3 turning = crossRate(m, ofB, ofA); // dn/dt
     return {a, b, {}, n, n, ofB.dot(ofA), (m.spinUpB - m.spinUpA).dot(n) + (m.wb - m.wa).dot(turning)};
 }
 

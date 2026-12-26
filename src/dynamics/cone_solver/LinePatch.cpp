@@ -282,7 +282,7 @@ LaneNow placeOnLine(const LineJoint& joint, const LineJoint::Lane& lane, const P
     }
 
     if (lane.isSpring || lane.isLimit) to.change = coordinateChange(joint, lane, now);
-    if (lane.isLimit) to.gap = lane.lever * (joint.gap + joint.side * to.change);
+    if (lane.isLimit) to.gap = joint.gapToLimit(lane, to.change);
     return to;
 }
 

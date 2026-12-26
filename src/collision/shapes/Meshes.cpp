@@ -7,7 +7,7 @@ namespace kp {
 LatheProfile torusProfile(Real ring, Real tube, int across) {
     LatheProfile circle;
     for (int s = 0; s < across; ++s) {
-        const SinCos turn = sinCos(2 * kPi * Real(s) / Real(across));
+        const SinCos turn = evenTurn(s, across);
         circle.push_back({ring + tube * turn.cos, tube * turn.sin});
     }
     return circle;
@@ -29,7 +29,7 @@ TriangleMesh lathe(const LatheProfile& profile, int segments) {
             continue;
         }
         for (int s = 0; s < segments; ++s) {
-            const SinCos turn = sinCos(2 * kPi * Real(s) / Real(segments));
+            const SinCos turn = evenTurn(s, segments);
             mesh.vertices.push_back({r * turn.cos, y, r * turn.sin});
         }
     }

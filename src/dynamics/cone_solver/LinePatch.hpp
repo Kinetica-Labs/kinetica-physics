@@ -68,6 +68,8 @@ struct LineJoint {
     Quaternion orientationA, orientationB;
 
     int patchCount() const { return (count + 3) / 4; }
+    // Сколько полосе осталось до предела хода, м; change — на сколько координата ушла с начала кадра.
+    Real gapToLimit(const Lane& lane, Real change) const { return lane.lever * (gap + side * change); }
 };
 
 // Полоса при нынешних позах, оси мира, м. Прямая может быть касательной к кривой (ConePatch::bend).

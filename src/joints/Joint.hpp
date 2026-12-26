@@ -107,6 +107,8 @@ protected:
     Bond turnLine(const Motion& motion, int axis) const; // поворот вокруг оси сочленения
     void lockTravel(const Motion& motion, int axis, std::vector<Bond>& bonds) const;
     void lockAllTurns(const Motion& motion, std::vector<Bond>& bonds) const;
+    // Скорость изменения произведения ofB × ofA, если направление ofA несёт тело a, а ofB — тело b.
+    static Vector3 crossRate(const Motion& motion, Vector3 ofB, Vector3 ofA);
     // направление ofB, которое несёт тело b, остаётся перпендикулярным направлению ofA тела a
     Bond perpendicularLine(const Motion& motion, Vector3 ofA, Vector3 ofB) const;
     // свободен только поворот вокруг главной оси

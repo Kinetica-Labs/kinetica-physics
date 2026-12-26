@@ -18,6 +18,13 @@ struct Simplex {
     Real weight[4] = {0, 0, 0, 0}; // барицентрические веса ближайшей к началу точки
     int count = 0;
 
+    // Начинает спуск с одной вершины. Ответ — ближайшая к началу точка: она сама.
+    Vector3 startFrom(const Vertex& first) {
+        vertex[0] = first;
+        weight[0] = 1;
+        count = 1;
+        return first.difference;
+    }
     bool contains(Vector3 difference) const {
         for (int i = 0; i < count; ++i)
             if (difference == vertex[i].difference) return true;

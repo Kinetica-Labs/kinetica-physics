@@ -92,7 +92,7 @@ void CompoundBodyBuilder::markSectorEnds(std::vector<Body>& pieces, size_t first
     for (int seam = 0; seam < segments; ++seam) {
         const size_t prev = size_t(seam == 0 ? segments - 1 : seam - 1);
         const size_t next = size_t(seam);
-        const SinCos turn = sinCos(2 * kPi * Real(seam) / Real(segments));
+        const SinCos turn = evenTurn(seam, segments);
         const Vector3 tangent{-turn.sin, 0, turn.cos};
         const int left = sectorEnd(pieces[first + prev], tangent);
         const int right = sectorEnd(pieces[first + next], -tangent);

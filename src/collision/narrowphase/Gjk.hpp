@@ -208,12 +208,7 @@ inline ClosestPoints betweenCores(const PlacedShape& a, const PlacedShape& b, Re
 
     Simplex simplex;
     Vector3 closest;
-    if (!cache || !recall(*cache, simplex, closest, a, b, toB)) {
-        simplex.vertex[0] = support(toB.position);
-        simplex.weight[0] = 1;
-        simplex.count = 1;
-        closest = simplex.vertex[0].difference;
-    }
+    if (!cache || !recall(*cache, simplex, closest, a, b, toB)) closest = simplex.startFrom(support(toB.position));
 
     const Real squared = closest.lengthSquare();
     const bool isMeasurable = squared >= std::numeric_limits<Real>::min() && isFinite(squared);
