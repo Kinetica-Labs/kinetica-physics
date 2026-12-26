@@ -58,7 +58,7 @@ void spanEdgeLine(ContactManifold& found, const Body& sharp, const Body& round, 
     const Transform pose = sharp.pose();
     const int edge = edgeAlong(hull, pose.localPoint(found.points[0].onA), pose.localDirection(tube->axis));
     if (edge < 0) return;
-    const ContactManifold line = TubeContact::along(found, tubeOf(hull, pose, edge), *tube, margin, kContactDistance,
+    const ContactManifold line = TubeContact::along(found, tubeOf(hull, pose, edge), *tube, margin,
                                                     kEdgeEnds + 2 * std::uint32_t(edge));
     // На конце капсулы оба конца участка — одна точка: это качение по шару, а не линия.
     if (line.count > 1 &&

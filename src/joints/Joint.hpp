@@ -60,7 +60,6 @@ public:
     Quaternion frameA, frameB; // оси сочленения в осях каждого тела; x — главная ось
 
     virtual ~Joint() = default;
-    virtual std::unique_ptr<Joint> clone() const = 0;
 
     // Связи при нынешних позах тел bodies; уход связей считается по скоростям тел moving. У
     // сочленения двух неподвижных (или спящих) тел связей нет: двигать ими некого.

@@ -53,6 +53,6 @@ struct ContactManifold {
 
 // Точки-кандидаты одной пары тел на CPU и они же в порядке orderCandidates.
 using ContactCandidates = SmallVector<ContactCandidate, 16>;
-ContactCandidates orderedCandidates(const ContactCandidates& points, Real touching);
+ContactCandidates orderedCandidates(const ContactCandidates& points);
 
 } // namespace kp

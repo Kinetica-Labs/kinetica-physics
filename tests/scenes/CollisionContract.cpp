@@ -44,7 +44,7 @@ bool finite(Vector3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std:
 Sample query(const Fixture& a, const Transform& pa, const Fixture& b, const Transform& pb, Real margin) {
     const auto closest = closestPoints(*a.shape, pa, *b.shape, pb);
     const auto& method = NarrowPhaseAlgorithm::between(*a.shape, *b.shape);
-    const auto patch = method.collide(*a.shape, pa, *b.shape, pb, closest, margin, kContactDistance, kOnBoundary);
+    const auto patch = method.collide(*a.shape, pa, *b.shape, pb, closest, margin, kOnBoundary);
     Sample s{patch.count, std::numeric_limits<double>::quiet_NaN(), patch.normal};
     s.valid = patch.count >= 0 && size_t(patch.count) == patch.points.size();
     if (s.count == 0 || !s.valid) return s;

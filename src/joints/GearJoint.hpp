@@ -11,7 +11,6 @@ public:
     // shaft — общее положительное направление осей в мире, teethA и teethB — числа зубьев.
     // Разные тела, конечная ненулевая ось и положительные числа зубьев обязательны.
     GearJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 shaft, int teethA, int teethB);
-    std::unique_ptr<Joint> clone() const override { return std::make_unique<GearJoint>(*this); }
 
 protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;

@@ -2,6 +2,7 @@
 // Точка — кандидат в контакт, и порядок, в каком точки получает решатель. Массивы кандидатов —
 // ContactCandidates (ContactManifold.hpp).
 
+#include "collision/narrowphase/ContactMargin.hpp"
 #include "math/Vector3.hpp"
 
 #include <algorithm>
@@ -23,13 +24,13 @@ struct ContactCandidate {
 constexpr Real kEqualDepth = Real(1e-7); // м
 
 // Точки в порядке, в каком их получает решатель: сначала опора — точки, которые уже касаются (зазор не
-// больше touching или такой же, как у самой глубокой), в порядке построения; за ними остальные по
+// больше kContactDistance или такой же, как у самой глубокой), в порядке построения; за ними остальные по
 // возрастанию зазора — они коснутся следующими, и поиск времени удара обязан о них знать. Ни одна точка не
 // отбрасывается. Порядок зависит только от самих чисел. count точек points — в out (другой массив).
-inline void orderCandidates(const ContactCandidate* points, int count, Real touching, ContactCandidate* out) {
+inline void orderCandidates(const ContactCandidate* points, int count, ContactCandidate* out) {
     Real deepest = std::numeric_limits<Real>::infinity();
     for (int i = 0; i < count; ++i) deepest = std::min(deepest, points[i].separation);
-    const Real supportLevel = std::max(deepest + kEqualDepth, touching);
+    const Real supportLevel = std::max(deepest + kEqualDepth, kContactDistance);
     int placed = 0;
     for (int i = 0; i < count; ++i)
         if (points[i].separation <= supportLevel) out[placed++] = points[i];

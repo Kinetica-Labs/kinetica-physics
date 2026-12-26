@@ -9,7 +9,6 @@ public:
     // rack — тело A, pinion — B. Точка на оси и два направления заданы в мире, делительный радиус — в метрах.
     RackAndPinionJoint(int rack, const Body& bodyA, int pinion, const Body& bodyB, Vector3 pivot, Vector3 shaft,
                        Vector3 travel, Real pitchRadius);
-    std::unique_ptr<Joint> clone() const override { return std::make_unique<RackAndPinionJoint>(*this); }
 
 protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;

@@ -11,7 +11,6 @@ public:
     // axis — ось конуса в мире; при создании она у обоих тел общая.
     BallAndSocketJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, Vector3 axis = {1, 0, 0})
         : Joint(a, bodyA, b, bodyB, anchor, axis) {}
-    std::unique_ptr<Joint> clone() const override { return std::make_unique<BallAndSocketJoint>(*this); }
 
     Real coneHalfAngle = kPi; // рад: наибольший наклон; от π и дальше предела нет
 

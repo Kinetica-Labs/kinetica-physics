@@ -11,6 +11,15 @@
 namespace kp {
 
 class JointSet {
+    // Вид сочленения известен только при добавлении; там же запоминается, как его копировать.
+    struct Slot {
+        std::unique_ptr<Joint> joint;
+        std::unique_ptr<Joint> (*copy)(const Joint& joint);
+    };
+    template<class Kind> static std::unique_ptr<Joint> copyOf(const Joint& joint) {
+        return std::make_unique<Kind>(static_cast<const Kind&>(joint));
+    }
+
 public:
     JointSet() = default;
     JointSet(const JointSet& other);
@@ -22,20 +31,20 @@ public:
 
     // Добавляет сочленение и возвращает его же: ссылка живёт, пока жив набор.
     template<class Kind> Kind& add(Kind joint) {
-        m_joints.push_back(std::make_unique<Kind>(std::move(joint)));
-        return static_cast<Kind&>(*m_joints.back());
+        m_joints.push_back({std::make_unique<Kind>(std::move(joint)), copyOf<Kind>});
+        return static_cast<Kind&>(*m_joints.back().joint);
     }
 
     size_t size() const { return m_joints.size(); }
     bool empty() const { return m_joints.empty(); }
-    Joint& operator[](size_t index) { return *m_joints[index]; }
-    const Joint& operator[](size_t index) const { return *m_joints[index]; }
+    Joint& operator[](size_t index) { return *m_joints[index].joint; }
+    const Joint& operator[](size_t index) const { return *m_joints[index].joint; }
 
     // Обход: for (const Joint& joint : set).
     class Iterator {
     public:
-        explicit Iterator(const std::unique_ptr<Joint>* at) : m_at(at) {}
-        const Joint& operator*() const { return **m_at; }
+        explicit Iterator(const Slot* at) : m_at(at) {}
+        const Joint& operator*() const { return *m_at->joint; }
         Iterator& operator++() {
             ++m_at;
             return *this;
@@ -43,7 +52,7 @@ public:
         bool operator!=(const Iterator& other) const { return m_at != other.m_at; }
 
     private:
-        const std::unique_ptr<Joint>* m_at;
+        const Slot* m_at;
     };
     Iterator begin() const { return Iterator(m_joints.data()); }
     Iterator end() const { return Iterator(m_joints.data() + m_joints.size()); }
@@ -52,7 +61,7 @@ public:
     Real largestError(const std::vector<Body>& bodies) const;
 
 private:
-    std::vector<std::unique_ptr<Joint>> m_joints;
+    std::vector<Slot> m_joints;
 };
 
 } // namespace kp

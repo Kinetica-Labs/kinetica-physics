@@ -19,7 +19,6 @@
 #include "joints/Path.hpp"
 #include "joints/SingleFreedomJoint.hpp"
 
-#include <memory>
 
 namespace kp {
 
@@ -36,7 +35,6 @@ public:
     // тела a (кривая закрепляется в нём); closed — кривая замкнута.
     PathJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, const std::vector<Vector3>& through,
               bool closed = false);
-    std::unique_ptr<Joint> clone() const override { return std::make_unique<PathJoint>(*this); }
 
     PathRotation rotation = PathRotation::Free;
     // Кривая в осях тела a.

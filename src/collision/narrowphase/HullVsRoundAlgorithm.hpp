@@ -9,12 +9,11 @@ namespace kp {
 class HullVsRoundAlgorithm final : public NarrowPhaseAlgorithm {
 public:
     ContactManifold collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b, const Transform& poseB,
-                            const ClosestPoints& closest, Real margin, Real touching, Real boundary) const override;
+                            const ClosestPoints& closest, Real margin, Real boundary) const override;
 
 private:
     static ContactManifold against(const ConvexHull& hull, const Transform& hullPose, const ConvexShape& round,
-                                   const Transform& roundPose, const ClosestPoints& closest, Real margin,
-                                   Real touching);
+                                   const Transform& roundPose, const ClosestPoints& closest, Real margin);
 };
 
 } // namespace kp

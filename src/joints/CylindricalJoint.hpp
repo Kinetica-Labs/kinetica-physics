@@ -9,7 +9,6 @@ class CylindricalJoint final : public Joint {
 public:
     CylindricalJoint(int a, const Body& bodyA, int b, const Body& bodyB, Vector3 anchor, Vector3 axis)
         : Joint(a, bodyA, b, bodyB, anchor, axis) {}
-    std::unique_ptr<Joint> clone() const override { return std::make_unique<CylindricalJoint>(*this); }
     std::optional<LineLock> lineLock() const override { return LineLock::axis; }
 
 protected:

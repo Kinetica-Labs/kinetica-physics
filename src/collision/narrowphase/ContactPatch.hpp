@@ -42,7 +42,7 @@ struct ContactPatch {
     static std::optional<ContactPatch> on(const ConvexShape& reference, const Transform& referencePose,
                                           const ConvexShape& other, const Transform& otherPose, Vector3 towards);
     // Точки площадки в виде контакта; onReferenceB — плоский элемент принадлежит телу B.
-    ContactManifold manifold(bool onReferenceB, Real margin, Real touching) const;
+    ContactManifold manifold(bool onReferenceB, Real margin) const;
     // Площадка пары, если тела касаются плоским элементом. Плоский элемент годится, когда его
     // плоскость отстоит от другого тела не дальше, чем истинное расстояние плюс полоса касания:
     // зазор плоскости g не больше расстояния d, и равен ему ровно тогда, когда касание — на самом
@@ -50,7 +50,7 @@ struct ContactPatch {
     // с полосой все точки, уже находящиеся в ней, попадают в контакт вместе. Из двух годных элементов
     // берётся тот, чья плоскость ближе к истине; при равенстве — элемент тела A.
     static ContactManifold between(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
-                                   const Transform& poseB, const ClosestPoints& closest, Real margin, Real touching);
+                                   const Transform& poseB, const ClosestPoints& closest, Real margin);
 };
 
 } // namespace kp

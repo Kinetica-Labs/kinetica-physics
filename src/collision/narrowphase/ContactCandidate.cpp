@@ -2,10 +2,10 @@
 
 namespace kp {
 
-ContactCandidates orderedCandidates(const ContactCandidates& points, Real touching) {
+ContactCandidates orderedCandidates(const ContactCandidates& points) {
     ContactCandidates out;
     out.resize(points.size());
-    orderCandidates(points.data(), int(points.size()), touching, out.data());
+    orderCandidates(points.data(), int(points.size()), out.data());
     return out;
 }
 

@@ -295,7 +295,7 @@ void contactPatchOfParallelFaces() {
         upper.position.y -= findSeparatingAxis(brick, at({}), brick, upper).separation + 1e-6;
         if (findSeparatingAxis(brick, at({}), brick, upper).kind != SeparatingAxis::Kind::EdgePair) continue;
         ++edgeAxes;
-        singlePoints += HullVsHullAlgorithm::clipFaces(brick, at({}), brick, upper, 1e-4, 1e-4).count < 3;
+        singlePoints += HullVsHullAlgorithm::clipFaces(brick, at({}), brick, upper, 1e-4).count < 3;
     }
     CHECK(edgeAxes > 100, "проверка не попала в нужный случай: ось пары рёбер только в %d пробах", edgeAxes);
     CHECK(singlePoints == 0, "площадка почти параллельных граней дала меньше трёх точек в %d пробах из %d",
@@ -430,8 +430,7 @@ void cylinderCapWitnesses() {
                 const Transform& to = swap ? a : b;
                 const auto closest = closestPoints(first, from, second, to);
                 const auto patch = NarrowPhaseAlgorithm::between(first, second)
-                                       .collide(first, from, second, to, closest, kContactDistance, kContactDistance,
-                                                kOnBoundary);
+                                       .collide(first, from, second, to, closest, kContactDistance, kOnBoundary);
                 CHECK(patch.count > 0, "пустая площадка при зазоре %.8g м", double(gap));
                 for (const ContactPoint& point : patch.points) {
                     CHECK_NEAR(cylinderSurfaceDistance(first, from.localPoint(point.onA)), 0, kOnBoundary);

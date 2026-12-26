@@ -5,7 +5,7 @@
 namespace kp {
 
 JointSet::JointSet(const JointSet& other) {
-    for (const Joint& joint : other) m_joints.push_back(joint.clone());
+    for (const Slot& slot : other.m_joints) m_joints.push_back({slot.copy(*slot.joint), slot.copy});
 }
 
 Real JointSet::largestError(const std::vector<Body>& bodies) const {

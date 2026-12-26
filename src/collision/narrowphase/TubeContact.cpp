@@ -35,13 +35,13 @@ bool overlapOf(const Tube& tube, const Tube& lower, Vector3& from, Vector3& to) 
 } // namespace
 
 ContactManifold TubeContact::along(const ContactManifold& single, const Tube& a, const Tube& b, Real margin,
-                                   Real touching, std::uint32_t firstId) {
+                                   std::uint32_t firstId) {
     Vector3 from, to;
     if (!overlapOf(b, a, from, to)) return single;
     const ContactPoint found[] = {single.points[0], above(a, b, from, firstId), above(a, b, to, firstId + 1)};
     // Если касаются оба конца общего участка, трубки лежат вдоль друг друга, и ближайшая точка —
     // случайная точка между концами: площадку задают концы.
-    const bool lying = found[1].separation <= touching && found[2].separation <= touching;
+    const bool lying = found[1].separation <= kContactDistance && found[2].separation <= kContactDistance;
     ContactCandidates candidates;
     // Ни одна точка контакта не бывает ближе ближайших точек тел. Цилиндр, упёртый кромкой под
     // 45°, считался трубкой, и концы «общего участка» получали зазор −7 см; выталкивание по ним
@@ -54,7 +54,7 @@ ContactManifold TubeContact::along(const ContactManifold& single, const Tube& a,
     manifold.roundA = single.roundA;
     manifold.roundB = single.roundB;
     manifold.faceOnB = single.faceOnB;
-    for (const ContactCandidate& kept : orderedCandidates(candidates, touching)) manifold.add(found[kept.id]);
+    for (const ContactCandidate& kept : orderedCandidates(candidates)) manifold.add(found[kept.id]);
     return manifold;
 }
 

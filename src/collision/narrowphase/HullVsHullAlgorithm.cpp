@@ -95,7 +95,7 @@ ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, 
     const ClipBuffers buffers(clipCapacity(a.view.shape, b.view.shape));
     Real least = std::numeric_limits<Real>::infinity();
     constexpr Real kOnEdge = Real(1e-6); // доля радиуса меньшего тела: вершина ближе к краю чужой грани — на нём
-    clip::contactPoints<false>(a.view, b.view, face, margin, 0,
+    clip::contactPoints<false>(a.view, b.view, face, margin,
                                kOnEdge * std::min(a.view.shape.boundingRadius, b.view.shape.boundingRadius),
                                buffers.scratch, [&](Vector3 p, Vector3 q, Real gap, std::uint32_t id) {
                                    manifold.add({pose.point(p), pose.point(q), gap, id});
@@ -125,14 +125,14 @@ ContactManifold finitePatch(const TransformedHull& a, const TransformedHull& b, 
 } // namespace
 
 ContactManifold HullVsHullAlgorithm::clipFaces(const ConvexHull& a, const Transform& poseA, const ConvexHull& b,
-                                               const Transform& poseB, Real margin, Real touching, Real boundary) {
-    return clip<true>(a, poseA, b, poseB, margin, touching, boundary, false, std::numeric_limits<Real>::infinity());
+                                               const Transform& poseB, Real margin, Real boundary) {
+    return clip<true>(a, poseA, b, poseB, margin, boundary, false, std::numeric_limits<Real>::infinity());
 }
 
 template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHull& a, const Transform& poseA,
                                                                   const ConvexHull& b, const Transform& poseB,
-                                                                  Real margin, Real touching, Real boundary,
-                                                                  bool pushOut, Real distance) {
+                                                                  Real margin, Real boundary, bool pushOut,
+                                                                  Real distance) {
     // Рабочие массивы поиска (таблицы осей, точки отсечения) отдаются сразу после
     // пары: следующая пара берёт ту же, ещё горячую память, а не сдвигает запас
     // шага дальше. Ответ — ContactManifold — в запасе не лежит.
@@ -145,11 +145,11 @@ template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHu
     if (!findContactAxis(A, B, margin, boundary, axis, &faces, distance)) return manifold;
     const ClipBuffers buffers(clipCapacity(A.view.shape, B.view.shape));
     const ClipScratch& scratch = buffers.scratch;
-    if (!clip::settleAxis(axis, A.view, B.view, margin, touching, boundary, scratch, &faces)) return manifold;
+    if (!clip::settleAxis(axis, A.view, B.view, margin, boundary, scratch, &faces)) return manifold;
     manifold.normal = poseA.direction(axis.normal);
     manifold.onFace = axis.kind != SeparatingAxis::Kind::EdgePair;
     manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;
-    clip::contactPoints<adjacent>(A.view, B.view, axis, margin, touching, boundary, scratch,
+    clip::contactPoints<adjacent>(A.view, B.view, axis, margin, boundary, scratch,
                                   [&](Vector3 onA, Vector3 onB, Real separation, std::uint32_t id) {
                                       manifold.add({poseA.point(onA), poseA.point(onB), separation, id});
                                   });
@@ -161,17 +161,17 @@ template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHu
 
 ContactManifold HullVsHullAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
                                              const Transform& poseB, const ClosestPoints& closest, Real margin,
-                                             Real touching, Real boundary) const {
-    return collideHulls<true>(a, poseA, b, poseB, closest, margin, touching, boundary);
+                                             Real boundary) const {
+    return collideHulls<true>(a, poseA, b, poseB, closest, margin, boundary);
 }
 
 ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
                                                    const Transform& poseB, const ClosestPoints& closest, Real margin,
-                                                   Real touching, Real boundary) {
+                                                   Real boundary) {
     const auto& hullA = *a.hull();
     const auto& hullB = *b.hull();
     if (hullA.outerFace >= 0 || hullB.outerFace >= 0)
-        return collideHulls<false>(a, poseA, b, poseB, closest, margin, touching, boundary);
+        return collideHulls<false>(a, poseA, b, poseB, closest, margin, boundary);
     const StepMemory::Scope scope;
     const TransformedHull A(hullA);
     const TransformedHull B(hullB, poseA.relative(poseB));
@@ -191,10 +191,10 @@ ContactManifold HullVsHullAlgorithm::incidentPatch(const ConvexHull& a, const Tr
 template<bool adjacent> ContactManifold HullVsHullAlgorithm::collideHulls(const ConvexShape& a, const Transform& poseA,
                                                                           const ConvexShape& b, const Transform& poseB,
                                                                           const ClosestPoints& closest, Real margin,
-                                                                          Real touching, Real boundary) {
+                                                                          Real boundary) {
     const ConvexHull& hullA = *a.hull();
     const ConvexHull& hullB = *b.hull();
-    ContactManifold manifold = clip<adjacent>(hullA, poseA, hullB, poseB, margin, touching, boundary, true,
+    ContactManifold manifold = clip<adjacent>(hullA, poseA, hullB, poseB, margin, boundary, true,
                                               closest.coresOverlap ? Real(0) : closest.distance);
     // Отсечение граней даёт точки, только когда грани перекрываются в плане. Если тела
     // касаются вершиной или ребром в стороне от грани, отсечение не оставляет ни одной точки,

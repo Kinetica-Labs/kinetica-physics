@@ -49,7 +49,7 @@ namespace {
 // Точки контакта пары — способом, который зависит от вида форм (NarrowPhaseAlgorithm).
 ContactManifold manifoldOf(const Body& a, const Body& b, const ClosestPoints& gap, Real margin, Real boundary) {
     return NarrowPhaseAlgorithm::between(*a.shape, *b.shape)
-        .collide(*a.shape, a.pose(), *b.shape, b.pose(), gap, margin, kContactDistance, boundary);
+        .collide(*a.shape, a.pose(), *b.shape, b.pose(), gap, margin, boundary);
 }
 
 // Верхняя граница сближения за h: из полного пути убирается только вклад
@@ -252,7 +252,7 @@ template<bool adjacent> static std::optional<ContactPair> examineWithin(const Bo
     }
     if (!adjacent && areSharpHulls(a, b))
         pair.manifold = HullVsHullAlgorithm::incidentPatch(*a.shape, a.pose(), *b.shape, b.pose(), gap, margin,
-                                                           kContactDistance, boundary);
+                                                           boundary);
     else
         pair.manifold = manifoldOf(a, b, gap, margin, boundary);
     if (band > 0 && pair.manifold.count == 0 && !gap.coresOverlap) pair.manifold.normal = gap.normal;

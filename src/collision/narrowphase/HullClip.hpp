@@ -179,7 +179,7 @@ inline Candidates wholePolygon(ContactCandidate* points, int count, Vector3 n, V
 // Контакт по грани тела reference: обращённая к ней грань тела incident обрезается по её контуру.
 template<bool adjacent = true> inline Candidates clipAgainstFace(const TransformedView& reference, int face,
                                                                  const TransformedView& incident, Real margin,
-                                                                 Real touching, Real boundary, const ClipScratch& s) {
+                                                                 Real boundary, const ClipScratch& s) {
     const Vector3 n = reference.normals[face];
     int incidentFace;
     if constexpr (adjacent)
@@ -213,7 +213,7 @@ template<bool adjacent = true> inline Candidates clipAgainstFace(const Transform
         if (p.separation <= margin) near[nearCount++] = p;
     }
     nearCount = addNearVertices(reference, face, incident, incidentFace, margin, boundary, near, nearCount, s.capacity);
-    orderCandidates(near, nearCount, touching, s.points[at]);
+    orderCandidates(near, nearCount, s.points[at]);
     return {s.points[at], nearCount};
 }
 
@@ -252,8 +252,7 @@ inline bool closestWithinEdges(Vector3 a, Vector3 da, Vector3 b, Vector3 db, Vec
 // если поиск оси её уже знает (sat::scanAxes, faceAxis): тот же bestFaceInA с теми же
 // preference = boundary и запасом axisRoundoff, перебор граней не повторяется.
 inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const TransformedView& B, Real margin,
-                       Real touching, Real boundary, const ClipScratch& scratch,
-                       const SeparatingAxis* faces = nullptr) {
+                       Real boundary, const ClipScratch& scratch, const SeparatingAxis* faces = nullptr) {
     // С телом, у которого наружу обращена одна грань, контакт идёт только через неё.
     if (SeparatingAxis outer; sat::outerFaceAxis(A, B, outer)) {
         if (outer.separation > margin) return false;
@@ -269,10 +268,10 @@ inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const Tra
     const SeparatingAxis face = faces ? *faces : sat::bestFaceInA(A, B, boundary, sat::axisRoundoff(A, B), maximum);
     // Замена оправдана, когда добавляет опору в нескольких точках. При одиночном
     // касании ребра с вершиной сохраняем точную ось SAT.
-    if (axis.separation - face.separation > touching) return true;
+    if (axis.separation - face.separation > kContactDistance) return true;
     const bool onB = face.kind == SeparatingAxis::Kind::FaceB;
     const Candidates points = clipAgainstFace(onB ? B : A, onB ? face.featureB : face.featureA, onB ? A : B, margin,
-                                              touching, boundary, scratch);
+                                              boundary, scratch);
     const Real resolution = 64 * kEpsilon * (A.shape.boundingRadius + B.shape.boundingRadius);
     for (int i = 1; i < points.count; ++i)
         if ((points.points[i].point - points.points[0].point).cross(face.normal).lengthSquare() >
@@ -286,8 +285,8 @@ inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const Tra
 // Точки контакта по окончательной оси axis (settleAxis), в
 // осях, где заданы A и B: add(onA, onB, separation, id).
 template<bool adjacent = true, class Add> void contactPoints(const TransformedView& A, const TransformedView& B,
-                                                             const SeparatingAxis& axis, Real margin, Real touching,
-                                                             Real boundary, const ClipScratch& scratch, Add&& add) {
+                                                             const SeparatingAxis& axis, Real margin, Real boundary,
+                                                             const ClipScratch& scratch, Add&& add) {
     if (axis.kind == SeparatingAxis::Kind::EdgePair) {
         const HullEdge& ea = A.shape.edges[axis.featureA];
         const HullEdge& eb = B.shape.edges[axis.featureB];
@@ -300,8 +299,8 @@ template<bool adjacent = true, class Add> void contactPoints(const TransformedVi
     // Опорная грань у A: точки лежат на грани B, на A — их проекции на плоскость опорной
     // грани. У B — наоборот, и нормаль от A к B противоположна нормали грани.
     const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
-    const Candidates points = onB ? clipAgainstFace<adjacent>(B, axis.featureB, A, margin, touching, boundary, scratch)
-                                  : clipAgainstFace<adjacent>(A, axis.featureA, B, margin, touching, boundary, scratch);
+    const Candidates points = onB ? clipAgainstFace<adjacent>(B, axis.featureB, A, margin, boundary, scratch)
+                                  : clipAgainstFace<adjacent>(A, axis.featureA, B, margin, boundary, scratch);
     for (int i = 0; i < points.count; ++i) {
         const ContactCandidate& p = points.points[i];
         if (onB)

@@ -9,16 +9,16 @@ namespace kp {
 
 ContactManifold HullVsRoundAlgorithm::collide(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
                                               const Transform& poseB, const ClosestPoints& closest, Real margin,
-                                              Real touching, Real) const {
+                                              Real) const {
     if (!closest.coresOverlap && closest.distance > margin) return {};
     // У капсулы и цилиндра контактов с гранью несколько, а глубина известна и тогда, когда ядра
     // перекрылись.
-    if (const ConvexHull* hull = a.hull()) return against(*hull, poseA, b, poseB, closest, margin, touching);
+    if (const ConvexHull* hull = a.hull()) return against(*hull, poseA, b, poseB, closest, margin);
     // Многогранник — тело B: контакт строится от него и переворачивается.
     ClosestPoints fromHull = closest;
     std::swap(fromHull.onA, fromHull.onB);
     fromHull.normal = -1 * closest.normal;
-    ContactManifold manifold = against(*b.hull(), poseB, a, poseA, fromHull, margin, touching);
+    ContactManifold manifold = against(*b.hull(), poseB, a, poseA, fromHull, margin);
     manifold.normal = -1 * manifold.normal;
     manifold.faceOnB = !manifold.faceOnB;
     std::swap(manifold.roundA, manifold.roundB);
@@ -28,11 +28,10 @@ ContactManifold HullVsRoundAlgorithm::collide(const ConvexShape& a, const Transf
 
 ContactManifold HullVsRoundAlgorithm::against(const ConvexHull& hull, const Transform& hullPose,
                                               const ConvexShape& round, const Transform& roundPose,
-                                              const ClosestPoints& closest, Real margin, Real touching) {
+                                              const ClosestPoints& closest, Real margin) {
     ContactManifold single;
     if (!closest.coresOverlap) {
-        const ContactManifold manifold = ContactPatch::between(hull, hullPose, round, roundPose, closest, margin,
-                                                               touching);
+        const ContactManifold manifold = ContactPatch::between(hull, hullPose, round, roundPose, closest, margin);
         if (manifold.count > 0) return manifold;
         // Касание ребром или вершиной многогранника: контакт один — ближайшие точки.
         single.normal = closest.normal;
@@ -58,7 +57,7 @@ ContactManifold HullVsRoundAlgorithm::against(const ConvexHull& hull, const Tran
     ContactPatch patch{faceFlatOf(hull, hullPose, face), {}, {}, 0};
     patch.outline = round.outlineOver(roundPose, patch.flat);
     patch.points = ContactPatch::pointsOf(patch.flat, patch.outline);
-    ContactManifold manifold = patch.manifold(false, margin, touching);
+    ContactManifold manifold = patch.manifold(false, margin);
     manifold.roundB = single.roundB = round.rollingRadius(roundPose, -1 * patch.flat.normal);
     if (manifold.count > 0) return manifold;
     single.normal = patch.flat.normal;

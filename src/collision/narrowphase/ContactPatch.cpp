@@ -230,7 +230,7 @@ std::optional<ContactPatch> ContactPatch::on(const ConvexShape& reference, const
     return patch;
 }
 
-ContactManifold ContactPatch::manifold(bool onReferenceB, Real margin, Real touching) const {
+ContactManifold ContactPatch::manifold(bool onReferenceB, Real margin) const {
     ContactManifold manifold;
     manifold.onFace = true;
     manifold.faceOnB = onReferenceB;
@@ -247,21 +247,20 @@ ContactManifold ContactPatch::manifold(bool onReferenceB, Real margin, Real touc
         found.push_back({onReferenceB ? onOther : onReference, onReferenceB ? onReference : onOther, separation,
                          p.id | (onReferenceB ? 0x1000u : 0u)});
     }
-    for (const ContactCandidate& kept : orderedCandidates(candidates, touching)) manifold.add(found[kept.id]);
+    for (const ContactCandidate& kept : orderedCandidates(candidates)) manifold.add(found[kept.id]);
     return manifold;
 }
 
 ContactManifold ContactPatch::between(const ConvexShape& a, const Transform& poseA, const ConvexShape& b,
-                                      const Transform& poseB, const ClosestPoints& closest, Real margin,
-                                      Real touching) {
+                                      const Transform& poseB, const ClosestPoints& closest, Real margin) {
     const std::optional<ContactPatch> onA = on(a, poseA, b, poseB, closest.normal);
     const std::optional<ContactPatch> onB = on(b, poseB, a, poseA, -1 * closest.normal);
     const auto fits = [&](const std::optional<ContactPatch>& patch) {
-        return patch && !patch->points.empty() && patch->gap >= closest.distance - std::max(touching, kOnBoundary);
+        return patch && !patch->points.empty() && patch->gap >= closest.distance - kContactDistance;
     };
     const bool useB = fits(onB) && (!fits(onA) || onB->gap > onA->gap + kOnBoundary);
     if (!useB && !fits(onA)) return {};
-    ContactManifold manifold = (useB ? *onB : *onA).manifold(useB, margin, touching);
+    ContactManifold manifold = (useB ? *onB : *onA).manifold(useB, margin);
     manifold.roundA = a.rollingRadius(poseA, manifold.normal);
     manifold.roundB = b.rollingRadius(poseB, -1 * manifold.normal);
     return manifold;
