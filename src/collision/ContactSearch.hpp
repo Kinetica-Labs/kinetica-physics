@@ -100,7 +100,8 @@ public:
     // Движение тела из позы at за кадр: сдвиг delta и поворот turn.
     BodyMove moveOf(int body, const Body& at, Vector3 delta, Quaternion turn) const;
     // Нужно ли проверять путь тела. Да, если по скорости начала кадра оно было быстрым (тогда поиск не искал ему
-    // касаний с неподвижными телами издали) или за кадр прошло больше половины вписанного радиуса.
+    // касаний с неподвижными телами издали), за кадр прошло больше половины вписанного радиуса или ушло от движения,
+    // для которого искались касания, дальше их запаса.
     bool isFast(int body, const BodyMove& move) const;
     // Доля кадра, которую тело пройдёт до удара.
     Real sweepFraction(int body, Vector3 delta, Quaternion turn, const Obstacles& obstacles) const;

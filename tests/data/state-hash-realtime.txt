@@ -1,7 +1,7 @@
 stack     основной fadb443f315e1b14
 pyramid   основной 27514121c42d9860
 heavy     основной da2871b29f380baa
-column    основной fd2e07690df1dfb8
+column    основной 7e0d0be71174b412
 arch      основной d7529b62af50ff71
 slope     основной 90dd92eabfb4b397
 dominoes  основной fc2a9d95cc6d469c
@@ -11,7 +11,7 @@ cradle    основной edf7d142a4f17330
 chain     основной 208b3f3eb27060d2
 buckets   основной 3b82491160e91f08
 balls     основной 26e355f34a4c8acb
-pile      основной 3b7d4f9b8e888427
+pile      основной bbdb4805d48d672a
 gripper   основной 80fb0d148e60bbf6
 bowl      основной 4d455bb06cff10d2
 hills     основной fff97c8996446f7f

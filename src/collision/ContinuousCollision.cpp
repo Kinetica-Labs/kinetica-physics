@@ -211,7 +211,13 @@ bool ContactSearch::isFast(int body, const BodyMove& move) const {
     const PartPlacement& placement = m_placement;
     const int first = placement.firstPart[size_t(body)];
     if (first == placement.firstPart[size_t(body) + 1]) return false;
-    return placement.parts[first].isFast ||
+    const PlacedPart& expected = placement.parts[first];
+    // Касания найдены для движения по скорости начала кадра с запасом kSpeculativeDistance на пару, то есть по половине
+    // на тело. Тело, которое удар увёл от этого движения дальше, могло встретить соседа, касания с которым нет: куб
+    // отскочил от стопки, и его вбил обратно куб, упавший сверху.
+    const Real strayed = (move.delta - expected.shift).length() +
+                         std::max(Real(0), move.turnReach - expected.rotationShift);
+    return expected.isFast || strayed > kSpeculativeDistance / 2 ||
            move.delta.length() + move.turnReach > kFastShare * placement.bodyExtents[size_t(body)].inscribedRadius;
 }
 

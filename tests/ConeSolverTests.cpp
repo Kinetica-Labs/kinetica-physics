@@ -494,6 +494,27 @@ void heavyOnManyColumns(double heavyMass) {
     }
 }
 
+// Кубы падают один за другим и складываются в столбик. Верхний отскакивает, и следующий вбивает его обратно в том же
+// кадре: касания с нижним у него нет, и остановить его должна проверка пути. Глубже запаса, с которым ищутся касания
+// (20 мм), кубы не входят ни при каком числе подшагов.
+void cubesLandOneByOne(int count, int substeps) {
+    World world = stepM(0.5, {0, -9.81, 0});
+    world.settings.substeps = substeps;
+    std::vector<BodyId> cubes;
+    for (int k = 0; k < count; ++k)
+        cubes.push_back(world.addBody(Body::box({0.125, 0.125, 0.125}, 64, {0, Real(1.125) + Real(0.375) * k, 0})));
+    double deepest = 0;
+    for (int frame = 0; frame < 120; ++frame) {
+        world.step(kFrame);
+        for (int k = 1; k < count; ++k) {
+            const double apart = double(world.body(cubes[k]).position.y - world.body(cubes[k - 1]).position.y);
+            deepest = std::max(deepest, 0.25 - apart);
+        }
+    }
+    CHECK(deepest < 0.02, "%d падающих кубов, подшагов %d: вошли друг в друга на %.3g мм", count, substeps,
+          1e3 * deepest);
+}
+
 // Косой удар двух вращающихся шаров в невесомости: трение раскручивает их, момент импульса пары остаётся с точностью float. Удар приходится на
 // разные места кадра: сила, приложенная не в точке касания, даёт лишний момент — трение на недокрытый зазор. Раздвигание выключено: оно
 // двигает позы, а не скорости, и момент меняет само.
@@ -859,6 +880,8 @@ void coneSolverTests() {
     slope(), tipping(), heavyOnLight(4096, 1, 1e-5), obliqueStrike(), nearbyBodySpins(), strikeRunsAlongRow(), conservation();
     for (int cubes = 1; cubes <= 3; ++cubes) heavyOnLight(1, cubes, 1e-3);
     for (const double mass : {60, 200, 1000}) heavyOnManyColumns(mass);
+    cubesLandOneByOne(20, 32);
+    for (const int substeps : {8, 16, 32, 40}) cubesLandOneByOne(25, substeps);
     gripKeepsForce(), nestedBucketsRest();
     Dice dice;
     chainComesToRest(0, dice);
