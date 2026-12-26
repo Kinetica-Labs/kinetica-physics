@@ -45,10 +45,7 @@ Bounds reachBounds(const Body& body, Real fastest, Vector3 gravity, Real h) {
                              Vector3{reach, reach, reach};
         parts = enclosing(parts, {centre - half, centre + half});
     }
-    return {{std::max(whole.lower.x, parts.lower.x), std::max(whole.lower.y, parts.lower.y),
-             std::max(whole.lower.z, parts.lower.z)},
-            {std::min(whole.upper.x, parts.upper.x), std::min(whole.upper.y, parts.upper.y),
-             std::min(whole.upper.z, parts.upper.z)}};
+    return {larger(whole.lower, parts.lower), smaller(whole.upper, parts.upper)};
 }
 
 // Наибольшая скорость точки каждого тела за время h: нынешняя (maxPointSpeed) и прибавка от приложенных

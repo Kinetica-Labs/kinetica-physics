@@ -71,15 +71,6 @@ private:
 
 } // namespace
 
-Bounds boundsOf(const std::vector<Vector3>& points) {
-    Bounds bounds{points[0], points[0]};
-    for (const Vector3& p : points) {
-        bounds.lower = {std::min(bounds.lower.x, p.x), std::min(bounds.lower.y, p.y), std::min(bounds.lower.z, p.z)};
-        bounds.upper = {std::max(bounds.upper.x, p.x), std::max(bounds.upper.y, p.y), std::max(bounds.upper.z, p.z)};
-    }
-    return bounds;
-}
-
 int stepsAcross(Real length, Real step) {
     const int whole = int(length / step);
     return whole * step < length ? whole + 1 : whole;

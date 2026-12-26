@@ -16,9 +16,6 @@ struct Voxel {
 inline Voxel operator+(Voxel a, Voxel b) { return {a.i + b.i, a.j + b.j, a.k + b.k}; }
 inline Voxel operator-(Voxel a, Voxel b) { return {a.i - b.i, a.j - b.j, a.k - b.k}; }
 
-// Брусок вдоль осей, охватывающий точки.
-Bounds boundsOf(const std::vector<Vector3>& points);
-
 // Число шагов длины step, которыми покрывается длина: наименьшее целое не меньше length / step.
 int stepsAcross(Real length, Real step);
 

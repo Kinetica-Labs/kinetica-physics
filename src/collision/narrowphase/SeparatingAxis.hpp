@@ -352,19 +352,17 @@ inline SeparatingAxis scanAxes(const TransformedView& A, const TransformedView& 
 
 // Ось наружной грани (ConvexHull::outerFace), если она есть у одного из тел; false — ни у одного.
 inline bool outerFaceAxis(const TransformedView& A, const TransformedView& B, SeparatingAxis& axis) {
-    if (A.shape.outerFace >= 0) {
-        const Vector3 n = A.normals[A.shape.outerFace];
-        axis = {SeparatingAxis::Kind::FaceA, n.dot(B.support(-1 * n) - A.pointOnFace(A.shape.outerFace)), n,
-                A.shape.outerFace, 0};
-        return true;
-    }
-    if (B.shape.outerFace >= 0) {
-        const Vector3 n = B.normals[B.shape.outerFace];
-        axis = {SeparatingAxis::Kind::FaceB, n.dot(A.support(-1 * n) - B.pointOnFace(B.shape.outerFace)), -1 * n, 0,
-                B.shape.outerFace};
-        return true;
-    }
-    return false;
+    const bool isOnA = A.shape.outerFace >= 0;
+    const TransformedView& owner = isOnA ? A : B;
+    const TransformedView& other = isOnA ? B : A;
+    const int face = owner.shape.outerFace;
+    if (face < 0) return false;
+
+    const Vector3 normal = owner.normals[face];
+    const Real gap = normal.dot(other.support(-1 * normal) - owner.pointOnFace(face));
+    axis = isOnA ? SeparatingAxis{SeparatingAxis::Kind::FaceA, gap, normal, face, 0}
+                 : SeparatingAxis{SeparatingAxis::Kind::FaceB, gap, -1 * normal, 0, face};
+    return true;
 }
 
 } // namespace sat

@@ -23,17 +23,6 @@ constexpr Real kMostTurnPerSpread = Real(0.25);
 // Места импульсов: у каждого механизма своё, чтобы импульс прошлого кадра не достался другому.
 enum Slot { kEnds = 0, kHold = 4, kMotor = 6, kFriction = 8, kLimit = 10, kSpring = 12 };
 
-Quaternion turnOf(const BodyState& state) {
-    const auto& turn = state.deltaRotation;
-    return {turn.scalarPart, turn.vectorPart.x, turn.vectorPart.y, turn.vectorPart.z};
-}
-
-void setLane(Lanes3& to, int lane, Vector3 from) {
-    to.x[lane] = from.x;
-    to.y[lane] = from.y;
-    to.z[lane] = from.z;
-}
-
 // Пружина с демпфером на подшаг h: импульс −(stiffness · растяжение + drag · скорость).
 struct LineSpring {
     Real stiffness, drag;
@@ -424,15 +413,14 @@ void storeLineImpulses(const LineJoint& joint, int first, const ConePatch& patch
     }
     const Vector3 anchor = turnOf(a).rotate(toReal(row.armA));
     for (int k = 0; k < patch.pointCount; ++k) {
-        const auto laneOf = [&](const Lanes3& from) { return Vector3{from.x[k], from.y[k], from.z[k]}; };
-        const Vector3 impulse = patch.impulse.x[k] * laneOf(patch.axes[0]);
+        const Vector3 impulse = patch.impulse.x[k] * laneOf(patch.axes[0], k);
         const LineJoint::Lane& lane = joint.lanes[first + k];
         row.laneImpulses[lane.slot] = float(patch.impulse.x[k]);
         const bool actsAlongFreedom = !lane.isPlaced && !lane.isElastic();
         if (actsAlongFreedom)
             row.freedomImpulse += float(patch.impulse.x[k] * lane.lever * (lane.isLimit ? joint.side : Real(1)));
         row.linearImpulse = row.linearImpulse + toFloat(impulse);
-        row.angularImpulse = row.angularImpulse + toFloat((laneOf(patch.armA) - anchor).cross(impulse));
+        row.angularImpulse = row.angularImpulse + toFloat((laneOf(patch.armA, k) - anchor).cross(impulse));
     }
 }
 

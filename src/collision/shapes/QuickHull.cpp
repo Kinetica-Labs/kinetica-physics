@@ -11,6 +11,7 @@
 // настоящие грани тела — у куба их шесть, а не двенадцать треугольников. Образец слияния —
 // построитель оболочки в ReactPhysics3D (src/utils/quickhull).
 
+#include "collision/Bounds.hpp"
 #include "collision/shapes/ConvexHull.hpp"
 #include "math/DisjointSets.hpp"
 
@@ -221,13 +222,8 @@ ConvexHull Builder::hull() const {
 
 ConvexHull ConvexHull::fromPoints(const std::vector<Vector3>& points, Real tolerance) {
     if (points.size() < 4) throw std::invalid_argument("выпуклая оболочка: нужно не меньше четырёх точек");
-    Vector3 lower = points[0];
-    Vector3 upper = points[0];
-    for (Vector3 p : points) {
-        lower = {std::min(lower.x, p.x), std::min(lower.y, p.y), std::min(lower.z, p.z)};
-        upper = {std::max(upper.x, p.x), std::max(upper.y, p.y), std::max(upper.z, p.z)};
-    }
-    const Vector3 size = upper - lower;
+    const Bounds bounds = boundsOf(points);
+    const Vector3 size = bounds.upper - bounds.lower;
     Builder builder(points, tolerance > 0 ? tolerance : kFlatShare * std::max({size.x, size.y, size.z}));
     builder.build();
     return builder.hull();

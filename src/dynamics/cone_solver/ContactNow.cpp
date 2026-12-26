@@ -10,11 +10,6 @@
 namespace kp {
 namespace {
 
-Quaternion turnOf(const BodyState& state) {
-    const auto& turn = state.deltaRotation;
-    return {turn.scalarPart, turn.vectorPart.x, turn.vectorPart.y, turn.vectorPart.z};
-}
-
 // Полуразмеры части, если она брусок, иначе nullptr.
 const Vector3* boxHalfOf(const Body& body, int part) {
     const auto& shape = body.parts ? (*body.parts)[size_t(part)].shape : body.shape;

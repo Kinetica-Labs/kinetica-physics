@@ -28,14 +28,6 @@ bool isPressed(const Contact& contact) {
     return normal[0] + normal[1] + normal[2] + normal[3] > 0;
 }
 
-Vector3 laneOf(const Lanes3& from, int lane) { return {from.x[lane], from.y[lane], from.z[lane]}; }
-
-void setLane(Lanes3& to, int lane, Vector3 from) {
-    to.x[lane] = from.x;
-    to.y[lane] = from.y;
-    to.z[lane] = from.z;
-}
-
 } // namespace
 
 bool PieceProblem::areContactsOutdated() const {

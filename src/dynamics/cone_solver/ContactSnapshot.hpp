@@ -18,10 +18,4 @@ struct ContactSnapshot {
 
 ContactSnapshot snapshotOf(const Contact& contact);
 
-template<class Vec> void setLane(Lanes3& to, int lane, const Vec& from) {
-    to.x[lane] = from.x;
-    to.y[lane] = from.y;
-    to.z[lane] = from.z;
-}
-
 } // namespace kp

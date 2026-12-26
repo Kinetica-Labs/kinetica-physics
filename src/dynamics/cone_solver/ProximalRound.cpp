@@ -305,24 +305,18 @@ Real ProximalRound::findFraction(Real slopeAtStart, Real slopeAtEnd) {
 bool ProximalRound::commitSolution(Real share) {
     const Real fraction = m_residual > m_tolerance ? safeFraction() : 1;
     m_impulseChange.assign(m_system.velocity.size(), Twist{});
-    bool noneSliding = true;
-    bool matchesFactor = m_system.isHoldingOnly;
+    HoldingCheck check{m_system.isHoldingOnly};
     for (auto [patch, points] : m_system.eachPatch()) {
         const Lanes3 change = points.currentImpulse - points.startImpulse;
         accumulateImpulses(patch, change, m_impulseChange.data());
         patch.impulse = all(1 / share) * (points.startImpulse + all(fraction) * change);
-        const Lanes zero{};
-        const LaneMask holds = holdsAfterRound(points, patch.friction, m_tolerance);
-        const LaneMask open = points.currentImpulse.x <= zero;
-        points.holding = pick(holds, all(1), zero);
-        noneSliding = noneSliding && !any(~(holds | open));
-        matchesFactor = matchesFactor && !any(points.holding != points.holdingInFactor);
+        check.record(points, holdsAfterRound(points, patch.friction, m_tolerance));
     }
     for (size_t b = 0; b < m_system.bodies.size(); ++b)
         m_system.velocity[b] = m_startVelocity[b] +
                                all(fraction) * velocityFromMomentum(m_system.bodies[b], m_impulseChange[b]);
-    m_system.isFactorForHolding = m_system.isFactorValid && matchesFactor;
-    return noneSliding;
+    m_system.isFactorForHolding = m_system.isFactorValid && check.matchesFactor;
+    return check.noneSliding;
 }
 
 // Оборванный круг берётся долей t найденного изменения импульсов Δλ. Двойственная цель вдоль него

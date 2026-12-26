@@ -21,14 +21,6 @@ Vector3 pointOf(TurnLock turns, int k) {
     return {p[0], p[1], p[2]};
 }
 
-void setLane(Lanes3& to, int lane, Vector3 from) {
-    to.x[lane] = from.x;
-    to.y[lane] = from.y;
-    to.z[lane] = from.z;
-}
-
-Vector3 laneOf(const Lanes3& from, int lane) { return {from.x[lane], from.y[lane], from.z[lane]}; }
-
 } // namespace
 
 Real jointSpread(const Body& a, const Body& b) {

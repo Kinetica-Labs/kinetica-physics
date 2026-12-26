@@ -116,6 +116,19 @@ struct ConePoints {
     size_t link = 0;        // место пары тел в матрице
 };
 
+// Какие точки держат после решения — для следующего толчка.
+struct HoldingCheck {
+    bool matchesFactor;      // те же, что в готовом разложении матрицы
+    bool noneSliding = true; // каждая точка держит или открыта
+
+    void record(ConePoints& points, LaneMask holds) {
+        const LaneMask isOpen = points.currentImpulse.x <= Lanes{};
+        points.holding = pick(holds, all(1), Lanes{});
+        noneSliding = noneSliding && !any(~(holds | isOpen));
+        matchesFactor = matchesFactor && !any(points.holding != points.holdingInFactor);
+    }
+};
+
 // Площадка и её точки в круге — вместе: for (auto [patch, points] : system.eachPatch()).
 struct PatchWalk {
     struct Pair {

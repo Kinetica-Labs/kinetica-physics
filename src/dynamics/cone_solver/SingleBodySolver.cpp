@@ -101,26 +101,20 @@ bool SingleBodySolver::solve(const Twist& from, Real tolerance) {
 // v = from + M⁻¹ Jᵀ (λ − λ₀): общий импульс не теряется. Держит точка или нет, решает опора, которая вышла.
 bool SingleBodySolver::commitSolution(const Twist& from, Real share) {
     Twist force[2]{}; // тело и опора без массы
-    bool noneSliding = true;
-    bool matchesFactor = m_system.isHoldingOnly;
+    HoldingCheck check{m_system.isHoldingOnly};
     for (size_t i = 0; i < m_system.patches.size(); ++i) {
         ConePatch& p = m_system.patches[i];
         ConePoints& c = m_system.points[i];
         c.currentImpulse = c.currentImpulse + m_replies[i].lawGap;
         accumulateImpulses(p, c.currentImpulse - c.startImpulse, force);
         p.impulse = all(1 / share) * c.currentImpulse;
-        const Lanes zero{};
         const Lanes bound = p.friction * c.currentImpulse.x + m_tolerance * c.effectiveMass;
         const Lanes tangent = c.projectionInput.y * c.projectionInput.y + c.projectionInput.z * c.projectionInput.z;
-        const LaneMask holds = (c.projectionInput.x > zero) & (tangent <= bound * bound);
-        const LaneMask open = c.currentImpulse.x <= zero;
-        c.holding = pick(holds, all(1), zero);
-        noneSliding = noneSliding && !any(~(holds | open));
-        matchesFactor = matchesFactor && !any(c.holding != c.holdingInFactor);
+        check.record(c, (c.projectionInput.x > Lanes{}) & (tangent <= bound * bound));
     }
     m_system.velocity[0] = from + velocityFromMomentum(m_system.bodies[0], force[0]);
-    m_system.isFactorForHolding = m_system.isFactorForHolding && matchesFactor;
-    return noneSliding;
+    m_system.isFactorForHolding = m_system.isFactorForHolding && check.matchesFactor;
+    return check.noneSliding;
 }
 
 void SingleBodySolver::step(const Twist& from) {

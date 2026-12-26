@@ -15,9 +15,7 @@ ConvexHull::ConvexHull(std::vector<Vector3> vertices, const std::vector<std::vec
     // Ребро tail -> head встречается в обходе одной грани, а head -> tail — в обходе соседней.
     for (Vector3 v : m_vertices) {
         m_extent = std::max(m_extent, v.length());
-        m_coreExtents.x = std::max(m_coreExtents.x, abs(v.x));
-        m_coreExtents.y = std::max(m_coreExtents.y, abs(v.y));
-        m_coreExtents.z = std::max(m_coreExtents.z, abs(v.z));
+        m_coreExtents = larger(m_coreExtents, {abs(v.x), abs(v.y), abs(v.z)});
     }
     std::map<std::pair<int, int>, int> faceOfDirectedEdge;
     for (const std::vector<int>& loop : loops) {

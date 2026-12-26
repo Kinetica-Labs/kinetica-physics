@@ -4,7 +4,7 @@
 
 #include "FrameEnd.hpp"
 #include "collision/BodyPath.hpp"
-#include "dynamics/DisjointSets.hpp"
+#include "math/DisjointSets.hpp"
 #include "threads/FrameScheduler.hpp"
 
 #include <algorithm>
@@ -22,11 +22,6 @@ template<class Act> void eachBody(FrameScheduler* task, FrameStage stage, size_t
     StageRunner{task}.run(stage, count, kParallelFinalize, kFinalizeGrain, [&](size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i) act(i);
     });
-}
-
-Quaternion turnOf(const BodyState& state) {
-    const auto turn = state.deltaRotation;
-    return {turn.scalarPart, turn.vectorPart.x, turn.vectorPart.y, turn.vectorPart.z};
 }
 
 // Сдвиг точки тела вдоль направления за кадр, м; плечо — в осях мира начала кадра.
@@ -96,15 +91,12 @@ StepArray<Real> FrameEnd::impactFractions(const StepArray<int>& fastBodies, cons
 
 // Группы тел, связанных сочленениями; пусто, если сочленений нет.
 StepArray<int> FrameEnd::mechanismOfBodies() const {
-    StepArray<int> mechanisms;
-    if (joints.size() == 0) return mechanisms;
+    if (joints.size() == 0) return {};
     DisjointSets groups(bodies.size());
     for (const Joint& joint : joints)
         if (joint.holds() && contactList.bodyData[joint.a].isDynamic && contactList.bodyData[joint.b].isDynamic)
             groups.unite(joint.a, joint.b);
-    mechanisms.resize(bodies.size());
-    for (size_t i = 0; i < bodies.size(); ++i) mechanisms[i] = groups.find(int(i));
-    return mechanisms;
+    return groups.roots();
 }
 
 // Место первого касания каждого тела среди тех, где оно a, и в конце — число касаний. Касания идут по

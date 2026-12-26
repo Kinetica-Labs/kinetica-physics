@@ -25,6 +25,12 @@ template<class T> struct alignas(std::is_same_v<T, float> ? 64 : alignof(T)) Lan
 };
 using BodyState = LaneBodyState<float>;
 
+// Поворот тела с начала кадра.
+inline Quaternion turnOf(const BodyState& state) {
+    const auto& turn = state.deltaRotation;
+    return {turn.scalarPart, turn.vectorPart.x, turn.vectorPart.y, turn.vectorPart.z};
+}
+
 // Всё, что за кадр не меняется. Порядок полей важен: решатель читает первые 32 байта — обратную инерцию, обратную
 // массу и затухание — одной загрузкой (packBodies в WideContactSolver.cpp).
 struct BodySolverData {

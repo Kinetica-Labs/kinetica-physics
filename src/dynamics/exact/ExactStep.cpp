@@ -181,20 +181,19 @@ Real ExactStep::advance(Real h) {
 // Удары: тела, которые уже касаются и сближаются, мгновенно меняют скорости. Внешние силы в этом
 // не участвуют — за нулевое время они ничего не успевают.
 void ExactStep::resolveImpacts(const std::vector<ContactPair>& touching) {
-    // Два прохода: первый находит, на какие точки пришёлся удар, второй прикладывает трение в
-    // центре этих точек. Если удара не было, второй проход не нужен.
+    const auto strike = [&](const ContactForces& pressing) {
+        ContactSolver solver(m_bodies, touching, up(), restBounceSpeed(), &pressing, &m_joints);
+        solver.solveImpacts();
+        m_report.solverIterations = std::max(m_report.solverIterations, solver.iterations());
+        return solver.pressures();
+    };
+
+    // Первый проход находит, на какие точки пришёлся удар, второй прикладывает трение в центре этих точек.
     const std::vector<Body> before = m_bodies;
-    ContactSolver first(m_bodies, touching, up(), restBounceSpeed(), &m_contactForces, &m_joints);
-    first.solveImpacts();
-    m_report.solverIterations = std::max(m_report.solverIterations, first.iterations());
-    const ContactForces struck = first.pressures();
-    bool any = false;
-    for (const auto& [id, impulse] : struck) any = any || impulse.normal > 0;
-    if (!any) return;
+    const ContactForces struck = strike(m_contactForces);
+    if (std::none_of(struck.begin(), struck.end(), [](const auto& entry) { return entry.second.normal > 0; })) return;
     m_bodies = before;
-    ContactSolver solver(m_bodies, touching, up(), restBounceSpeed(), &struck, &m_joints);
-    solver.solveImpacts();
-    m_report.solverIterations = std::max(m_report.solverIterations, solver.iterations());
+    strike(struck);
 }
 
 // Силы на отрезке h: тяжесть и реакции опоры. Они находятся как изменение импульсов за весь

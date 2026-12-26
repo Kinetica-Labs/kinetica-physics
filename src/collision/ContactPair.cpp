@@ -333,10 +333,8 @@ std::optional<ContactPair> examineIncidentPair(const Body& a, const Body& b, Rea
     const auto apart = [&](Real distance, Vector3 n) {
         return motion && distance > motion->needed(poseA.direction(n)) + kContactDistance;
     };
-    if (const FarBound far = priorSeparation(prior, *hullA, *hullB, poseA.relative(poseB)); far.distance > band) {
-        if (separated) *separated = far;
-        return std::nullopt;
-    } else if (apart(far.distance, -far.axis)) {
+    if (const FarBound far = priorSeparation(prior, *hullA, *hullB, poseA.relative(poseB)); 
+        far.distance > band || apart(far.distance, -far.axis)) {
         if (separated) *separated = far;
         return std::nullopt;
     }

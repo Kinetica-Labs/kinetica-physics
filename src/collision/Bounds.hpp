@@ -3,6 +3,8 @@
 
 #include "math/Vector3.hpp"
 
+#include <vector>
+
 namespace kp {
 
 struct Bounds {
@@ -10,10 +12,14 @@ struct Bounds {
 };
 
 inline Bounds enclosing(const Bounds& a, const Bounds& b) {
-    return {{a.lower.x < b.lower.x ? a.lower.x : b.lower.x, a.lower.y < b.lower.y ? a.lower.y : b.lower.y,
-             a.lower.z < b.lower.z ? a.lower.z : b.lower.z},
-            {a.upper.x > b.upper.x ? a.upper.x : b.upper.x, a.upper.y > b.upper.y ? a.upper.y : b.upper.y,
-             a.upper.z > b.upper.z ? a.upper.z : b.upper.z}};
+    return {smaller(a.lower, b.lower), larger(a.upper, b.upper)};
+}
+
+// Наименьший брусок, в котором лежат все точки; точек не меньше одной.
+inline Bounds boundsOf(const std::vector<Vector3>& points) {
+    Bounds bounds{points[0], points[0]};
+    for (const Vector3 point : points) bounds = enclosing(bounds, {point, point});
+    return bounds;
 }
 
 // Касание гранями считается пересечением.

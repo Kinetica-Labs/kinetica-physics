@@ -1,6 +1,6 @@
 #include "LinkageSearch.hpp"
 
-#include "dynamics/DisjointSets.hpp"
+#include "math/DisjointSets.hpp"
 
 namespace kp {
 
@@ -12,7 +12,7 @@ StepArray<StepArray<int>> findLinkages(const StepArray<PointLockRow>& rows, cons
 
     StepArray<char> isExcluded(data.size(), 0); // цепочку с этим корнем решать точно нельзя
     const auto exclude = [&](int body) {
-        if (data[body].isDynamic) isExcluded[chains.find(body)] = 1;
+        if (data[body].isDynamic) isExcluded[chains.rootOf(body)] = 1;
     };
     for (size_t body = 0; body < data.size(); ++body)
         if (data[body].isTouching) exclude(int(body));
@@ -25,7 +25,7 @@ StepArray<StepArray<int>> findLinkages(const StepArray<PointLockRow>& rows, cons
     StepArray<int> linkageOfRoot(data.size(), -1);
     StepArray<StepArray<int>> linkages;
     for (size_t i = 0; i < rows.size(); ++i) {
-        const int base = chains.find(rows[i].isDynamicA ? rows[i].a : rows[i].b);
+        const int base = chains.rootOf(rows[i].isDynamicA ? rows[i].a : rows[i].b);
         if (isExcluded[base]) continue;
         if (linkageOfRoot[base] < 0) {
             linkageOfRoot[base] = int(linkages.size());

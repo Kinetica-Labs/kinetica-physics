@@ -53,6 +53,14 @@ inline Vector3 unpacked(Lanes v) { return {v[0], v[1], v[2]}; }
 struct Lanes3 {
     Lanes x{}, y{}, z{};
 };
+// Вектор одной полосы.
+inline Vector3 laneOf(const Lanes3& from, int lane) { return {from.x[lane], from.y[lane], from.z[lane]}; }
+template<class Vec> void setLane(Lanes3& to, int lane, const Vec& from) {
+    to.x[lane] = from.x;
+    to.y[lane] = from.y;
+    to.z[lane] = from.z;
+}
+
 inline Lanes3 operator+(const Lanes3& a, const Lanes3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline Lanes3 operator-(const Lanes3& a, const Lanes3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Lanes3 operator*(Lanes s, const Lanes3& a) { return {s * a.x, s * a.y, s * a.z}; }

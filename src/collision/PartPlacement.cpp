@@ -203,9 +203,7 @@ bool PartPlacement::reshape(int id, const Body& body) {
 
     BodyExtent extent;
     for (size_t k = first; k < end; ++k) {
-        const Vector3 half = shapes[k].halfExtents;
-        extent.halfExtents = {std::max(extent.halfExtents.x, half.x), std::max(extent.halfExtents.y, half.y),
-                              std::max(extent.halfExtents.z, half.z)};
+        extent.halfExtents = larger(extent.halfExtents, shapes[k].halfExtents);
         extent.inscribedRadius = std::min(extent.inscribedRadius, shapes[k].inscribedRadius);
     }
     bodyExtents[size_t(id)] = extent;
