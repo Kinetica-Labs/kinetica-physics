@@ -85,7 +85,7 @@ void Viewer::explode(Vector3 direction) {
     constexpr Real kRadius = Real(1.5);    // м
     constexpr Real kImpulsePerArea = 1000; // Н·с/м²: куб со стороной 1 м рядом с взрывом получит 1000 Н·с
     const RayHit hit = castRay(world, {camera.eye(), direction});
-    if (hit) applyBlast(world, hit.point, kRadius, kImpulsePerArea);
+    if (hit) applyExplosionForce(world, hit.point, kRadius, kImpulsePerArea);
 }
 
 void Viewer::eraseAt(Vector3 direction) {

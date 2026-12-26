@@ -56,7 +56,7 @@ Real distanceTo(const Body& body, Vector3 center) {
 }
 
 // Импульс взрыва одной части тела.
-void blastPart(Body& body, const Body& part, Vector3 center, Real impulsePerArea, Real radius, int falloff) {
+void explodePart(Body& body, const Body& part, Vector3 center, Real impulsePerArea, Real radius, int falloff) {
     const Transform pose = part.shapePose();
     const Nearest nearest = nearestPoint(*part.shape, pose, center);
     const Real share = shareAt(nearest.distance, radius, falloff);
@@ -71,12 +71,12 @@ void blastPart(Body& body, const Body& part, Vector3 center, Real impulsePerArea
 
 } // namespace
 
-int applyBlast(World& world, Vector3 center, Real radius, Real impulsePerArea, int falloff) {
+int applyExplosionForce(World& world, Vector3 center, Real radius, Real impulsePerArea, int falloff) {
     const auto isReached = [&](const Body& body) { return distanceTo(body, center) < radius; };
     return pushReached(world, isReached, [&](Body& body) {
         for (int p = 0; p < body.partCount(); ++p) {
             const Body part = body.part(p);
-            if (part.shape) blastPart(body, part, center, impulsePerArea, radius, falloff);
+            if (part.shape) explodePart(body, part, center, impulsePerArea, radius, falloff);
         }
     });
 }

@@ -152,12 +152,12 @@ void shadowsHaveTheirArea() {
 
 // Взрыв 10 Н·с/м²: шар на оси получает импульс вдоль неё — 10 π r² с линейным спадом (ближайшая точка в 0,9 м от
 // центра, доля 1 − 0,9/2); тело за радиусом действия и неподвижное тело не меняются.
-void blastPushesAlongItsRay() {
+void explosionPushesAlongItsRay() {
     World world;
     const BodyId near = world.addBody(Body::sphere(0.1, 1000, {1, 0, 0})),
                  far = world.addBody(Body::sphere(0.1, 1000, {3, 0, 0}));
     world.addBody(Body::box({0.1, 0.1, 0.1}, 0, {0, 1, 0}));
-    CHECK(applyBlast(world, {}, 2, 10) == 1, "взрыв задел не одно тело");
+    CHECK(applyExplosionForce(world, {}, 2, 10) == 1, "взрыв задел не одно тело");
     const Vector3 momentum = world.body(near).linearMomentum;
     CHECK_NEAR(double(momentum.x), 5.5 * double(kPi) * 0.01, 1e-9);
     CHECK(double((momentum - Vector3{momentum.x, 0, 0}).length()) < 1e-9, "импульс шара не вдоль оси");
@@ -172,10 +172,10 @@ void blastPushesAlongItsRay() {
 
 // Взрыв 4 Н·с/м² сбоку от куба со стороной 1 м: тень 1 м², импульс приложен в ближайшей точке (0,5; 0,3; 0) — момент
 // импульса (p − c) × J = (0; 0; 0,6) при J = (−2; 0; 0).
-void blastSpinsCube() {
+void explosionSpinsCube() {
     World world;
     const BodyId cube = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000));
-    applyBlast(world, {2, Real(0.3), 0}, 3, 4);
+    applyExplosionForce(world, {2, Real(0.3), 0}, 3, 4);
     CHECK(double((world.body(cube).linearMomentum - Vector3{-2, 0, 0}).length()) < 1e-9,
           "импульс куба (%.9f, %.9f, %.9f)", double(world.body(cube).linearMomentum.x),
           double(world.body(cube).linearMomentum.y), double(world.body(cube).linearMomentum.z));
@@ -430,8 +430,8 @@ void contactsShowFriction(StepMethod method) {
 void forceTests() {
     forcesAct();
     shadowsHaveTheirArea();
-    blastPushesAlongItsRay();
-    blastSpinsCube();
+    explosionPushesAlongItsRay();
+    explosionSpinsCube();
     hugeImpulsesStayFinite();
     drivenBodies();
     realtimeStepTurntableCarries();

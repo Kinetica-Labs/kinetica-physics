@@ -667,7 +667,7 @@ void parallelFrame() {
     int slept = 0;
     for (int frame = 0; frame < 90; ++frame) {
         if (frame == 50)
-            for (World* world : {&pile, &threaded}) applyBlast(*world, {0, 0.5, 0}, 1.5, 1000);
+            for (World* world : {&pile, &threaded}) applyExplosionForce(*world, {0, 0.5, 0}, 1.5, 1000);
         pool.resize(1), pile.step(kFrame);
         pool.resize(4), threaded.step(kFrame);
         slept = std::max(slept, pile.report().asleep);

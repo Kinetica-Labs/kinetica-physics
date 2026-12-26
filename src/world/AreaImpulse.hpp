@@ -19,7 +19,7 @@
 namespace kp {
 
 // Возвращают число задетых тел. impulsePerArea — в Н·с/м²: давление, Па, умноженное на время его действия, с.
-int applyBlast(World& world, Vector3 center, Real radius, Real impulsePerArea, int falloff = 1);
+int applyExplosionForce(World& world, Vector3 center, Real radius, Real impulsePerArea, int falloff = 1);
 int applyDirectedImpulse(World& world, Vector3 center, Real radius, Vector3 impulse, int falloff = 1);
 
 } // namespace kp

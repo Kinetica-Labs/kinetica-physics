@@ -19,7 +19,7 @@ int main() {
     const Vector3 centre{0, 0.1, 0};
     const Real radius = 2;   // м: дальше взрыв не действует
     const Real impulsePerArea = 1000; // Н·с/м² у самого центра; к границе шара линейно спадает до нуля
-    const int touched = applyBlast(world, centre, radius, impulsePerArea);
+    const int touched = applyExplosionForce(world, centre, radius, impulsePerArea);
     std::printf("взрыв задел тел: %d из 5\n", touched);
 
     for (const BodyId cube : cubes) {
