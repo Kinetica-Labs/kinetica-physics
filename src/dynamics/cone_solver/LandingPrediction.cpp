@@ -31,10 +31,10 @@ void LandingPrediction::predictHolding(Real share, Real forceSpeed) {
 void LandingPrediction::start(Real share) {
     m_velocityBefore.resize(m_system.velocity.size());
     m_isReached.assign(m_system.velocity.size(), 0);
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        if (m_system.patches[i].isJoint || !any(m_system.points[i].holding > Lanes{})) continue;
-        m_isReached[m_system.patches[i].a] = 1;
-        m_isReached[m_system.patches[i].b] = 1;
+    for (auto [patch, points] : m_system.eachPatch()) {
+        if (patch.isJoint || !any(points.holding > Lanes{})) continue;
+        m_isReached[patch.a] = 1;
+        m_isReached[patch.b] = 1;
     }
 
     for (size_t b = 0; b < m_system.bodies.size(); ++b) {

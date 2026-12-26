@@ -71,12 +71,10 @@ void HoldSubstitution::solveHoldingSystem() {
     for (size_t b = 0; b < m_system.bodies.size(); ++b)
         m_system.solveVector[b] = momentum(m_system.bodies[b], m_system.velocity[b]);
 
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        const ConePoints& points = m_system.points[i];
-        const Lanes3 b = biasVelocity(m_system.patches[i], points, m_system.substep);
+    for (auto [patch, points] : m_system.eachPatch()) {
+        const Lanes3 b = biasVelocity(patch, points, m_system.substep);
         if (any((b.x != Lanes{}) | (b.y != Lanes{}) | (b.z != Lanes{})))
-            accumulateImpulses(m_system.patches[i], -points.holding * points.stiffness * b,
-                               m_system.solveVector.data());
+            accumulateImpulses(patch, -points.holding * points.stiffness * b, m_system.solveVector.data());
     }
     m_system.solve();
 }
@@ -85,9 +83,7 @@ void HoldSubstitution::solveHoldingSystem() {
 // держащих точек, м/с.
 Real HoldSubstitution::answerPoints() {
     Lanes creepSquared{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        const ConePatch& patch = m_system.patches[i];
-        ConePoints& points = m_system.points[i];
+    for (auto [patch, points] : m_system.eachPatch()) {
         const Lanes zero{};
         // u — вместе с разрешённым сближением
         const Lanes3 u = relativePointVelocity(patch, m_system.solveVector.data()) +
@@ -113,9 +109,7 @@ bool HoldSubstitution::isAnswerObeyed() {
     LaneMask isDisobeying{};
     Lanes leastSlack = all(std::numeric_limits<Real>::infinity());
     Lanes deepest{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        const ConePatch& patch = m_system.patches[i];
-        const ConePoints& points = m_system.points[i];
+    for (auto [patch, points] : m_system.eachPatch()) {
         const Lanes zero{};
         const Lanes3& u = points.holdingVelocity;
         const Lanes coneSlack = (patch.friction * points.holdingImpulse.x -

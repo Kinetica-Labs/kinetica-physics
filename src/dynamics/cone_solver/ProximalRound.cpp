@@ -70,23 +70,22 @@ void ProximalRound::setTolerance(Real violation, Real speedScale, bool isQuiet) 
 void ProximalRound::restart() {
     m_system.velocity = m_startVelocity;
     Lanes worst{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePoints& c = m_system.points[i];
-        c.axisVelocity = relativePointVelocity(m_system.patches[i], m_system.velocity.data()) + c.bias;
-        c.currentImpulse = c.startImpulse;
-        worst = larger(worst, lawViolationSquared(c, m_system.patches[i].friction, m_system.softness, false));
+    for (auto [patch, points] : m_system.eachPatch()) {
+        points.axisVelocity = relativePointVelocity(patch, m_system.velocity.data()) + points.bias;
+        points.currentImpulse = points.startImpulse;
+        worst = larger(worst, lawViolationSquared(points, patch.friction, m_system.softness, false));
     }
     m_startViolation = sqrt(largest(worst));
 }
 
 bool ProximalRound::holdingAnswerIsCloser(Real violation) const {
     Lanes worst{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        const ConePoints& c = m_system.points[i];
-        const Lanes3 gap = projectOntoCoulomb(c, c.holdingImpulse - c.effectiveMass * c.holdingVelocity,
-                                              m_system.patches[i].friction) -
-                           c.holdingImpulse;
-        worst = larger(worst, dot(gap, gap) * c.inverseEffectiveMass * c.inverseEffectiveMass);
+    for (auto [patch, points] : m_system.eachPatch()) {
+        const Lanes3 gap = projectOntoCoulomb(points,
+                                              points.holdingImpulse - points.effectiveMass * points.holdingVelocity,
+                                              patch.friction) -
+                           points.holdingImpulse;
+        worst = larger(worst, dot(gap, gap) * points.inverseEffectiveMass * points.inverseEffectiveMass);
     }
     return sqrt(largest(worst)) < violation;
 }
@@ -129,13 +128,13 @@ Real ProximalRound::startFromHolding() {
     const Real stopImpulse = impulseToStop(m_system.bodies, m_startVelocity);
     m_system.velocity = m_system.solveVector;
     Lanes worst{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        const Lanes& friction = m_system.patches[i].friction;
-        ConePoints& c = m_system.points[i];
-        c.currentImpulse = c.holdingImpulse;
-        c.axisVelocity = c.holdingVelocity;
-        c.cylinderLimit = larger(c.cylinderLimit, friction * smaller(c.currentImpulse.x, all(stopImpulse)));
-        worst = larger(worst, lawViolationSquared(c, friction, m_system.softness, false));
+    for (auto [patch, points] : m_system.eachPatch()) {
+        const Lanes& friction = patch.friction;
+        points.currentImpulse = points.holdingImpulse;
+        points.axisVelocity = points.holdingVelocity;
+        points.cylinderLimit = larger(points.cylinderLimit,
+                                      friction * smaller(points.currentImpulse.x, all(stopImpulse)));
+        worst = larger(worst, lawViolationSquared(points, friction, m_system.softness, false));
     }
     return sqrt(largest(worst));
 }
@@ -191,11 +190,10 @@ void ProximalRound::solveByLineSearch(int maxSteps) {
 
 // Импульсы точек по их скоростям: λ = P_K(λ₀ − ρ u). Заодно остаток круга.
 void ProximalRound::updateImpulses() {
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePoints& c = m_system.points[i];
-        c.projectionInput = c.startImpulse - c.stiffness * c.axisVelocity;
-        c.lawMass = c.stiffness;
-        applyCoulombLaw(c, m_system.patches[i].friction, c.currentImpulse);
+    for (auto [patch, points] : m_system.eachPatch()) {
+        points.projectionInput = points.startImpulse - points.stiffness * points.axisVelocity;
+        points.lawMass = points.stiffness;
+        applyCoulombLaw(points, patch.friction, points.currentImpulse);
     }
     m_residual = measureResidual();
 }
@@ -247,19 +245,17 @@ Real ProximalRound::solveDirection() {
         m_kineticSlope += dot(momentumChange, m_system.velocity[b] - m_startVelocity[b]);
         m_kineticCurvature += dot(momentumChange, change);
     }
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePoints& c = m_system.points[i];
-        c.axisVelocity = c.stiffness * relativePointVelocity(m_system.patches[i], m_system.solveVector.data());
+    for (auto [patch, points] : m_system.eachPatch()) {
+        points.axisVelocity = points.stiffness * relativePointVelocity(patch, m_system.solveVector.data());
     }
     return slopeAtStart;
 }
 
 // Сдвигает тела на долю fraction направления и пересчитывает импульсы точек и остаток.
 void ProximalRound::moveAlong(Real fraction) {
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePoints& c = m_system.points[i];
-        c.projectionInput = c.projectionInput - all(fraction) * c.axisVelocity;
-        applyCoulombLaw(c, m_system.patches[i].friction, c.currentImpulse);
+    for (auto [patch, points] : m_system.eachPatch()) {
+        points.projectionInput = points.projectionInput - all(fraction) * points.axisVelocity;
+        applyCoulombLaw(points, patch.friction, points.currentImpulse);
     }
     for (size_t b = 0; b < m_system.bodies.size(); ++b)
         m_system.velocity[b] = m_system.velocity[b] + all(fraction) * m_system.solveVector[b];
@@ -270,11 +266,11 @@ void ProximalRound::moveAlong(Real fraction) {
 // точек на этой доле остаётся в projected.
 Real ProximalRound::slopeAt(Real fraction) {
     Lanes total{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePoints& c = m_system.points[i];
-        c.projected = projectOntoCoulomb(c, c.projectionInput - all(fraction) * c.axisVelocity,
-                                         m_system.patches[i].friction);
-        total += dot(c.projected - c.startImpulse, c.axisVelocity) / pick(c.stiffness > Lanes{}, c.stiffness, all(1));
+    for (auto [patch, points] : m_system.eachPatch()) {
+        points.projected = projectOntoCoulomb(points, points.projectionInput - all(fraction) * points.axisVelocity,
+                                              patch.friction);
+        total += dot(points.projected - points.startImpulse, points.axisVelocity) /
+                 pick(points.stiffness > Lanes{}, points.stiffness, all(1));
     }
     return m_kineticSlope + fraction * m_kineticCurvature - sum(total);
 }
@@ -311,18 +307,16 @@ bool ProximalRound::commitSolution(Real share) {
     m_impulseChange.assign(m_system.velocity.size(), Twist{});
     bool noneSliding = true;
     bool matchesFactor = m_system.isHoldingOnly;
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePatch& p = m_system.patches[i];
-        ConePoints& c = m_system.points[i];
-        const Lanes3 change = c.currentImpulse - c.startImpulse;
-        accumulateImpulses(p, change, m_impulseChange.data());
-        p.impulse = all(1 / share) * (c.startImpulse + all(fraction) * change);
+    for (auto [patch, points] : m_system.eachPatch()) {
+        const Lanes3 change = points.currentImpulse - points.startImpulse;
+        accumulateImpulses(patch, change, m_impulseChange.data());
+        patch.impulse = all(1 / share) * (points.startImpulse + all(fraction) * change);
         const Lanes zero{};
-        const LaneMask holds = holdsAfterRound(c, p.friction, m_tolerance);
-        const LaneMask open = c.currentImpulse.x <= zero;
-        c.holding = pick(holds, all(1), zero);
+        const LaneMask holds = holdsAfterRound(points, patch.friction, m_tolerance);
+        const LaneMask open = points.currentImpulse.x <= zero;
+        points.holding = pick(holds, all(1), zero);
         noneSliding = noneSliding && !any(~(holds | open));
-        matchesFactor = matchesFactor && !any(c.holding != c.holdingInFactor);
+        matchesFactor = matchesFactor && !any(points.holding != points.holdingInFactor);
     }
     for (size_t b = 0; b < m_system.bodies.size(); ++b)
         m_system.velocity[b] = m_startVelocity[b] +
@@ -340,13 +334,12 @@ bool ProximalRound::commitSolution(Real share) {
 // убывает до t = −a / c, а λ остаётся в конусе, поэтому энергии такой шаг не добавит.
 Real ProximalRound::safeFraction() const {
     Lanes decrease{}, softPart{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        const ConePoints& c = m_system.points[i];
-        const Lanes3 change = c.currentImpulse - c.startImpulse;
-        decrease -= dot(change, relativePointVelocity(m_system.patches[i], m_startVelocity.data()) + c.bias);
-        decrease -= change.x * c.compliance * c.startImpulse.x;
-        softPart += change.x * c.compliance * change.x;
-        softPart += dot(change, change) / pick(c.stiffness > Lanes{}, c.stiffness, all(1));
+    for (auto [patch, points] : m_system.eachPatch()) {
+        const Lanes3 change = points.currentImpulse - points.startImpulse;
+        decrease -= dot(change, relativePointVelocity(patch, m_startVelocity.data()) + points.bias);
+        decrease -= change.x * points.compliance * points.startImpulse.x;
+        softPart += change.x * points.compliance * change.x;
+        softPart += dot(change, change) / pick(points.stiffness > Lanes{}, points.stiffness, all(1));
     }
     Real curvature = sum(softPart);
     for (size_t b = 0; b < m_system.bodies.size(); ++b)

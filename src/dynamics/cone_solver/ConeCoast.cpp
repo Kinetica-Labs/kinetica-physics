@@ -86,9 +86,7 @@ void ConeCoast::addStep(Real share, bool isSolved, bool bodiesMove) {
 void ConeCoast::applyToPatches() {
     if (!m_isCoasting) return;
     m_isCoasting = false;
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePatch& patch = m_system.patches[i];
-        const ConePoints& points = m_system.points[i];
+    for (auto [patch, points] : m_system.eachPatch()) {
         patch.impulse = patch.impulse -
                         points.holding * points.stiffness * relativePointVelocity(patch, m_pressedSum.data());
         patch.separation += points.live * m_system.substep *

@@ -99,8 +99,8 @@ Lanes lineArcVelocity(const ConeSystem& system, size_t patchIndex) {
     const Lanes passed = dot(patch.along, offset);
     const Lanes nextError = pick(patch.rodLength > Lanes{}, root(dot(offset, offset)) - patch.rodLength,
                                  dot(normal, offset) - Real(0.5) * patch.bend * passed * passed);
-    const Lanes placed = (1 / h) * (nextError - excused) -
-                         relativePointVelocity(patch, system.velocity.data()).x + (h / 2) * patch.centripetal.x;
+    const Lanes placed = (1 / h) * (nextError - excused) - relativePointVelocity(patch, system.velocity.data()).x +
+                         (h / 2) * patch.centripetal.x;
     const Lanes free = (1 / h) * patch.lineGap + middleArcVelocity(system, patch) + tiltArcVelocity(system, patch);
     return system.points[patchIndex].live * pick(patch.isPlaced > Lanes{}, placed, free);
 }
@@ -164,10 +164,9 @@ void moveArmsToMiddle(ConeSystem& system) {
 void stiffenByTension(ConeSystem& system, Real share, StepArray<Twist>& start) {
     const Real halfPush = share * system.substep / 2;
     StepArray<StiffnessRows> stiffness(system.velocity.size());
-    for (size_t i = 0; i < system.patches.size(); ++i) {
-        const ConePatch& patch = system.patches[i];
+    for (auto [patch, points] : system.eachPatch()) {
         if (!patch.isJoint || patch.isLine) continue;
-        const Lanes3 push = (halfPush * system.points[i].live) * toWorld(patch, patch.impulse);
+        const Lanes3 push = (halfPush * points.live) * toWorld(patch, patch.impulse);
         addTension(patch.armB + patch.armShiftB, push, stiffness[size_t(patch.b)]);
         addTension(patch.armA + patch.armShiftA, -push, stiffness[size_t(patch.a)]);
     }

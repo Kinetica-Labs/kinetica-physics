@@ -67,9 +67,7 @@ void ConeRounds::markSlidingPoints() {
     for (size_t b = 0; b < m_system.bodies.size(); ++b) m_previousVelocity[b] = m_system.bodies[b].velocity;
     m_previousVelocity.back() = {};
 
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePatch& patch = m_system.patches[i];
-        ConePoints& points = m_system.points[i];
+    for (auto [patch, points] : m_system.eachPatch()) {
         const Lanes3 before = relativePointVelocity(patch, m_previousVelocity.data()) + patch.drivenVelocity;
         const LaneMask isFast = before.y * before.y + before.z * before.z > all(slowSpeed * slowSpeed);
         points.wasSliding = pick(isFast & ~points.isLocked, points.live, Lanes{});
@@ -85,9 +83,7 @@ void ConeRounds::markSlidingPoints() {
 // точки импульс λ₀ и скорость J v + b.
 ConeRounds::Violation ConeRounds::measureViolation() {
     Lanes holdingSquared{}, slidingSquared{}, relativeSquared{}, support{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        const ConePatch& patch = m_system.patches[i];
-        ConePoints& points = m_system.points[i];
+    for (auto [patch, points] : m_system.eachPatch()) {
         const Lanes zero{};
         const Lanes3 u = relativePointVelocity(patch, m_system.velocity.data());
         points.startImpulse = points.currentImpulse = all(m_kick.share) * patch.impulse;

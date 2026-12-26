@@ -78,11 +78,10 @@ void ConeKick::shrinkWarmStart(ConeSystem& system) {
         curvature += dot(pull, gain);
     }
     Lanes work{};
-    for (size_t i = 0; i < system.patches.size(); ++i) {
-        const ConePatch& patch = system.patches[i];
+    for (auto [patch, points] : system.eachPatch()) {
         work += pick(isSpring(patch), Lanes{},
                      dot(patch.impulse, patch.drivenVelocity) +
-                         patch.impulse.x * allowedApproachSpeed(patch, system.points[i], system.substep));
+                         patch.impulse.x * allowedApproachSpeed(patch, points, system.substep));
     }
     slope += sum(work);
     if (slope + share * curvature / 2 <= 0) return;

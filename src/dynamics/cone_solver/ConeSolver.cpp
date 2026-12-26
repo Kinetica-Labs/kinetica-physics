@@ -25,9 +25,7 @@ void guessHolding(ConeSystem& system, const ConeKick& kick) {
     for (size_t b = 0; b < system.bodies.size(); ++b)
         system.velocity[b] = freeFlightVelocity(system.bodies[b], kick.share);
 
-    for (size_t i = 0; i < system.patches.size(); ++i) {
-        const ConePatch& patch = system.patches[i];
-        ConePoints& points = system.points[i];
+    for (auto [patch, points] : system.eachPatch()) {
         const Lanes zero{};
         const LaneMask isFresh = (patch.fresh > zero) & (points.live > zero);
         Lanes closing = -patch.impulse.x; // меньше нуля — точка давит или сходится
@@ -47,9 +45,7 @@ bool hasSlidingPressedPoint(ConeSystem& system, Real share, Real forceSpeed) {
     for (size_t b = 0; b < system.bodies.size(); ++b) system.solveVector[b] = system.bodies[b].velocity;
     system.solveVector.back() = {};
 
-    for (size_t i = 0; i < system.patches.size(); ++i) {
-        const ConePatch& patch = system.patches[i];
-        const ConePoints& points = system.points[i];
+    for (auto [patch, points] : system.eachPatch()) {
         const Lanes zero{};
         const Lanes3 u = relativePointVelocity(patch, system.solveVector.data()) + patch.drivenVelocity;
         const Lanes ownMass = points.massShare * points.effectiveMass;
@@ -68,9 +64,7 @@ bool hasSlidingPressedPoint(ConeSystem& system, Real share, Real forceSpeed) {
 // нет.
 Real halfKickViolationSquared(ConeSystem& system, Real share) {
     Lanes worst{};
-    for (size_t i = 0; i < system.patches.size(); ++i) {
-        const ConePatch& patch = system.patches[i];
-        ConePoints& points = system.points[i];
+    for (auto [patch, points] : system.eachPatch()) {
         const Lanes3 half = all(share) * patch.impulse;
         points.coneFriction = Lanes{};
         points.cylinderLimit = patch.friction * half.x;
@@ -272,12 +266,13 @@ Real ConeSolver::outsideWork() const {
     Lanes work{};
     for (size_t i = 0; i < m_system.patches.size(); ++i) {
         const ConePatch& patch = m_system.patches[i];
-        const LaneMask isLocked = patch.isLine ? patch.isPlaced > Lanes{} : m_system.points[i].isLocked;
+        const ConePoints& points = m_system.points[i];
+        const LaneMask isLocked = patch.isLine ? patch.isPlaced > Lanes{} : points.isLocked;
         Lanes3 whole = workingVelocity(patch, twiceMean.data()) + all(2) * patch.drivenVelocity;
         if (patch.isLine) whole.x = withoutTurn(whole.x, 2 * turnOfTilt(patch));
-        const Lanes3 jerk =
-            m_startsFrame ? relativePointVelocity(patch, m_frameVelocity.data()) + patch.drivenVelocity : Lanes3{};
-        work += m_system.points[i].live * dot(patch.impulse, pick(isLocked, jerk, whole));
+        const Lanes3 jerk = m_startsFrame ? relativePointVelocity(patch, m_frameVelocity.data()) + patch.drivenVelocity
+                                          : Lanes3{};
+        work += points.live * dot(patch.impulse, pick(isLocked, jerk, whole));
     }
     return (m_kick.share * sum(work) + drag) / 2;
 }
@@ -292,8 +287,7 @@ void ConeSolver::loadSprings() {
     if (!m_system.hasSprings) return;
     const Real h = m_system.substep;
     const Real share = m_kick.share;
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePatch& patch = m_system.patches[i];
+    for (auto [patch, points] : m_system.eachPatch()) {
         const Lanes inertial = (h * h / 4) * patch.elasticity;
         const Lanes whole = inertial + (share * h) * patch.viscosity;
         const LaneMask isElastic = whole > Lanes{};
@@ -302,7 +296,7 @@ void ConeSolver::loadSprings() {
         const Lanes compliance = pick(isElastic, all(1) / pick(isElastic, whole, all(1)), Lanes{});
         const Lanes startSpeed = workingVelocity(patch, m_startVelocity.data()).x;
         const Lanes pull = (share * h) * patch.elasticity * patch.stretch;
-        m_system.points[i].compliance = compliance;
+        points.compliance = compliance;
         patch.springVelocity = compliance * (pull - inertial * startSpeed);
     }
 }

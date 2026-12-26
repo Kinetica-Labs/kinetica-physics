@@ -116,6 +116,24 @@ struct ConePoints {
     size_t link = 0;        // место пары тел в матрице
 };
 
+// Площадка и её точки в круге — вместе: for (auto [patch, points] : system.eachPatch()).
+struct PatchWalk {
+    struct Pair {
+        ConePatch& patch;
+        ConePoints& points;
+    };
+    struct Iterator {
+        ConePatch* patch;
+        ConePoints* points;
+        Pair operator*() const { return {*patch, *points}; }
+        void operator++() { ++patch, ++points; }
+        bool operator!=(const Iterator& other) const { return patch != other.patch; }
+    };
+    Iterator first, last;
+    Iterator begin() const { return first; }
+    Iterator end() const { return last; }
+};
+
 struct ConeSystem {
     using Twist = BodyMatrix::Twist;
 
@@ -134,6 +152,9 @@ struct ConeSystem {
     bool hasMotors = false;          // а среди тех — приводы или трение: сила ограничена с обеих сторон
     bool hasSprings = false;         // и упругие сварки
     bool isLooped = false;           // связи замкнуты в кольцо
+    PatchWalk eachPatch() {
+        return {{patches.data(), points.data()}, {patches.data() + patches.size(), points.data() + points.size()}};
+    }
     // Рельсы с податливостью (ConeRounds.cpp) нужны, только если сочленения спорят друг с другом.
     bool hasSoftRails() const { return hasLines && isLooped; }
     bool isHoldingOnly = false; // в разложении все точки держат или открыты

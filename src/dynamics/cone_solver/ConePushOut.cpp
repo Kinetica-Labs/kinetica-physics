@@ -15,9 +15,7 @@ void ConePushOut::solve(ProximalRound& round, Real speedScale, int maxSteps) {
 
     // Каждой точке задаётся скорость, при которой она за подшаг поднимется на свою глубину сверх допустимой.
     Lanes fastest{};
-    for (size_t i = 0; i < m_system.patches.size(); ++i) {
-        ConePatch& patch = m_system.patches[i];
-        ConePoints& points = m_system.points[i];
+    for (auto [patch, points] : m_system.eachPatch()) {
         patch.friction = Lanes{}; // насовсем: после выталкивания площадки не решаются
         points.coneFriction = points.cylinderLimit = Lanes{};
         points.startImpulse = points.bias = Lanes3{};

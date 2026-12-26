@@ -103,22 +103,21 @@ void ConeSystem::build(Real h) {
     points.assign(patches.size(), ConePoints{}); // у площадки могло стать меньше точек
     if (patches.empty()) return;                 // тела летят
 
-    for (size_t i = 0; i < patches.size(); ++i) {
-        const ConePatch& p = patches[i];
-        ConePoints& c = points[i];
-        if (p.a < bodyCount && p.b < bodyCount) {
-            const auto link = std::lower_bound(links.begin(), links.end(), orderedPair(p));
-            c.link = size_t(link - links.begin());
+    for (auto [patch, points] : eachPatch()) {
+        if (patch.a < bodyCount && patch.b < bodyCount) {
+            const auto link = std::lower_bound(links.begin(), links.end(), orderedPair(patch));
+            points.link = size_t(link - links.begin());
         }
-        for (int k = 0; k < p.pointCount; ++k) c.live[k] = 1;
-        c.isLocked = p.isJoint ? c.live > Lanes{} : LaneMask{};
-        c.isLine = p.isLine;
-        hasJoints |= p.isJoint;
-        hasLines |= p.isLine;
-        hasSprings |= any(p.elasticity + p.viscosity > Lanes{});
-        hasMotors |= p.isLine && any((p.isPlaced <= Lanes{}) & (p.lowest < Lanes{}) & (p.highest > Lanes{}));
-        for (const int place : {p.a, p.b})
-            if (place < bodyCount) bodies[place].pointCount += Real(p.pointCount);
+        for (int k = 0; k < patch.pointCount; ++k) points.live[k] = 1;
+        points.isLocked = patch.isJoint ? points.live > Lanes{} : LaneMask{};
+        points.isLine = patch.isLine;
+        hasJoints |= patch.isJoint;
+        hasLines |= patch.isLine;
+        hasSprings |= any(patch.elasticity + patch.viscosity > Lanes{});
+        hasMotors |= patch.isLine &&
+                     any((patch.isPlaced <= Lanes{}) & (patch.lowest < Lanes{}) & (patch.highest > Lanes{}));
+        for (const int place : {patch.a, patch.b})
+            if (place < bodyCount) bodies[place].pointCount += Real(patch.pointCount);
     }
     m_matrix.build(bodyCount, links);
     // Строки блока пары — тела с меньшим местом, если firstIsRow, иначе другого тела.
@@ -183,9 +182,9 @@ Real ConeSystem::pointSpeedBound(const StepArray<Twist>& v) const {
 
 void ConeSystem::factorHolding() {
     addMasses();
-    for (size_t i = 0; i < patches.size(); ++i) {
-        points[i].holdingInFactor = points[i].holding;
-        if (any(points[i].holdingInFactor > Lanes{})) addHeld(patches[i], points[i]);
+    for (auto [patch, points] : eachPatch()) {
+        points.holdingInFactor = points.holding;
+        if (any(points.holdingInFactor > Lanes{})) addHeld(patch, points);
     }
     m_matrix.factor();
     isHoldingOnly = isFactorForHolding = isFactorValid = true;
