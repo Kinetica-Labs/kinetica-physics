@@ -12,8 +12,7 @@
 namespace kp {
 
 Real forcedSpeedGain(const Body& body, Real h) {
-    const Vector3 inverse = body.mass.inverseInertia;
-    const Real spin = body.shape ? std::max({inverse.x, inverse.y, inverse.z}) * body.boundingRadius() : Real(0);
+    const Real spin = body.shape ? body.mass.inverseInertia.largest() * body.boundingRadius() : Real(0);
     return (body.mass.inverseMass * body.force.length() + spin * body.torque.length()) * h;
 }
 
@@ -28,7 +27,7 @@ Real maxPointSpeed(const Body& body) {
     const Real momentum = body.angularMomentum.length();
     // Первая оценка: угловая скорость не больше |L| / наименьший момент инерции, а точка не дальше
     // охватывающего радиуса.
-    const Real round = momentum * std::max({inverse.x, inverse.y, inverse.z}) * body.boundingRadius();
+    const Real round = momentum * inverse.largest() * body.boundingRadius();
     if (body.placed) return moving + round; // форма стоит не в осях тела: оценка по главным осям к ней не относится
     // Вторая — по главным осям. Скорость точки от вращения — |ω × r|, и она не больше
     // Σ |ωₖ| ρₖ, где ρₖ — расстояние точки от оси k, а ωₖ = Lₖ / Iₖ. Составляющие L в осях тела

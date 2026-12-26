@@ -135,7 +135,7 @@ add_library(kinetica-physics STATIC
   dynamics/cone_solver/JointedPieceEnergy.cpp
   dynamics/cone_solver/LandingPrediction.cpp
   dynamics/cone_solver/LinePatch.cpp
-  dynamics/cone_solver/PathLanes.cpp
+  dynamics/cone_solver/LanePlaces.cpp
   dynamics/cone_solver/PieceContacts.cpp
   dynamics/cone_solver/PieceProblem.cpp
   dynamics/cone_solver/PieceProblemPoses.cpp
@@ -225,7 +225,7 @@ set(wide_sources
   dynamics/cone_solver/JointedPieceEnergy.cpp
   dynamics/cone_solver/LandingPrediction.cpp
   dynamics/cone_solver/LinePatch.cpp
-  dynamics/cone_solver/PathLanes.cpp
+  dynamics/cone_solver/LanePlaces.cpp
   dynamics/cone_solver/PieceContacts.cpp
   dynamics/cone_solver/PieceProblem.cpp
   dynamics/cone_solver/PieceProblemPoses.cpp

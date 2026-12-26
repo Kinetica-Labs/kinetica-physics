@@ -92,7 +92,7 @@ MotionBounds motionBounds(const Body& body, Vector3 force, Vector3 torque, Real 
     Body later = body;
     integrateMomentum(later, force, torque, h);
     const Vector3 inverse = body.mass.inverseInertia;
-    const Real stiffest = std::max({inverse.x, inverse.y, inverse.z});
+    const Real stiffest = inverse.largest();
     const Real momentum = std::max(body.angularMomentum.length(), later.angularMomentum.length());
     bounds.acceleration = body.mass.inverseMass * force;
     bounds.speed = std::max(body.linearVelocity().length(), later.linearVelocity().length());

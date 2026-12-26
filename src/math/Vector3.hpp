@@ -28,6 +28,11 @@ struct Vector3 {
     }
     Real lengthSquare() const { return dot(*this); }
     Real length() const { return sqrt(dot(*this)); }
+    // Наибольшая из трёх координат.
+    Real largest() const {
+        const Real ofTwo = x > y ? x : y;
+        return ofTwo > z ? ofTwo : z;
+    }
     // Покомпонентное произведение: этот вектор как диагональная матрица, применённая к другому.
     Vector3 scaled(Vector3 other) const { return {x * other.x, y * other.y, z * other.z}; }
 };

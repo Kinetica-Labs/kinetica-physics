@@ -56,7 +56,6 @@ struct LineJoint {
     Vector3 centers;       // м: от центра тела a к центру тела b
     Vector3 y, z, turnedY; // оси y и z тела a поперёк главной и ось y тела b: по ним угол шарнира
     bool isAngular = false;
-    Real mobility = 0;            // 1/кг: ответ точек сочленения на единичный импульс, не больше этого
     Real side = 0, gap = 0;       // предел: +1 — нижний, −1 — верхний; м или рад до него
     Real startCoordinate = 0;     // м или рад
     Vector3 coneAxisA, coneAxisB; // главные оси тел: наклон — угол между ними
@@ -72,27 +71,7 @@ struct LineJoint {
     Real gapToLimit(const Lane& lane, Real change) const { return lane.lever * (gap + side * change); }
 };
 
-// Полоса при нынешних позах, оси мира, м. Прямая может быть касательной к кривой (ConePatch::bend).
-struct LaneNow {
-    Vector3 rail, armB, axis; // точка прямой от центра тела a, точка тела b от его центра
-    Real change = 0;          // насколько координата сочленения ушла с начала кадра, м или рад
-    Real bend = 0;
-    Vector3 along;
-    Vector3 turningArm; // м: ConePatch::turningArm
-    Vector3 tiltAxisA, tiltAxisB;
-    Real gap = 0;     // м до предела хода
-    Real stretch = 0; // м: растяжение полосы упругой сварки
-};
-
-// Повороты тел с начала кадра и вектор от центра тела a к центру тела b.
-struct PairNow {
-    Quaternion turnA, turnB;
-    Vector3 centers;
-};
-
-// PathLanes.cpp
-LaneNow placeOnPath(const LineJoint& joint, const LineJoint::Lane& lane, const PairNow& now);
-
+// Чтение сочленения и импульсы — LinePatch.cpp, место полос — LanePlaces.cpp.
 LineJoint readLineJoint(const Joint& source, const PointLockRow& row, const std::vector<Body>& bodies, Real h);
 // Площадка из полос first … first + 3 при нынешних позах; импульсы не трогает.
 void placeLines(const LineJoint& joint, int first, SubstepPair states, ConePatch& patch);

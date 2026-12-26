@@ -1,3 +1,5 @@
+// Сочленение в начале кадра — полосами, и импульсы полос: в начале кадра из сочленения, в конце — обратно в него.
+
 #include "LinePatch.hpp"
 
 #include "JointPatch.hpp"
@@ -16,33 +18,28 @@ namespace kp {
 namespace {
 
 constexpr Real kUnbounded = std::numeric_limits<Real>::infinity();
-constexpr int kLanesPerPatch = 4;
+constexpr Vector3 kX{1, 0, 0}, kY{0, 1, 0}, kZ{0, 0, 1}; // оси сочленения; x — главная
 // Точки у кривой: доля радиуса её кривизны. В самом центре кривизны у точки не было бы направления хода.
 constexpr Real kMostTurnPerSpread = Real(0.25);
 
 // Места импульсов: у каждого механизма своё, чтобы импульс прошлого кадра не достался другому.
-enum Slot { kEnds = 0, kHold = 4, kMotor = 6, kFriction = 8, kLimit = 10, kSpring = 12 };
+enum Slot { kMotor = 6, kFriction = 8, kLimit = 10, kSpring = 12 };
 
-// Пружина с демпфером на подшаг h: импульс −(stiffness · растяжение + drag · скорость).
+// Пружина с демпфером на подшаг: импульс −(stiffness · растяжение + drag · скорость).
 struct LineSpring {
     Real stiffness, drag;
 };
 
-// Сила берётся по растяжению в начале толчка: такая схема не теряет энергию колебаний, но устойчива, только пока
-// h² k K < 4 — 2 h c K, где K — подвижность, 1/кг (Hairer, Lubich, Wanner, «Geometric Numerical Integration», I.1).
-// Поэтому жёсткость, которую подшаг не различает, уменьшается: k / (1 + n h² k K / (4 − 2 d)), где n — сколько пружин
-// делят тело, d = h c K / (1 + n h c K) < 1.
-LineSpring springOver(Real h, Real stiffness, Real damping, Real mobility, int springsAtBody) {
-    const Real shared = Real(springsAtBody) * mobility * h;
-    const Real drag = h * damping / (1 + shared * damping);
-    const Real budget = 4 - 2 * shared * drag / h;
-    return {h * stiffness / (1 + shared * h * stiffness / budget), drag};
-}
+// Чем толкает привод, трение или предел: импульс за подшаг, Н·с или Н·м·с, и скорость, которую он держит, м/с или
+// рад/с. side — сторона предела, как у LimitGap; ноль — не предел.
+struct Push {
+    Real lowest, highest;
+    Real speed = 0, side = 0;
+};
 
 // Ответ точки на единичный импульс, 1/кг, не больше этого.
 Real pointMobility(const Body& body, Vector3 arm) {
-    const Vector3& inverse = body.mass.inverseInertia;
-    return body.mass.inverseMass + arm.lengthSquare() * std::max({inverse.x, inverse.y, inverse.z});
+    return body.mass.inverseMass + arm.lengthSquare() * body.mass.inverseInertia.largest();
 }
 
 // Ответ тела на единичный момент вокруг axis, 1/(кг·м²).
@@ -55,58 +52,105 @@ Real turnMobility(const Body& body, Vector3 axis) {
 // Плечо пары сил, которая держит наклон, м: радиус инерции тела поперёк главной оси сочленения frame. У тонкого стержня
 // он во много раз больше радиуса вдоль стержня, и на том, малом, силы под тяжёлым грузом выходили бы огромными.
 Real tiltSpread(const Body& body, Quaternion frame) {
-    const Real mobility = std::max(turnMobility(body, frame.rotate({0, 1, 0})),
-                                   turnMobility(body, frame.rotate({0, 0, 1})));
-    return mobility > 0 && body.mass.inverseMass > 0 ? sqrt(body.mass.inverseMass / mobility)
-                                                     : std::numeric_limits<Real>::infinity();
+    const Real mobility = std::max(turnMobility(body, frame.rotate(kY)), turnMobility(body, frame.rotate(kZ)));
+    return mobility > 0 && body.mass.inverseMass > 0 ? sqrt(body.mass.inverseMass / mobility) : kUnbounded;
 }
 
-// Собирает полосы сочленения. x — главная ось, d — расстояние точек от неё и от середины.
+// Собирает полосы сочленения: addFreedom — у ползуна, шарнира и пути, addLock — у остальных.
 class LineBuilder {
 public:
-    LineBuilder(LineJoint& joint, const Joint& source, const Body& a, const Body& b)
+    LineBuilder(LineJoint& joint, const Joint& source, const PointLockRow& row, const std::vector<Body>& bodies,
+                Real h)
         : m_joint(joint),
-          m_frameA(a.orientation * source.frameA),
-          m_frameB(b.orientation * source.frameB),
-          m_anchorA(a.orientation.rotate(source.anchorA)),
-          m_anchorB(b.orientation.rotate(source.anchorB)),
-          m_spread(jointSpread(a, b)) {
+          m_source(source),
+          m_a(bodies[size_t(row.a)]),
+          m_b(bodies[size_t(row.b)]),
+          m_h(h),
+          m_springsAtBody(row.springsAtBody),
+          m_frameA(m_a.orientation * source.frameA),
+          m_frameB(m_b.orientation * source.frameB),
+          m_anchorA(m_a.orientation.rotate(source.anchorA)),
+          m_anchorB(m_b.orientation.rotate(source.anchorB)),
+          m_spread(jointSpread(m_a, m_b)) {
+        joint.path = dynamic_cast<const PathJoint*>(&source);
         if (joint.path) m_spread = std::min(m_spread, kMostTurnPerSpread / joint.path->path().largestCurvature());
-        joint.centers = b.position - a.position;
-        joint.y = m_frameA.rotate({0, 1, 0});
-        joint.z = m_frameA.rotate({0, 0, 1});
-        joint.turnedY = m_frameB.rotate({0, 1, 0});
+        joint.centers = m_b.position - m_a.position;
+        joint.y = m_frameA.rotate(kY);
+        joint.z = m_frameA.rotate(kZ);
+        joint.turnedY = m_frameB.rotate(kY);
+        joint.orientationA = m_a.orientation;
+        joint.orientationB = m_b.orientation;
     }
 
+    // Сочленение без привода и пределов хода.
+    void addLock(LineLock lock) {
+        switch (lock) {
+        case LineLock::axis: lockAxis(); break;
+        case LineLock::cross: lockPoint(), lockCross(); break;
+        case LineLock::cone: lockPoint(), limitTilt(static_cast<const BallAndSocketJoint&>(m_source)); break;
+        case LineLock::length: lockLength(static_cast<const DistanceJoint&>(m_source)); break;
+        case LineLock::elastic: lockPoint(), resistBending(static_cast<const ElasticWeldJoint&>(m_source)); break;
+        case LineLock::pull: pullTogether(static_cast<const TetherJoint&>(m_source)); break;
+        }
+    }
+
+    // Одна свобода: всё прочее заперто, а по ней работают привод, трение, пружина и предел.
+    void addFreedom(const SingleFreedomJoint& freedom) {
+        m_joint.isAngular = freedom.angular();
+        m_joint.startCoordinate = freedom.coordinate(m_a, m_b);
+        lockAllButFreedom();
+
+        if (freedom.hasMotor()) {
+            const Real most = m_h * freedom.driveStrength;
+            push(kMotor, {-most, most, freedom.motorSpeed()});
+        }
+        if (freedom.friction > 0) push(kFriction, {-m_h * freedom.friction, m_h * freedom.friction});
+        if (freedom.stiffness > 0 || freedom.damping > 0) pushBySpring(freedom);
+        if (freedom.limited()) {
+            const LimitGap limit = freedom.limitGap(m_a, m_b);
+            m_joint.side = limit.side;
+            m_joint.gap = limit.gap;
+            push(kLimit, {0, kUnbounded, 0, limit.side});
+        }
+    }
+
+private:
+    void lockAllButFreedom() {
+        const PathJoint* path = m_joint.path;
+        if (path && path->rotation == PathRotation::Free) return lockAcross();
+        lockAxis();
+        if (m_joint.isAngular) {
+            lock({}, kX); // шарниру запирается и ход вдоль оси
+            return;
+        }
+        lock(kY, kZ); // ползуну запирается и поворот вокруг оси: пара сил
+        // Телу, которое поворачивается вслед за кривой, хватает одной силы. Вторая спорила бы с остальными: шесть
+        // прямых на пять запертых свобод сходятся там лишь до второго порядка, и сила между ними росла бы и тормозила
+        // тело.
+        if (!path || path->rotation != PathRotation::FollowPath) lock({0, -1, 0}, {0, 0, -1});
+    }
     // Главная ось тела b остаётся на главной оси тела a: две точки на ней, у каждой две прямые поперёк.
     void lockAxis() {
         for (const Real end : {Real(1), Real(-1)})
-            for (const Vector3& axis : {Vector3{0, 1, 0}, Vector3{0, 0, 1}}) lock({end, 0, 0}, axis);
+            for (const Vector3& axis : {kY, kZ}) lock({end, 0, 0}, axis);
     }
     // Точка тела b остаётся на главной оси тела a.
     void lockAcross() {
-        for (const Vector3& axis : {Vector3{0, 1, 0}, Vector3{0, 0, 1}}) lock({}, axis);
+        for (const Vector3& axis : {kY, kZ}) lock({}, axis);
     }
-    void lockTravel() { lock({}, {1, 0, 0}); }
-    void lockTurn() {
-        lock({0, 1, 0}, {0, 0, 1});
-        lock({0, -1, 0}, {0, 0, -1});
-    }
-
     void lockPoint() {
-        for (const Vector3& axis : {Vector3{1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, 0, 1}}) lock({}, axis);
+        for (const Vector3& axis : {kX, kY, kZ}) lock({}, axis);
     }
-    // То же одной полосой. У тела, идущего вслед за кривой, вторая спорила бы с остальными: шесть прямых на пять
-    // запертых свобод сходятся там лишь до второго порядка, и сила между ними росла бы и тормозила тело.
-    void lockTurnOnce() { lock({0, 1, 0}, {0, 0, 1}); }
     // Крестовина: ось z тела b остаётся в плоскости, перпендикулярной оси y тела a.
-    void lockCross() { lock({}, {0, 0, 1}, {0, 1, 0}); }
-    // Наклон не больше halfAngle: пара сил на оси конуса толкает ось тела b назад.
-    void limitTilt(const Body& a, const Body& b, Real halfAngle) {
-        m_joint.coneAxisA = m_frameA.rotate({1, 0, 0});
-        m_joint.coneAxisB = m_frameB.rotate({1, 0, 0});
-        m_joint.coneHalfAngle = halfAngle;
-        const Real spread = std::min(tiltSpread(a, m_frameA), tiltSpread(b, m_frameB));
+    void lockCross() { lock({}, kZ, kY); }
+    void lockLength(const DistanceJoint& rod) { lock({}, kX).rodLength = rod.length(); }
+
+    // Наклон не больше coneHalfAngle: пара сил на оси конуса толкает ось тела b назад.
+    void limitTilt(const BallAndSocketJoint& ball) {
+        m_joint.coneAxisA = m_frameA.rotate(kX);
+        m_joint.coneAxisB = m_frameB.rotate(kX);
+        m_joint.coneHalfAngle = ball.coneHalfAngle;
+        const Real spread = std::min(tiltSpread(m_a, m_frameA), tiltSpread(m_b, m_frameB));
         int slot = kLimit;
         for (const Real end : {Real(1), Real(-1)}) {
             LineJoint::Lane& lane = add(slot++, {}, {}, {});
@@ -116,72 +160,107 @@ public:
             lane.highest = kUnbounded;
         }
     }
-    // Упругая сварка: точка заперта, а повороту вокруг каждой оси мешает пара сил с жёсткостью k / 2d² у каждой силы.
-    void lockElastically(const ElasticWeldJoint& weld) {
-        lockPoint();
+
+    // Упругая сварка: повороту вокруг каждой оси мешает пара сил с жёсткостью k / 2d² у каждой силы.
+    void resistBending(const ElasticWeldJoint& weld) {
         m_joint.weldFrameA = m_frameA;
         m_joint.weldFrameB = m_frameB;
         const Real share = 1 / (2 * m_spread * m_spread);
-        const Real stiffness[3] = {weld.stiffness.x, weld.stiffness.y, weld.stiffness.z};
-        const Real damping[3] = {weld.damping.x, weld.damping.y, weld.damping.z};
         for (int axis = 0; axis < 3; ++axis) {
-            if (stiffness[axis] <= 0 && damping[axis] <= 0) continue;
+            if (weld.stiffness[axis] <= 0 && weld.damping[axis] <= 0) continue;
             for (const Real end : {Real(1), Real(-1)}) {
                 LineJoint::Lane& lane = add(m_joint.count, {}, {}, {});
                 lane.isOnA = true;
                 lane.lever = end * m_spread;
                 lane.bendAxis = axis;
-                lane.elasticity = share * stiffness[axis];
-                lane.viscosity = share * damping[axis];
+                lane.elasticity = share * weld.stiffness[axis];
+                lane.viscosity = share * weld.damping[axis];
                 lane.lowest = -kUnbounded;
                 lane.highest = kUnbounded;
             }
         }
     }
-    void lockLength(Real length) {
-        lock({}, {1, 0, 0});
-        m_joint.lanes[m_joint.count - 1].rodLength = length;
-    }
 
     // Привязь: точка тела b тянется к точке тела a по всем трём осям.
-    void pull(const LineSpring& spring) {
-        int slot = 0;
-        for (const Vector3& axis : {Vector3{1, 0, 0}, Vector3{0, 1, 0}, Vector3{0, 0, 1}}) {
-            LineJoint::Lane& lane = add(slot++, {}, {}, axis);
+    void pullTogether(const TetherJoint& tether) {
+        const LineSpring spring = springOver(tether.activeStiffness(), tether.activeDamping(), mobilityOfPoints());
+        for (const Vector3& axis : {kX, kY, kZ}) {
+            LineJoint::Lane& lane = add(m_joint.count, {}, {}, axis);
             stretch(lane, spring, 1);
             lane.startStretch = lane.axis.dot(m_joint.centers + lane.armB - lane.armA);
         }
     }
+
     // Пружина с демпфером вдоль свободы.
-    void pushBySpring(const LineSpring& spring, Real startStretch) {
+    void pushBySpring(const SingleFreedomJoint& freedom) {
+        const Vector3 axis = m_joint.y.cross(m_joint.z);
+        const Real mobility =
+            m_joint.isAngular ? turnMobility(m_a, axis) + turnMobility(m_b, axis) : mobilityOfPoints();
+        const LineSpring spring = springOver(freedom.stiffness, freedom.damping, mobility);
+
         const int first = m_joint.count;
-        push(kSpring, 0, 0, 0);
+        push(kSpring, {0, 0});
         const Real share = m_joint.isAngular ? 1 / (2 * m_spread) : Real(1);
         for (int k = first; k < m_joint.count; ++k) {
             stretch(m_joint.lanes[k], spring, share);
-            m_joint.lanes[k].startStretch = startStretch;
+            m_joint.lanes[k].startStretch = m_joint.startCoordinate - freedom.restPosition;
         }
     }
 
-    // Сила вдоль свободы (или пара сил — момент) в границах lowest … highest, Н·с или Н·м·с.
-    void push(int slot, Real lowest, Real highest, Real speed, Real side = 0) {
+    // Сила берётся по растяжению в начале толчка: такая схема не теряет энергию колебаний, но устойчива, только пока
+    // h² k K < 4 — 2 h c K, где K — подвижность, 1/кг (Hairer, Lubich, Wanner, «Geometric Numerical Integration»,
+    // I.1). Поэтому жёсткость, которую подшаг не различает, уменьшается: k / (1 + n h² k K / (4 − 2 d)), где n —
+    // сколько пружин делят тело, d = h c K / (1 + n h c K) < 1.
+    LineSpring springOver(Real stiffness, Real damping, Real mobility) const {
+        const Real shared = Real(m_springsAtBody) * mobility * m_h;
+        const Real drag = m_h * damping / (1 + shared * damping);
+        const Real budget = 4 - 2 * shared * drag / m_h;
+        return {m_h * stiffness / (1 + shared * m_h * stiffness / budget), drag};
+    }
+    // Ответ точек сочленения на единичный импульс, 1/кг, не больше этого.
+    Real mobilityOfPoints() const {
+        return pointMobility(m_a, m_source.anchorA) + pointMobility(m_b, m_source.anchorB);
+    }
+
+    // Момент k θ + c ω делится между двумя точками, share — 1/м; скорость точки — ω · m_spread.
+    static void stretch(LineJoint::Lane& lane, const LineSpring& spring, Real share) {
+        lane.isSpring = true;
+        lane.stiffness = share * spring.stiffness;
+        lane.drag = share * spring.drag / lane.lever;
+    }
+
+    // Сила вдоль свободы; у шарнира — пара сил, то есть момент.
+    void push(int slot, const Push& by) {
+        const Real sign = by.side < 0 ? Real(-1) : Real(1);
         if (!m_joint.isAngular) {
-            LineJoint::Lane& lane = add(slot, {}, {}, {side < 0 ? Real(-1) : Real(1), 0, 0});
-            setBounds(lane, lowest, highest, speed, side);
+            setBounds(add(slot, {}, {}, {sign, 0, 0}), by);
             return;
         }
+        const Real share = 1 / (2 * m_spread);
         for (const Real end : {Real(1), Real(-1)}) {
-            LineJoint::Lane& lane = add(slot++, {0, end, 0}, {0, end, 0}, {0, 0, side < 0 ? -end : end});
+            LineJoint::Lane& lane = add(slot++, {0, end, 0}, {0, end, 0}, {0, 0, sign * end});
             lane.isOnA = true;
             lane.lever = m_spread;
             lane.turningArm = m_frameA.rotate({0, end * m_spread, 0});
-            const Real share = 1 / (2 * m_spread);
-            setBounds(lane, share * lowest, share * highest, m_spread * speed, side);
+            setBounds(lane, {share * by.lowest, share * by.highest, m_spread * by.speed, by.side});
         }
     }
+    static void setBounds(LineJoint::Lane& lane, const Push& by) {
+        lane.lowest = by.lowest;
+        lane.highest = by.highest;
+        lane.speed = by.speed;
+        lane.isLimit = by.side != 0;
+    }
 
-private:
     // Точки — в осях сочленения своих тел, в долях m_spread; прямая — в осях тела a.
+    LineJoint::Lane& lock(Vector3 offset, Vector3 axis) { return lock(offset, offset, axis); }
+    LineJoint::Lane& lock(Vector3 offsetA, Vector3 offsetB, Vector3 axis) {
+        LineJoint::Lane& lane = add(m_joint.count, offsetA, offsetB, axis);
+        lane.isPlaced = true;
+        lane.lowest = -kUnbounded;
+        lane.highest = kUnbounded;
+        return lane;
+    }
     LineJoint::Lane& add(int slot, Vector3 offsetA, Vector3 offsetB, Vector3 axis) {
         LineJoint::Lane& lane = m_joint.lanes[m_joint.count++];
         lane.armA = m_anchorA + m_frameA.rotate(m_spread * offsetA);
@@ -192,212 +271,27 @@ private:
         lane.slot = slot;
         return lane;
     }
-    void lock(Vector3 offset, Vector3 axis) { lock(offset, offset, axis); }
-    void lock(Vector3 offsetA, Vector3 offsetB, Vector3 axis) {
-        LineJoint::Lane& lane = add(m_joint.count, offsetA, offsetB, axis);
-        lane.isPlaced = true;
-        lane.lowest = -kUnbounded;
-        lane.highest = kUnbounded;
-    }
-    // Момент k θ + c ω делится между двумя точками, share — 1/м; скорость точки — ω · m_spread.
-    static void stretch(LineJoint::Lane& lane, const LineSpring& spring, Real share) {
-        lane.isSpring = true;
-        lane.stiffness = share * spring.stiffness;
-        lane.drag = share * spring.drag / lane.lever;
-    }
-    static void setBounds(LineJoint::Lane& lane, Real lowest, Real highest, Real speed, Real side) {
-        lane.lowest = lowest;
-        lane.highest = highest;
-        lane.speed = speed;
-        lane.isLimit = side != 0;
-    }
 
     LineJoint& m_joint;
-    Quaternion m_frameA, m_frameB;
+    const Joint& m_source;
+    const Body &m_a, &m_b;
+    Real m_h; // с: подшаг
+    int m_springsAtBody;
+    Quaternion m_frameA, m_frameB; // оси сочленения и плечи его точки в осях мира
     Vector3 m_anchorA, m_anchorB;
-    Real m_spread; // м
+    Real m_spread; // м: от главной оси и от середины до точек, которые держат поворот
 };
-
-// Насколько координата сочленения изменилась с начала кадра: м или рад.
-Real coordinateChange(const LineJoint& joint, const LineJoint::Lane& lane, const PairNow& now) {
-    if (joint.isAngular) {
-        const Vector3 y = now.turnB.rotate(joint.turnedY);
-        const Real change = atan2(y.dot(now.turnA.rotate(joint.z)), y.dot(now.turnA.rotate(joint.y))) -
-                            joint.startCoordinate;
-        return change > kPi ? change - 2 * kPi : change < -kPi ? change + 2 * kPi : change;
-    }
-    const Vector3 offset = now.centers + now.turnB.rotate(lane.armB) - now.turnA.rotate(lane.armA);
-    const Vector3 startOffset = joint.centers + lane.armB - lane.armA;
-    const Real change = now.turnA.rotate(lane.axis).dot(offset) - lane.axis.dot(startOffset);
-    return lane.isLimit ? joint.side * change : change; // прямая предела смотрит от него
-}
-
-// Ось наклона n = x_a × x_b, силы — вдоль x_a × n: момент пары равен −n.
-LaneNow placeOnCone(const LineJoint& joint, const LineJoint::Lane& lane, const PairNow& now) {
-    constexpr Real kParallelSine = Real(1e-7); // при меньшем направления наклона нет, годится любое
-    LaneNow to;
-    to.tiltAxisA = now.turnA.rotate(joint.coneAxisA);
-    to.tiltAxisB = now.turnB.rotate(joint.coneAxisB);
-    const Vector3 across = to.tiltAxisA.cross(to.tiltAxisB);
-    const Real sine = across.length();
-    const Vector3 n = sine > kParallelSine ? (1 / sine) * across : now.turnA.rotate(joint.z);
-    to.turningArm = (lane.coneEnd * lane.lever) * to.tiltAxisA;
-    to.axis = lane.coneEnd * to.tiltAxisA.cross(n);
-    to.rail = now.turnA.rotate(lane.armA) + to.turningArm;
-    to.armB = to.rail - now.centers;
-    to.gap = lane.lever * (joint.coneHalfAngle - atan2(sine, to.tiltAxisA.dot(to.tiltAxisB)));
-    return to;
-}
-
-// Оси пары сил повёрнуты на половину изгиба: при плоском изгибе момент тогда — ровно производная энергии по углу.
-LaneNow placeOnWeld(const LineJoint& joint, const LineJoint::Lane& lane, const PairNow& now) {
-    const Quaternion frameA = now.turnA * joint.weldFrameA;
-    const Vector3 bend = rotationVector(frameA.conjugate() * (now.turnB * joint.weldFrameB));
-    const Quaternion middle = frameA * Quaternion::fromRotationVector(Real(0.5) * bend);
-    const Vector3 axes[3] = {middle.rotate({1, 0, 0}), middle.rotate({0, 1, 0}), middle.rotate({0, 0, 1})};
-    const Real bends[3] = {bend.x, bend.y, bend.z};
-    const Real spread = abs(lane.lever);
-    LaneNow to;
-    to.turningArm = lane.lever * axes[(lane.bendAxis + 1) % 3];
-    to.axis = (lane.lever / spread) * axes[(lane.bendAxis + 2) % 3];
-    to.rail = now.turnA.rotate(lane.armA) + to.turningArm;
-    to.armB = to.rail - now.centers;
-    to.stretch = spread * bends[lane.bendAxis];
-    return to;
-}
-
-LaneNow placeOnLine(const LineJoint& joint, const LineJoint::Lane& lane, const PairNow& now) {
-    if (lane.coneEnd != 0) return placeOnCone(joint, lane, now);
-    if (lane.isElastic()) return placeOnWeld(joint, lane, now);
-
-    LaneNow to;
-    to.rail = now.turnA.rotate(lane.armA);
-    to.turningArm = now.turnA.rotate(lane.turningArm);
-    to.armB = lane.isOnA ? to.rail - now.centers : now.turnB.rotate(lane.armB);
-    to.axis = now.turnA.rotate(lane.axis);
-
-    if (lane.rodLength > 0) { // стержень держит вдоль себя, как бы ни повернулся
-        const Vector3 span = now.centers + to.armB - to.rail;
-        if (const Real length = span.length(); length > kEpsilon * lane.rodLength) to.axis = (1 / length) * span;
-    }
-
-    if (lane.isSpring || lane.isLimit) to.change = coordinateChange(joint, lane, now);
-    if (lane.isLimit) to.gap = joint.gapToLimit(lane, to.change);
-    return to;
-}
-
-// Ползун или шарнир: запертые направления, привод, трение и предел хода.
-void addFreedom(LineJoint& joint, LineBuilder& builder, const SingleFreedomJoint& freedom, const Body& a, const Body& b,
-                Real h, int springsAtBody) {
-    joint.isAngular = freedom.angular();
-    if (joint.path && joint.path->rotation == PathRotation::Free) {
-        builder.lockAcross();
-    } else {
-        builder.lockAxis();
-        if (joint.isAngular) builder.lockTravel();
-        else if (joint.path && joint.path->rotation == PathRotation::FollowPath) builder.lockTurnOnce();
-        else builder.lockTurn();
-    }
-
-    joint.startCoordinate = freedom.coordinate(a, b);
-
-    if (freedom.hasMotor()) {
-        const Real most = h * freedom.driveStrength;
-        builder.push(kMotor, -most, most, freedom.motorSpeed());
-    }
-    if (freedom.friction > 0) builder.push(kFriction, -h * freedom.friction, h * freedom.friction, 0);
-    if (freedom.stiffness > 0 || freedom.damping > 0) {
-        const Vector3 axis = joint.y.cross(joint.z);
-        const Real mobility = joint.isAngular ? turnMobility(a, axis) + turnMobility(b, axis) : joint.mobility;
-        builder.pushBySpring(springOver(h, freedom.stiffness, freedom.damping, mobility, springsAtBody),
-                             joint.startCoordinate - freedom.restPosition);
-    }
-    if (freedom.limited()) {
-        const LimitGap limit = freedom.limitGap(a, b);
-        joint.side = limit.side;
-        joint.gap = limit.gap;
-        builder.push(kLimit, 0, kUnbounded, 0, limit.side);
-    }
-}
-
-// Сочленение без привода и пределов хода: чем оно держит тела, говорит lock.
-void addLock(LineBuilder& builder, LineLock lock, const Joint& source, const Body& a, const Body& b, Real h,
-             Real mobility, int springsAtBody) {
-    switch (lock) {
-    case LineLock::axis: builder.lockAxis(); break;
-    case LineLock::cross:
-        builder.lockPoint();
-        builder.lockCross();
-        break;
-    case LineLock::cone:
-        builder.lockPoint();
-        builder.limitTilt(a, b, static_cast<const BallAndSocketJoint&>(source).coneHalfAngle);
-        break;
-    case LineLock::length: builder.lockLength(static_cast<const DistanceJoint&>(source).length()); break;
-    case LineLock::elastic: builder.lockElastically(static_cast<const ElasticWeldJoint&>(source)); break;
-    case LineLock::pull: {
-        const auto& tether = static_cast<const TetherJoint&>(source);
-        builder.pull(springOver(h, tether.activeStiffness(), tether.activeDamping(), mobility, springsAtBody));
-        break;
-    }
-    }
-}
 
 } // namespace
 
 LineJoint readLineJoint(const Joint& source, const PointLockRow& row, const std::vector<Body>& bodies, Real h) {
-    const Body& a = bodies[size_t(row.a)];
-    const Body& b = bodies[size_t(row.b)];
     LineJoint joint;
-    joint.path = dynamic_cast<const PathJoint*>(&source);
-    joint.mobility = pointMobility(a, source.anchorA) + pointMobility(b, source.anchorB);
-    LineBuilder builder(joint, source, a, b);
-
-    if (const auto lock = source.lineLock()) {
-        addLock(builder, *lock, source, a, b, h, joint.mobility, row.springsAtBody);
-        return joint;
-    }
-
-    joint.orientationA = a.orientation;
-    joint.orientationB = b.orientation;
-    addFreedom(joint, builder, *source.singleFreedom(), a, b, h, row.springsAtBody);
+    LineBuilder builder(joint, source, row, bodies, h);
+    if (const auto lock = source.lineLock())
+        builder.addLock(*lock);
+    else
+        builder.addFreedom(*source.singleFreedom());
     return joint;
-}
-
-void placeLines(const LineJoint& joint, int first, SubstepPair states, ConePatch& patch) {
-    const PairNow now{turnOf(states.a), turnOf(states.b),
-                      joint.centers + toReal(states.b.deltaPosition - states.a.deltaPosition)};
-    patch.isJoint = patch.isLine = true;
-    patch.pointCount = std::min(kLanesPerPatch, joint.count - first);
-    patch.fresh = patch.friction = patch.separation = Lanes{};
-    patch.axes[1] = patch.axes[2] = Lanes3{};
-
-    for (int k = 0; k < patch.pointCount; ++k) {
-        const LineJoint::Lane& lane = joint.lanes[first + k];
-        const LaneNow place = joint.path ? placeOnPath(joint, lane, now) : placeOnLine(joint, lane, now);
-
-        setLane(patch.axes[0], k, place.axis);
-        setLane(patch.rail, k, place.rail);
-        setLane(patch.armA, k, now.centers + place.armB);
-        setLane(patch.armB, k, place.armB);
-        setLane(patch.along, k, place.along);
-        setLane(patch.turningArm, k, place.turningArm);
-        setLane(patch.tiltAxisA, k, place.tiltAxisA);
-        setLane(patch.tiltAxisB, k, place.tiltAxisB);
-
-        patch.bend[k] = place.bend;
-        patch.stretch[k] = place.stretch;
-        patch.lineGap[k] = place.gap;
-        patch.rodLength[k] = lane.rodLength;
-        patch.isPlaced[k] = lane.isPlaced;
-        patch.drag[k] = lane.drag;
-        patch.elasticity[k] = lane.elasticity;
-        patch.viscosity[k] = lane.viscosity;
-
-        const Real pull = lane.stiffness * (lane.startStretch + place.change);
-        patch.lowest[k] = lane.isSpring ? -pull : lane.lowest;
-        patch.highest[k] = lane.isSpring ? -pull : lane.highest;
-    }
 }
 
 void readLineImpulses(const LineJoint& joint, int first, const PointLockRow& row, ConePatch& patch) {

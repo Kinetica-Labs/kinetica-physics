@@ -26,8 +26,7 @@ Vector3 pointOf(TurnLock turns, int k) {
 Real jointSpread(const Body& a, const Body& b) {
     Real least = std::numeric_limits<Real>::infinity();
     for (const Body* body : {&a, &b}) {
-        const Vector3 inverse = body->mass.inverseInertia;
-        const Real largest = std::max({inverse.x, inverse.y, inverse.z});
+        const Real largest = body->mass.inverseInertia.largest();
         if (body->mass.inverseMass > 0 && largest > 0) least = std::min(least, sqrt(body->mass.inverseMass / largest));
     }
     return least;

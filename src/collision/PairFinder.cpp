@@ -119,9 +119,8 @@ StepArray<std::pair<int, int>> partPairs(const Body& a, const Body& b, Vector3 g
     if (treed.partTree) {
         const Body& other = a.partTree ? b : a;
         // Наибольший путь сближения, какой examinePair насчитает паре частей этих тел.
-        const Vector3 inverse = treed.mass.inverseInertia;
         const Real fastest = treed.linearVelocity().length() +
-                             treed.angularMomentum.length() * std::max({inverse.x, inverse.y, inverse.z}) *
+                             treed.angularMomentum.length() * treed.mass.inverseInertia.largest() *
                                  treed.shape->boundingRadius() +
                              forcedSpeedGain(treed, h);
         PartCursor parts(other);
