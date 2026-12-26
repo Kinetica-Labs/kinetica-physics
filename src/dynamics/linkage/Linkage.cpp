@@ -9,11 +9,11 @@ namespace kp {
 namespace {
 
 // block += sign · J_j M⁻¹ J_kᵀ для общего тела: как импульсы сочленения k меняют скорости расхождения у j.
-void addResponse(LinkageBlock& block, Real sign, const std::array<Real3, 6>& momentsJ,
-                 const std::array<Real3, 6>& momentsK, float inverseMass, const Symmetric<float>& inverseInertia) {
-    const Symmetric<Real> inertia = widen(inverseInertia);
+void addResponse(LinkageBlock& block, Real sign, const std::array<Vector3, 6>& momentsJ,
+                 const std::array<Vector3, 6>& momentsK, float inverseMass, const Symmetric<float>& inverseInertia) {
+    const Matrix3x3 inertia = toReal(inverseInertia);
     for (int k = 0; k < 6; ++k) {
-        const Real3 spin = inertia.apply(momentsK[k]);
+        const Vector3 spin = inertia * momentsK[k];
         for (int i = 0; i < 6; ++i) block[i][k] += sign * momentsJ[i].dot(spin);
     }
     for (int i = 0; i < 3; ++i) block[i][i] += sign * Real(inverseMass);

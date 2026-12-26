@@ -28,14 +28,11 @@ struct HullRoundPair {
           hull(hullShape.core.facet ? hullShape.core.facet->view() : viewOf(*hullShape.core.hull)),
           facet(hullShape.core.facet),
           hullIsB(hullIsSecond),
-          roundCentre(toHullAxes(roundPart.centre - hullPart.centre)),
-          roundAxis(toHullAxes(roundPart.axes[1])) {}
+          roundCentre(hullPart.toOwnAxes(roundPart.centre - hullPart.centre)),
+          roundAxis(hullPart.toOwnAxes(roundPart.axes[1])) {}
 
-    Vector3 toHullAxes(Vector3 v) const {
-        return {hullPart.axes[0].dot(v), hullPart.axes[1].dot(v), hullPart.axes[2].dot(v)};
-    }
     // Нормаль n в осях оболочки, от неё к телу, — в мировых осях, от тела a к телу b.
-    Vector3 toWorldNormal(Vector3 n) const { return (hullIsB ? Real(-1) : Real(1)) * toWorldAxes(n); }
+    Vector3 toWorldNormal(Vector3 n) const { return (hullIsB ? Real(-1) : Real(1)) * hullPart.toWorldAxes(n); }
 
     // Вершина k грани по обходу; k = count — снова первая.
     Vector3 corner(const HullFace& face, int k) const {
@@ -124,7 +121,7 @@ struct HullRoundPair {
     // Записывает точку: p — на поверхности круглого тела, gap — зазор до оболочки вдоль n. В касание она
     // входит серединой между поверхностями.
     void addRoundPoint(Contact& to, Vector3 p, Vector3 n, Real gap, std::uint32_t id) const {
-        const Vector3 middle = toWorldAxes(p - Real(0.5) * gap * n);
+        const Vector3 middle = hullPart.toWorldAxes(p - Real(0.5) * gap * n);
         addPoint(to, hullIsB ? roundPart : hullPart, hullIsB ? hullPart : roundPart,
                  hullIsB ? middle + (hullPart.centre - roundPart.centre) : middle, gap, id);
     }
@@ -137,10 +134,6 @@ struct HullRoundPair {
     }
 
 private:
-    Vector3 toWorldAxes(Vector3 v) const {
-        return v.x * hullPart.axes[0] + v.y * hullPart.axes[1] + v.z * hullPart.axes[2];
-    }
-
     // Допуск, м: место ровно на стороне грани считается над ней, иначе на плоском стыке двух граней
     // его не взяла бы ни одна из них.
     static constexpr Real kSeam = Real(1e-6);

@@ -58,8 +58,7 @@ float pointSpeedSquared(const ContactList& list, const StepArray<BodyState>& sta
     const Float3 gainA = list.bodyData[contact.a()].linearGain;
     const Float3 gainB = list.bodyData[contact.b()].linearGain;
     const float gainSquared = std::max({gainA.dot(gainA), gainB.dot(gainB), kLeastGainSquared});
-    const Float3 speed = (b.linearVelocity + b.angularVelocity.cross(contact.points[k].armB)) -
-                         (a.linearVelocity + a.angularVelocity.cross(contact.points[k].armA));
+    const Float3 speed = relativePointVelocity(a, contact.points[k].armA, b, contact.points[k].armB);
     return speed.dot(speed) / gainSquared;
 }
 

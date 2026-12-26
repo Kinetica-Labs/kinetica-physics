@@ -3,6 +3,7 @@
 // T = FloatLane8 (восемь сразу, полосы AVX2): основной шаг считает по одним формулам и так, и так. Операции
 // над самими полосами — в FloatLanes.hpp; четыре Real одной командой для точных вычислений — в RealLanes.hpp.
 
+#include "math/Matrix3x3.hpp"
 #include "math/Quaternion.hpp"
 #include "math/Vector3.hpp"
 
@@ -51,7 +52,14 @@ using Float3 = LaneVector<float>;
 
 inline Float3 toFloat(Vector3 v) { return {float(v.x), float(v.y), float(v.z)}; }
 inline Rotation<float> toFloat(Quaternion q) { return {{float(q.x), float(q.y), float(q.z)}, float(q.w)}; }
+inline Symmetric<float> toFloat(const Matrix3x3& m) {
+    return {float(m.rows[0].x), float(m.rows[0].y), float(m.rows[0].z),
+            float(m.rows[1].y), float(m.rows[1].z), float(m.rows[2].z)};
+}
 inline Vector3 toReal(Float3 v) { return {v.x, v.y, v.z}; }
+inline Matrix3x3 toReal(const Symmetric<float>& s) {
+    return {{{s.xx, s.xy, s.xz}, {s.xy, s.yy, s.yz}, {s.xz, s.yz, s.zz}}};
+}
 
 // 1 / x для положительного x, иначе 0.
 inline float reciprocal(float x) { return x > 0 ? 1.0f / x : 0.0f; }

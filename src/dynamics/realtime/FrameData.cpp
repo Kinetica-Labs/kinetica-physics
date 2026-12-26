@@ -59,8 +59,7 @@ static bool mayCloseWithin(const Contact& contact, const StepArray<BodyState>& s
     const BodyState& b = states[contact.b()];
     for (int k = 0; k < contact.pointCount; ++k) {
         const auto& point = contact.points[k];
-        const Float3 apart = b.linearVelocity + b.angularVelocity.cross(point.armB) - a.linearVelocity -
-                             a.angularVelocity.cross(point.armA);
+        const Float3 apart = relativePointVelocity(a, point.armA, b, point.armB);
         if (point.separation < 0) return true;
         const float reach = kSpeedReserve * duration;
         if (point.separation * point.separation < reach * reach * apart.dot(apart)) return true;

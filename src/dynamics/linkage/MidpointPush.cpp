@@ -5,27 +5,6 @@
 #include <limits>
 
 namespace kp {
-namespace {
-
-Float3 narrow(Real3 v) { return {float(v.x), float(v.y), float(v.z)}; }
-
-Matrix3 matrixOf(const Symmetric<float>& inertia) {
-    const Symmetric<Real> s = widen(inertia);
-    return {{s.xx, s.xy, s.xz}, {s.xy, s.yy, s.yz}, {s.xz, s.yz, s.zz}};
-}
-
-Matrix3 product(const Matrix3& a, const Matrix3& b) {
-    const auto rowOf = [&](Real3 row) { return row.x * b.x + row.y * b.y + row.z * b.z; };
-    return {rowOf(a.x), rowOf(a.y), rowOf(a.z)};
-}
-
-Matrix3 inverse(const Matrix3& m) {
-    const Real3 first{m.x.x, m.y.x, m.z.x}, second{m.x.y, m.y.y, m.z.y}, third{m.x.z, m.y.z, m.z.z};
-    const Real scale = 1 / first.dot(second.cross(third));
-    return {scale * second.cross(third), scale * third.cross(first), scale * first.cross(second)};
-}
-
-} // namespace
 
 MidpointPush::MidpointPush(const StepArray<LinkedJoint>& joints, const StepArray<std::pair<int, int>>& couplings,
                            const LinkageMatrix& pattern, StepArray<LinkedBody>& bodies, StepArray<PointLockRow>& rows,
@@ -33,13 +12,13 @@ MidpointPush::MidpointPush(const StepArray<LinkedJoint>& joints, const StepArray
     : m_joints(joints), m_couplings(couplings), m_pattern(pattern), m_bodies(bodies), m_rows(rows), m_h(h),
       m_moving(bodies.size()), m_impulses(joints.size()), m_rates(joints.size()), m_change(joints.size()) {
     for (size_t i = 0; i < bodies.size(); ++i) {
-        m_moving[i].velocity = widen(bodies[i].startVelocity);
-        m_moving[i].spin = widen(bodies[i].startSpin);
+        m_moving[i].velocity = toReal(bodies[i].startVelocity);
+        m_moving[i].spin = toReal(bodies[i].startSpin);
     }
     for (const LinkedJoint& joint : joints) {
         const PointLockRow& row = rows[joint.row];
-        m_moving[size_t(joint.a)].inverseInertia = matrixOf(row.inverseInertiaA);
-        m_moving[size_t(joint.b)].inverseInertia = matrixOf(row.inverseInertiaB);
+        m_moving[size_t(joint.a)].inverseInertia = toReal(row.inverseInertiaA);
+        m_moving[size_t(joint.b)].inverseInertia = toReal(row.inverseInertiaB);
     }
 }
 
@@ -97,8 +76,8 @@ void MidpointPush::writeVelocities(StepArray<BodyState>& states) {
         LinkedBody& body = m_bodies[i];
         BodyState& state = states[body.index];
         if (body.data->isDynamic) {
-            state.linearVelocity = narrow(m_moving[i].velocity);
-            state.angularVelocity = narrow(m_moving[i].spin);
+            state.linearVelocity = toFloat(m_moving[i].velocity);
+            state.angularVelocity = toFloat(m_moving[i].spin);
         }
         body.turn = freeTurn(state.angularVelocity, product(state.deltaRotation, body.orientation), *body.data, m_h);
     }
@@ -124,20 +103,20 @@ void MidpointPush::gatherImpulses() {
     for (size_t j = 0; j < m_joints.size(); ++j) {
         const LinkedJoint& joint = m_joints[j];
         const LinkageRow& impulse = m_impulses[j];
-        Real3 turn{};
-        for (int k = 0; k < joint.axisCount; ++k) turn = turn + impulse[size_t(3 + k)] * widen(joint.axes[k]);
+        Vector3 turn{};
+        for (int k = 0; k < joint.axisCount; ++k) turn = turn + impulse[size_t(3 + k)] * toReal(joint.axes[k]);
         for (const Side& side : sidesOf(joint)) {
             MovingBody& body = m_moving[size_t(side.body)];
             const Float3 shift = armShift(side);
-            const Real3 end = widen(side.arm + shift);
-            const Real3 push = side.sign * Real3{impulse[0], impulse[1], impulse[2]};
+            const Vector3 end = toReal(side.arm + shift);
+            const Vector3 push = side.sign * Vector3{impulse[0], impulse[1], impulse[2]};
             body.force = body.force + push;
-            body.torque = body.torque + widen(side.arm + 0.5f * shift).cross(push) + side.sign * turn;
+            body.torque = body.torque + toReal(side.arm + 0.5f * shift).cross(push) + side.sign * turn;
             const Real half = Real(m_h) / 2;
             const Real along = end.dot(push);
-            body.stiffness.x = body.stiffness.x + half * (Real3{along, 0, 0} - end.x * push);
-            body.stiffness.y = body.stiffness.y + half * (Real3{0, along, 0} - end.y * push);
-            body.stiffness.z = body.stiffness.z + half * (Real3{0, 0, along} - end.z * push);
+            body.stiffness.rows[0] += half * (Vector3{along, 0, 0} - end.x * push);
+            body.stiffness.rows[1] += half * (Vector3{0, along, 0} - end.y * push);
+            body.stiffness.rows[2] += half * (Vector3{0, 0, along} - end.z * push);
         }
     }
 }
@@ -149,14 +128,14 @@ Real MidpointPush::measureMisses() {
         const LinkedBody& linked = m_bodies[i];
         if (!linked.data->isDynamic) continue;
         MovingBody& body = m_moving[i];
-        Matrix3 stiffened = product(body.inverseInertia, body.stiffness);
-        stiffened.x.x += 1;
-        stiffened.y.y += 1;
-        stiffened.z.z += 1;
-        const Matrix3 softened = inverse(stiffened);
-        body.response = product(softened, body.inverseInertia);
-        body.velocityMiss = widen(linked.startVelocity) + Real(linked.data->inverseMass) * body.force - body.velocity;
-        body.spinMiss = softened.apply(widen(linked.startSpin) + body.inverseInertia.apply(body.torque) - body.spin);
+        Matrix3x3 stiffened = body.inverseInertia * body.stiffness;
+        stiffened.rows[0].x += 1;
+        stiffened.rows[1].y += 1;
+        stiffened.rows[2].z += 1;
+        const Matrix3x3 softened = stiffened.inverse();
+        body.response = softened * body.inverseInertia;
+        body.velocityMiss = toReal(linked.startVelocity) + Real(linked.data->inverseMass) * body.force - body.velocity;
+        body.spinMiss = softened * (toReal(linked.startSpin) + body.inverseInertia * body.torque - body.spin);
         largestSquared = std::max({largestSquared, body.velocityMiss.dot(body.velocityMiss),
                                    body.spinMiss.dot(body.spinMiss)});
     }
@@ -184,7 +163,7 @@ void MidpointPush::addResponse(LinkageBlock& block, const LinkedJoint& one, cons
             const auto rates = unitMoments(measured.arm + armShift(measured), one.axes);
             const auto moments = unitMoments(pushed.arm + 0.5f * armShift(pushed), other.axes);
             for (size_t k = 0; k < size_t(other.rowCount()); ++k) {
-                const Real3 spin = m_moving[size_t(measured.body)].response.apply(moments[k]);
+                const Vector3 spin = m_moving[size_t(measured.body)].response * moments[k];
                 for (size_t i = 0; i < size_t(one.rowCount()); ++i) block[i][k] += sign * rates[i].dot(spin);
             }
             const Real inverseMass = m_bodies[size_t(measured.body)].data->inverseMass;
@@ -220,11 +199,11 @@ void MidpointPush::applyChange() {
             if (!isDynamic(side)) continue;
             MovingBody& body = m_moving[size_t(side.body)];
             const auto moments = unitMoments(side.arm + 0.5f * armShift(side), m_joints[j].axes);
-            Real3 torque{};
+            Vector3 torque{};
             for (size_t k = 0; k < size_t(m_joints[j].rowCount()); ++k) torque = torque + change[k] * moments[k];
             const Real inverseMass = m_bodies[size_t(side.body)].data->inverseMass;
-            body.velocity = body.velocity + (side.sign * inverseMass) * Real3{change[0], change[1], change[2]};
-            body.spin = body.spin + side.sign * body.response.apply(torque);
+            body.velocity = body.velocity + (side.sign * inverseMass) * Vector3{change[0], change[1], change[2]};
+            body.spin = body.spin + side.sign * (body.response * torque);
         }
     }
 }

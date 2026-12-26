@@ -75,15 +75,9 @@ ProfileMatrix BodySpaceSolve::massMatrix(const Layout& layout) const {
         const Body& body = m_bodies[layout.listed[q]];
         const int base = 6 * int(q);
         for (int d = 0; d < 3; ++d) k.at(base + d, base + d) = 1 / body.mass.inverseMass;
-        // Тензор инерции в мире: R diag(I) Rᵀ, по столбцам.
-        const Vector3 moments{1 / body.mass.inverseInertia.x, 1 / body.mass.inverseInertia.y,
-                              1 / body.mass.inverseInertia.z};
-        for (int c = 0; c < 3; ++c) {
-            const Vector3 column = body.orientation.rotate(
-                moments.scaled(body.orientation.rotateInverse({Real(c == 0), Real(c == 1), Real(c == 2)})));
-            const Real entries[3] = {column.x, column.y, column.z};
-            for (int r = c; r < 3; ++r) k.at(base + 3 + r, base + 3 + c) = entries[r];
-        }
+        const Matrix3x3 inertia = inertiaInWorld(body);
+        for (int c = 0; c < 3; ++c)
+            for (int r = c; r < 3; ++r) k.at(base + 3 + r, base + 3 + c) = inertia.rows[r][c];
     }
     return k;
 }

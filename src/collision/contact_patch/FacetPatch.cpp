@@ -48,21 +48,17 @@ struct FacetPair {
           core(bodyPart.core),
           prismIsB(isPrismB),
           prismToBody(body.centre - prism.centre),
-          bodyCentre(toPrismAxes(prismToBody)),
+          bodyCentre(prism.toOwnAxes(prismToBody)),
           height(dotNormals(bodyCentre) - facet.offset) {
-        cosine[1] = dotNormals(toPrismAxes(body.axes[1]));
+        cosine[1] = dotNormals(prism.toOwnAxes(body.axes[1]));
         if (core.hull) {
-            cosine[0] = dotNormals(toPrismAxes(body.axes[0]));
-            cosine[2] = dotNormals(toPrismAxes(body.axes[2]));
+            cosine[0] = dotNormals(prism.toOwnAxes(body.axes[0]));
+            cosine[2] = dotNormals(prism.toOwnAxes(body.axes[2]));
         }
     }
 
-    Vector3 toPrismAxes(Vector3 v) const { return {prism.axes[0].dot(v), prism.axes[1].dot(v), prism.axes[2].dot(v)}; }
     // Нормаль треугольника наружу призмы, мир.
-    Vector3 triangleNormal() const {
-        const Vector3 n = facet.face.normal;
-        return n.x * prism.axes[0] + n.y * prism.axes[1] + n.z * prism.axes[2];
-    }
+    Vector3 triangleNormal() const { return prism.toWorldAxes(facet.face.normal); }
     // Нормаль плоскости в осях тела.
     Vector3 normalInBodyAxes(int plane) const { return {cosine[0][plane], cosine[1][plane], cosine[2][plane]}; }
     // Составляющие места p вдоль нормалей плоскостей, м; p задано в осях тела от его центра.
@@ -98,7 +94,7 @@ struct FacetPair {
         if (within.motion) { // PairMotion::needed сразу вдоль четырёх нормалей
             const Vector3 shift = within.motion->shift;
             // Сближение −n · shift вдоль нормали n от A к B; у призмы B нормаль смотрит к A, и знак обратный.
-            const Lanes closing = (prismIsB ? Real(1) : Real(-1)) * dotNormals(toPrismAxes(shift));
+            const Lanes closing = (prismIsB ? Real(1) : Real(-1)) * dotNormals(prism.toOwnAxes(shift));
             allowed = kp::smaller(allowed, within.motion->restingGap + within.motion->rotationShift + kContactDistance +
                                                Real(0.5) * (shift.length() + closing));
         }
@@ -159,7 +155,7 @@ private:
         const Vector3 fromEnd = apex - facet.corner[(side + 1) % 3];
         const Vector3 towardApex = out.dot(fromStart) * out + facet.rise[side] * facet.face.normal;
         const Vector3 apexToBody = bodyCentre - apex;
-        const Vector3 axis = toPrismAxes(body.axes[1]);
+        const Vector3 axis = prism.toOwnAxes(body.axes[1]);
 
         const Lanes3 normals{{out.x, towardApex.x, fromStart.x, fromEnd.x},
                              {out.y, towardApex.y, fromStart.y, fromEnd.y},

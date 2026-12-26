@@ -54,6 +54,10 @@ struct alignas(64) PlacedPart {
         axes[2] = pose.direction({0, 0, 1});
     }
 
+    // Вектор из осей мира — в оси части и обратно.
+    Vector3 toOwnAxes(Vector3 v) const { return {axes[0].dot(v), axes[1].dot(v), axes[2].dot(v)}; }
+    Vector3 toWorldAxes(Vector3 v) const { return v.x * axes[0] + v.y * axes[1] + v.z * axes[2]; }
+
     // Докуда брусок с осями boxAxes достаёт от своего центра вдоль n, м.
     Real reach(const Vector3 (&boxAxes)[3], Vector3 n) const {
         return halfExtents.x * abs(boxAxes[0].dot(n)) + halfExtents.y * abs(boxAxes[1].dot(n)) +

@@ -155,8 +155,7 @@ bool canStand(const ContactList& list, const StepArray<BodyState>& states, int b
     const float gravity = -list.bodyData[body].linearGain.dot(up) / h;
     if (!(height > 0) || !(gravity > 0)) return true; // центр масс не выше подошвы или тяжести нет: падать нечему
 
-    const BodyState& support = states[pillar.supportBody];
-    const Float3 supportVelocity = support.linearVelocity + support.angularVelocity.cross(sole.armFromSupport);
+    const Float3 supportVelocity = pointVelocity(states[pillar.supportBody], sole.armFromSupport);
     const Float3 relativeVelocity = (1 / pillar.mass) * pillar.momentum - supportVelocity;
     const float tippingTime = std::sqrt(4 * height / (3 * gravity));
     const Float3 capture = sole.armFromBody + lever + tippingTime * relativeVelocity;

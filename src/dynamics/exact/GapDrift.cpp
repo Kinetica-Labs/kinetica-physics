@@ -46,8 +46,7 @@ Real leverTurn(const Body& start, const Body& end, Vector3 was, Vector3 now) {
 // скоростью travel, без сил: ω × (travel − v) + α × r.
 Vector3 freeAcceleration(const Body& body, Vector3 point, Vector3 travel) {
     const Vector3 w = body.angularVelocity();
-    const Vector3 rate = body.hasInfiniteMass() ? Vector3{} : body.inverseInertiaTimes(body.angularMomentum.cross(w));
-    return w.cross(travel - body.linearVelocity()) + rate.cross(point - body.position);
+    return w.cross(travel - body.linearVelocity()) + body.freeAngularAcceleration().cross(point - body.position);
 }
 
 // Точка, на которой пара стоит: последняя из давящих, а если не давит ни одна — самая глубокая из касающихся.

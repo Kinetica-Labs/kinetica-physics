@@ -5,6 +5,7 @@
 // (orderCandidates). Рабочие массивы даёт вызывающий (ClipScratch), точки уходят в его функцию add.
 
 #include "collision/narrowphase/ContactCandidate.hpp"
+#include "collision/shapes/Support.hpp"
 #include "Sat.hpp"
 
 #include <algorithm>
@@ -110,25 +111,13 @@ inline void cutByWall(const ClipPolygon& from, const Wall& wall, int side, Real 
     }
 }
 
-// Номер вершины, самой далёкой против направления n; из равных — первая.
-inline int deepestVertex(const Vector3* vertices, int count, Vector3 n) {
-    int deepest = 0;
-    Real least = vertices[0].dot(n);
-    for (int i = 1; i < count; ++i)
-        if (const Real along = vertices[i].dot(n); along < least) {
-            least = along;
-            deepest = i;
-        }
-    return deepest;
-}
-
 // Грань, которой тело обращено к плоскости с нормалью n: из граней при самой глубокой вершине —
 // та, что сильнее всех смотрит навстречу n. Самая глубокая вершина обязана попасть в контакт, а
 // грань, которая просто сильнее всех смотрит навстречу, может её не содержать: у острой вершины
 // пирамиды все грани круты, и какая-нибудь грань в стороне оказывается «более встречной». У бруска
 // оба выбора совпадают.
 inline int facingFace(const TransformedView& body, Vector3 n) {
-    const int deepest = deepestVertex(body.vertices, body.shape.vertexCount, n);
+    const int deepest = hullSupportVertex(body.vertices, body.shape.vertexCount, -n);
     int best = -1;
     for (int face = 0; face < body.shape.faceCount; ++face)
         if (onLoop(body.shape, face, deepest) && (best < 0 || body.normals[face].dot(n) < body.normals[best].dot(n)))
@@ -139,7 +128,7 @@ inline int facingFace(const TransformedView& body, Vector3 n) {
 // Box3D b3FindIncidentFace: у опорной вершины выбирается ребро, наиболее параллельное
 // опорной плоскости. Из его двух граней берётся сильнее обращённая к плоскости.
 template<class Normal> int incidentPolygon(const HullView& hull, const Vector3* vertices, Vector3 n, Normal normal) {
-    const int deepest = deepestVertex(vertices, hull.vertexCount, n);
+    const int deepest = hullSupportVertex(vertices, hull.vertexCount, -n);
     const HullEdge* best = nullptr;
     Real least = std::numeric_limits<Real>::infinity();
     for (int i = 0; i < hull.edgeCount; ++i) {

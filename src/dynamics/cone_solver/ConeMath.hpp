@@ -64,11 +64,12 @@ inline Lanes3 toWorld(const ConePatch& patch, const Lanes3& axes) {
 }
 
 // Скорость точек вдоль осей площадки при скоростях тел v: J v = (v_b − v_a) + (ω_b × r_b − ω_a × r_a).
-inline Lanes3 relativePointVelocity(const ConePatch& p, const ConeSystem::Twist* v) {
-    const ConeSystem::Twist& a = v[p.a];
-    const ConeSystem::Twist& b = v[p.b];
+inline Lanes3 relativePointVelocity(const ConePatch& p, const ConeSystem::Twist& a, const ConeSystem::Twist& b) {
     return toAxes(p, (wide(b.linear) - wide(a.linear)) +
                          (cross(wide(b.angular), p.armB) - cross(wide(a.angular), p.armA)));
+}
+inline Lanes3 relativePointVelocity(const ConePatch& p, const ConeSystem::Twist* v) {
+    return relativePointVelocity(p, v[p.a], v[p.b]);
 }
 
 // Импульсы точек — телам: Jᵀ λ. Телу a достаётся минус то, что получает b.

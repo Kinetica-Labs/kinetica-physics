@@ -120,9 +120,7 @@ void stopApproach(const Contact& contact, const PointInput<float>& point, bool u
     const BodyState& a = states[contact.a()];
     const BodyState& b = states[contact.b()];
     const Float3 n = contact.normal;
-    const float approach = (b.linearVelocity + b.angularVelocity.cross(point.armB) - a.linearVelocity -
-                            a.angularVelocity.cross(point.armA))
-                               .dot(n);
+    const float approach = relativePointVelocity(a, point.armA, b, point.armB).dot(n);
     if (approach >= 0) return;
     const Float3 armCrossNormal = (upperIsB ? point.armB : point.armA).cross(n);
     const float impulse = (upperIsB ? -approach : approach) /

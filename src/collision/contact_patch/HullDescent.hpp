@@ -79,7 +79,7 @@ private:
 
     // От круглого тела к оболочке в прошлом кадре, в осях оболочки: вдоль него кромка цилиндра ближе всего.
     Vector3 directionToHull(const Contact& previous) const {
-        return m_pair.toHullAxes((m_pair.hullIsB ? 1 : -1) * toReal(previous.normal));
+        return m_pair.hullPart.toOwnAxes((m_pair.hullIsB ? 1 : -1) * toReal(previous.normal));
     }
 
     // Строит симплекс по памяти прошлого кадра; ложь — памяти нет или она не годится.

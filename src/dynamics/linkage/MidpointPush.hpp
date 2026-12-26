@@ -13,11 +13,6 @@
 
 namespace kp {
 
-struct Matrix3 {
-    Real3 x, y, z; // строки
-    Real3 apply(Real3 v) const { return {x.dot(v), y.dot(v), z.dot(v)}; }
-};
-
 class MidpointPush {
 public:
     MidpointPush(const StepArray<LinkedJoint>& joints, const StepArray<std::pair<int, int>>& couplings,
@@ -29,12 +24,12 @@ public:
 
 private:
     struct MovingBody {
-        Real3 velocity, spin;
-        Matrix3 inverseInertia; // в осях мира
-        Real3 force, torque; // сумма импульсов сочленений и их моментов
-        Matrix3 stiffness;   // −∂torque/∂spin: поворот меняет и само плечо
-        Matrix3 response;    // прибавка вращения от момента вместе с этой жёсткостью
-        Real3 velocityMiss, spinMiss; // чего скоростям не хватает до импульсов
+        Vector3 velocity, spin;
+        Matrix3x3 inverseInertia; // в осях мира
+        Vector3 force, torque; // сумма импульсов сочленений и их моментов
+        Matrix3x3 stiffness;   // −∂torque/∂spin: поворот меняет и само плечо
+        Matrix3x3 response;    // прибавка вращения от момента вместе с этой жёсткостью
+        Vector3 velocityMiss, spinMiss; // чего скоростям не хватает до импульсов
     };
     // Сторона сочленения: знак, с которым импульс действует на тело, и плечо.
     struct Side {

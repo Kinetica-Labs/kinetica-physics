@@ -17,13 +17,9 @@ struct LinkedJoint {
     int rowCount() const { return 3 + axisCount; }
 };
 
-inline Symmetric<Real> widen(const Symmetric<float>& s) {
-    return {Real(s.xx), Real(s.xy), Real(s.xz), Real(s.yy), Real(s.yz), Real(s.zz)};
-}
-
 // Моменты, с которыми шесть единичных импульсов сочленения действуют на тело с плечом arm: три вдоль осей мира через
 // точку и три вокруг запертых осей.
-std::array<Real3, 6> unitMoments(Float3 arm, const Float3* axes);
+std::array<Vector3, 6> unitMoments(Float3 arm, const Float3* axes);
 
 // Скорости расхождения точки, м/с, и запертых осей, рад/с.
 LinkageRow separationRate(const LinkedJoint& joint, const PointLockRow& row, const StepArray<BodyState>& states);

@@ -16,7 +16,12 @@ Lanes3 arcOf(const Twist& velocity, const Lanes3& arm, Real h) {
     return all(1 / h) * (chord - all(2) * across);
 }
 
-// То же, если плечо arm уже отодвинуто от начала подшага на shift.
+// Средняя за подшаг h скорость конца плеча arm, м/с: за подшаг он сдвинется ровно на h · armVelocity.
+Lanes3 armVelocity(const Twist& velocity, const Lanes3& arm, Real h) {
+    return arcOf(velocity, arm, h) + cross(wide(velocity.angular), arm);
+}
+
+// То же, что arcOf, если плечо arm уже отодвинуто от начала подшага на shift.
 Lanes3 arcOf(const Twist& velocity, const Lanes3& arm, const Lanes3& shift, Real h) {
     return arcOf(velocity, arm - shift, h) - cross(wide(velocity.angular), shift);
 }
@@ -62,7 +67,7 @@ Lanes tiltArcVelocity(const ConeSystem& system, const ConePatch& patch) {
     if (!any(isTilt & isNear)) return Lanes{};
 
     const auto turned = [&](const Twist& velocity, const Lanes3& axis) {
-        return axis + all(h) * (arcOf(velocity, axis, h) + cross(wide(velocity.angular), axis));
+        return axis + all(h) * armVelocity(velocity, axis, h);
     };
     const auto sineOf = [](const Lanes3& x, const Lanes3& y) {
         const Lanes3 across = cross(x, y);
@@ -86,7 +91,7 @@ Lanes lineArcVelocity(const ConeSystem& system, size_t patchIndex) {
     const Twist& a = system.velocity[patch.a];
     const Twist& b = system.velocity[patch.b];
     const auto shiftOf = [&](const Twist& velocity, const Lanes3& arm) {
-        return all(h) * (arcOf(velocity, arm, h) + cross(wide(velocity.angular), arm));
+        return all(h) * armVelocity(velocity, arm, h);
     };
     const Lanes3 normal = patch.axes[0] + shiftOf(a, patch.axes[0]);
     const Lanes3 offset = (patch.armA - patch.rail) + all(h) * (wide(b.linear) - wide(a.linear)) +
@@ -157,7 +162,7 @@ Lanes3 arcVelocityOf(const ConeSystem& system, size_t patchIndex) {
 void moveArmsToMiddle(ConeSystem& system) {
     const Real h = system.substep;
     shiftArms(system, [&](const Twist& velocity, const Lanes3& arm) {
-        return all(h / 2) * (arcOf(velocity, arm, h) + cross(wide(velocity.angular), arm));
+        return all(h / 2) * armVelocity(velocity, arm, h);
     });
 }
 

@@ -18,9 +18,10 @@ LinkageRow rowOf(const LinkedJoint& joint, Float3 point, Float3 spin, Float3 tur
 
 } // namespace
 
-std::array<Real3, 6> unitMoments(Float3 arm, const Float3* axes) {
-    const Real3 r = widen(arm);
-    return {r.cross({1, 0, 0}), r.cross({0, 1, 0}), r.cross({0, 0, 1}), widen(axes[0]), widen(axes[1]), widen(axes[2])};
+std::array<Vector3, 6> unitMoments(Float3 arm, const Float3* axes) {
+    const Vector3 r = toReal(arm);
+    return {r.cross({1, 0, 0}), r.cross({0, 1, 0}), r.cross({0, 0, 1}),
+            toReal(axes[0]), toReal(axes[1]), toReal(axes[2])};
 }
 
 LinkageRow separationRate(const LinkedJoint& joint, const PointLockRow& row, const StepArray<BodyState>& states) {

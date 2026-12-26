@@ -22,7 +22,7 @@ public:
         : m_pair(pair), m_face(face) {
         m_axis = axisCosine < 0 ? -pair.roundAxis : pair.roundAxis;
         m_low = pair.core.coreRadius * (axisSine > kUpright ? (1 / axisSine) * (abs(axisCosine) * m_axis - face.normal)
-                                                            : pair.toHullAxes(pair.roundPart.axes[0]));
+                                                            : pair.hullPart.toOwnAxes(pair.roundPart.axes[0]));
         m_side = m_axis.cross(m_low);
         m_centre = pair.roundCentre - (pair.core.halfLength + pair.core.roundingRadius) * m_axis;
         m_up = supportNormal();
@@ -111,13 +111,10 @@ private:
             const Real a = outward.dot(m_low);
             const Real b = outward.dot(m_side);
             const Real c = -outward.dot(m_centre - m_pair.corner(m_face, k));
-            const Real square = a * a + b * b;
-            if (square <= c * c) continue;
-            const Real root = sqrt(square - c * c);
-            for (int sign : {-1, 1}) {
-                const std::uint32_t id = kCrossingId + 2 * std::uint32_t(k) + (sign > 0);
-                addRim((a * c - sign * b * root) / square, (b * c + sign * a * root) / square, id, maxSeparation, k);
-            }
+            visitCircleCrossings(a, b, c, [&](SinCos angle, int which) {
+                const std::uint32_t id = kCrossingId + 2 * std::uint32_t(k) + std::uint32_t(which);
+                addRim(angle.cos, angle.sin, id, maxSeparation, k);
+            });
         }
     }
 

@@ -15,9 +15,10 @@ Real kineticEnergy(const StepArray<LinkedBody>& bodies, const StepArray<BodyStat
     for (const LinkedBody& body : bodies) {
         if (!body.data->isDynamic) continue;
         const BodyState& state = states[body.index];
-        const Real3 speed = widen(state.linearVelocity);
-        const Real3 spin = widen(product(state.deltaRotation, body.orientation).rotateInverse(state.angularVelocity));
-        const Real3 inertia = widen(body.inertia);
+        const Vector3 speed = toReal(state.linearVelocity);
+        const FloatRotation orientation = product(state.deltaRotation, body.orientation);
+        const Vector3 spin = toReal(orientation.rotateInverse(state.angularVelocity));
+        const Vector3 inertia = toReal(body.inertia);
         energy += (speed.dot(speed) / Real(body.data->inverseMass) + inertia.x * spin.x * spin.x +
                    inertia.y * spin.y * spin.y + inertia.z * spin.z * spin.z) / 2;
     }
@@ -30,8 +31,9 @@ Real excessWork(const StepArray<LinkedBody>& bodies, const StepArray<BodyState>&
     Real excess = 0;
     for (const LinkedBody& body : bodies) {
         if (!body.data->isDynamic) continue;
-        const Real3 gain = widen(body.data->linearGain);
-        const Real3 change = widen(body.startVelocity) - widen(states[body.index].linearVelocity) - Real(0.5) * gain;
+        const Vector3 gain = toReal(body.data->linearGain);
+        const Vector3 change = toReal(body.startVelocity) - toReal(states[body.index].linearVelocity) -
+                               Real(0.5) * gain;
         excess += gain.dot(change) / Real(body.data->inverseMass);
     }
     return excess;
@@ -86,13 +88,13 @@ void LinkageEnergy::removeGain(const StepArray<LinkedBody>& linked, StepArray<Bo
 void LinkageEnergy::changeEnergy(const StepArray<LinkedBody>& linked, StepArray<BodyState>& states, Real energy,
                                  Real change) const {
     Real mass = 0;
-    Real3 momentum{};
+    Vector3 momentum{};
     for (const LinkedBody& body : linked) {
         if (m_isAnchored || !body.data->isDynamic) continue;
         mass += 1 / Real(body.data->inverseMass);
-        momentum = momentum + (1 / Real(body.data->inverseMass)) * widen(states[body.index].linearVelocity);
+        momentum = momentum + (1 / Real(body.data->inverseMass)) * toReal(states[body.index].linearVelocity);
     }
-    const Real3 common = mass > 0 ? (1 / mass) * momentum : Real3{};
+    const Vector3 common = mass > 0 ? (1 / mass) * momentum : Vector3{};
     const Real relative = energy - mass * common.dot(common) / 2;
     const Real kept = relative + change > 0 ? sqrt(1 + change / relative) : 0;
     const Float3 shift{float((1 - kept) * common.x), float((1 - kept) * common.y), float((1 - kept) * common.z)};

@@ -59,11 +59,8 @@ Lanes LandingPrediction::closingSpeed(size_t patchIndex, const StepArray<Twist>&
                                       const StepArray<Twist>& velocitiesB) const {
     const ConePatch& patch = m_system.patches[patchIndex];
     const ConePoints& points = m_system.points[patchIndex];
-    const Twist& a = velocitiesA[patch.a];
-    const Twist& b = velocitiesB[patch.b];
-    const Lanes3 u = (wide(b.linear) - wide(a.linear)) +
-                     (cross(wide(b.angular), patch.armB) - cross(wide(a.angular), patch.armA));
-    return pick(points.live > Lanes{}, toAxes(patch, u).x + biasVelocity(patch, points, m_system.substep).x, Lanes{});
+    const Lanes3 velocity = relativePointVelocity(patch, velocitiesA[patch.a], velocitiesB[patch.b]);
+    return pick(points.live > Lanes{}, velocity.x + biasVelocity(patch, points, m_system.substep).x, Lanes{});
 }
 
 // Шаг прохода через площадку. Ответ — дошёл ли проход до нового тела.

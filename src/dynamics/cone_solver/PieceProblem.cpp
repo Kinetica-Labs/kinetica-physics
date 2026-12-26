@@ -30,17 +30,11 @@ void setRows(Lanes (&rows)[3], const Symmetric<float>& matrix) {
     rows[2] = Lanes{matrix.xz, matrix.yz, matrix.zz, 0};
 }
 
-Matrix3x3 matrixOf(const Symmetric<float>& symmetric) {
-    return Matrix3x3{{{symmetric.xx, symmetric.xy, symmetric.xz},
-                      {symmetric.xy, symmetric.yy, symmetric.yz},
-                      {symmetric.xz, symmetric.yz, symmetric.zz}}};
-}
-
 ConeBody coneBodyOf(const BodySolverData& data, const BodyState& state) {
     ConeBody body;
     body.mass = 1 / Real(data.inverseMass);
     setRows(body.inverseInertia, data.inverseInertia);
-    const Matrix3x3 inertia = matrixOf(data.inverseInertia).inverse();
+    const Matrix3x3 inertia = toReal(data.inverseInertia).inverse();
     for (int k = 0; k < 3; ++k) body.inertia[k] = packed(inertia.rows[k]);
     body.velocity = {packed(toReal(state.linearVelocity)), packed(toReal(state.angularVelocity))};
     body.gain = {packed(toReal(data.linearGain)), packed(toReal(data.angularGain))};

@@ -16,10 +16,10 @@ namespace {
 // У круглого тела точка касания contact перекатывается по поверхности. По дуге вместе с телом идёт точка его ядра
 // moving — центр шара или точка оси цилиндра.
 Vector3 geometricAcceleration(const Body& body, Vector3 moving, Vector3 contact) {
-    if (body.hasInfiniteMass() && !isDriven(body)) return {}; // у движимого тела ω задана и постоянна: остаётся ω × (ω × r)
+    // У движимого тела ω задана и постоянна: остаётся ω × (ω × r).
+    if (body.hasInfiniteMass() && !isDriven(body)) return {};
     const Vector3 w = body.angularVelocity();
-    const Vector3 alpha = body.inverseInertiaTimes(body.angularMomentum.cross(w));
-    return w.cross(w.cross(moving - body.position)) + alpha.cross(contact - body.position);
+    return w.cross(w.cross(moving - body.position)) + body.freeAngularAcceleration().cross(contact - body.position);
 }
 
 } // namespace
@@ -59,8 +59,7 @@ Real ContactRows::setDrift(const std::vector<Body>& moving) {
         const Body& b = moving[pair.b];
         const Vector3 sliding = geometricAcceleration(b, pair.centre + pair.roundB * pair.normal, pair.centre) -
                                 geometricAcceleration(a, pair.centre - pair.roundA * pair.normal, pair.centre);
-        const Vector3 spinning = b.inverseInertiaTimes(b.angularMomentum.cross(b.angularVelocity())) -
-                                 a.inverseInertiaTimes(a.angularMomentum.cross(a.angularVelocity()));
+        const Vector3 spinning = b.freeAngularAcceleration() - a.freeAngularAcceleration();
         pair.drift = {pair.tangent1.dot(sliding), pair.tangent2.dot(sliding),
                       pair.reach > 0 ? pair.normal.dot(spinning) : Real(0)};
         for (Real d : pair.drift) largest = std::max(largest, abs(d));

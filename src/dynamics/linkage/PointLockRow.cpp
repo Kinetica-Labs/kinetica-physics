@@ -103,8 +103,7 @@ void refreshPoint(PointLockRow& joint, const BodyState& a, const BodyState& b) {
 }
 
 Float3 pointSpeed(const PointLockRow& joint, const BodyState& a, const BodyState& b) {
-    return b.linearVelocity + b.angularVelocity.cross(joint.currentArmB) - a.linearVelocity -
-           a.angularVelocity.cross(joint.currentArmA);
+    return relativePointVelocity(a, joint.currentArmA, b, joint.currentArmB);
 }
 
 Float3 pointError(const PointLockRow& joint, const BodyState& a, const BodyState& b) {

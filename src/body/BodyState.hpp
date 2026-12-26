@@ -25,10 +25,19 @@ template<class T> struct alignas(std::is_same_v<T, float> ? 64 : alignof(T)) Lan
 };
 using BodyState = LaneBodyState<float>;
 
-// Поворот тела с начала кадра.
-inline Quaternion turnOf(const BodyState& state) {
-    const auto& turn = state.deltaRotation;
+inline Quaternion toQuaternion(const Rotation<float>& turn) {
     return {turn.scalarPart, turn.vectorPart.x, turn.vectorPart.y, turn.vectorPart.z};
+}
+// Поворот тела с начала кадра.
+inline Quaternion turnOf(const BodyState& state) { return toQuaternion(state.deltaRotation); }
+
+// Скорость точки тела с плечом arm от центра масс: v + ω × r.
+inline Float3 pointVelocity(const BodyState& body, Float3 arm) {
+    return body.linearVelocity + body.angularVelocity.cross(arm);
+}
+// Скорость точки тела b относительно точки тела a: вдоль нормали от a к b плюс — расходятся, минус — сближаются.
+inline Float3 relativePointVelocity(const BodyState& a, Float3 armA, const BodyState& b, Float3 armB) {
+    return pointVelocity(b, armB) - a.linearVelocity - a.angularVelocity.cross(armA);
 }
 
 // Всё, что за кадр не меняется. Порядок полей важен: решатель читает первые 32 байта — обратную инерцию, обратную

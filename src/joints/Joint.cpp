@@ -5,12 +5,6 @@ namespace {
 
 Vector3 basis(int k) { return {Real(k == 0), Real(k == 1), Real(k == 2)}; }
 
-// Угловое ускорение свободного тела: у тела с неравными моментами инерции угловая скорость
-// меняется и без сил, α = I⁻¹ (L × ω).
-Vector3 freeSpinUp(const Body& body) {
-    return body.hasInfiniteMass() ? Vector3{} : body.inverseInertiaTimes(body.angularMomentum.cross(body.angularVelocity()));
-}
-
 } // namespace
 
 Joint::Joint(int m_a, const Body& bodyA, int m_b, const Body& bodyB, Vector3 anchor, Vector3 axis) : a(m_a), b(m_b) {
@@ -42,8 +36,8 @@ void Joint::writeBonds(const std::vector<Body>& bodies, const std::vector<Body>&
     m.frameB = bodyB.orientation * frameB;
     m.wa = ma.angularVelocity();
     m.wb = mb.angularVelocity();
-    m.spinUpA = freeSpinUp(ma);
-    m.spinUpB = freeSpinUp(mb);
+    m.spinUpA = ma.freeAngularAcceleration();
+    m.spinUpB = mb.freeAngularAcceleration();
     // Перемещения. Нарушение — C = e · (p_b − p_a), где p — точки сочленения тел, e — ось тела a.
     // Его производная — разность скоростей точек двух тел, взятых в одной точке p_b, вдоль e:
     // слагаемое от поворота самой оси e как раз и переносит плечо тела a из p_a в p_b.

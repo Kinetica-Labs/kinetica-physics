@@ -148,7 +148,7 @@ void PieceProblem::refreshLines(const PatchOrigin& origin, ConePatch& patch) {
 void PieceProblem::rotateInertia() {
     for (size_t i = 0; i < bodyCount(); ++i) {
         const auto& rotation = m_frame.states[bodyAt(i)].deltaRotation;
-        const Quaternion turn{rotation.scalarPart, rotation.vectorPart.x, rotation.vectorPart.y, rotation.vectorPart.z};
+        const Quaternion turn = toQuaternion(rotation);
         const Lanes axes[3] = {packed(turn.rotate({1, 0, 0})), packed(turn.rotate({0, 1, 0})),
                                packed(turn.rotate({0, 0, 1}))};
         ConeBody& body = m_solver.bodies()[i];

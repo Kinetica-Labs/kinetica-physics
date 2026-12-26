@@ -12,6 +12,7 @@
 // же пяти операций. Правило проверяется сборкой: tests/check_no_libm.sh.
 
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 
 namespace kp {
@@ -90,6 +91,18 @@ inline SinCos sinCos(Real angle) {
         return {-sine, -cosine};
     default:
         return {-cosine, sine};
+    }
+}
+
+// Два угла φ, при которых a cos φ + b sin φ = c: места, где окружность пересекает прямую. visit получает SinCos угла и
+// номер места, 0 или 1. Если прямая окружность не пересекает или только касается её, мест нет.
+template<class Visit> inline void visitCircleCrossings(Real a, Real b, Real c, Visit&& visit) {
+    const Real square = a * a + b * b;
+    if (square <= c * c) return;
+    const Real root = sqrt(square - c * c);
+    for (int sign : {-1, 1}) {
+        const SinCos angle{(b * c + sign * a * root) / square, (a * c - sign * b * root) / square};
+        visit(angle, sign > 0);
     }
 }
 

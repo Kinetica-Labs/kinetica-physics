@@ -67,15 +67,10 @@ template<class Add> void addCircleOverFace(const Flat& flat, const Outline& outl
         const Real a = outline.radius * out.dot(u);
         const Real b = outline.radius * out.dot(v);
         const Real c = -out.dot(outline.centre - tail);
-        const Real reach = a * a + b * b;
-        if (reach <= c * c) continue;
-        const Real root = sqrt(reach - c * c);
-        for (int sign : {-1, 1}) {
-            const Real cosine = (a * c - sign * b * root) / reach;
-            const Real sine = (b * c + sign * a * root) / reach;
-            const Vector3 p = outline.centre + outline.radius * (cosine * u + sine * v);
-            if (flat.contains(p)) add(p, 0x100u + 2 * std::uint32_t(k) + (sign > 0));
-        }
+        visitCircleCrossings(a, b, c, [&](SinCos angle, int which) {
+            const Vector3 p = outline.centre + outline.radius * (angle.cos * u + angle.sin * v);
+            if (flat.contains(p)) add(p, 0x100u + 2 * std::uint32_t(k) + std::uint32_t(which));
+        });
     }
 }
 

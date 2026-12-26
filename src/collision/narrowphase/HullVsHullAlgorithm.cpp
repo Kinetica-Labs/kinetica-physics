@@ -23,7 +23,7 @@ void addDeepestVertex(const TransformedView& A, const TransformedView& B, const 
     const bool onB = axis.kind == SeparatingAxis::Kind::FaceB;
     const TransformedView& incident = onB ? A : B;
     const Vector3 outward = onB ? -1 * axis.normal : axis.normal; // наружу опорного тела
-    const int deepest = clip::deepestVertex(incident.vertices, incident.shape.vertexCount, outward);
+    const int deepest = hullSupportVertex(incident.vertices, incident.shape.vertexCount, -outward);
     const Vector3 vertex = incident.vertices[deepest];
     const std::uint32_t id = clip::vertexId(deepest);
     if (onB) {

@@ -39,8 +39,7 @@ EnergyBalance balanceOf(const ConeFrame& frame, const IslandGraph& island, const
         const Vector3 spin = toReal(state.angularVelocity);
         const Vector3 endVelocity = unpacked(end.velocity.linear);
         const Vector3 endSpin = unpacked(end.velocity.angular);
-        const FloatRotation turned = product(state.deltaRotation, toFloat(body.orientation));
-        const Quaternion endPose{turned.scalarPart, turned.vectorPart.x, turned.vectorPart.y, turned.vectorPart.z};
+        const Quaternion endPose = toQuaternion(product(state.deltaRotation, toFloat(body.orientation)));
         const Vector3 force = (end.mass / frame.h) * unpacked(end.gain.linear);
         const Vector3 torque = (1 / frame.h) * unpacked(combineRows(end.inertia, end.gain.angular));
         balance.before += kineticEnergy(body, body.orientation, velocity, spin);

@@ -58,11 +58,6 @@ Real angularMomentumAlongAxis(Real omega, Real inverseInertia) {
     return inverseInertia > 0 ? omega / inverseInertia : 0;
 }
 
-Symmetric<float> toFloat(const Matrix3x3& m) {
-    return {float(m.rows[0].x), float(m.rows[0].y), float(m.rows[0].z),
-            float(m.rows[1].y), float(m.rows[1].z), float(m.rows[2].z)};
-}
-
 } // namespace
 
 void setPrincipalInertia(BodySolverData& data, Quaternion orientation, Float3 inertia) {
