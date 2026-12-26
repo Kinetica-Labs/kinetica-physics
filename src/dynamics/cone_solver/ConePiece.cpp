@@ -187,17 +187,10 @@ void ConePiece::pushOut() {
 bool ConePiece::wasStill() {
     if (!m_problem.isHeldByFixedBodies()) return false;
 
-    const Real stillSpeed = kStillPieceShare * largestForceAcceleration() * m_frame.duration(); // м/с
+    const Real acceleration = m_solver.forceSpeed() / m_frame.h;
+    const Real stillSpeed = kStillPieceShare * acceleration * m_frame.duration(); // м/с
     return m_totals.path <= stillSpeed * m_frame.duration() &&
            m_solver.maxPointTravel() <= stillSpeed * m_frame.h;
-}
-
-// Наибольшее ускорение от внешних сил, м/с²: прибавка скорости за подшаг, делённая на h.
-Real ConePiece::largestForceAcceleration() {
-    Real largestSquared = 0;
-    for (const ConeBody& body : m_solver.bodies())
-        largestSquared = std::max(largestSquared, sum(body.gain.linear * body.gain.linear));
-    return sqrt(largestSquared) / m_frame.h;
 }
 
 // Столбики (Pillars) зовут кусок на подшагах, общих с проходами: тела двигает общий подшаг, а не кусок.

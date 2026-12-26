@@ -96,6 +96,8 @@ public:
     // Энергия, которую дали телам касания, упоры и сопротивление среды с прошлого вызова, Дж. Считается у кусков с
     // сочленениями; накат в неё не входит.
     Real takeOutsideWork() { return std::exchange(m_outsideWork, 0); }
+    // Наибольшая прибавка скорости тела за подшаг от внешних сил, м/с.
+    Real forceSpeed() const { return m_kick.forceSpeed; }
     Real maxPointTravel() const { return m_kick.maxPointTravel; } // путь самой быстрой точки за последний вызов, м
 
 private:

@@ -31,7 +31,6 @@ public:
     void applyToPatches();
 
 private:
-    void startStep(Real share);
     Real solveBodies();
     void beginCoasting();
     void addStep(Real share, bool isSolved, bool bodiesMove);

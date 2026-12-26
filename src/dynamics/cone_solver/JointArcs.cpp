@@ -1,6 +1,9 @@
 #include "JointArcs.hpp"
 #include "ConeMath.hpp"
 
+#include <algorithm>
+#include <utility>
+
 namespace kp {
 namespace {
 
@@ -157,6 +160,45 @@ template<class ShiftOf> void shiftArms(ConeSystem& system, const ShiftOf& shiftO
 Lanes3 arcVelocityOf(const ConeSystem& system, size_t patchIndex) {
     if (system.patches[patchIndex].isLine) return {lineArcVelocity(system, patchIndex), Lanes{}, Lanes{}};
     return jointArcVelocity(system, patchIndex);
+}
+
+void ArcSearch::restart() {
+    m_solves = 0;
+    m_share = 1;
+    m_hasNext = false;
+}
+
+Lanes3 ArcSearch::next(const ConeSystem& system, size_t patchIndex) const {
+    return m_hasNext ? m_next[patchIndex] : arcVelocityOf(system, patchIndex);
+}
+
+Real ArcSearch::measureError(const ConeSystem& system) {
+    std::swap(m_error, m_lastError);
+    m_error.assign(system.patches.size(), Lanes3{});
+    Lanes worst{};
+    for (size_t i = 0; i < system.patches.size(); ++i) {
+        if (!system.patches[i].isJoint) continue;
+        m_error[i] = arcVelocityOf(system, i) - system.patches[i].arcVelocity;
+        worst = larger(worst, dot(m_error[i], m_error[i]));
+    }
+    return sqrt(largest(worst));
+}
+
+void ArcSearch::improve(const ConeSystem& system) {
+    constexpr Real kMostShare = 4; // |θ|: дальше прямая по двум точкам не заслуживает веры
+    if (++m_solves < 2) return;
+    Real along = 0, squared = 0;
+    for (size_t i = 0; i < m_error.size(); ++i) {
+        const Lanes3 change = m_error[i] - m_lastError[i];
+        along += sum(dot(m_lastError[i], change));
+        squared += sum(dot(change, change));
+    }
+    if (squared > 0) m_share *= -along / squared;
+    m_share = std::max(-kMostShare, std::min(kMostShare, m_share));
+    m_next.resize(system.patches.size());
+    for (size_t i = 0; i < m_next.size(); ++i)
+        m_next[i] = system.patches[i].arcVelocity + all(m_share) * m_error[i];
+    m_hasNext = true;
 }
 
 void moveArmsToMiddle(ConeSystem& system) {

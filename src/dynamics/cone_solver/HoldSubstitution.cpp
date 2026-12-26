@@ -150,7 +150,7 @@ void HoldSubstitution::commitHolding() {
     for (size_t i = 0; i < m_system.patches.size(); ++i)
         m_system.patches[i].separation = m_system.points[i].nextSeparation;
     for (size_t b = 0; b < m_system.bodies.size(); ++b) m_system.bodies[b].velocity = m_system.solveVector[b];
-    m_kick.maxPointTravel = m_system.substep * m_system.pointSpeedBound(m_system.solveVector);
+    m_kick.maxPointTravel = m_system.pointTravelBound(m_system.solveVector);
 }
 
 } // namespace kp

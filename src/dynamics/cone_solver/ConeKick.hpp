@@ -4,6 +4,7 @@
 // Здесь же — подготовка толчка: что решение берёт от прошлых импульсов.
 
 #include "ConeSystem.hpp"
+#include "JointArcs.hpp"
 
 #include <algorithm>
 
@@ -35,6 +36,7 @@ struct ConeKick {
     bool isCalm = true;         // ни одна точка не скользит
     bool hasHoldAnswer = false; // hold уже решил этот толчок, и круг начинается с его ответа
     bool isTurning = false;     // в скоростях точек есть дуга поворота плеч
+    ArcSearch arcs;             // дуги сочленений, с которыми толчок решается
 
     Real slack = 0;          // м/с: столько точкам можно пройти до смены состояния; пока он есть, идёт накат
     Real maxPointTravel = 0; // м: путь самой быстрой точки за последний вызов решателя
@@ -50,27 +52,18 @@ struct ConeKick {
     void measureForceSpeed(const ConeSystem& system);
     void measureContactSpeed();
 
-    // Тёплый старт: решение начинается с импульсов прошлого толчка. warmStart считает прибавку скорости от
-    // них, а shrinkWarmStart уменьшает импульсы, если с ними хуже, чем без них.
+    // Всё, с чего начинается решение толчка: импульсы прошлого, скорости тел с ними и дуги плеч.
+    void begin(ConeSystem& system);
+    // Тёплый старт: прибавка скорости contactGain от импульсов прошлого толчка, если её ещё нет.
     void warmStart(const ConeSystem& system);
-    void shrinkWarmStart(ConeSystem& system);
-    // Скорости тел перед решением: свободный полёт и прибавка от импульсов прошлого толчка.
-    void startVelocities(ConeSystem& system) const;
+    // Скорости тел до решения: свободный полёт за долю подшага ofShare и прибавка от импульсов прошлого толчка.
+    void startVelocities(ConeSystem& system, Real ofShare) const;
     // Включает или выключает дугу поворота плеч в скоростях точек.
     void turnArms(ConeSystem& system, bool turning);
-    // Насколько дуги сочленений, с которыми толчок решён, расходятся с дугами по найденным скоростям, м/с.
-    Real jointArcError(ConeSystem& system);
-    // Повторные решения толчка: первое берёт дуги по своим скоростям, следующие — по поправке Эйткена (1926),
-    // x + θ r, где r — расхождение дуг, θ = −θ′ r′ · (r − r′) / |r − r′|², штрих — прошлый раз. Без неё у тела, которое
-    // легко вдоль связи и тяжело поперёк, дуги от раза к разу раскачивались бы.
-    void restartArcs();
-    void improveArcs(const ConeSystem& system);
 
 private:
-    StepArray<Lanes3> m_arcError, m_lastArcError, m_nextArc; // по площадкам, м/с
-    Real m_arcShare = 1;                                     // θ
-    int m_arcSolves = 0;
-    bool m_hasNextArc = false;
+    // Уменьшает импульсы прошлого толчка, если с ними хуже, чем без них.
+    void shrinkWarmStart(ConeSystem& system);
 };
 
 } // namespace kp

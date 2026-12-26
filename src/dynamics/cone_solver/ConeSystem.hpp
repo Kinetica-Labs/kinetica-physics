@@ -187,6 +187,7 @@ struct ConeSystem {
 
     // Верхняя граница скорости одной точки относительно другой, м/с, при скоростях тел острова v.
     Real pointSpeedBound(const StepArray<Twist>& v) const;
+    Real pointTravelBound(const StepArray<Twist>& v) const { return substep * pointSpeedBound(v); } // за подшаг, м
 
 private:
     void computePointMasses();

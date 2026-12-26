@@ -57,7 +57,6 @@ private:
     Kick kickAt(int number) const;
     void pushOut();
     bool wasStill();
-    Real largestForceAcceleration();
 
     // Перед толчком: точки — по позам тел, угловые скорости — с гироскопическим моментом.
     void updateProblem();

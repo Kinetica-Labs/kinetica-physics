@@ -251,7 +251,7 @@ void ConeRounds::commit() {
             (relativePointVelocity(patch, m_system.velocity.data()) + patch.drivenVelocity + patch.arcVelocity).x;
     }
     m_kick.slack = 0;
-    m_kick.maxPointTravel = m_system.substep * m_system.pointSpeedBound(m_system.velocity);
+    m_kick.maxPointTravel = m_system.pointTravelBound(m_system.velocity);
 }
 
 // Выталкивание: после последнего толчка кадра тела, вошедшие друг в друга глубже допустимого, расходятся сдвигом поз.

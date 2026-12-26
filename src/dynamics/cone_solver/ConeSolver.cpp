@@ -115,11 +115,11 @@ void ConeSolver::build(Real substep, bool isLooped) {
     guessHolding(m_system, m_kick);
     m_kick.isCalm = !hasSlidingPressedPoint(m_system, m_kick.share, m_kick.forceSpeed);
     updateDeepest();
-    m_kick.maxPointTravel = substep * m_system.pointSpeedBound(m_system.velocity);
+    m_kick.maxPointTravel = m_system.pointTravelBound(m_system.velocity);
 }
 
 void ConeSolver::patchesRefreshed(bool arms) {
-    if (arms) m_system.isFactorForHolding = m_kick.isWarm = false;
+    if (arms) armsMoved();
     updateDeepest();
 }
 
@@ -186,15 +186,16 @@ void ConeSolver::returnToStart() {
 
 // Ответ «нет» — за mostSolves решений дуги не установились или почти перестали сходиться.
 bool ConeSolver::settleArcs(int maxSteps, int mostSolves) {
-    m_kick.restartArcs();
+    m_kick.arcs.restart();
     Real previous = 0;
     for (int solves = 1;; ++solves) {
         solveKick(maxSteps);
-        const Real error = m_kick.jointArcError(m_system);
+        for (size_t b = 0; b < m_system.bodies.size(); ++b) m_system.velocity[b] = m_system.bodies[b].velocity;
+        const Real error = m_kick.arcs.measureError(m_system);
         if (error <= kSettledArc) return true;
         if (solves == mostSolves || (solves > 2 && error > kSlowestArc * previous)) return false;
         previous = error;
-        m_kick.improveArcs(m_system);
+        m_kick.arcs.improve(m_system);
         returnToStart();
     }
 }
@@ -303,11 +304,7 @@ void ConeSolver::loadSprings() {
 
 void ConeSolver::solveKick(int maxSteps) {
     loadSprings();
-    if (!m_kick.isWarm) m_kick.warmStart(m_system);
-    m_kick.shrinkWarmStart(m_system);
-    m_kick.measureContactSpeed();
-    m_kick.startVelocities(m_system);
-    m_kick.turnArms(m_system, m_kick.bodiesMove);
+    m_kick.begin(m_system);
     // Подстановка знает лишь точки, которые держат или открыты; привод и предел хода, у которых границы свои, решают
     // круги.
     const bool mayHold = m_kick.isCalm && !m_system.hasLines;
@@ -330,7 +327,7 @@ void ConeSolver::fly() {
         m_system.bodies[b].velocity = velocity;
         m_system.velocity[b] = velocity;
     }
-    m_kick.maxPointTravel = m_system.substep * m_system.pointSpeedBound(m_system.velocity);
+    m_kick.maxPointTravel = m_system.pointTravelBound(m_system.velocity);
 }
 
 // Открытые точки не проверяются: те, что после такого толчка сойдутся, решит первый толчок следующего кадра.
@@ -344,13 +341,13 @@ bool ConeSolver::tryHalfPreviousKick() {
 
     if (m_system.hasJoints) rememberStart();
     loadSprings();
-    if (!m_kick.isWarm) m_kick.warmStart(m_system);
-    m_kick.startVelocities(m_system);
+    m_kick.warmStart(m_system);
+    m_kick.startVelocities(m_system, m_kick.share);
     const Real slowSpeed = kSlideShare * m_kick.forceSpeed;
     if (!(halfKickViolationSquared(m_system, m_kick.share) <= slowSpeed * slowSpeed)) return false;
 
     for (size_t b = 0; b < m_system.bodies.size(); ++b) m_system.bodies[b].velocity = m_system.velocity[b];
-    m_kick.maxPointTravel = m_system.substep * m_system.pointSpeedBound(m_system.velocity);
+    m_kick.maxPointTravel = m_system.pointTravelBound(m_system.velocity);
     if (m_system.hasJoints) m_outsideWork += outsideWork();
     return true;
 }
@@ -361,7 +358,7 @@ bool ConeSolver::pushOut(const PushOutRule& rule, int maxSteps) {
     if (!(m_deepest < -(kDeepEnough * rule.depth))) return false;
 
     m_rounds.pushOut(rule.depth, rule.maxShift, maxSteps);
-    m_kick.maxPointTravel += m_system.substep * m_system.pointSpeedBound(m_system.velocity);
+    m_kick.maxPointTravel += m_system.pointTravelBound(m_system.velocity);
     m_kick.slack = 0;
     for (size_t b = 0; b < m_kick.summedVelocity.size(); ++b) m_kick.summedVelocity[b] = m_system.velocity[b];
     return true;

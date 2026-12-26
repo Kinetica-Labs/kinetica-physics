@@ -25,7 +25,9 @@ int ConeCoast::run(int first, int last) {
 bool ConeCoast::runOnce(Real share, bool bodiesMove) {
     if (!(m_kick.slack > 0) || !m_system.isFactorForHolding || !m_kick.isWarm) return false;
 
-    startStep(share);
+    // Свободный полёт с прежними импульсами: и ответ, если решать не нужно, и правая часть, если нужно.
+    m_kick.startVelocities(m_system, share);
+    m_system.solveVector = m_system.velocity;
     Real pointSpeed = m_system.pointSpeedBound(m_system.solveVector);
     const bool isSolved = pointSpeed > kBalancedShare * m_kick.contactSpeed;
     if (isSolved) pointSpeed = solveBodies();
@@ -40,15 +42,6 @@ bool ConeCoast::runOnce(Real share, bool bodiesMove) {
     addStep(share, isSolved, bodiesMove);
     m_kick.maxPointTravel = m_system.substep * pointSpeed;
     return true;
-}
-
-// Скорости после свободного полёта и прибавки от импульсов: и ответ, если решать не нужно, и правая часть,
-// если нужно.
-void ConeCoast::startStep(Real share) {
-    for (size_t b = 0; b < m_system.bodies.size(); ++b) {
-        m_system.velocity[b] = freeFlightVelocity(m_system.bodies[b], share) + all(share) * m_kick.contactGain[b];
-        m_system.solveVector[b] = m_system.velocity[b];
-    }
 }
 
 // Ответ — наибольшая скорость точек после подстановки, м/с.

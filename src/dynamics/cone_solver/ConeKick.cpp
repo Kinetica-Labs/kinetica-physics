@@ -6,8 +6,6 @@ namespace kp {
 
 namespace {
 
-constexpr Real kMostArcShare = 4; // |θ| поправки Эйткена: дальше прямая по двум точкам не заслуживает веры
-
 using Twist = ConeSystem::Twist;
 
 // Полосы пружин: границы их импульса совпадают или полоса упругая.
@@ -53,8 +51,16 @@ void ConeKick::measureContactSpeed() {
     contactSpeed = sqrt(largestSquared);
 }
 
-// Прибавка скорости M⁻¹ Jᵀ λ от импульсов, которые точки оставили в прошлый толчок.
+void ConeKick::begin(ConeSystem& system) {
+    warmStart(system);
+    shrinkWarmStart(system);
+    measureContactSpeed();
+    startVelocities(system, share);
+    turnArms(system, bodiesMove);
+}
+
 void ConeKick::warmStart(const ConeSystem& system) {
+    if (isWarm) return;
     std::fill(contactGain.begin(), contactGain.end(), Twist{});
     for (const ConePatch& patch : system.patches) accumulateImpulses(patch, patch.impulse, contactGain.data());
     momentaToVelocities(system, contactGain);
@@ -92,9 +98,9 @@ void ConeKick::shrinkWarmStart(ConeSystem& system) {
         contactGain[b] = springGain[b] + part * (contactGain[b] - springGain[b]);
 }
 
-void ConeKick::startVelocities(ConeSystem& system) const {
+void ConeKick::startVelocities(ConeSystem& system, Real ofShare) const {
     for (size_t b = 0; b < system.bodies.size(); ++b)
-        system.velocity[b] = freeFlightVelocity(system.bodies[b], share) + all(share) * contactGain[b];
+        system.velocity[b] = freeFlightVelocity(system.bodies[b], ofShare) + all(ofShare) * contactGain[b];
     system.velocity.back() = {};
 }
 
@@ -121,7 +127,7 @@ void ConeKick::turnArms(ConeSystem& system, bool turning) {
         ConePatch& patch = system.patches[i];
         patch.arcVelocity = Lanes3{};
         if (patch.isJoint) {
-            if (bodiesMove) patch.arcVelocity = m_hasNextArc ? m_nextArc[i] : arcVelocityOf(system, i);
+            if (bodiesMove) patch.arcVelocity = arcs.next(system, i);
             continue;
         }
         if (turning)
@@ -129,42 +135,6 @@ void ConeKick::turnArms(ConeSystem& system, bool turning) {
                                 (patch.centripetal + toAxes(patch, patch.pinnedB * inward(patch.b, patch.armB) -
                                                                        patch.pinnedA * inward(patch.a, patch.armA)));
     }
-}
-
-Real ConeKick::jointArcError(ConeSystem& system) {
-    for (size_t b = 0; b < system.bodies.size(); ++b) system.velocity[b] = system.bodies[b].velocity;
-    std::swap(m_arcError, m_lastArcError);
-    m_arcError.assign(system.patches.size(), Lanes3{});
-    Lanes worst{};
-    for (size_t i = 0; i < system.patches.size(); ++i) {
-        if (!system.patches[i].isJoint) continue;
-        const Lanes3 off = arcVelocityOf(system, i) - system.patches[i].arcVelocity;
-        m_arcError[i] = off;
-        worst = larger(worst, dot(off, off));
-    }
-    return sqrt(largest(worst));
-}
-
-void ConeKick::restartArcs() {
-    m_arcSolves = 0;
-    m_arcShare = 1;
-    m_hasNextArc = false;
-}
-
-void ConeKick::improveArcs(const ConeSystem& system) {
-    if (++m_arcSolves < 2) return;
-    Real along = 0, squared = 0;
-    for (size_t i = 0; i < m_arcError.size(); ++i) {
-        const Lanes3 change = m_arcError[i] - m_lastArcError[i];
-        along += sum(dot(m_lastArcError[i], change));
-        squared += sum(dot(change, change));
-    }
-    if (squared > 0) m_arcShare *= -along / squared;
-    m_arcShare = std::max(-kMostArcShare, std::min(kMostArcShare, m_arcShare));
-    m_nextArc.resize(system.patches.size());
-    for (size_t i = 0; i < m_nextArc.size(); ++i)
-        m_nextArc[i] = system.patches[i].arcVelocity + all(m_arcShare) * m_arcError[i];
-    m_hasNextArc = true;
 }
 
 } // namespace kp
