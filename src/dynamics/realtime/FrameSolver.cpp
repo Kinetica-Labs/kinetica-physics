@@ -3,7 +3,6 @@
 #include "dynamics/linkage/LinkageStretch.hpp"
 #include "body/PoseIntegration.hpp"
 #include "dynamics/Islands.hpp"
-#include "dynamics/sequential_impulse/HeavyOnLight.hpp"
 #include "dynamics/sequential_impulse/ScalarContactSolver.hpp"
 #include "dynamics/sequential_impulse/SchedulePass.hpp"
 #include "math/FloatLanes.hpp"
@@ -24,19 +23,15 @@ bool hasConeIslands(const ContactPlan& plan, const StepArray<PointLockRow>& join
 const ContactPlan& FrameSolver::planContacts(const Islands& islands, StepArray<PointLockRow>& joints,
                                              const StageRunner& runner) {
     const FrameData& frame = m_frame;
-    m_supports = planSupports(frame.contacts, frame.up, float(frame.settings.supportRatio));
-
     // На x86 без AVX2 все касания решаются поштучными проходами, и ответ тогда другой.
     const bool exact = frame.settings.conePoints > 0 && !(frame.settings.rollingResistance > 0);
     if (exact && cpuHasWideLanes()) {
         m_plan.coneIsland = planConeIslands(frame.contacts, frame.states, frame.joints, joints, islands,
                                             size_t(frame.settings.conePoints));
         giveJointsToConeIslands(islands, joints);
-        m_plan.pillar = planPillars(frame.contacts, frame.states, m_plan.coneIsland, frame.up, frame.step.h, runner);
+        m_plan.pillar = planPillars(frame.contacts, frame.states, m_plan.coneIsland, frame.up, frame.step.h,
+                                    float(frame.settings.supportRatio), runner);
     }
-
-    const auto solvedExactly = [&](int contact) { return !m_plan.isSolvedByPasses(contact); };
-    m_supports.erase(std::remove_if(m_supports.begin(), m_supports.end(), solvedExactly), m_supports.end());
     return m_plan;
 }
 
@@ -139,7 +134,6 @@ void FrameSolver::substep(JointSolver& jointSolver, StageRunner& runner) {
 
     jointSolver.solve(frame.states, SolverPass::PushOut, frame.step);
     solveContacts(SolverPass::PushOut, runner);
-    applySupports(frame.contacts, m_supports, frame.states, frame.up);
     notify(frame.observer, StepStage::Normals);
 
     for (int i = 0; i < frame.step.relaxIterations; ++i) solveContacts(SolverPass::Relax, runner);

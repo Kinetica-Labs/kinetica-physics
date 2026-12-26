@@ -96,7 +96,6 @@ add_library(kinetica-physics STATIC
   # проходы по касаниям
   dynamics/sequential_impulse/ContactSchedule.cpp
   dynamics/sequential_impulse/EnergyGuard.cpp
-  dynamics/sequential_impulse/HeavyOnLight.cpp
   dynamics/sequential_impulse/ScalarContactSolver.cpp
   dynamics/sequential_impulse/WideContactSolver.cpp
 

@@ -3,7 +3,7 @@
 //
 // Каждое касание решает ровно один из трёх:
 //   остров целиком — точный решатель, опора и трение вместе (cone_solver/ConeIslands.hpp);
-//   высокий столбик в прочих островах — точный блок, по разу за подшаг (cone_solver/Pillars.hpp);
+//   высокий или перегруженный столбик в прочих островах — точный блок, по разу за подшаг (cone_solver/Pillars.hpp);
 //   всё остальное — проходы по касаниям, до восьми площадок одной командой (sequential_impulse/).
 //
 // Острова точного решателя не делят тел ни между собой, ни с остальными, поэтому каждый проходит все подшаги
@@ -53,7 +53,6 @@ private:
     RestingIslands& m_resting;
 
     ContactPlan m_plan;
-    StepArray<int> m_supports;                  // касания, где тяжёлое тело стоит на лёгком (HeavyOnLight.cpp)
     std::unique_ptr<ConeIslands> m_coneIslands; // острова точного решателя
     std::unique_ptr<Pillars> m_pillars;         // столбики среди проходов
     std::unique_ptr<WideSolver> m_wide;         // проходы по восемь площадок; без AVX2 пусто

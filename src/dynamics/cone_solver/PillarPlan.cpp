@@ -1,4 +1,4 @@
-// Какие касания складываются в высокие столбики, которые решаются точным блоком (Pillars).
+// Какие касания складываются в столбики, которые решаются точным блоком (Pillars): высокие и перегруженные.
 //
 // Тело стоит на том, кто даёт большую часть его опоры; это видно по импульсам прошлого кадра. Такая опора у тела
 // одна, поэтому столбики — деревья без общих тел. Точность нужна столбику, который ещё может устоять; тому, кто
@@ -31,9 +31,11 @@ struct PillarBody {
     int standingOnIt = 0;                      // тел, которые стоят прямо на нём
     int bodiesAbove = 0, bodiesBelow = 0;      // тел в самой длинной цепочке над ним, без него, и под ним, с ним
     float mass = 0;                            // его и всех, кто на нём стоит, кг
+    bool isOverloaded = false;                 // эта масса велика рядом с ним самим или с его опорой
     Float3 massMoment{}, momentum{};           // их Σm(x − x тела), кг·м, и Σmv, кг·м/с
 
-    bool isTall() const { return supportBody >= 0 && footBody >= 0 && bodiesAbove + bodiesBelow >= kMinPillarBodies; }
+    bool isTall() const { return bodiesAbove + bodiesBelow >= kMinPillarBodies; }
+    bool needsBlock() const { return supportBody >= 0 && footBody >= 0 && (isTall() || isOverloaded); }
 };
 
 // Касание c решает точный решатель: в exact — остров, а не −1.
@@ -167,6 +169,16 @@ bool canStand(const ContactList& list, const StepArray<BodyState>& states, int b
 
 bool isDynamicBody(const ContactList& list, int body) { return body >= 0 && list.bodyData[body].isDynamic; }
 
+// Тело вместе с теми, кто на нём стоит, весит не меньше ratio масс лёгкого тела пары «оно и его опора».
+// Кубик в килограмм под тонной: сам он перегружен (1 001 кг на 1 кг), и тонна на нём — тоже (1 000 кг на 1 кг).
+bool isOverloaded(const ContactList& list, int body, const PillarBody& pillar, float ratio) {
+    if (!(ratio > 0)) return false;
+    float inverseMass = list.bodyData[body].inverseMass; // лёгкого тела пары, 1/кг
+    if (isDynamicBody(list, pillar.supportBody))
+        inverseMass = std::max(inverseMass, list.bodyData[pillar.supportBody].inverseMass);
+    return pillar.mass * inverseMass >= ratio;
+}
+
 // Тело стоит на главной опоре, если она даёт не меньше kMainSupportShare импульсов вверх, иначе ни на ком.
 // Ответ — верхушки столбиков: тела, на которых никто не стоит.
 StepArray<int> findTops(const ContactList& list, StepArray<PillarBody>& bodies) {
@@ -182,7 +194,7 @@ StepArray<int> findTops(const ContactList& list, StepArray<PillarBody>& bodies) 
 
 // Сверху вниз: тело со всем, что на нём, складывается в опору под ним, если устоит. Опора попадает в order, когда
 // на ней не осталось необработанных тел; кольцо из опор порядка не имеет и столбиком не станет.
-void accumulateFromTop(const ContactList& list, const StepArray<BodyState>& states, Float3 up, float h,
+void accumulateFromTop(const ContactList& list, const StepArray<BodyState>& states, Float3 up, float h, float ratio,
                        StepArray<PillarBody>& bodies, StepArray<int>& order) {
     for (size_t k = 0; k < order.size(); ++k) {
         const int body = order[k];
@@ -194,6 +206,7 @@ void accumulateFromTop(const ContactList& list, const StepArray<BodyState>& stat
 
         const Sole sole = support < 0 ? Sole{} : soleOf(list, body, top);
         const bool stays = support < 0 || canStand(list, states, body, top, sole, up, h);
+        top.isOverloaded = support >= 0 && isOverloaded(list, body, top, ratio);
         if (stays)
             top.footBody = body;
         else
@@ -224,22 +237,22 @@ void countFromBottom(const ContactList& list, StepArray<PillarBody>& bodies, con
 } // namespace
 
 StepArray<int> planPillars(const ContactList& list, const StepArray<BodyState>& states, const StepArray<int>& exact,
-                           Float3 up, float h, const StageRunner& runner) {
+                           Float3 up, float h, float supportRatio, const StageRunner& runner) {
     if (!(up.dot(up) > 0)) return {};
     StepArray<PillarBody> bodies = findSupports(list, liftOfEachContact(list, exact, up, runner), exact);
     StepArray<int> order = findTops(list, bodies);
-    accumulateFromTop(list, states, up, h, bodies, order);
+    accumulateFromTop(list, states, up, h, supportRatio, bodies, order);
     countFromBottom(list, bodies, order);
-    if (std::none_of(bodies.begin(), bodies.end(), [](const PillarBody& each) { return each.isTall(); })) return {};
+    if (std::none_of(bodies.begin(), bodies.end(), [](const PillarBody& each) { return each.needsBlock(); })) return {};
 
     StepArray<int> keys(list.edges.size(), -1);
     forEachPassPair(list.edges, exact, [&](size_t begin, size_t end) {
         const int a = list.edges[begin].a;
         const int b = list.edges[begin].b;
-        int foot = -1; // нижнее тело высокого столбика, в котором одно из двух тел стоит на другом
-        if (bodies[b].supportBody == a && bodies[b].isTall())
+        int foot = -1; // нижнее тело столбика, в котором одно из двух тел стоит на другом
+        if (bodies[b].supportBody == a && bodies[b].needsBlock())
             foot = bodies[b].footBody;
-        else if (bodies[a].supportBody == b && bodies[a].isTall())
+        else if (bodies[a].supportBody == b && bodies[a].needsBlock())
             foot = bodies[a].footBody;
         std::fill(keys.begin() + long(begin), keys.begin() + long(end), foot);
     });

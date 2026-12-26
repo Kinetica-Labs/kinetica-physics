@@ -457,14 +457,18 @@ void tipping() {
     }
 }
 
-// Тонна на килограмме, а он — на полу: мягкие касания проседают или рушатся, точное решение отношения масс не замечает.
-void heavyOnLight() {
+// Тонна на башне из кубиков по килограмму: мягкие касания проседают или рушатся, точное решение отношения масс не замечает.
+// Большой остров решают проходы (conePoints = 1), и тонну в нём держит точный блок (Pillars): первый кадр у него без блока.
+void heavyOnLight(int conePoints, int cubes, double allowed) {
     World world = stepM(0.6, {0, -9.81, 0});
-    world.addBody(Body::box({0.05, 0.05, 0.05}, 1000, {0, 0.05, 0}));
-    const BodyId top = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.6, 0}));
-    for (int frame = 0; frame < 180; ++frame) world.step(kFrame);
-    CHECK((world.body(top).position - Vector3{0, 0.6, 0}).length() < 1e-5, "тонна на килограмме сдвинулась на %.3g мм",
-          1e3 * double((world.body(top).position - Vector3{0, 0.6, 0}).length()));
+    world.settings.conePoints = conePoints;
+    for (int k = 0; k < cubes; ++k)
+        world.addBody(Body::box({0.05, 0.05, 0.05}, 1000, {0, Real(0.05) + Real(0.1) * k, 0}));
+    const Vector3 start{0, Real(0.1) * cubes + Real(0.5), 0};
+    const BodyId top = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, start));
+    for (int frame = 0; frame < 600; ++frame) world.step(kFrame);
+    const double moved = double((world.body(top).position - start).length());
+    CHECK(moved < allowed, "точек %d, тонна на %d кубиках сдвинулась на %.3g мм", conePoints, cubes, 1e3 * moved);
 }
 
 // Косой удар двух вращающихся шаров в невесомости: трение раскручивает их, момент импульса пары остаётся с точностью float. Удар приходится на
@@ -829,7 +833,8 @@ void coneSolverTests() {
     eliminationTakesLeastConnected();
     roundSolvesItsProblem(), loneBodyObeysCoulomb(), strikeObeysCoulomb(), recordsSplitFreely(), coastKeepsImpulses(),
         buildsAnew();
-    slope(), tipping(), heavyOnLight(), obliqueStrike(), nearbyBodySpins(), strikeRunsAlongRow(), conservation();
+    slope(), tipping(), heavyOnLight(4096, 1, 1e-5), obliqueStrike(), nearbyBodySpins(), strikeRunsAlongRow(), conservation();
+    for (int cubes = 1; cubes <= 3; ++cubes) heavyOnLight(1, cubes, 1e-3);
     gripKeepsForce(), nestedBucketsRest();
     Dice dice;
     chainComesToRest(0, dice);
