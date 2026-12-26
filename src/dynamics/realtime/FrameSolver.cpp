@@ -203,8 +203,8 @@ template<class Visit> static void forEachBody(StageRunner& runner, size_t count,
 static bool turnsFreely(const BodySolverData& data) { return data.hasGyroscopicTorque && !data.isInConeIsland; }
 
 // Угловая скорость тела с неравными главными моментами меняется, пока оно поворачивается. Считается это после толчков
-// касаний и сочленений, той скоростью, с которой тело и повернётся: иначе связанные тела, кувыркаясь, теряли до 38 %
-// энергии за 100 с.
+// касаний и сочленений — той скоростью, с которой тело и повернётся. Взять скорость до толчков значило бы повернуть
+// тело не так, как оно движется: кувыркаясь, связанные тела теряли бы энергию.
 void FrameSolver::startFreeTurns(StageRunner& runner) {
     FrameData& frame = m_frame;
     m_spinsAfterTurn.resize(frame.bodyData.size());

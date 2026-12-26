@@ -6,7 +6,8 @@
 
 namespace kp {
 
-// У оболочек в 86 вершин нули в четырёх массивах (22 КБ) стоили на каждой паре заметной доли её поиска.
+// Массив без начальных нулей: обрезка всё равно запишет каждый элемент до чтения, а у оболочек в десятки вершин
+// заполнение нулями заметно удорожало бы каждую пару.
 template<class T> class Uninitialized {
 public:
     explicit Uninitialized(int count) : m_data(static_cast<T*>(StepMemory::take(size_t(count) * sizeof(T)))) {}
