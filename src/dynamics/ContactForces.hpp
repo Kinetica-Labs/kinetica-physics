@@ -46,6 +46,11 @@ public:
         m_entries.clear();
         m_ordered = true;
     }
+    // Забывает силы всех касаний тела.
+    void forgetBody(int body) {
+        const auto touches = [&](const Entry& entry) { return entry.first.a == body || entry.first.b == body; };
+        m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(), touches), m_entries.end());
+    }
     // Сила точки key. Запись дописывается в конец, а порядок по ключу наводит order() после всех записей: вставка
     // каждой на своё место сдвигала бы остальные, и цена росла бы как квадрат их числа.
     ContactForce& operator[](const ContactId& key) {

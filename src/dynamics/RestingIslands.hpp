@@ -66,6 +66,16 @@ public:
         }
     }
 
+    // У тела исчезла опора или связь: следующий кадр решит его остров заново.
+    void disturb(size_t body) {
+        if (body < m_resting.size()) m_resting[body] = m_asleep[body] = 0, m_quietTime[body] = 0;
+    }
+    void forgetJoint(const Joint& joint, size_t index) {
+        if (index < m_jointCount) --m_jointCount;
+        disturb(size_t(joint.a));
+        disturb(size_t(joint.b));
+    }
+
 private:
     struct Mass {
         Vector3 inverseInertia;

@@ -48,6 +48,10 @@ struct Viewer {
     void dragTo(kp::Vector3 direction);
     void release();
     void explode(kp::Vector3 direction); // взрыв в точке, на которую указывает луч
+    // Убирает из мира тело, которое держит мышь, а если она ничего не держит — тело под лучом.
+    void eraseAt(kp::Vector3 direction);
+    // Из сцены что-то убрали: её управление, точный ответ и приговор рассчитаны на все тела и больше не спрашиваются.
+    bool isEdited = false;
     int frame = 0;
     // Итог проверки стандартной сцены (StandardScene::verdict) в её момент проверки: пустая строка — как должно.
     bool judged = false;

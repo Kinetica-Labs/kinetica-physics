@@ -63,6 +63,8 @@ struct PartPlacement {
     bool place(const std::vector<Body>& bodies, const BodyStates& states, Real dt, FrameScheduler* task);
     // Оставляет тело в позе начала кадра и без скорости: следующий поиск примет его за стоявшее.
     void halt(int body);
+    // Забывает формы тела, и следующее на этом месте считается сменившим форму, даже если она та же.
+    void forgetBody(int body);
     // На столько сдвинется поверхность тела at при повороте на малый вектор turn, м; тело вращения вокруг
     // своей оси поворачивается в себя.
     Real rotationShiftOf(int body, const Body& at, Vector3 turn) const;

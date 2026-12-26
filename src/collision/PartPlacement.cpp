@@ -86,6 +86,12 @@ void PartPlacement::halt(int body) {
     }
 }
 
+void PartPlacement::forgetBody(int body) {
+    if (size_t(body) + 1 >= firstPart.size()) return; // тело добавлено и убрано между шагами
+    for (int k = firstPart[size_t(body)]; k < firstPart[size_t(body) + 1]; ++k) shapes[size_t(k)].shape = nullptr;
+    m_fixedBodies[size_t(body)] = {};
+}
+
 Real PartPlacement::rotationShiftOf(int body, const Body& at, Vector3 turn) const {
     const PartShape& part = shapes[firstPart[size_t(body)]];
     if (part.core.hull || at.parts)

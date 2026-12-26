@@ -29,6 +29,10 @@ struct World::Steps {
 
     // Шаг, на который перешли, начинает без чужой памяти: она относится к старым позам.
     void forgetOtherMethod(StepMethod method, std::vector<Body>& bodies);
+    // Тело или сочленение уходит из мира. Новое на том же месте не должно унаследовать его сил, а соседи — спать
+    // дальше, будто опора цела.
+    void forgetBody(std::vector<Body>& bodies, int body);
+    void forgetJoint(std::vector<Body>& bodies, const Joint& joint, size_t index);
 };
 
 } // namespace kp

@@ -34,6 +34,31 @@ void RealtimeStep::run(std::vector<Body>& bodies, const JointSet& joints, Vector
     notify(watch, StepStage::Memory);
 }
 
+void RealtimeStep::forgetBody(int body) {
+    size_t kept = 0;
+    for (size_t c = 0; c < m_now.edges.size(); ++c) {
+        const ContactEdge edge = m_now.edges[c];
+        if (edge.a == body || edge.b == body) {
+            m_resting.disturb(size_t(edge.a == body ? edge.b : edge.a));
+            continue;
+        }
+        m_now.contacts[kept] = m_now.contacts[c];
+        m_now.edges[kept++] = edge;
+    }
+    m_now.contacts.resize(kept);
+    m_now.edges.resize(kept);
+    m_schedule = {}; // составлено по прежним номерам касаний
+    m_resting.disturb(size_t(body));
+    m_contactSearch.forgetBody(body);
+}
+
+void RealtimeStep::forgetJoint(const Joint& joint, size_t index) {
+    const auto place = std::ptrdiff_t(index);
+    if (index < m_jointImpulses.size()) m_jointImpulses.erase(m_jointImpulses.begin() + place);
+    if (index < m_reactions.size()) m_reactions.erase(m_reactions.begin() + place);
+    m_resting.forgetJoint(joint, index);
+}
+
 // Маленький кадр считает один поток: раздать работу дороже, чем сделать её.
 void RealtimeStep::runStages(FrameData& frame, const SleepRule& sleep) {
     const bool manyBodies = shouldRunParallel(frame.bodies.size(), kParallelBodies);

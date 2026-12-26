@@ -63,6 +63,13 @@ void explodeUnderCursor(GLFWwindow* window) {
     if (input.x > kPanelWidth) input.viewer.explode(cursorRay(input, width, height));
 }
 
+void eraseUnderCursor(GLFWwindow* window) {
+    const WindowInput& input = inputOf(window);
+    int width, height;
+    glfwGetWindowSize(window, &width, &height);
+    if (input.x > kPanelWidth) input.viewer.eraseAt(cursorRay(input, width, height));
+}
+
 void onKey(GLFWwindow* window, int key, int, int action, int) {
     if (action == GLFW_RELEASE || ImGui::GetIO().WantCaptureKeyboard) return;
     Viewer& viewer = inputOf(window).viewer;
@@ -71,6 +78,7 @@ void onKey(GLFWwindow* window, int key, int, int action, int) {
     if (key == GLFW_KEY_SPACE) viewer.paused = !viewer.paused;
     if (key == GLFW_KEY_RIGHT) viewer.stepOnce = true;
     if (key == GLFW_KEY_E) explodeUnderCursor(window);
+    if (key == GLFW_KEY_DELETE) eraseUnderCursor(window);
     if (key == GLFW_KEY_T) std::fputs(debugText(viewer.world).c_str(), stdout);
     if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window, GLFW_TRUE);
 }

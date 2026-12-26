@@ -21,7 +21,7 @@ int IslandSleep::count() const {
 }
 
 void IslandSleep::wakeIsland(std::vector<Body>& bodies, int island) {
-    for (size_t i = 0; i < bodies.size(); ++i) {
+    for (size_t i = 0; i < m_asleep.size(); ++i) {
         if (!m_asleep[i] || m_sleepIsland[i] != island) continue;
         bodies[i].mass = m_sleepingMass[i];
         m_asleep[i] = 0;
@@ -38,6 +38,21 @@ void IslandSleep::wakeAll(std::vector<Body>& bodies) {
     for (size_t body = 0; body < m_asleep.size(); ++body) wake(bodies, body);
 }
 
+// Будит всех спящих, чей охватывающий шар ближе reach к точке centre.
+void IslandSleep::wakeWithin(std::vector<Body>& bodies, Vector3 centre, Real reach) {
+    for (size_t i = 0; i < bodies.size(); ++i)
+        if (asleep(i) && bodies[i].shape &&
+            (bodies[i].position - centre).length() <= reach + bodies[i].boundingRadius())
+            wakeIsland(bodies, m_sleepIsland[i]);
+}
+
+// Касаний спящих шаг не хранит, поэтому соседи ищутся с запасом, по охватывающим шарам: лишний разбуженный уснёт снова.
+void IslandSleep::forgetBody(std::vector<Body>& bodies, size_t body) {
+    wake(bodies, body);
+    if (bodies[body].shape) wakeWithin(bodies, bodies[body].position, bodies[body].boundingRadius() + kContactDistance);
+    if (body < m_quiet.size()) m_quiet[body] = 0;
+}
+
 // Движимое тело (isDriven) будит спящих, до которых может дойти за шаг. Пара двух тел без массы
 // поиском пар не проверяется, поэтому счёт свой — по охватывающим шарам, с запасом: большая плита будит
 // всё вокруг себя, пока движется.
@@ -48,10 +63,7 @@ void IslandSleep::wakeNearDriven(std::vector<Body>& bodies, Real dt) {
         const Real radius = driven.boundingRadius();
         const Real reach = radius + (driven.drivenVelocity.length() + driven.drivenSpin.length() * radius) * dt +
                            kContactDistance;
-        for (size_t i = 0; i < bodies.size(); ++i)
-            if (m_asleep[i] && bodies[i].shape &&
-                (bodies[i].position - driven.position).length() <= reach + bodies[i].boundingRadius())
-                wakeIsland(bodies, m_sleepIsland[i]);
+        wakeWithin(bodies, driven.position, reach);
     }
 }
 

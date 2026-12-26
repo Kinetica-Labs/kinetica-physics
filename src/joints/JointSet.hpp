@@ -29,11 +29,13 @@ public:
         return *this;
     }
 
-    // Добавляет сочленение и возвращает его же: ссылка живёт, пока жив набор.
+    // Добавляет сочленение и возвращает его же: ссылка живёт, пока оно в наборе.
     template<class Kind> Kind& add(Kind joint) {
         m_joints.push_back({std::make_unique<Kind>(std::move(joint)), copyOf<Kind>});
         return static_cast<Kind&>(*m_joints.back().joint);
     }
+
+    void remove(size_t index) { m_joints.erase(m_joints.begin() + std::ptrdiff_t(index)); }
 
     size_t size() const { return m_joints.size(); }
     bool empty() const { return m_joints.empty(); }

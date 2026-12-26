@@ -24,6 +24,9 @@ public:
              const SleepRule& sleep, const StageObserver& observer);
     void clear() { *this = RealtimeStep{}; }
     bool started() const { return m_started; }
+    // Тело или сочленение уходит из мира (World::removeBody): импульсы его забыты, соседи разбужены.
+    void forgetBody(int body);
+    void forgetJoint(const Joint& joint, size_t index);
 
     RestingIslands& resting() { return m_resting; }
     const RestingIslands& resting() const { return m_resting; }

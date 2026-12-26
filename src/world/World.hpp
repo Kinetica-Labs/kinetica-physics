@@ -20,12 +20,29 @@
 #include "memory/Indirect.hpp"
 #include "world/StepObserver.hpp"
 
+#include <cassert>
 #include <cstdint>
 #include <vector>
 
 namespace kp {
 
-enum class BodyId : int {}; // номер тела в мире, по порядку добавления
+// Номер тела в мире: его место в World::bodies(). Место удалённого тела достаётся новому, поэтому номер помнит и
+// поколение места: старый номер не укажет на чужое тело (World::contains).
+class BodyId {
+public:
+    constexpr BodyId() = default;
+    constexpr explicit BodyId(int place, int generation = 0) : m_place(place), m_generation(generation) {}
+    constexpr explicit operator int() const { return m_place; }
+    constexpr explicit operator size_t() const { return size_t(m_place); }
+    constexpr int generation() const { return m_generation; }
+    constexpr bool operator==(BodyId other) const {
+        return m_place == other.m_place && m_generation == other.m_generation;
+    }
+    constexpr bool operator!=(BodyId other) const { return !(*this == other); }
+
+private:
+    int m_place = 0, m_generation = 0;
+};
 
 // Чем мир шагает.
 enum class StepMethod {
@@ -69,17 +86,36 @@ public:
     void wake(BodyId id);
 
     BodyId addBody(const Body& body);
-    Body& body(BodyId id) { return m_bodies[size_t(id)]; }
-    const Body& body(BodyId id) const { return m_bodies[size_t(id)]; }
+    // Убирает тело вместе с его сочленениями и будит всех, кто его касался. Номера остальных тел прежние: на месте
+    // удалённого остаётся тело без формы и массы, пока место не займёт новое. Ответ: было ли что убирать.
+    bool removeBody(BodyId id);
+    // Живо ли тело с этим номером.
+    bool contains(BodyId id) const {
+        return size_t(id) < m_bodies.size() && idAt(int(id)) == id && isTaken(id.generation());
+    }
+    // Номер тела, которое сейчас стоит на месте place, — например, того, в которое попал луч (RayHit::body).
+    BodyId idAt(int place) const { return BodyId(place, m_generations[size_t(place)]); }
+
+    Body& body(BodyId id) {
+        assert(contains(id));
+        return m_bodies[size_t(id)];
+    }
+    const Body& body(BodyId id) const {
+        assert(contains(id));
+        return m_bodies[size_t(id)];
+    }
     const std::vector<Body>& bodies() const { return m_bodies; }
     const MassProperties& mass(BodyId id) const; // у спящего — та, что вернётся к нему при пробуждении
 
     // Сочленение двух тел: вид — класс из joints/, остальные аргументы — как у его конструктора после тел. Короче —
     // addHinge, addSlider и другие из world/WorldJoints.hpp. Сочленённые тела друг с другом не сталкиваются: у них
-    // общая точка, и формы там обычно перекрыты. Возвращённая ссылка живёт, пока жив мир.
+    // общая точка, и формы там обычно перекрыты. Возвращённая ссылка живёт, пока не убрали сочленение или его тело.
     template<class Kind, class... Rest> Kind& addJoint(BodyId a, BodyId b, Rest&&... rest) {
         return m_joints.add(Kind(int(a), body(a), int(b), body(b), std::forward<Rest>(rest)...));
     }
+    // Убирает сочленение — то самое, что вернул addJoint, — и будит его тела. Номера сочленений, добавленных после
+    // него, уменьшаются на один. Ответ: было ли оно в этом мире.
+    bool removeJoint(const Joint& joint);
     // Сочленение по порядку добавления, как его вид: world.joint<SliderJoint>(0).
     template<class Kind> Kind& joint(size_t index) { return dynamic_cast<Kind&>(m_joints[index]); }
     const JointSet& joints() const { return m_joints; }
@@ -94,6 +130,8 @@ private:
     friend JointReaction reaction(const World& world, size_t joint);
     friend std::vector<PointForce> contactForces(const World& world);
 
+    static bool isTaken(int generation) { return generation % 2 == 0; }
+
     void stepExact(Real dt);
     void stepRealtime(Real dt);
     void collectReactions(Real dt);
@@ -101,6 +139,9 @@ private:
     StageObserver stageObserver(); // сообщает прибору observer о каждой стадии; прибора нет — пустой
 
     std::vector<Body> m_bodies;
+    // По местам тел: растёт на один, когда тело встаёт на место и когда его убирают. У занятого места чётное.
+    std::vector<int> m_generations;
+    std::vector<int> m_freePlaces; // последнее освобождённое займут первым
     JointSet m_joints;
     StepReport m_report;
     Indirect<Steps> m_steps;

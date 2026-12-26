@@ -11,8 +11,39 @@ namespace kp {
 World::World() : m_steps(Indirect<Steps>::make()) {}
 
 BodyId World::addBody(const Body& body) {
-    m_bodies.push_back(body);
-    return BodyId(int(m_bodies.size()) - 1);
+    if (m_freePlaces.empty()) {
+        m_bodies.push_back(body);
+        m_generations.push_back(0);
+        return BodyId(int(m_bodies.size()) - 1);
+    }
+    const int place = m_freePlaces.back();
+    m_freePlaces.pop_back();
+    m_bodies[size_t(place)] = body;
+    ++m_generations[size_t(place)];
+    return idAt(place);
+}
+
+bool World::removeBody(BodyId id) {
+    if (!contains(id)) return false;
+    const int place = int(id);
+    for (size_t j = m_joints.size(); j-- > 0;)
+        if (m_joints[j].a == place || m_joints[j].b == place) removeJoint(m_joints[j]);
+
+    m_steps->forgetBody(m_bodies, place);
+    m_bodies[size_t(place)] = Body{};
+    ++m_generations[size_t(place)];
+    m_freePlaces.push_back(place);
+    return true;
+}
+
+bool World::removeJoint(const Joint& joint) {
+    for (size_t j = 0; j < m_joints.size(); ++j) {
+        if (&m_joints[j] != &joint) continue;
+        m_steps->forgetJoint(m_bodies, joint, j);
+        m_joints.remove(j);
+        return true;
+    }
+    return false;
 }
 
 bool World::asleep(BodyId id) const {
@@ -102,6 +133,21 @@ void World::Steps::forgetOtherMethod(StepMethod method, std::vector<Body>& bodie
     }
 }
 
+void World::Steps::forgetBody(std::vector<Body>& bodies, int body) {
+    realtime.forgetBody(body);
+    contactForces.forgetBody(body);
+    const auto touches = [&](const ContactPair& pair) { return pair.a == body || pair.b == body; };
+    contactPairs.erase(std::remove_if(contactPairs.begin(), contactPairs.end(), touches), contactPairs.end());
+    if (slidingStop.a == body || slidingStop.b == body) slidingStop = {};
+    sleep.forgetBody(bodies, size_t(body));
+}
+
+void World::Steps::forgetJoint(std::vector<Body>& bodies, const Joint& joint, size_t index) {
+    realtime.forgetJoint(joint, index);
+    if (index < reactions.size()) reactions.erase(reactions.begin() + std::ptrdiff_t(index));
+    for (const int body : {joint.a, joint.b}) sleep.wake(bodies, size_t(body));
+}
+
 JointReaction reaction(const World& world, size_t joint) {
     const std::vector<JointReaction>& reactions = world.m_steps->reactions;
     return joint < reactions.size() ? reactions[joint] : JointReaction{};
@@ -118,7 +164,7 @@ std::vector<PointForce> contactForces(const World& world) {
         for (const ContactPoint& point : pair.manifold.points) {
             const auto found = forces.find(idOf(pair, point));
             if (found == forces.end() || !(found->second.normal > 0)) continue;
-            result.push_back({BodyId(pair.a), BodyId(pair.b), pair.partA, pair.partB, point.id,
+            result.push_back({world.idAt(pair.a), world.idAt(pair.b), pair.partA, pair.partB, point.id,
                               Real(0.5) * (point.onA + point.onB), pair.manifold.normal, found->second.normal,
                               found->second.tangent});
         }

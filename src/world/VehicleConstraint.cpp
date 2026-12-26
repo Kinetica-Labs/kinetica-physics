@@ -1,5 +1,4 @@
 #include "world/VehicleConstraint.hpp"
-#include "world/World.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -40,7 +39,7 @@ VehicleWheel VehicleConstraint::wheel(const World& world, size_t index, VehicleI
     if (length <= 64 * kEpsilon) return result;
     const Vector3 forward = (1 / length) * tangent;
     result.axle = normal.cross(forward);
-    const Body& road = world.body(BodyId(hit.body));
+    const Body& road = world.body(world.idAt(hit.body));
     const Vector3 slip = pointVelocity(body, hit.point) - pointVelocity(road, hit.point);
     const Real compression = (reach - hit.distance) * incidence; // м по нормали дороги
     const auto load = m_tire.forces(compression, -slip.dot(normal), slip.dot(forward) - input.rimSpeed,
@@ -50,10 +49,11 @@ VehicleWheel VehicleConstraint::wheel(const World& world, size_t index, VehicleI
 }
 
 void VehicleConstraint::apply(World& world, VehicleInput input) const {
+    if (!world.contains(m_chassis)) return; // машину убрали из мира
     for (size_t i = 0; i < wheelCount(); ++i) {
         const VehicleWheel contact = wheel(world, i, input);
         if (!contact.ground || contact.force.lengthSquare() == 0) continue;
-        const BodyId support{contact.ground.body};
+        const BodyId support = world.idAt(contact.ground.body);
         if (world.asleep(m_chassis)) world.wake(m_chassis);
         if (world.asleep(support)) world.wake(support);
         applyForce(world.body(m_chassis), contact.force, contact.ground.point);

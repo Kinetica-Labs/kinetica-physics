@@ -48,6 +48,7 @@ void drawNumbers(const Viewer& viewer) {
 
 // Чем сцена обязана кончиться, знает она сама: точный ответ виден всё время, приговор — с момента проверки.
 void drawVerdict(const Viewer& viewer) {
+    if (viewer.isEdited) return ImGui::TextUnformatted("сцена изменена: ответ не сверяется");
     if (const ExactScene* exact = scenes()[viewer.scene].exact) {
         const double measured = exact->measured(viewer.world);
         const double expected = exact->exact(viewer.frame * double(Viewer::kFrame) - viewer.lag);

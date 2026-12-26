@@ -21,7 +21,7 @@ void Viewer::load(size_t index) {
     lag = 0;
     lastStep = slowestStep = 0;
     worstError = worstGap = 0;
-    judged = false, verdict.clear();
+    judged = isEdited = false, verdict.clear();
 }
 
 // Вид выбирает пользователь: угол остаётся как был, приближение — той же долей расстояния, подходящего сцене.
@@ -44,7 +44,8 @@ void Viewer::step() {
     world.sleepTime = 2;
     const Real drag = Real(air());
     for (size_t i = 0; i < world.bodies().size(); ++i) {
-        Body& body = world.body(BodyId(int(i)));
+        if (!world.contains(world.idAt(int(i)))) continue;
+        Body& body = world.body(world.idAt(int(i)));
         body.linearDamping = drag;
         body.angularDamping = drag;
     }
@@ -57,7 +58,7 @@ void Viewer::step() {
     const Real dt = kFrame / updates;
     lastStep = 0;
     for (int update = 0; update < updates; ++update) {
-        if (current.control) current.control(world, frame * double(kFrame) + update * double(dt));
+        if (current.control && !isEdited) current.control(world, frame * double(kFrame) + update * double(dt));
         if (current.vehicle) current.vehicle->apply(world, drive);
         const auto start = std::chrono::steady_clock::now();
         world.step(dt);
@@ -66,13 +67,14 @@ void Viewer::step() {
         lag += double(world.report().unfinished);
     }
     slowestStep = std::max(slowestStep, lastStep);
-    if (current.vehicle) camera.target = world.body(current.vehicle->chassis()).position;
+    if (current.vehicle && world.contains(current.vehicle->chassis())) camera.target = world.body(current.vehicle->chassis()).position;
     finishFrame();
 }
 
 void Viewer::finishFrame() {
     ++frame;
     worstGap = std::max(worstGap, double(world.joints().largestError(world.bodies())));
+    if (isEdited) return;
     if (const StandardScene* standard = scenes()[scene].standard; standard && !judged && frame * double(kFrame) >= standard->checkAt)
         verdict = standard->verdict(standard->build(), world), judged = true;
     if (const ExactScene* exact = scenes()[scene].exact)
@@ -85,20 +87,36 @@ void Viewer::explode(Vector3 direction) {
     if (const RayHit hit = castRay(world, {camera.eye(), direction})) applyRadialImpulse(world, hit.point, kRadius, kImpulse);
 }
 
+void Viewer::eraseAt(Vector3 direction) {
+    int place = grab.body;
+    if (place < 0) place = castRay(world, {camera.eye(), direction}).body;
+    if (place < 0) return;
+    release();
+    // Вместе с телом уходит и привязь мыши, если она держалась за него.
+    if (grab.tether && (grab.tether->a == place || grab.tether->b == place)) grab.tether = nullptr;
+    world.removeBody(world.idAt(place));
+    isEdited = true;
+}
+
 bool Viewer::grabAt(Vector3 direction) {
     const RayHit hit = castRay(world, {camera.eye(), direction});
     if (!hit) return false;
-    world.wake(BodyId(hit.body)); // спящее тело на время сна неподвижно: сначала разбудить
+    const BodyId held = world.idAt(hit.body);
+    world.wake(held); // спящее тело на время сна неподвижно: сначала разбудить
     if (world.bodies()[size_t(hit.body)].hasInfiniteMass()) return false;
     // Второй конец привязи держит неподвижное тело сцены; если такого нет — тело без формы.
-    int hand = 0;
-    while (hand < int(world.bodies().size()) && (!world.bodies()[size_t(hand)].hasInfiniteMass() || world.asleep(BodyId(hand)) || isDriven(world.bodies()[size_t(hand)]))) ++hand;
-    if (hand == int(world.bodies().size())) world.addBody(Body{});
-    const BodyId held = BodyId(hit.body);
+    const auto canBeHand = [&](int place) {
+        const Body& body = world.bodies()[size_t(place)];
+        const BodyId id = world.idAt(place);
+        return world.contains(id) && body.hasInfiniteMass() && !world.asleep(id) && !isDriven(body);
+    };
+    int place = 0;
+    while (place < int(world.bodies().size()) && !canBeHand(place)) ++place;
+    const BodyId hand = place < int(world.bodies().size()) ? world.idAt(place) : world.addBody(Body{});
     const double mass = 1 / double(world.body(held).mass.inverseMass), omega = 2 * 3.14159265358979323846 * kGrabFrequency;
-    const TetherJoint tether(hand, world.body(BodyId(hand)), hit.body, world.body(held), hit.point, hit.point, Real(mass * omega * omega), Real(2 * mass * omega));
+    const TetherJoint tether(int(hand), world.body(hand), hit.body, world.body(held), hit.point, hit.point, Real(mass * omega * omega), Real(2 * mass * omega));
     if (grab.tether) *grab.tether = tether;
-    else grab.tether = &addTether(world, BodyId(hand), hit.point, held, hit.point, tether.stiffness, tether.damping);
+    else grab.tether = &addTether(world, hand, hit.point, held, hit.point, tether.stiffness, tether.damping);
     grab.body = hit.body;
     grab.depth = double(camera.axes().forward.dot(hit.point - camera.eye()));
     return true;
@@ -108,7 +126,7 @@ void Viewer::dragTo(Vector3 direction) {
     if (grab.body < 0) return;
     TetherJoint& tether = *grab.tether;
     const Vector3 target = camera.eye() + Real(grab.depth / double(direction.dot(camera.axes().forward))) * direction;
-    tether.anchorA = world.body(BodyId(tether.a)).pose().localPoint(target);
+    tether.anchorA = world.bodies()[size_t(tether.a)].pose().localPoint(target);
 }
 
 void Viewer::release() {

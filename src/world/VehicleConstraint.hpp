@@ -3,15 +3,12 @@
 // от места крепления. Длина луча до дороги даёт ход подвески, ход и скорости — силу дороги (WheelContact.hpp).
 // Перед каждым шагом мира вызывается apply: он прикладывает эти силы к шасси.
 
-#include "collision/RayCast.hpp"
 #include "dynamics/WheelContact.hpp"
+#include "world/World.hpp"
 
 #include <vector>
 
 namespace kp {
-
-class World;
-enum class BodyId : int;
 
 struct WheelMount {
     Vector3 anchor; // м в осях шасси: +Y вверх, +Z вперёд

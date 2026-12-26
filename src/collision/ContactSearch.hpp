@@ -42,6 +42,8 @@ public:
     // Оставляет тело в позе начала кадра и без скорости: следующий поиск примет его за стоявшее, а касания
     // его — за прежние.
     void halt(int body) { m_placement.halt(body); }
+    // Тело ушло из мира: то, что встанет на его место, поиск примет за новое.
+    void forgetBody(int body) { m_placement.forgetBody(body); }
     // Область тела — номер от нуля до regions() − 1; тела разных областей решаются врозь (ContactSchedule).
     int region(int body) const {
         const int first = m_placement.firstPart[size_t(body)];

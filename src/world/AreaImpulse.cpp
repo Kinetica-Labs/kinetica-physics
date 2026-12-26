@@ -37,8 +37,9 @@ template<class Push> int pushWithin(World& world, Vector3 center, Real radius, i
         if (!(nearest.distance < radius)) continue;
         Real share = 1;
         for (int k = 0; k < falloff; ++k) share *= 1 - nearest.distance / radius;
-        world.wake(BodyId(int(i))); // спящее тело на время сна неподвижно
-        touched += push(world.body(BodyId(int(i))), nearest, share) ? 1 : 0;
+        const BodyId id = world.idAt(int(i));
+        world.wake(id); // спящее тело на время сна неподвижно
+        touched += push(world.body(id), nearest, share) ? 1 : 0;
     }
     return touched;
 }
