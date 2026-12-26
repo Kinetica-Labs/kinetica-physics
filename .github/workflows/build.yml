@@ -1,0 +1,21 @@
+name: build
+
+on:
+  push:
+    branches: [main, dev_clear]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        compiler: [g++, clang++] # ответ обязан совпасть до бита у обоих
+    steps:
+      - uses: actions/checkout@v4
+      - name: Средства
+        run: sudo apt-get update && sudo apt-get install -y clang
+      - name: Сборка
+        run: cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} && cmake --build build -j
+      - name: Проверки
+        run: ctest --test-dir build --output-on-failure

@@ -1,0 +1,46 @@
+# Модульные проверки движка: каждая сверяет одну функцию с известным точным ответом.
+add_executable(unit-tests
+  main.cpp
+  # формы и касания
+  GeometryTests.cpp
+  HullTests.cpp
+  CollisionTests.cpp
+  ContactPatchTests.cpp
+  ContactSearchTests.cpp
+  PropertyTests.cpp
+  # шаг мира
+  DynamicsTests.cpp
+  ExactContactTests.cpp
+  PatchFrictionTests.cpp
+  SeamTests.cpp
+  RealtimeStepTests.cpp
+  PendulumTests.cpp
+  ConeLimitTests.cpp
+  DriveTests.cpp
+  JointKindsTests.cpp
+  RestingIslandsTests.cpp
+  ConeSolverTests.cpp
+  ElasticImpactTests.cpp
+  HeadOnTests.cpp
+  SkewedPairsTests.cpp
+  # сочленения и машина
+  JointReactionTests.cpp
+  GearTests.cpp
+  LinkageTests.cpp
+  ElasticWeldTests.cpp
+  WheelTests.cpp
+  VehicleTests.cpp)
+target_link_libraries(unit-tests PRIVATE kinetica-physics kinetica-scenes)
+target_compile_options(unit-tests PRIVATE -Wall -Wextra)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  # Формулы точного решателя встраиваются из ConeMath.hpp: здесь они обязаны собраться теми же командами, что в библиотеке.
+  set_source_files_properties(ConeSolverTests.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
+endif()
+add_test(NAME unit-tests COMMAND unit-tests)
+# Правило детерминизма: в библиотеке нет вызовов sin, cos, exp и прочих функций libm.
+add_test(NAME no-libm COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/check_no_libm.sh $<TARGET_FILE:kinetica-physics>)
+# То же для сцен: синус, вычисленный компилятором при сборке, и синус библиотеки расходятся в последнем
+# бите, и сцена с ним строилась по-разному у g++ и clang++ (чаша, 2026-11-20).
+add_test(NAME no-libm-scenes COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/check_no_libm.sh $<TARGET_FILE:kinetica-scenes>)
+
+add_subdirectory(scenes)

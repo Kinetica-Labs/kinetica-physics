@@ -1,0 +1,75 @@
+#pragma once
+// Тело в основном шаге на пути от Body в начале кадра обратно в Body в конце. За кадр меняется только
+// состояние тела (BodyState): скорости и сдвиг от позы начала кадра. Остальное — масса, инерция, прибавки
+// скорости от сил — весь кадр одно и то же и лежит в BodySolverData.
+
+#include "body/Body.hpp"
+#include "math/LaneVectors.hpp"
+
+#include <limits>
+#include <type_traits>
+
+namespace kp {
+
+// Тело в подшаге, как b3BodyState у Box3D: скорости и сдвиг от позы начала кадра. Сдвиг мал рядом с самой
+// позой, поэтому округление вдали от начала координат не растёт. При T = float запись занимает 64 байта —
+// одну строку кэша и две загрузки AVX2; pad* дополняют трёхмерные векторы до четырёх чисел.
+template<class T> struct alignas(std::is_same_v<T, float> ? 64 : alignof(T)) LaneBodyState {
+    LaneVector<T> linearVelocity; // м/с
+    T linearVelocityPadding{};
+    LaneVector<T> angularVelocity; // рад/с, оси мира
+    T angularVelocityPadding{};
+    LaneVector<T> deltaPosition; // м
+    T deltaPositionPadding{};
+    Rotation<T> deltaRotation; // поворот от начала кадра
+};
+using BodyState = LaneBodyState<float>;
+
+// Всё, что за кадр не меняется. Порядок полей важен: решатель читает первые 32 байта — обратную инерцию, обратную
+// массу и затухание — одной загрузкой (packBodies в WideContactSolver.cpp).
+struct BodySolverData {
+    Symmetric<float> inverseInertia; // в осях мира, 1/(кг·м²)
+    float inverseMass{};
+    float linearDampingFactor{}; // v ← v · linearDampingFactor за подшаг
+    Float3 linearGain;           // прибавка скорости за подшаг от силы и тяжести, м/с
+    Float3 angularGain;          // то же от момента, рад/с
+    Float3 principalInertia;     // главные моменты инерции, кг·м²
+    float angularDampingFactor{};
+    bool isDynamic{};           // у тела есть масса
+    bool isMovable{};           // тело с массой или заданной скоростью (isDriven)
+    bool hasGyroscopicTorque{}; // нужен гироскопический момент: главные моменты заметно различаются
+    bool isInConeIsland{};      // тело решает задание острова точным решателем, а не общий подшаг
+    bool isFlying{};            // ни касаний, ни сочленений: положение по параболе, а не по скорости конца подшага
+    bool isTouching{};          // в острове тела касания давят или сомкнутся за кадр: сочленения решаются с ними
+    bool fastRotation{};        // Body::allowFastRotation: предела поворота за кадр нет
+};
+
+// Предел угловой скорости тела, рад/с: maxSpin шага или никакого (b3_allowFastRotation у Box3D).
+inline float spinLimit(const BodySolverData& data, float maxSpin) {
+    return data.fastRotation ? std::numeric_limits<float>::infinity() : maxSpin;
+}
+
+// Свойства тела на кадр. h — подшаг, с; функции ниже определены в BodyState.cpp.
+BodySolverData makeSolverData(const Body& body, Vector3 gravity, float h);
+// Меняет главные моменты инерции, кг·м², на этот кадр; orientation — поза тела.
+void setPrincipalInertia(BodySolverData& data, Quaternion orientation, Float3 inertia);
+// Прибавка скорости от сил и затухание за подшаг.
+void integrateVelocity(BodyState& state, const BodySolverData& data, float h);
+// Прибавка угловой скорости от гироскопического момента за время h, поза прежняя.
+void applyGyroscopicTorque(BodyState& state, const BodySolverData& data, const Body& body, float h);
+
+// Поворот тела за подшаг без внешних моментов: момент импульса и энергия прежние, а угловая скорость меняется вместе с
+// осями тела. Повернуть тело надо со скоростью middle, рад/с; после поворота его угловая скорость — end.
+struct FreeTurn {
+    Float3 middle, end;
+};
+// orientation — поза в начале подшага. У тела с почти равными главными моментами middle и end равны spin.
+FreeTurn freeTurn(Float3 spin, Rotation<float> orientation, const BodySolverData& data, float h);
+// Сдвиг и поворот за подшаг; скорости ограничены пределами (PoseIntegration.hpp).
+void integratePosition(BodyState& state, float h, float maxSpin);
+// Укорачивает движение кадра до доли fraction (непрерывное столкновение остановило тело).
+void restrictMotion(BodyState& state, const BodySolverData& data, const Body& body, float fraction, Float3 gravityDt);
+// Итог кадра: поза, импульс и момент импульса тела.
+void writeToBody(Body& body, const BodyState& state);
+
+} // namespace kp

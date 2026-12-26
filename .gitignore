@@ -1,0 +1,18 @@
+# Сборка
+build*/
+*.o
+*.a
+*.so
+
+# Окно просмотра: раскладка панелей, снимки и записи
+imgui.ini
+*.ppm
+
+# Python и редакторы
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+.obsidian/
+*.swp
+*~

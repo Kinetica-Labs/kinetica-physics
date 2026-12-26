@@ -1,0 +1,136 @@
+#include "Viewer.hpp"
+
+#include "world/AreaImpulse.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+using namespace kp;
+
+void Viewer::load(size_t index) {
+    contactOverlay.clear();
+    look(index);
+    scene = index;
+    world = scenes()[index].build();
+    showContacts = showNumbers = !isCrowded();
+    world.sleeping = isCalm;
+    grab = {};
+    drive = {};
+    frame = mostSegments = 0;
+    lag = 0;
+    lastStep = slowestStep = 0;
+    worstError = worstGap = 0;
+    judged = false, verdict.clear();
+}
+
+// Вид выбирает пользователь: угол остаётся как был, приближение — той же долей расстояния, подходящего сцене.
+// Та же сцена заново вида не меняет.
+void Viewer::look(size_t index) {
+    const bool first = world.bodies().empty();
+    if (!first && index == scene) return;
+    const double zoom = first ? 1 : camera.distance / scenes()[scene].distance;
+    camera.target = scenes()[index].lookAt, camera.distance = zoom * scenes()[index].distance;
+}
+
+void Viewer::step() {
+    world.maxSegments = kMostSegments;
+    world.method = method;
+    // Порог сна у шага с проходами — как у Box3D, 5 см/с: остаточная дрожь мягких контактов ниже
+    // него. Точному шагу хватает десятой доли миллиметра в секунду.
+    world.sleepSpeed = method == StepMethod::Exact ? Real(1e-4) : Real(0.05);
+    // Время до сна — 2 с, как у Bullet: за полсекунды засыпал куб, поставленный на ребро с наклоном до
+    // 0,1° от равновесия; за 2 с он успевает упасть уже с 0,001°.
+    world.sleepTime = 2;
+    const Real drag = Real(air());
+    for (size_t i = 0; i < world.bodies().size(); ++i) {
+        Body& body = world.body(BodyId(int(i)));
+        body.linearDamping = drag;
+        body.angularDamping = drag;
+    }
+    const Scene& current = scenes()[scene];
+    world.settings.substeps = current.singleSubstep ? 1 : substeps;
+    const int updates = current.updatesPerFrame;
+    // Жёсткость как у Box3D: 7,5 Гц на подшаг кадра в 1/60 с (при 4 подшагах — его 30 и 60 Гц). Считается по
+    // подшагам всего кадра: у сцен с одним подшагом на шаг мира иначе выходило 7,5 Гц, и столбики оседали.
+    if (method == StepMethod::Realtime) world.settings.jointHertz = 2 * Real(7.5) * Real(world.settings.substeps * updates);
+    const Real dt = kFrame / updates;
+    lastStep = 0;
+    for (int update = 0; update < updates; ++update) {
+        if (current.control) current.control(world, frame * double(kFrame) + update * double(dt));
+        if (current.vehicle) current.vehicle->apply(world, drive);
+        const auto start = std::chrono::steady_clock::now();
+        world.step(dt);
+        lastStep += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        mostSegments = std::max(mostSegments, world.report().segments);
+        lag += double(world.report().unfinished);
+    }
+    slowestStep = std::max(slowestStep, lastStep);
+    if (current.vehicle) camera.target = world.body(current.vehicle->chassis()).position;
+    finishFrame();
+}
+
+void Viewer::finishFrame() {
+    ++frame;
+    worstGap = std::max(worstGap, double(world.joints().largestError(world.bodies())));
+    if (const StandardScene* standard = scenes()[scene].standard; standard && !judged && frame * double(kFrame) >= standard->checkAt)
+        verdict = standard->verdict(standard->build(), world), judged = true;
+    if (const ExactScene* exact = scenes()[scene].exact)
+        worstError = std::max(worstError, std::abs(exact->measured(world) - exact->exact((frame * double(kFrame)) - lag)));
+}
+
+void Viewer::explode(Vector3 direction) {
+    constexpr Real kRadius = Real(1.5); // м
+    constexpr Real kImpulse = 1000;     // Н·с
+    if (const RayHit hit = castRay(world, {camera.eye(), direction})) applyRadialImpulse(world, hit.point, kRadius, kImpulse);
+}
+
+bool Viewer::grabAt(Vector3 direction) {
+    const RayHit hit = castRay(world, {camera.eye(), direction});
+    if (!hit) return false;
+    world.wake(BodyId(hit.body)); // спящее тело на время сна неподвижно: сначала разбудить
+    if (world.bodies()[size_t(hit.body)].isStatic()) return false;
+    // Второй конец привязи держит неподвижное тело сцены; если такого нет — тело без формы.
+    int hand = 0;
+    while (hand < int(world.bodies().size()) && (!world.bodies()[size_t(hand)].isStatic() || world.asleep(BodyId(hand)) || isDriven(world.bodies()[size_t(hand)]))) ++hand;
+    if (hand == int(world.bodies().size())) world.addBody(Body{});
+    const BodyId held = BodyId(hit.body);
+    const double mass = 1 / double(world.body(held).mass.inverseMass), omega = 2 * 3.14159265358979323846 * kGrabFrequency;
+    const TetherJoint tether(hand, world.body(BodyId(hand)), hit.body, world.body(held), hit.point, hit.point, Real(mass * omega * omega), Real(2 * mass * omega));
+    if (grab.tether) *grab.tether = tether;
+    else grab.tether = &addTether(world, BodyId(hand), hit.point, held, hit.point, tether.stiffness, tether.damping);
+    grab.body = hit.body;
+    grab.depth = double(camera.axes().forward.dot(hit.point - camera.eye()));
+    return true;
+}
+
+void Viewer::dragTo(Vector3 direction) {
+    if (grab.body < 0) return;
+    TetherJoint& tether = *grab.tether;
+    const Vector3 target = camera.eye() + Real(grab.depth / double(direction.dot(camera.axes().forward))) * direction;
+    tether.anchorA = world.body(BodyId(tether.a)).pose().localPoint(target);
+}
+
+void Viewer::release() {
+    if (grab.body < 0) return;
+    grab.tether->stiffness = grab.tether->damping = 0;
+    grab.body = -1;
+}
+
+DebugGeometry Viewer::geometry() {
+    DebugGeometry all = debugBodyGeometry(world, false, !isCrowded());
+    if (showContacts) {
+        const DebugGeometry& markers = contactOverlay.sample(world);
+        all.lines.insert(all.lines.end(), markers.lines.begin(), markers.lines.end());
+        all.points.insert(all.points.end(), markers.points.begin(), markers.points.end());
+    }
+    if (grab.body >= 0) {
+        const TetherJoint& tether = *grab.tether;
+        const Vector3 from = world.bodies()[size_t(tether.b)].pose().point(tether.anchorB);
+        const Vector3 to = world.bodies()[size_t(tether.a)].pose().point(tether.anchorA);
+        all.lines.push_back({from, to, DebugKind::ClosestPoints});
+        all.points.push_back({from, DebugKind::ClosestPoints});
+        all.points.push_back({to, DebugKind::ClosestPoints});
+    }
+    return all;
+}

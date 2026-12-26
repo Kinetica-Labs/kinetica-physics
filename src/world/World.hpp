@@ -1,0 +1,101 @@
+#pragma once
+// Мир твёрдых тел: тела, сочленения и шаг времени.
+//
+//   World world;
+//   world.method = StepMethod::Realtime;
+//   world.addBody(Body::box({5, 0.5, 5}, 0, {0, -0.5, 0}));                         // пол: плотность 0 — неподвижен
+//   const BodyId cube = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, 3, 0})); // куб в 1 м, 1000 кг/м³
+//   for (int frame = 0; frame < 120; ++frame) world.step(Real(1) / 60);
+//   const Vector3 where = world.body(cube).position;
+//
+// Единицы — метры, килограммы, секунды, радианы; ось y смотрит вверх. Мир можно копировать: копия, снятая между
+// шагами, идёт дальше бит в бит как оригинал.
+
+#include "body/Body.hpp"
+#include "collision/RayCast.hpp"
+#include "dynamics/StepReport.hpp"
+#include "dynamics/StepSettings.hpp"
+#include "joints/JointReaction.hpp"
+#include "joints/JointSet.hpp"
+#include "memory/Indirect.hpp"
+#include "world/StepObserver.hpp"
+
+#include <vector>
+
+namespace kp {
+
+enum class BodyId : int {}; // номер тела в мире, по порядку добавления
+
+// Чем мир шагает.
+enum class StepMethod {
+    Exact,    // точный, эталон: каждый удар решается в свой момент, и цена кадра растёт с числом событий
+    Realtime  // основной: постоянная цена кадра — для окна, игр и роботов
+};
+
+class World {
+public:
+    World();
+
+    Vector3 gravity{0, Real(-9.81), 0}; // м/с²
+    StepMethod method = StepMethod::Exact;
+    StepSettings settings;            // шага Realtime; у точного настроек нет
+    StepObserver* observer = nullptr; // прибор, которому шаг сообщает о каждой своей стадии
+
+    // Точному шагу на один кадр — не больше стольких отрезков времени; ноль — без предела. Шаг, которому их не
+    // хватило, кончается раньше dt (StepReport::unfinished): мир отстаёт от часов, зато окно не замирает.
+    int maxSegments = 0;
+
+    // Сон. Остров — тела, связанные касанием или сочленением. Когда все они дольше sleepTime медленнее sleepSpeed
+    // (это скорость самой быстрой точки тела: |v| + |ω| R), остров засыпает и стоит, пока его не разбудят. Будят его
+    // целиком: касание бодрствующего тела, импульс или сила, привод сочленения, новая сила тяжести. Самому будить
+    // надо, когда у сочленения спящих сменили предел, пружину или место крепления, а в шаге Exact — ещё и
+    // когда из-под спящего убрали опору.
+    // По умолчанию сон выключен: он останавливает тело, которое двигалось, и это допуск, а не точность.
+    bool sleeping = false;
+    Real sleepSpeed = Real(1e-4); // м/с
+    Real sleepTime = Real(0.5);   // с
+    bool asleep(BodyId id) const;
+    void wake(BodyId id);
+
+    BodyId addBody(const Body& body);
+    Body& body(BodyId id) { return m_bodies[size_t(id)]; }
+    const Body& body(BodyId id) const { return m_bodies[size_t(id)]; }
+    const std::vector<Body>& bodies() const { return m_bodies; }
+    const MassProperties& mass(BodyId id) const; // у спящего — та, что вернётся к нему при пробуждении
+
+    // Сочленение двух тел: вид — класс из joints/, остальные аргументы — как у его конструктора после тел. Короче —
+    // addHinge, addSlider и другие из world/WorldJoints.hpp. Сочленённые тела друг с другом не сталкиваются: у них
+    // общая точка, и формы там обычно перекрыты. Возвращённая ссылка живёт, пока жив мир.
+    template<class Kind, class... Rest> Kind& addJoint(BodyId a, BodyId b, Rest&&... rest) {
+        return m_joints.add(Kind(int(a), body(a), int(b), body(b), std::forward<Rest>(rest)...));
+    }
+    // Сочленение по порядку добавления, как его вид: world.joint<SliderJoint>(0).
+    template<class Kind> Kind& joint(size_t index) { return dynamic_cast<Kind&>(m_joints[index]); }
+    const JointSet& joints() const { return m_joints; }
+
+    // Продвигает мир на dt секунд шагом method.
+    void step(Real dt);
+    const StepReport& report() const { return m_report; }
+
+private:
+    struct Steps; // шаги мира и то, что они помнят между кадрами (src/world/WorldSteps.hpp)
+    friend class StepObserver;
+    friend JointReaction reaction(const World& world, size_t joint);
+
+    void stepExact(Real dt, const StageObserver& watch);
+    void stepRealtime(Real dt, const StageObserver& watch);
+    void collectReactions(Real dt);
+
+    std::vector<Body> m_bodies;
+    JointSet m_joints;
+    StepReport m_report;
+    Indirect<Steps> m_steps;
+};
+
+// Что сочленение сделало со своим телом a за последний шаг. joint — номер по порядку добавления.
+JointReaction reaction(const World& world, size_t joint);
+
+// Первое тело на пути луча (collision/RayCast.hpp).
+inline RayHit castRay(const World& world, const Ray& ray) { return castRay(world.bodies(), ray); }
+
+} // namespace kp

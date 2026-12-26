@@ -1,0 +1,32 @@
+#pragma once
+// Острова, где опора и трение решаются вместе и точно (ConeSolver), а не проходами по касаниям.
+//
+// Остров проходит все подшаги кадра сам, одним потоком: проходы не видят его касаний, а общий подшаг не трогает
+// его тел. Острова сгруппированы в задания: одно задание решает один поток. Файл .cpp собран с AVX2,
+// поэтому здесь — только вызовы.
+
+#include "dynamics/linkage/PointLockRow.hpp"
+#include "dynamics/sequential_impulse/ContactList.hpp"
+#include "dynamics/sequential_impulse/SubstepSettings.hpp"
+#include "dynamics/RestingIslands.hpp"
+
+#include <memory>
+
+namespace kp {
+
+struct ConeIslands {
+    virtual ~ConeIslands() = default;
+    virtual std::size_t jobs() const = 0; // число заданий; в каждом — один большой остров или несколько малых
+    // Решает острова задания job за все frameSubsteps подшагов кадра. Скорости и сдвиги тел пишет в states,
+    // импульсы — в касания list; острова, которые за кадр не сдвинулись, отмечает в resting.
+    virtual void solve(std::size_t job, ContactList& list, const std::vector<Body>& bodies,
+                       StepArray<BodyState>& states, const SubstepSettings& step, float maxSpin, int frameSubsteps,
+                       const JointSet& joints, StepArray<PointLockRow>& jointRows, RestingIslands& resting) = 0;
+};
+
+// Собирает задания для threads потоков; islandOf — ответ planConeIslands: ключ острова каждого касания или −1. Ключ
+// острова сочленения — PointLockRow::coneIsland.
+std::unique_ptr<ConeIslands> makeConeIslands(const ContactList& list, const StepArray<int>& islandOf,
+                                             const StepArray<PointLockRow>& jointRows, std::size_t threads);
+
+} // namespace kp
