@@ -8,6 +8,7 @@
 #include "ContactFromManifold.hpp"
 #include "collision/contact_patch/BoxPatch.hpp"
 #include "collision/contact_patch/FacetPatch.hpp"
+#include "collision/narrowphase/ClosestPoints.hpp"
 #include "threads/FrameScheduler.hpp"
 #include "ContactSearch.hpp"
 
@@ -332,9 +333,46 @@ struct ContactSearch::FrameSearch {
                             mayTurnBack};
 
         contact.key = pair.key;
-        if (collide(pair, within, previous, contact)) return true;
-        remember(pair, separationBound);
-        return false;
+        if (!collide(pair, within, previous, contact)) {
+            remember(pair, separationBound);
+            return false;
+        }
+        return mayTurnBack || !wouldStrike(contact, motion) || !passesBy(pair, motion);
+    }
+
+    // Решатель останавливает тела у плоскости касания и на подшаг вперёд, поэтому путь смотрят немного дальше кадра.
+    static constexpr Real kPathAhead = Real(1.25); // кадров
+
+    // Тела ещё врозь, но плоскость касания остановит их уже в этом кадре.
+    static bool wouldStrike(const Contact& contact, const PairMotion& motion) {
+        Real gap = std::numeric_limits<Real>::infinity();
+        for (size_t k = 0; k < contact.pointCount; ++k) gap = std::min(gap, Real(contact.points[k].separation));
+        return gap > kContactDistance && kPathAhead * -toReal(contact.normal).dot(motion.shift) > gap;
+    }
+
+    // Разминутся ли части. Плоскость касания взята в начале кадра: мяч, летящий над самым кубом, видит у его угла
+    // плоскость, стоящую наискось поперёк пути, и отскочил бы от воздуха.
+    //
+    // Часть b проходит свой путь относительно a. Между ближайшими точками стоит плоскость, разделяющая части: пока не
+    // пройден зазор вдоль её нормали, встречи нет, и на столько можно продвинуться (TimeOfImpact.hpp). Если вдоль неё
+    // части больше не сближаются, они уже не сойдутся. Поворот в путь не входит: части, которые прошли бы ближе
+    // rotationShift, разминувшимися не считаются.
+    bool passesBy(const Neighbour& pair, const PairMotion& motion) const {
+        constexpr int kMaxAdvances = 25;
+        const Body& a = placement.proxies[pair.partA];
+        const Body& b = placement.proxies[pair.partB];
+        const Real nearest = kContactDistance + motion.rotationShift; // м: ближе — встреча
+        Transform pose = b.shapePose();
+        Real passed = 0; // кадров
+        for (int i = 0; i < kMaxAdvances && passed < kPathAhead; ++i) {
+            pose.position = b.shapePose().position + passed * motion.shift;
+            const ClosestPoints gap = closestPoints(*a.shape, a.shapePose(), *b.shape, pose);
+            if (gap.coresOverlap || gap.distance <= Real(1.5) * nearest) return false;
+            const Real closing = -gap.normal.dot(motion.shift);
+            if (!(closing > 0)) return true;
+            passed += (gap.distance - nearest) / closing;
+        }
+        return passed >= kPathAhead;
     }
 
     // Идея Bullet (btDiscreteDynamicsWorld::createPredictiveContactsInternal): вписанные шары двух частей не

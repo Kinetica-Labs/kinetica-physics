@@ -10,12 +10,12 @@ bullet    основной 8a6e8a06735cce19
 cradle    основной edf7d142a4f17330
 chain     основной 208b3f3eb27060d2
 buckets   основной 3b82491160e91f08
-balls     основной 26e355f34a4c8acb
-pile      основной bbdb4805d48d672a
+balls     основной 5516ba3929956a55
+pile      основной 19cfca36dbf6eeb8
 gripper   основной 80fb0d148e60bbf6
-bowl      основной 69c4100c74e1ed20
-hills     основной fff97c8996446f7f
-swing     основной 4ca183cec7d27788
+bowl      основной c9cb5ddc783c2810
+hills     основной 40d4e512dbe56816
+swing     основной 45b228cbd6add58d
 drift     основной 26f1c82fd02f9b5e
 rail      основной e9958ad4355e7fe7
 thrust    основной 2f042678b1a77f46

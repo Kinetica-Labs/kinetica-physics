@@ -73,19 +73,26 @@ void everyBounceIsHeard(StepMethod method) {
     }
 }
 
-// Шар пролетает мимо куба в сантиметре: касания нет. Основной шаг здесь всё же толкает шар — он заранее берёт
-// плоскость касания, а она у угла куба стоит наискось.
+// Шар пролетает над самым кубом, не задевая его: касания нет, и скорость прежняя — от какого бы места ни
+// начался кадр.
 void passingByIsSilent(StepMethod method) {
-    World world = weightless(method);
-    Record record;
-    world.listener = &record;
-    world.addBody(Body::box({kRadius, kRadius, kRadius}, 1000));
-    Body ball = ballAt({-1, 2 * kRadius + Real(0.01), 0});
-    ball.linearMomentum = Vector3{10 / ball.mass.inverseMass, 0, 0};
-    world.addBody(ball);
-    run(world, 30);
-    CHECK(record.began.empty() && record.ended == 0, "%s: шар пролетел мимо, касаний %d", nameOf(method),
-          int(record.began.size()));
+    constexpr int kStarts = 20;
+    for (const Real gap : {Real(0.002), Real(0.01), Real(0.03)})
+        for (const Real speed : {Real(3), Real(10), Real(30)})
+            for (int start = 0; start < kStarts; ++start) {
+                World world = weightless(method);
+                Record record;
+                world.listener = &record;
+                world.addBody(Body::box({kRadius, kRadius, kRadius}, 1000));
+                Body ball = ballAt({Real(-0.5) - speed * kFrame * Real(start) / kStarts, 2 * kRadius + gap, 0});
+                ball.linearMomentum = Vector3{speed / ball.mass.inverseMass, 0, 0};
+                const Vector3 momentum = ball.linearMomentum;
+                const BodyId id = world.addBody(ball);
+                run(world, int(Real(60) / speed) + 5);
+                CHECK(record.began.empty() && (world.body(id).linearMomentum - momentum).length() < 1e-6 * momentum.x,
+                      "%s: шар на %.0f м/с в %.0f мм над кубом, начало %d: касаний %d", nameOf(method), double(speed),
+                      1000 * double(gap), start, int(record.began.size()));
+            }
 }
 
 // Подняли или убрали лежащее тело — касание кончилось, один раз.
