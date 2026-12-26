@@ -9,8 +9,7 @@ namespace kp {
 namespace {
 
 bool samePose(const Transform& a, const Transform& b) {
-    return a.position.x == b.position.x && a.position.y == b.position.y && a.position.z == b.position.z &&
-           a.orientation.w == b.orientation.w && a.orientation.x == b.orientation.x &&
+    return a.position == b.position && a.orientation.w == b.orientation.w && a.orientation.x == b.orientation.x &&
            a.orientation.y == b.orientation.y && a.orientation.z == b.orientation.z;
 }
 

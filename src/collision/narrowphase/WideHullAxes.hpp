@@ -14,7 +14,12 @@ struct SeparatingAxisCache {
     Kind kind = Kind::FaceA;
     int featureA = -1, featureB = -1; // номера грани или ребра тел A и B; −1 — кэш пуст
 
-    bool valid() const { return featureA >= 0 && featureB >= 0; }
+    // Что помнит кэш и есть ли это у тел с таким числом граней или рёбер.
+    bool holdsFaceOfA(int faceCount) const { return kind == Kind::FaceA && featureA >= 0 && featureA < faceCount; }
+    bool holdsFaceOfB(int faceCount) const { return kind == Kind::FaceB && featureB >= 0 && featureB < faceCount; }
+    bool holdsEdges(int countOfA, int countOfB) const {
+        return kind == Kind::EdgePair && featureA >= 0 && featureA < countOfA && featureB >= 0 && featureB < countOfB;
+    }
     void save(const SeparatingAxis& axis) {
         kind = axis.kind;
         featureA = axis.featureA;

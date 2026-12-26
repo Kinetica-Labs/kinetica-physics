@@ -5,7 +5,7 @@
 // (orderCandidates). Рабочие массивы даёт вызывающий (ClipScratch), точки уходят в его функцию add.
 
 #include "collision/narrowphase/ContactCandidate.hpp"
-#include "SeparatingAxis.hpp"
+#include "Sat.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -217,20 +217,21 @@ template<bool adjacent = true> inline Candidates clipAgainstFace(const Transform
     return {s.points[at], nearCount};
 }
 
-// Ближайшие точки двух скрещённых рёбер: на прямых p + s d, отрезками они ограничены здесь же.
-inline void closestOnEdges(Vector3 p1, Vector3 d1, Vector3 p2, Vector3 d2, Vector3& on1, Vector3& on2) {
-    const Vector3 r = p1 - p2;
-    const Real a = d1.dot(d1);
-    const Real e = d2.dot(d2);
-    const Real b = d1.dot(d2);
-    const Real c = d1.dot(r);
-    const Real f = d2.dot(r);
-    // Не ноль: параллельные рёбра сюда не попадают (SeparatingAxis.hpp, bestEdgePair).
-    const Real denominator = a * e - b * b;
-    const Real s = std::min(Real(1), std::max(Real(0), (b * f - c * e) / denominator));
-    const Real t = std::min(Real(1), std::max(Real(0), (b * s + f) / e));
-    on1 = p1 + s * d1;
-    on2 = p2 + t * d2;
+// Ближайшие точки двух скрещённых рёбер: начала tailA и tailB, направления alongA и alongB во всю длину ребра.
+inline void closestOnEdges(Vector3 tailA, Vector3 alongA, Vector3 tailB, Vector3 alongB, Vector3& onA, Vector3& onB) {
+    const auto withinEdge = [](Real share) { return std::min(Real(1), std::max(Real(0), share)); };
+    const Vector3 offset = tailA - tailB;
+    const Real squareA = alongA.dot(alongA);
+    const Real squareB = alongB.dot(alongB);
+    const Real mixed = alongA.dot(alongB);
+    const Real offsetA = alongA.dot(offset);
+    const Real offsetB = alongB.dot(offset);
+    // Не ноль: параллельные рёбра сюда не попадают (Sat.cpp, edgePairAxis).
+    const Real determinant = squareA * squareB - mixed * mixed;
+    const Real shareA = withinEdge((mixed * offsetB - offsetA * squareB) / determinant);
+    const Real shareB = withinEdge((mixed * shareA + offsetB) / squareB);
+    onA = tailA + shareA * alongA;
+    onB = tailB + shareB * alongB;
 }
 
 // У общей нормали двух непараллельных прямых обе точки должны лежать на конечных
@@ -248,38 +249,34 @@ inline bool closestWithinEdges(Vector3 a, Vector3 da, Vector3 b, Vector3 db, Vec
     return true;
 }
 
-// Окончательная ось контакта; false — тела дальше запаса. faces — лучшая ось граней,
-// если поиск оси её уже знает (sat::scanAxes, faceAxis): тот же bestFaceInA с теми же
-// preference = boundary и запасом axisRoundoff, перебор граней не повторяется.
-inline bool settleAxis(SeparatingAxis& axis, const TransformedView& A, const TransformedView& B, Real margin,
-                       Real boundary, const ClipScratch& scratch, const SeparatingAxis* faces = nullptr) {
+// Окончательная ось контакта: scan.best — лучшая из всех, scan.face — лучшая среди граней. Пусто — тела дальше margin.
+inline std::optional<SeparatingAxis> settleAxis(const AxisScan& scan, const TransformedView& A,
+                                                const TransformedView& B, Real margin, Real boundary,
+                                                const ClipScratch& scratch) {
     // С телом, у которого наружу обращена одна грань, контакт идёт только через неё.
-    if (SeparatingAxis outer; sat::outerFaceAxis(A, B, outer)) {
-        if (outer.separation > margin) return false;
-        axis = outer;
+    if (const std::optional<SeparatingAxis> outer = sat::outerFaceAxis(A, B)) {
+        if (outer->separation > margin) return std::nullopt;
+        return outer;
     }
+    const SeparatingAxis& face = scan.face;
     // Ось пары рёбер даёт одну точку. Если ось грани хуже неё меньше чем на полосу касания, грани
     // почти параллельны и касаются площадкой: все её точки уже в полосе, и удар обязан видеть их
     // все. С одной точкой он останавливал сближение только в ней, а остальная грань шла насквозь:
     // два бруска на 100 м/с входили друг в друга на 36 см. Зазор каждой точки площадки меряется
     // от плоскости грани в самой точке, поэтому точность касания от замены оси не страдает.
-    if (axis.kind != SeparatingAxis::Kind::EdgePair) return true;
-    Real maximum;
-    const SeparatingAxis face = faces ? *faces : sat::bestFaceInA(A, B, boundary, sat::axisRoundoff(A, B), maximum);
+    if (scan.best.kind != SeparatingAxis::Kind::EdgePair) return scan.best;
     // Замена оправдана, когда добавляет опору в нескольких точках. При одиночном
     // касании ребра с вершиной сохраняем точную ось SAT.
-    if (axis.separation - face.separation > kContactDistance) return true;
+    if (scan.best.separation - face.separation > kContactDistance) return scan.best;
     const bool onB = face.kind == SeparatingAxis::Kind::FaceB;
     const Candidates points = clipAgainstFace(onB ? B : A, onB ? face.featureB : face.featureA, onB ? A : B, margin,
                                               boundary, scratch);
     const Real resolution = 64 * kEpsilon * (A.shape.boundingRadius + B.shape.boundingRadius);
     for (int i = 1; i < points.count; ++i)
         if ((points.points[i].point - points.points[0].point).cross(face.normal).lengthSquare() >
-            resolution * resolution) {
-            axis = face;
-            break;
-        }
-    return true;
+            resolution * resolution)
+            return face;
+    return scan.best;
 }
 
 // Точки контакта по окончательной оси axis (settleAxis), в

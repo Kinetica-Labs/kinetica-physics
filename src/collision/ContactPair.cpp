@@ -161,9 +161,12 @@ Separation separationOf(const Body& a, const Body& b) {
         const SeparatingAxis axis = findSeparatingAxis(*hullA, a.shapePose(), *hullB, b.shapePose());
         // Тело вошло в призму рельефа: глубина меряется от её наружной грани, а не от боковой,
         // через которую оно «вошло» на шве между призмами.
-        if (SeparatingAxis outer; axis.separation < 0 && outerFaceAxis(TransformedHull(*hullA, a.shapePose()),
-                                                                       TransformedHull(*hullB, b.shapePose()), outer))
-            return {outer.separation, outer.normal};
+        if (axis.separation < 0) {
+            const TransformedHull inWorldA(*hullA, a.shapePose());
+            const TransformedHull inWorldB(*hullB, b.shapePose());
+            if (const auto outer = sat::outerFaceAxis(inWorldA.view, inWorldB.view))
+                return {outer->separation, outer->normal};
+        }
         return {axis.separation, axis.normal};
     }
     const ClosestPoints gap = closestPoints(*a.shape, a.shapePose(), *b.shape, b.shapePose());
@@ -264,44 +267,44 @@ std::optional<ContactPair> examinePairWithin(const Body& a, const Body& b, Real 
     return examineWithin<true>(a, b, reach, boundary, separated, band, witnessTime);
 }
 
-// Зазор по признаку прошлого кадра, как у Box3D (be8c73189, convex_manifold.c:1295–1451):
-// всё в осях A, B задан позой relative в них. У грани — её плоскость и одна опорная точка
-// другого тела; у ребра и без признака — опоры обоих тел вдоль оси. Ответ — зазор, м, и ось
-// границы в осях A (FarBound); оси нет — зазор −∞.
-static FarBound priorSeparation(const SeparatingAxisCache& old, const ConvexHull& a, const ConvexHull& b,
+// Зазор вдоль оси прошлого кадра, как у Box3D (be8c73189, convex_manifold.c:1295–1451). Работа идёт в осях A, relative —
+// поза B в них. У грани зазор — от её плоскости до самой глубокой вершины другого тела; у пары рёбер, а без памяти у
+// линии центров, — между опорными вершинами обоих тел. Нет и оси — зазор −∞.
+static FarBound priorSeparation(const SeparatingAxisCache& prior, const ConvexHull& a, const ConvexHull& b,
                                 const Transform& relative) {
-    const Vector3* va = a.vertices().data();
-    const Vector3* vb = b.vertices().data();
-    const int na = int(a.vertices().size());
-    const int nb = int(b.vertices().size());
-    if (old.kind == SeparatingAxisCache::Kind::FaceA && old.valid() && size_t(old.featureA) < a.faces().size()) {
-        const auto& face = a.faces()[old.featureA];
-        const Vector3 deepest = relative.point(hullSupport(vb, nb, relative.localDirection(-face.normal)));
+    const auto supportOfA = [&](Vector3 direction) {
+        return hullSupport(a.vertices().data(), int(a.vertices().size()), direction);
+    };
+    const auto supportOfB = [&](Vector3 direction) {
+        return hullSupport(b.vertices().data(), int(b.vertices().size()), relative.localDirection(direction));
+    };
+    if (prior.holdsFaceOfA(int(a.faces().size()))) {
+        const auto& face = a.faces()[size_t(prior.featureA)];
+        const Vector3 deepest = relative.point(supportOfB(-face.normal));
         return {face.normal.dot(deepest) - face.offset, -face.normal};
     }
-    if (old.kind == SeparatingAxisCache::Kind::FaceB && old.valid() && size_t(old.featureB) < b.faces().size()) {
-        const auto& face = b.faces()[old.featureB];
+    if (prior.holdsFaceOfB(int(b.faces().size()))) {
+        const auto& face = b.faces()[size_t(prior.featureB)];
         const Vector3 normal = relative.direction(face.normal);
-        const Vector3 deepest = relative.localPoint(hullSupport(va, na, -normal));
+        const Vector3 deepest = relative.localPoint(supportOfA(-normal));
         return {face.normal.dot(deepest) - face.offset, normal};
     }
-    Vector3 n = relative.position;
-    if (old.kind == SeparatingAxisCache::Kind::EdgePair && old.valid() && size_t(old.featureA) < a.edges().size() &&
-        size_t(old.featureB) < b.edges().size()) {
-        const auto i = a.edges()[old.featureA];
-        const auto j = b.edges()[old.featureB];
-        const Vector3 x = va[i.head] - va[i.tail];
-        const Vector3 y = relative.direction(vb[j.head] - vb[j.tail]);
-        const Vector3 cross = x.cross(y);
+
+    Vector3 axis = relative.position;
+    if (prior.holdsEdges(int(a.edges().size()), int(b.edges().size()))) {
+        const auto edgeA = a.edges()[size_t(prior.featureA)];
+        const auto edgeB = b.edges()[size_t(prior.featureB)];
+        const Vector3 alongA = a.vertices()[size_t(edgeA.head)] - a.vertices()[size_t(edgeA.tail)];
+        const Vector3 alongB = relative.direction(b.vertices()[size_t(edgeB.head)] - b.vertices()[size_t(edgeB.tail)]);
+        const Vector3 across = alongA.cross(alongB);
         constexpr Real kParallelSineSquare = Real(1e-12); // sin² угла между рёбрами: при меньшем общей нормали нет
-        if (cross.lengthSquare() > kParallelSineSquare * x.lengthSquare() * y.lengthSquare())
-            n = cross.dot(relative.position) < 0 ? -cross : cross;
+        if (across.lengthSquare() > kParallelSineSquare * alongA.lengthSquare() * alongB.lengthSquare())
+            axis = across.dot(relative.position) < 0 ? -across : across;
     }
-    const Real length = n.length();
+    const Real length = axis.length();
     if (!(length > 0)) return {-std::numeric_limits<Real>::infinity(), {}};
-    n = (1 / length) * n;
-    const Vector3 onB = relative.point(hullSupport(vb, nb, relative.localDirection(-n)));
-    return {n.dot(onB - hullSupport(va, na, n)), -n};
+    const Vector3 normal = (1 / length) * axis;
+    return {normal.dot(relative.point(supportOfB(-normal)) - supportOfA(normal)), -normal};
 }
 
 Real PairMotion::needed(Vector3 n) const {

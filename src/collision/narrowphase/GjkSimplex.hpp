@@ -8,9 +8,9 @@
 
 namespace kp::gjk {
 
-// Вершина симплекса: точка разности w = a − b и породившие её точки тел.
+// Вершина симплекса: разность двух точек и сами эти точки тел A и B.
 struct Vertex {
-    Vector3 w, a, b;
+    Vector3 difference, onA, onB;
 };
 
 struct Simplex {
@@ -18,20 +18,20 @@ struct Simplex {
     Real weight[4] = {0, 0, 0, 0}; // барицентрические веса ближайшей к началу точки
     int count = 0;
 
-    bool contains(Vector3 w) const {
+    bool contains(Vector3 difference) const {
         for (int i = 0; i < count; ++i)
-            if (w.x == vertex[i].w.x && w.y == vertex[i].w.y && w.z == vertex[i].w.z) return true;
+            if (difference == vertex[i].difference) return true;
         return false;
     }
     // Ближайшие точки тел A и B — с теми же весами, что и точка разности.
     Vector3 pointOnA() const {
         Vector3 point;
-        for (int i = 0; i < count; ++i) point += weight[i] * vertex[i].a;
+        for (int i = 0; i < count; ++i) point += weight[i] * vertex[i].onA;
         return point;
     }
     Vector3 pointOnB() const {
         Vector3 point;
-        for (int i = 0; i < count; ++i) point += weight[i] * vertex[i].b;
+        for (int i = 0; i < count; ++i) point += weight[i] * vertex[i].onB;
         return point;
     }
     // Ближайшая точка разности — по вершинам с положительным весом, тем, что останутся после reduce: до сжатия и
@@ -39,7 +39,7 @@ struct Simplex {
     Vector3 closest() const {
         Vector3 point;
         for (int i = 0; i < count; ++i)
-            if (weight[i] > 0) point += weight[i] * vertex[i].w;
+            if (weight[i] > 0) point += weight[i] * vertex[i].difference;
         return point;
     }
     // Оставляет только вершины с ненулевым весом: они несут ближайшую точку.
@@ -55,59 +55,59 @@ struct Simplex {
     }
 };
 
-// Ближайшая к началу координат точка отрезка ab: веса вершин.
-inline void closestOnSegment(Vector3 a, Vector3 b, Real& wa, Real& wb) {
+// Ближайшая к началу координат точка отрезка ab — доля пути от a к b.
+inline Real closestOnSegment(Vector3 a, Vector3 b) {
     const Vector3 ab = b - a;
-    const Real t = -a.dot(ab) / ab.dot(ab);
-    wb = t <= 0 ? 0 : t >= 1 ? 1 : t;
-    wa = 1 - wb;
+    const Real share = -a.dot(ab) / ab.dot(ab);
+    return share <= 0 ? 0 : share >= 1 ? 1 : share;
 }
 
-// Ближайшая к началу координат точка треугольника abc: веса вершин. Разбор областей Вороного вершин, рёбер и грани:
-// Ericson, «Real-Time Collision Detection», раздел 5.1.5.
-inline void closestOnTriangle(Vector3 a, Vector3 b, Vector3 c, Real& wa, Real& wb, Real& wc) {
-    const auto setWeights = [&](Real ofA, Real ofB, Real ofC) {
-        wa = ofA;
-        wb = ofB;
-        wc = ofC;
-    };
+// Ближайшая к началу координат точка O треугольника abc — веса вершин a, b и c. Сначала проверяются вершины и рёбра:
+// O ближе всего к вершине, если лежит за ней вдоль обоих её рёбер, и к ребру, если лежит снаружи от него. Ericson,
+// «Real-Time Collision Detection», раздел 5.1.5.
+inline Vector3 closestOnTriangle(Vector3 a, Vector3 b, Vector3 c) {
     const Vector3 ab = b - a;
     const Vector3 ac = c - a;
 
-    const Real d1 = -ab.dot(a);
-    const Real d2 = -ac.dot(a);
-    if (d1 <= 0 && d2 <= 0) return setWeights(1, 0, 0); // вершина a
+    // Как далеко O от вершины a вдоль рёбер ab и ac.
+    const Real fromAalongAB = -ab.dot(a);
+    const Real fromAalongAC = -ac.dot(a);
+    if (fromAalongAB <= 0 && fromAalongAC <= 0) return {1, 0, 0};
 
-    const Real d3 = -ab.dot(b);
-    const Real d4 = -ac.dot(b);
-    if (d3 >= 0 && d4 <= d3) return setWeights(0, 1, 0); // вершина b
+    const Real fromBalongAB = -ab.dot(b);
+    const Real fromBalongAC = -ac.dot(b);
+    if (fromBalongAB >= 0 && fromBalongAC <= fromBalongAB) return {0, 1, 0};
 
-    const Real vc = d1 * d4 - d3 * d2;
-    if (vc <= 0 && d1 >= 0 && d3 <= 0) { // ребро ab
-        const Real t = d1 / (d1 - d3);
-        return setWeights(1 - t, t, 0);
+    // Площади треугольников Oab, Oca и Obc в плоскости abc, со знаком: не больше нуля — O снаружи от этого ребра.
+    const Real areaAB = fromAalongAB * fromBalongAC - fromBalongAB * fromAalongAC;
+    if (areaAB <= 0 && fromAalongAB >= 0 && fromBalongAB <= 0) {
+        const Real share = fromAalongAB / (fromAalongAB - fromBalongAB);
+        return {1 - share, share, 0};
     }
 
-    const Real d5 = -ab.dot(c);
-    const Real d6 = -ac.dot(c);
-    if (d6 >= 0 && d5 <= d6) return setWeights(0, 0, 1); // вершина c
+    const Real fromCalongAB = -ab.dot(c);
+    const Real fromCalongAC = -ac.dot(c);
+    if (fromCalongAC >= 0 && fromCalongAB <= fromCalongAC) return {0, 0, 1};
 
-    const Real vb = d5 * d2 - d1 * d6;
-    if (vb <= 0 && d2 >= 0 && d6 <= 0) { // ребро ac
-        const Real t = d2 / (d2 - d6);
-        return setWeights(1 - t, 0, t);
+    const Real areaCA = fromCalongAB * fromAalongAC - fromAalongAB * fromCalongAC;
+    if (areaCA <= 0 && fromAalongAC >= 0 && fromCalongAC <= 0) {
+        const Real share = fromAalongAC / (fromAalongAC - fromCalongAC);
+        return {1 - share, 0, share};
     }
 
-    const Real va = d3 * d6 - d5 * d4;
-    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { // ребро bc
-        const Real t = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return setWeights(0, 1 - t, t);
+    const Real areaBC = fromBalongAB * fromCalongAC - fromCalongAB * fromBalongAC;
+    const Real fromBalongBC = fromBalongAC - fromBalongAB;
+    const Real beforeC = fromCalongAB - fromCalongAC;
+    if (areaBC <= 0 && fromBalongBC >= 0 && beforeC >= 0) {
+        const Real share = fromBalongBC / (fromBalongBC + beforeC);
+        return {0, 1 - share, share};
     }
 
-    const Real sum = va + vb + vc; // внутренность грани
-    const Real v = vb / sum;
-    const Real w = vc / sum;
-    setWeights(1 - v - w, v, w);
+    // Внутри треугольника вес вершины — доля площади напротив неё.
+    const Real area = areaBC + areaCA + areaAB;
+    const Real weightB = areaCA / area;
+    const Real weightC = areaAB / area;
+    return {1 - weightB - weightC, weightB, weightC};
 }
 
 // Тетраэдр: начало координат снаружи той грани, от которой оно лежит по другую сторону, чем противоположная
@@ -116,90 +116,98 @@ inline void closestOnTriangle(Vector3 a, Vector3 b, Vector3 c, Real& wa, Real& w
 // Когда тела обращены друг к другу почти параллельными гранями, тетраэдр плоский: внутренности у него нет, а
 // сторону противоположной вершины решает округление. Такая грань проверяется всегда, иначе шум объявляет
 // перекрытием зазор в сантиметр.
-inline bool closestOnTetrahedron(const Vector3 (&p)[4], Real* weight) {
+inline bool closestOnTetrahedron(const Vector3 (&corner)[4], Real (&weight)[4]) {
     // Вершины грани, за ними — противоположная вершина.
     constexpr int kFaces[4][4] = {{0, 1, 2, 3}, {0, 3, 1, 2}, {0, 2, 3, 1}, {1, 3, 2, 0}};
     constexpr Real kRoundoff = 64 * kEpsilon;
 
     Real extent = 0; // квадрат наибольшего расстояния вершины до начала координат
-    for (const Vector3& vertex : p) extent = std::max(extent, vertex.lengthSquare());
+    for (const Vector3& point : corner) extent = std::max(extent, point.lengthSquare());
 
-    Real bestDistance = -1;
+    Real least = -1; // квадрат расстояния до найденной точки; −1 — её ещё нет
     for (const auto& [i, j, k, opposite] : kFaces) {
-        const Vector3 ab = p[j] - p[i];
-        const Vector3 ac = p[k] - p[i];
+        const Vector3 ab = corner[j] - corner[i];
+        const Vector3 ac = corner[k] - corner[i];
         const Vector3 normal = ab.cross(ac);
-        const Real originSide = -p[i].dot(normal);
-        const Real oppositeSide = (p[opposite] - p[i]).dot(normal);
+        const Real originSide = -corner[i].dot(normal);
+        const Real oppositeSide = (corner[opposite] - corner[i]).dot(normal);
         // Округление нормали — от рёбер, а не от неё самой: у грани-иглы она много короче их произведения.
         const bool isFlat = oppositeSide * oppositeSide <=
                             kRoundoff * kRoundoff * ab.lengthSquare() * ac.lengthSquare() * extent;
         if (!isFlat && originSide * oppositeSide > 0) continue;
 
+        const Vector3 onFace = closestOnTriangle(corner[i], corner[j], corner[k]);
         Real candidate[4] = {0, 0, 0, 0};
-        closestOnTriangle(p[i], p[j], p[k], candidate[i], candidate[j], candidate[k]);
-        Vector3 point;
-        for (int n = 0; n < 4; ++n) point += candidate[n] * p[n];
+        candidate[i] = onFace.x;
+        candidate[j] = onFace.y;
+        candidate[k] = onFace.z;
+        Vector3 closest;
+        for (int n = 0; n < 4; ++n) closest += candidate[n] * corner[n];
 
-        const Real distance = point.dot(point);
-        if (bestDistance < 0 || distance < bestDistance) {
-            bestDistance = distance;
+        const Real distanceSquare = closest.lengthSquare();
+        if (least < 0 || distanceSquare < least) {
+            least = distanceSquare;
             std::copy_n(candidate, 4, weight);
         }
     }
-    return bestDistance >= 0;
+    return least >= 0;
 }
 
-// Обновляет веса симплекса так, чтобы они задавали ближайшую к началу координат точку. Возвращает false, если начало
-// координат лежит внутри тетраэдра: формы перекрылись.
-inline bool solve(Simplex& s) {
-    const Vector3 p[4] = {s.vertex[0].w, s.vertex[1].w, s.vertex[2].w, s.vertex[3].w};
-    Real* w = s.weight;
-    switch (s.count) {
-    case 1: w[0] = 1; return true;
-    case 2: closestOnSegment(p[0], p[1], w[0], w[1]); return true;
-    case 3: closestOnTriangle(p[0], p[1], p[2], w[0], w[1], w[2]); return true;
-    default: return closestOnTetrahedron(p, w);
+// Обновляет веса симплекса так, чтобы они задавали ближайшую к началу координат точку. Ложь — начало координат внутри
+// тетраэдра: формы перекрылись.
+inline bool solve(Simplex& simplex) {
+    const Vector3 corner[4] = {simplex.vertex[0].difference, simplex.vertex[1].difference, simplex.vertex[2].difference,
+                               simplex.vertex[3].difference};
+    if (simplex.count == 4) return closestOnTetrahedron(corner, simplex.weight);
+
+    Vector3 weights{1, 0, 0};
+    if (simplex.count == 2) {
+        const Real share = closestOnSegment(corner[0], corner[1]);
+        weights = {1 - share, share, 0};
     }
+    if (simplex.count == 3) weights = closestOnTriangle(corner[0], corner[1], corner[2]);
+    for (int i = 0; i < simplex.count; ++i) simplex.weight[i] = weights[i];
+    return true;
 }
 
-// Новая опорная точка next — в симплекс; v — ближайшая к началу точка. Ложь — расстояние не убыло, симплекс прежний.
-// overlap — начало координат внутри тетраэдра: ядра перекрылись.
-inline bool grow(Simplex& simplex, const Vertex& next, Vector3& v, bool& overlap) {
-    if (simplex.contains(next.w)) return false;
+// Добавляет в симплекс опорную точку next и передвигает closest — ближайшую к началу координат точку. Ложь —
+// расстояние не убыло, симплекс прежний. overlap — начало координат внутри тетраэдра: ядра перекрылись.
+inline bool grow(Simplex& simplex, const Vertex& next, Vector3& closest, bool& overlap) {
+    if (simplex.contains(next.difference)) return false;
 
-    // Вершины до сжатия (reduce) не меняются: чтобы вернуть прежний симплекс, достаточно помнить их число и веса.
+    // Вершины до сжатия (reduce) не меняются: чтобы вернуть прежний симплекс, хватит их числа и весов.
     const int count = simplex.count;
-    const Real weight[4] = {simplex.weight[0], simplex.weight[1], simplex.weight[2], simplex.weight[3]};
+    Real weight[4];
+    std::copy_n(simplex.weight, 4, weight);
 
     simplex.vertex[simplex.count++] = next;
     if (!solve(simplex)) return overlap = true;
 
     const Vector3 closer = simplex.closest();
-    if (closer.dot(closer) >= v.dot(v)) {
+    if (closer.lengthSquare() >= closest.lengthSquare()) {
         simplex.count = count;
-        for (int i = 0; i < 4; ++i) simplex.weight[i] = weight[i];
+        std::copy_n(weight, 4, simplex.weight);
         return false;
     }
     simplex.reduce();
-    v = closer;
+    closest = closer;
     return true;
 }
 
-// Симплекс застрял: у кромки цилиндра опорные точки соседние, треугольник из них — игла, и округление портит его
-// веса. Точка v — выпуклая сумма вершин, сама точка разности, а на отрезке от неё к next расстояние убывает, пока v·v
-// > v·w. Спуск продолжается с него.
-inline bool restart(Simplex& simplex, const Vertex& next, Vector3& v) {
-    Simplex pair;
-    pair.vertex[0] = {v, simplex.pointOnA(), simplex.pointOnB()};
-    pair.vertex[1] = next;
-    pair.count = 2;
-    closestOnSegment(v, next.w, pair.weight[0], pair.weight[1]);
-    const Vector3 closer = pair.closest();
-    if (closer.dot(closer) >= v.dot(v)) return false;
-    pair.reduce();
-    simplex = pair;
-    v = closer;
+// Симплекс застрял: у кромки цилиндра опорные точки соседние, треугольник из них — игла, и округление портит его веса.
+// Но closest — сама точка разности, и на отрезке от неё к next расстояние убывает. Спуск продолжается с этого отрезка.
+inline bool restart(Simplex& simplex, const Vertex& next, Vector3& closest) {
+    Simplex segment;
+    segment.vertex[0] = {closest, simplex.pointOnA(), simplex.pointOnB()};
+    segment.vertex[1] = next;
+    segment.count = 2;
+    solve(segment);
+
+    const Vector3 closer = segment.closest();
+    if (closer.lengthSquare() >= closest.lengthSquare()) return false;
+    segment.reduce();
+    simplex = segment;
+    closest = closer;
     return true;
 }
 

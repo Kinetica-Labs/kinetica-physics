@@ -40,11 +40,13 @@ void addDeepestVertex(const TransformedView& A, const TransformedView& B, const 
 // зеркальных пар частей оси разные, и ровный удар закручивает тело.
 SeparatingAxis referenceFace(const TransformedView& a, const TransformedView& b, Real margin) {
     const Real tie = sat::axisRoundoff(a, b);
-    const auto fa = sat::faceAxis(a, b, tie);
-    if (fa.gap > margin) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
-    const auto fb = sat::faceAxis(b, a, tie);
-    if (fa.gap >= fb.gap - tie) return {SeparatingAxis::Kind::FaceA, fa.gap, a.normals[fa.face], fa.face, 0};
-    return {SeparatingAxis::Kind::FaceB, fb.gap, -b.normals[fb.face], 0, fb.face};
+    const sat::FaceChoice ofA = sat::faceAxis(a, b, tie);
+    const SeparatingAxis onA{SeparatingAxis::Kind::FaceA, ofA.gap, a.normals[ofA.face], ofA.face, 0};
+    if (ofA.gap > margin) return onA;
+
+    const sat::FaceChoice ofB = sat::faceAxis(b, a, tie);
+    if (ofA.gap >= ofB.gap - tie) return onA;
+    return {SeparatingAxis::Kind::FaceB, ofB.gap, -b.normals[ofB.face], 0, ofB.face};
 }
 
 void finiteEdgeContact(const TransformedView& a, const TransformedView& b, const Transform& pose,
@@ -73,7 +75,7 @@ struct AxisSearch {
     }
     SeparatingAxis edges(SeparatingAxis face, Real floor, Real margin) const {
         if (wide) return wideaxes::edges(a.view, b.view, face, floor, margin, *prior);
-        return findEdgeAbove(a, b, face, floor, margin, prior);
+        return findEdgeAbove(a.view, b.view, face, floor, margin, prior);
     }
 };
 
@@ -136,11 +138,13 @@ template<bool adjacent> ContactManifold HullVsHullAlgorithm::clip(const ConvexHu
     // Как и разделяющая ось, работа идёт в осях тела A; в мир переводится ответ.
     const TransformedHull A(a);
     const TransformedHull B(b, poseA.relative(poseB));
-    SeparatingAxis axis, faces;
-    if (!findContactAxis(A, B, margin, boundary, axis, &faces, distance)) return manifold;
+    const AxisScan scan = scanAxes(A.view, B.view, boundary, distance);
+    if (scan.largestGap > margin) return manifold; // любая такая ось разделяет тела, даже ось закрытой грани
     const ClipBuffers buffers(clipCapacity(A.view.shape, B.view.shape));
     const ClipScratch& scratch = buffers.scratch;
-    if (!clip::settleAxis(axis, A.view, B.view, margin, boundary, scratch, &faces)) return manifold;
+    const std::optional<SeparatingAxis> settled = clip::settleAxis(scan, A.view, B.view, margin, boundary, scratch);
+    if (!settled) return manifold;
+    const SeparatingAxis& axis = *settled;
     manifold.normal = poseA.direction(axis.normal);
     manifold.onFace = axis.kind != SeparatingAxis::Kind::EdgePair;
     manifold.faceOnB = axis.kind == SeparatingAxis::Kind::FaceB;

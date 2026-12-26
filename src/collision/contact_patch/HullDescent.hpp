@@ -21,7 +21,7 @@ public:
             m_simplex.vertex[0] = support(m_pair.roundCentre);
             m_simplex.weight[0] = 1;
             m_simplex.count = 1;
-            m_nearest = m_simplex.vertex[0].w;
+            m_nearest = m_simplex.vertex[0].difference;
         }
         const Real tolerance = m_pair.core.coreRadius > 0 ? kCylinderTolerance : kDefaultTolerance;
         if (!gjk::descend(support, m_simplex, m_nearest, m_result, distanceLimit, tolerance)) {
@@ -38,9 +38,7 @@ public:
 
     // Ближайшее место на оболочке, в её осях.
     Vector3 closestOnHull() const {
-        Vector3 place;
-        for (int i = 0; i < m_simplex.count; ++i) place += m_simplex.weight[i] * m_simplex.vertex[i].a;
-        return place;
+        return m_simplex.pointOnA();
     }
 
 private:
@@ -104,13 +102,11 @@ private:
     void remember(SimplexCache& cache) const {
         cache = {};
         for (int i = 0; i < std::min(m_simplex.count, 3); ++i) {
-            const Vector3 onHull = m_simplex.vertex[i].a;
+            const Vector3 onHull = m_simplex.vertex[i].onA;
             int k = 0;
-            while (k + 1 < m_vertexCount &&
-                   !(vertex(k).x == onHull.x && vertex(k).y == onHull.y && vertex(k).z == onHull.z))
-                ++k;
+            while (k + 1 < m_vertexCount && !(vertex(k) == onHull)) ++k;
             cache.a[i] = SupportId(k);
-            cache.b[i] = (m_simplex.vertex[i].b - m_pair.roundCentre).dot(m_pair.roundAxis) > 0;
+            cache.b[i] = (m_simplex.vertex[i].onB - m_pair.roundCentre).dot(m_pair.roundAxis) > 0;
         }
     }
 

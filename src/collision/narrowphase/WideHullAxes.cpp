@@ -7,6 +7,7 @@
 #include "math/FloatLanes.hpp"
 
 #include <cstring>
+#include <limits>
 
 namespace kp::wideaxes {
 namespace {
@@ -25,8 +26,6 @@ constexpr Real kCandidateShare = 1e-4; // у отбора рёбер
 constexpr Real kZeroShare = 2e-6;      // у «нуля» произведений направлений: доля квадрата размера
 // Относительная ошибка скалярного произведения во float.
 constexpr float kDotError = 32 * std::numeric_limits<float>::epsilon();
-// Рёбра, у которых длина векторного произведения направлений меньше этой доли произведения длин, параллельны.
-constexpr Real kParallelTolerance = 64 * kEpsilon;
 // Второй отсев рёбер по опорным вершинам окупается, если к проверке остаётся не меньше стольких пар: рёбра B,
 // умноженные на число четвёрок рёбер A.
 constexpr int kRefineWork = 10;
@@ -201,7 +200,7 @@ struct EdgeLanes {
 
 // Восемь рёбер A против ребра B: какие полосы остаются кандидатами (convex_manifold_wide.inl:699–772).
 // Рёбра дают ось, только если дуги между нормалями их граней пересекаются на единичной сфере: так же решает
-// sat::formsMinkowskiFace по знакам четырёх смешанных произведений. Полоса, где пересечение не исключено,
+// sat::edgePairAxis по знакам четырёх смешанных произведений. Полоса, где пересечение не исключено,
 // остаётся кандидатом до проверки в Real; уверенно пересекающиеся полосы, чья ось не дотягивает до floor,
 // отсеиваются здесь. Возвращает маску оставшихся полос.
 unsigned candidateLanes(const EdgeLanes& edgesA, const Edge& edgeB, Real size, Real floor) {
@@ -239,30 +238,11 @@ unsigned candidateLanes(const EdgeLanes& edgesA, const Edge& edgeB, Real size, R
     return mask & ~lanesOf(usable & tooLow);
 }
 
-// Пара рёбер в Real: образуют ли они грань разности Минковского и лучше ли их ось найденной. Победитель
-// определяется по исходным координатам, а не по порядку полос.
+// Пара рёбер в Real: лучше ли её ось найденной. Победитель определяется по исходным координатам, а не по порядку полос.
 void consider(const TransformedView& a, const TransformedView& b, int indexA, int indexB, SeparatingAxis& best,
               Real roundoff) {
-    const auto hullEdgeA = a.shape.edges[indexA];
-    const auto hullEdgeB = b.shape.edges[indexB];
-    const auto sideA = [&](int face) { return sat::arcSide(a, hullEdgeA, b.normals[face], -1); };
-    const auto sideB = [&](int face) { return sat::arcSide(b, hullEdgeB, a.normals[face], 1); };
-    if (!sat::formsMinkowskiFace(sideA(hullEdgeB.left), sideA(hullEdgeB.right), sideB(hullEdgeA.left),
-                                 sideB(hullEdgeA.right)))
-        return;
-
-    const Edge edgeA(a, indexA);
-    const Edge edgeB(b, indexB);
-    const auto axis = edgeA.direction.cross(edgeB.direction);
-    const auto length = axis.length();
-    if (length <= kParallelTolerance * edgeA.direction.length() * edgeB.direction.length()) return;
-
-    // Нормаль смотрит от центра A.
-    const auto n = (axis.dot(edgeA.point - a.centre) < 0 ? -1 / length : 1 / length) * axis;
-    const Real gap = n.dot(edgeB.point - edgeA.point);
-    if (gap > best.separation + (best.kind == Kind::EdgePair ? roundoff : 0)) {
-        best = {Kind::EdgePair, gap, n, indexA, indexB};
-    }
+    const std::optional<SeparatingAxis> axis = sat::edgePairAxis(a, b, indexA, indexB);
+    if (axis && axis->separation > best.separation + (best.kind == Kind::EdgePair ? roundoff : 0)) best = *axis;
 }
 
 // Рёбра, чьи оси могут побить best: сначала отсев по вписанным шарам, затем, если пар к проверке много, — по
@@ -313,8 +293,7 @@ SeparatingAxis edges(const TransformedView& a, const TransformedView& b, Separat
     best.separation = std::min(floor, margin);
 
     // Пара рёбер прошлого кадра чаще всего побеждает и теперь: её проверка заодно поднимает порог для прочих.
-    if (prior.kind == Kind::EdgePair && prior.valid() && prior.featureA < a.shape.edgeCount &&
-        prior.featureB < b.shape.edgeCount) {
+    if (prior.holdsEdges(a.shape.edgeCount, b.shape.edgeCount)) {
         consider(a, b, prior.featureA, prior.featureB, best, roundoff);
         if (best.separation > margin) return best;
     }

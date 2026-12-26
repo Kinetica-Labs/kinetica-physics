@@ -231,11 +231,10 @@ private:
 
     // Шар и треугольник рельефа, центр шара не над ним: ближайшая к центру точка треугольника.
     TouchResult ballOnTriangle(const HullFace& face) const {
-        Real weight[3];
         const Vector3 corner[3] = {pair.corner(face, 0), pair.corner(face, 1), pair.corner(face, 2)};
-        gjk::closestOnTriangle(corner[0] - pair.roundCentre, corner[1] - pair.roundCentre, corner[2] - pair.roundCentre,
-                               weight[0], weight[1], weight[2]);
-        const Vector3 nearest = weight[0] * corner[0] + weight[1] * corner[1] + weight[2] * corner[2];
+        const Vector3 weight = gjk::closestOnTriangle(corner[0] - pair.roundCentre, corner[1] - pair.roundCentre,
+                                                      corner[2] - pair.roundCentre);
+        const Vector3 nearest = weight.x * corner[0] + weight.y * corner[1] + weight.z * corner[2];
         return touchAt(face, nearest, pair.roundCentre - nearest);
     }
 

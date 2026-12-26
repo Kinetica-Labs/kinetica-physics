@@ -283,7 +283,7 @@ void cachedAxis() {
     SeparatingAxisCache cache;
     const auto next = [&] { return examineIncidentPair(a, b, 0.02, kOnBoundary, nullptr, 0.02, &cache); };
     const auto initial = next();
-    CHECK(initial && initial->manifold.count == 4 && cache.valid(), "первый контакт по x");
+    CHECK(initial && initial->manifold.count == 4 && cache.featureA >= 0, "первый контакт по x");
     b.position = {0, 0.199, 0};
     const auto turned = next();
     CHECK(turned && turned->manifold.count == 4 && turned->manifold.normal.y > 0.999, "старая ось уступает новой по y");
