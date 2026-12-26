@@ -34,6 +34,10 @@ void IslandSleep::wake(std::vector<Body>& bodies, size_t body) {
     if (asleep(body)) wakeIsland(bodies, m_sleepIsland[body]);
 }
 
+void IslandSleep::wakeAll(std::vector<Body>& bodies) {
+    for (size_t body = 0; body < m_asleep.size(); ++body) wake(bodies, body);
+}
+
 // Движимое тело (isDriven) будит спящих, до которых может дойти за шаг. Пара двух тел без массы
 // поиском пар не проверяется, поэтому счёт свой — по охватывающим шарам, с запасом: большая плита будит
 // всё вокруг себя, пока движется.
@@ -51,13 +55,14 @@ void IslandSleep::wakeNearDriven(std::vector<Body>& bodies, Real dt) {
     }
 }
 
-// Спящего будит касание (то же, что объединяет тела в остров, settle) или сосед, который движется
-// быстрее порога сна и может долететь за кадр: летящий шар будит стопку до удара. Стоящий сосед с
-// зазором больше kContactDistance не будит: такие пары засыпали двумя островами и будили друг друга по
-// кругу — соседи мигали сном каждые полсекунды, хотя стояли. Ищутся только пары со спящим телом: пара
-// двух бодрствующих не будит никого, а пробуждение в цикле сна не добавляет. Спящее тело — без массы, а
-// пара двух тел без массы контакта не даёт: без бодрствующего тела с массой будить некому, и дерево
-// брусков всех тел не строится (спящая пирамида из 385 кубов: треть кадра).
+// Кто будит спящего: касание — то же, что объединяет тела в остров (settle), — или сосед, который движется быстрее
+// порога сна и может долететь за кадр: летящий шар будит стопку до удара.
+//
+// Стоящий сосед с зазором больше kContactDistance не будит. Иначе такая пара засыпала бы двумя островами, и они будили
+// бы друг друга по кругу: тела стоят, а сон мигает.
+//
+// Ищутся только пары со спящим телом: двое бодрствующих никого не будят. Спящее тело — без массы, а пара двух тел без
+// массы контакта не даёт. Поэтому, если бодрствующего тела с массой нет, будить некому, и искать нечего.
 void IslandSleep::wakeNearMoving(std::vector<Body>& bodies, Vector3 gravity, Real dt) {
     if (std::all_of(bodies.begin(), bodies.end(), [](const Body& body) { return body.hasInfiniteMass(); })) return;
     // Разбуженный будит следующего: удар, который он примет, в том же кадре пойдёт дальше по ряду.
@@ -80,19 +85,14 @@ void IslandSleep::wakeNearMoving(std::vector<Body>& bodies, Vector3 gravity, Rea
 // находится обычным поиском пар: если за шаг они могут коснуться, остров спящего просыпается.
 void IslandSleep::wakeTouched(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
                               bool enabled) {
-    bool any = false;
-    for (char sleeps : m_asleep) any = any || sleeps;
-    if (!any) return;
-    const bool everyone = !enabled || !(gravity.x == m_sleepGravity.x && gravity.y == m_sleepGravity.y &&
-                                        gravity.z == m_sleepGravity.z);
+    if (count() == 0) return;
+    if (!enabled || !(gravity == m_sleepGravity)) return wakeAll(bodies);
+
     for (size_t i = 0; i < bodies.size(); ++i) {
         if (!m_asleep[i]) continue;
         const Body& body = bodies[i];
-        const bool pushed = body.linearMomentum.dot(body.linearMomentum) +
-                                    body.angularMomentum.dot(body.angularMomentum) >
-                                0 ||
-                            isForced(body);
-        if (everyone || pushed) wakeIsland(bodies, m_sleepIsland[i]);
+        const bool isPushed = !isZero(body.linearMomentum) || !isZero(body.angularMomentum) || isForced(body);
+        if (isPushed) wakeIsland(bodies, m_sleepIsland[i]);
     }
     for (const Joint& joint : joints) {
         if (!joint.pushes()) continue;
@@ -103,9 +103,7 @@ void IslandSleep::wakeTouched(std::vector<Body>& bodies, const JointSet& joints,
     wakeNearMoving(bodies, gravity, dt);
 }
 
-// Кому пора спать после шага: острова бодрствующих тел, в которых каждое тело медленнее порога
-// дольше time. Остров с работающим приводом не засыпает.
-// Время покоя каждого тела; true — какое-то покоится уже не меньше time.
+// Обновляет время покоя каждого тела. Истина — какое-то покоится уже не меньше time.
 bool IslandSleep::restingLongEnough(const std::vector<Body>& bodies, Real dt, Real speedLimit, Real time) {
     bool candidate = false;
     for (size_t i = 0; i < bodies.size(); ++i) {
@@ -136,6 +134,8 @@ void IslandSleep::putToSleep(std::vector<Body>& bodies, const StepArray<int>& ro
     }
 }
 
+// Кому пора спать после шага: островам, в которых каждое тело медленнее порога дольше time. Остров с работающим
+// приводом не засыпает.
 void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, Real speedLimit,
                          Real time) {
     if (!restingLongEnough(bodies, dt, speedLimit, time)) return;
@@ -143,12 +143,9 @@ void IslandSleep::settle(std::vector<Body>& bodies, const JointSet& joints, Vect
     const auto join = [&](int a, int b) {
         if (!bodies[a].hasInfiniteMass() && !bodies[b].hasInfiniteMass()) islands.unite(a, b);
     };
-    // Поиск пар заново стоил трети кадра кучи из 64 составных тел: он
-    // идёт каждый кадр, пока хоть одно тело покоится дольше time.
     const std::vector<ContactPair> touching = PairFinder(bodies, gravity).pairs(0);
-    // Остров связывает пара, которую решатель держит контактом, как граф касаний
-    // Box3D, — не только зазор в полосе касания: иначе кубы засыпали порознь, а
-    // бодрствующий сосед будил уснувшего касанием (wakeTouched) каждые sleepTime.
+    // Остров связывает любая пара, которую решатель держит контактом, а не только та, чей зазор в полосе касания: иначе
+    // кубы засыпали бы порознь, и бодрствующий сосед будил бы уснувшего (wakeTouched) каждые sleepTime.
     for (const ContactPair& pair : touching)
         if (pair.inContact() || pair.manifold.count > 0) join(pair.a, pair.b);
     for (const Joint& joint : joints) join(joint.a, joint.b);

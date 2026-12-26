@@ -94,9 +94,11 @@ private:
     friend JointReaction reaction(const World& world, size_t joint);
     friend std::vector<PointForce> contactForces(const World& world);
 
-    void stepExact(Real dt, const StageObserver& watch);
-    void stepRealtime(Real dt, const StageObserver& watch);
+    void stepExact(Real dt);
+    void stepRealtime(Real dt);
     void collectReactions(Real dt);
+    void fallAsleep(Real dt);
+    StageObserver stageObserver(); // сообщает прибору observer о каждой стадии; прибора нет — пустой
 
     std::vector<Body> m_bodies;
     JointSet m_joints;

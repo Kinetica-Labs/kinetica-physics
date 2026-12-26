@@ -28,7 +28,7 @@ struct World::Steps {
     mutable std::vector<ContactPair> observed; // касания основного шага — парами, для приборов
 
     // Шаг, на который перешли, начинает без чужой памяти: она относится к старым позам.
-    void forgetOtherMethod(StepMethod method);
+    void forgetOtherMethod(StepMethod method, std::vector<Body>& bodies);
 };
 
 } // namespace kp

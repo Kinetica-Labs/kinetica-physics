@@ -30,44 +30,46 @@ const MassProperties& World::mass(BodyId id) const {
 
 void World::step(Real dt) {
     const StepMemory memory; // рабочие массивы шага — из запаса потока (memory/StepMemory.hpp)
-    const StageObserver watch = observer ? StageObserver([this](StepStage stage) { observer->after(stage, *this); })
-                                         : StageObserver();
-    const bool ownSleep = method == StepMethod::Realtime; // основной шаг усыпляет острова сам (RestingIslands)
-    IslandSleep& sleep = m_steps->sleep;
     m_report = {};
     for (size_t j = 0; j < m_joints.size(); ++j) m_joints[j].prepareStep(m_bodies, dt);
-    sleep.track(m_bodies.size());
-    sleep.wakeTouched(m_bodies, m_joints, gravity, dt, sleeping && !ownSleep);
-    m_steps->forgetOtherMethod(method);
+    m_steps->forgetOtherMethod(method, m_bodies);
 
-    switch (method) {
-    case StepMethod::Exact:
-        stepExact(dt, watch);
-        break;
-    case StepMethod::Realtime:
-        stepRealtime(dt, watch);
-        break;
-    }
+    if (method == StepMethod::Exact) stepExact(dt);
+    else stepRealtime(dt);
 
     collectReactions(dt);
-    for (Body& body : m_bodies) body.force = body.torque = {}; // приложенная сила действует один шаг (Body::force)
-    if (sleeping && !ownSleep)
-        sleep.settle(m_bodies, m_joints, gravity, dt, sleepSpeed, sleepTime);
-    m_report.asleep = sleep.count() + m_steps->realtime.resting().asleepCount();
+    for (Body& body : m_bodies) body.force = body.torque = {}; // приложенная сила действует один шаг
+    fallAsleep(dt);
 }
 
-void World::stepExact(Real dt, const StageObserver& watch) {
+// Точный шаг: от удара до удара.
+void World::stepExact(Real dt) {
+    m_steps->sleep.track(m_bodies.size());
+    m_steps->sleep.wakeTouched(m_bodies, m_joints, gravity, dt, sleeping);
+
     ExactStep exact(m_bodies, m_joints, gravity, m_steps->contactForces, m_steps->slidingStop, m_report);
     exact.maxSegments = maxSegments;
-    exact.observer = watch;
+    exact.observer = stageObserver();
     exact.run(dt);
     m_steps->contactPairs = std::move(exact.lastPairs);
 }
 
-void World::stepRealtime(Real dt, const StageObserver& watch) {
+// Основной шаг: равные подшаги. Острова он усыпляет и будит сам (RestingIslands).
+void World::stepRealtime(Real dt) {
     const SleepRule rule = sleeping ? SleepRule{sleepSpeed, sleepTime} : SleepRule{};
-    m_steps->realtime.run(m_bodies, m_joints, gravity, dt, settings, rule, watch);
+    m_steps->realtime.run(m_bodies, m_joints, gravity, dt, settings, rule, stageObserver());
     m_report.segments = dt > 0 ? std::max(1, settings.substeps) : 0;
+}
+
+void World::fallAsleep(Real dt) {
+    if (sleeping && method == StepMethod::Exact)
+        m_steps->sleep.settle(m_bodies, m_joints, gravity, dt, sleepSpeed, sleepTime);
+    m_report.asleep = m_steps->sleep.count() + m_steps->realtime.resting().asleepCount();
+}
+
+StageObserver World::stageObserver() {
+    if (!observer) return {};
+    return [this](StepStage stage) { observer->after(stage, *this); };
 }
 
 // Основной шаг считает реакции сам. Точный знает только привод.
@@ -86,7 +88,7 @@ void World::collectReactions(Real dt) {
     }
 }
 
-void World::Steps::forgetOtherMethod(StepMethod method) {
+void World::Steps::forgetOtherMethod(StepMethod method, std::vector<Body>& bodies) {
     const bool useRealtime = method == StepMethod::Realtime;
     if (useRealtime == realtime.started()) return;
 
@@ -94,6 +96,7 @@ void World::Steps::forgetOtherMethod(StepMethod method) {
         contactForces.clear();
         contactPairs.clear();
         slidingStop = {};
+        sleep.wakeAll(bodies);
     } else {
         realtime.clear();
     }

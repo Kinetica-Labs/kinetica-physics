@@ -19,6 +19,7 @@ public:
     const MassProperties& mass(size_t body) const { return m_sleepingMass[body]; }
     int count() const;
     void wake(std::vector<Body>& bodies, size_t body);
+    void wakeAll(std::vector<Body>& bodies);
     void wakeTouched(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, bool enabled);
     void settle(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt, Real speedLimit,
                 Real time);
