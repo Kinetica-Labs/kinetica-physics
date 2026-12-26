@@ -23,6 +23,8 @@ public:
     // Жёсткость и затухание на этом шаге, с учётом предела силы.
     Real activeStiffness() const { return m_yield * stiffness; }
     Real activeDamping() const { return m_yield * damping; }
+    // Н: с какой силой привязь тянула в начале шага.
+    Real tension() const { return m_tension; }
 
     void prepareStep(const std::vector<Body>& bodies, Real dt) override;
     // Привязь стягивает тела, которые друг друга не касаются: столкновений она не отменяет.
@@ -35,7 +37,8 @@ protected:
     void build(const Motion& motion, std::vector<Bond>& bonds) const override;
 
 private:
-    Real m_yield = 1; // доля жёсткости, которую оставляет предел силы
+    Real m_yield = 1;   // доля жёсткости, которую оставляет предел силы
+    Real m_tension = 0; // Н
 };
 
 } // namespace kp

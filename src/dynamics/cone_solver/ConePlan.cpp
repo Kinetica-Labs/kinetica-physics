@@ -14,6 +14,7 @@
 #include "ConeIslands.hpp"
 #include "Pillars.hpp"
 #include "dynamics/Islands.hpp"
+#include "joints/TetherJoint.hpp"
 
 #include <algorithm>
 
@@ -66,6 +67,14 @@ float pointSpeedSquared(const ContactList& list, const StepArray<BodyState>& sta
     return speed.dot(speed) / gainSquared;
 }
 
+// Квадрат скорости, которую привязь даст телу за подшаг, в той же мере. Рывок виден по ней раньше, чем по скоростям тел:
+// груда ещё стоит, но за этот кадр её сломают, и точный решатель искал бы равновесие, которого уже нет.
+float pullSpeedSquared(const ContactPlanInput& input, const TetherJoint& tether, int body) {
+    const BodySolverData& data = input.list.bodyData[body];
+    const float pulled = input.h * data.inverseMass * float(tether.tension());
+    return pulled * pulled / std::max(data.linearGain.dot(data.linearGain), kLeastGainSquared);
+}
+
 // Касаются ли по ребру edge два подвижных тела, одно из которых не меньше чем в ratio раз тяжелее другого.
 bool isHeavyOnLight(const ContactList& list, const ContactEdge& edge, float ratio) {
     if (!(ratio > 0) || !edge.isActiveA || !edge.isActiveB) return false;
@@ -93,6 +102,15 @@ StepArray<IslandStats> measureIslands(const ContactPlanInput& input, const StepA
         island.pressedContacts += edge.hadImpulse;
         island.wasSolvedByPasses |= edge.solvedByPasses;
         island.hasHeavyOnLight |= isHeavyOnLight(list, edge, input.supportRatio);
+    }
+    for (const Joint& joint : input.joints) {
+        if (joint.lineLock() != LineLock::pull) continue;
+        for (const int body : {joint.a, joint.b}) {
+            if (!list.bodyData[body].isDynamic) continue;
+            IslandStats& island = stats[input.islands.of(body)];
+            const float pullSquared = pullSpeedSquared(input, static_cast<const TetherJoint&>(joint), body);
+            island.fastestSquared = std::max(island.fastestSquared, pullSquared);
+        }
     }
     for (size_t body = 0; body < list.bodyData.size(); ++body)
         if (list.bodyData[body].isDynamic && input.islands.hasContacts(int(body)))

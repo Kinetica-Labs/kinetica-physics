@@ -14,6 +14,7 @@ void TetherJoint::prepareStep(const std::vector<Body>& bodies, Real) {
     const Vector3 parting = pointVelocity(bodies[b], pointB) - pointVelocity(bodies[a], pointA);
     const Real force = (stiffness * (pointB - pointA) + damping * parting).length();
     m_yield = force > maxForce ? maxForce / force : Real(1);
+    m_tension = m_yield * force;
 }
 
 void TetherJoint::build(const Motion& m, std::vector<Bond>& bonds) const {
