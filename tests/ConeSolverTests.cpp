@@ -515,6 +515,30 @@ void cubesLandOneByOne(int count, int substeps) {
           1e3 * deepest);
 }
 
+// Повёрнутые кубы 0,25 м падают в кучу. Шары, вписанные в касающиеся кубы, не пересекаются, и центры стоят не ближе 0,25 м;
+// удар вправе вдавить пару, но не на пятую часть куба. Ближе центры сходятся, когда поиск касаний держится прежних
+// углов площадки и не видит нового, который уже внутри (reusePreviousChoice).
+void turnedCubesPileUp(Dice& dice) {
+    constexpr int kCubes = 200;
+    World world = stepM(0.5, {0, -9.81, 0});
+    std::vector<BodyId> cubes;
+    for (int k = 0; k < kCubes; ++k) {
+        Body cube = Body::box({0.125, 0.125, 0.125}, 64,
+                              {Real(0.45) * (k % 5 - 2), Real(0.3) + Real(0.5) * (k / 25), Real(0.45) * (k / 5 % 5 - 2)});
+        cube.orientation = Quaternion::fromRotationVector(dice.inCube(3));
+        cubes.push_back(world.addBody(cube));
+    }
+    double nearest = 1;
+    for (int frame = 0; frame < 120; ++frame) {
+        world.step(kFrame);
+        for (int i = 0; i < kCubes; ++i)
+            for (int j = 0; j < i; ++j)
+                nearest = std::min(nearest, double((world.body(cubes[i]).position -
+                                                    world.body(cubes[j]).position).length()));
+    }
+    CHECK(nearest > 0.2, "куча повёрнутых кубов: центры сошлись до %.3g м", nearest);
+}
+
 // Косой удар двух вращающихся шаров в невесомости: трение раскручивает их, момент импульса пары остаётся с точностью float. Удар приходится на
 // разные места кадра: сила, приложенная не в точке касания, даёт лишний момент — трение на недокрытый зазор. Раздвигание выключено: оно
 // двигает позы, а не скорости, и момент меняет само.
@@ -882,6 +906,8 @@ void coneSolverTests() {
     for (const double mass : {60, 200, 1000}) heavyOnManyColumns(mass);
     cubesLandOneByOne(20, 32);
     for (const int substeps : {8, 16, 32, 40}) cubesLandOneByOne(25, substeps);
+    Dice turns;
+    for (int fall = 0; fall < 6; ++fall) turnedCubesPileUp(turns);
     gripKeepsForce(), nestedBucketsRest();
     Dice dice;
     chainComesToRest(0, dice);

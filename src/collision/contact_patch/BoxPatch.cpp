@@ -339,7 +339,8 @@ Clip clipFacingFace(const RelativePose& pose, const ReferenceFace& reference) {
 PatchIndices chooseCorners(const Clip& clip, const ReferenceFace& reference, const Contact* previous) {
     PatchIndices chosen{{0, 1, 2, 3}, clip.count()};
     const auto idOf = [&](int i) { return reference.featureMark() | clip[i].id; };
-    if (clip.count() <= 4 || reusePreviousChoice(previous, clip.count(), idOf, chosen)) return chosen;
+    const auto gapOf = [&](int i) { return clip.gap(clip[i]); };
+    if (clip.count() <= 4 || reusePreviousChoice(previous, clip.count(), idOf, gapOf, chosen)) return chosen;
 
     const int axis = reference.face.axis;
     StepArray<reduction::CandidatePoint> points;

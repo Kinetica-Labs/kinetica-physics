@@ -279,7 +279,8 @@ private:
 PatchIndices chooseCorners(const FacetClip& clip, const FacetPair& pair, std::uint32_t mark, const Contact* previous) {
     PatchIndices chosen{{0, 1, 2, 3}, clip.count()};
     const auto idOf = [&](int i) { return mark | clip[i].id; };
-    if (clip.count() <= 4 || reusePreviousChoice(previous, clip.count(), idOf, chosen)) return chosen;
+    const auto gapOf = [&](int i) { return Real(clip[i].over[0]); };
+    if (clip.count() <= 4 || reusePreviousChoice(previous, clip.count(), idOf, gapOf, chosen)) return chosen;
 
     const Vector3 alongFirstSide = pair.normalInBodyAxes(0).cross(pair.normalInBodyAxes(1));
     StepArray<reduction::CandidatePoint> points;

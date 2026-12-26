@@ -8,6 +8,7 @@
 // Точки, которые ещё не держат тело, берутся в последнюю очередь (markSupporting).
 
 #include "collision/narrowphase/Contact.hpp"
+#include "collision/narrowphase/ContactMargin.hpp"
 #include "memory/StepMemory.hpp"
 
 #include <algorithm>
@@ -155,17 +156,26 @@ inline PatchIndices choose(StepArray<CandidatePoint>& points, Float3 n) {
 
 } // namespace reduction
 
-// Если среди count вершин ещё есть все четыре точки прошлого кадра (номера черт вершины i даёт idOf(i)), берёт
-// их же: пока касание идёт теми же гранями и рёбрами, выбор не прыгает от кадра к кадру.
-template<class IdOf> bool reusePreviousChoice(const Contact* previous, int count, IdOf idOf, PatchIndices& chosen) {
+// Если среди count вершин ещё есть все четыре точки прошлого кадра, берёт их же: пока касание идёт теми же гранями и
+// рёбрами, выбор не прыгает от кадра к кадру. Вершина i — это номер черты idOf(i) и зазор gapOf(i), м.
+//
+// Прежние точки не годятся, если какая-то из оставленных вершин ушла глубже их всех больше чем на kContactDistance.
+// Повернувшийся куб давит новым углом, а у прежних зазор ещё есть: решатель не узнал бы об ударе, и кубы вошли бы друг
+// в друга, пока одна из прежних точек не пропала бы сама.
+template<class IdOf, class GapOf>
+bool reusePreviousChoice(const Contact* previous, int count, IdOf idOf, GapOf gapOf, PatchIndices& chosen) {
     if (!previous || previous->pointCount != 4) return false;
     PatchIndices reused{{}, 4};
+    Real lowestReused = std::numeric_limits<Real>::infinity();
     for (size_t k = 0; k < 4; ++k) {
         int i = 0;
         while (i < count && idOf(i) != previous->featureIds[k]) ++i;
         if (i == count) return false;
         reused.indices[k] = i;
+        lowestReused = std::min(lowestReused, Real(gapOf(i)));
     }
+    for (int i = 0; i < count; ++i)
+        if (gapOf(i) < lowestReused - kContactDistance) return false;
     chosen = reused;
     return true;
 }

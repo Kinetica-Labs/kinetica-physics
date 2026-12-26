@@ -26,9 +26,9 @@ bool isPointPinned(const ConvexShape& shape, Quaternion orientation, Vector3 nor
 PatchIndices choosePoints(const ContactPair& pair, const std::vector<Body>& bodies, const Contact* previous) {
     const ContactManifold& manifold = pair.manifold;
     PatchIndices chosen{{0, 1, 2, 3}, manifold.count};
-    if (manifold.count <= 4 ||
-        reusePreviousChoice(previous, manifold.count, [&](int i) { return manifold.points[i].id; }, chosen))
-        return chosen;
+    const auto idOf = [&](int i) { return manifold.points[i].id; };
+    const auto gapOf = [&](int i) { return manifold.points[i].separation; };
+    if (manifold.count <= 4 || reusePreviousChoice(previous, manifold.count, idOf, gapOf, chosen)) return chosen;
 
     const Transform reference = manifold.faceOnB ? bodies[pair.b].partPose(pair.partB)
                                                  : bodies[pair.a].partPose(pair.partA);

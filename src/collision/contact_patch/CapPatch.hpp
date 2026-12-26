@@ -83,7 +83,9 @@ private:
     // иначе лучшие по ReducePatch.
     PatchIndices chooseFour(int count, const Contact* previous) const {
         PatchIndices chosen{{0, 1, 2, 3}, count};
-        if (count > 4 && !reusePreviousChoice(previous, count, [&](int i) { return m_spots[i].id; }, chosen)) {
+        const auto idOf = [&](int i) { return m_spots[i].id; };
+        const auto gapOf = [&](int i) { return m_spots[i].gap; };
+        if (count > 4 && !reusePreviousChoice(previous, count, idOf, gapOf, chosen)) {
             StepArray<reduction::CandidatePoint> points;
             points.reserve(size_t(count));
             for (int i = 0; i < count; ++i) points.push_back({toFloat(m_spots[i].position), float(m_spots[i].gap), i});
