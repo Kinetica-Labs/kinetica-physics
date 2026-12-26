@@ -78,10 +78,10 @@ void ConePiece::begin(const Piece& piece, int kicks, int leastNewtonSteps) {
 
 // Тела — туда, куда их донёс накат с толчка firstKick: столько толчков подряд прошло без решения.
 bool ConePiece::finishCoast(int firstKick) {
-    travelBySolver();
-    if (cancelsKick({true, 1, size_t(firstKick)})) return false;
+    const StepArray<Twist>& travel = solverTravel();
+    if (!acceptTravel({true, 1, size_t(firstKick)}, travel)) return false;
 
-    moveBodies();
+    moveBodies(travel);
     m_problem.addTravel(m_solver.maxPointTravel());
     m_totals.path += m_solver.maxPointTravel();
     m_totals.isWorkCounted = false;
@@ -104,10 +104,7 @@ bool ConePiece::solveKick(const Kick& kick) {
     if (!kick.moves && m_solver.tryHalfPreviousKick()) {
         m_totals.outsideWork += m_solver.takeOutsideWork();
         limitSpeeds();
-        if (m_problem.hasOutsidePoints()) {
-            travelBySubstep();
-            recordTravel(kick.stage);
-        }
+        if (m_problem.hasOutsidePoints()) recordTravel(kick.stage, substepTravel());
         return true;
     }
 
@@ -116,13 +113,13 @@ bool ConePiece::solveKick(const Kick& kick) {
     if (kick.moves && steadyStretchedJoints()) return false;
 
     limitSpeeds();
-    travelBySubstep();
-    if (cancelsKick(kick)) return false;
+    const StepArray<Twist>& travel = substepTravel();
+    if (!acceptTravel(kick, travel)) return false;
 
     m_totals.outsideWork += outsideWork;
     if (!kick.moves) return true;
     finishTurns();
-    moveBodies();
+    moveBodies(travel);
     m_problem.finishSubstep();
     m_totals.path += m_solver.maxPointTravel();
     return true;
@@ -144,20 +141,20 @@ bool ConePiece::steadyStretchedJoints() {
     return true;
 }
 
-// Закрылся ли зазор у точки вне задачи при сдвиге тел m_travel. Закрылся — толчок отменён: такие точки входят в
-// задачу, скорости тел возвращаются к прежним, и задача собирается заново. Нет — остров принимает сдвиг как
-// проверенный, если тела и правда сдвинутся, а не примеряют подшаг дальше кадра.
-bool ConePiece::cancelsKick(const Kick& kick) {
-    if (!m_problem.hasOutsidePoints()) return false;
-    recordTravel(kick.stage);
+// Сверяет сдвиг тел с точками вне задачи. Зазоры целы — остров принимает его как проверенный, если тела и правда
+// сдвинутся, а не примеряют подшаг дальше кадра. Закрылся зазор хоть у одной — толчок отменяется: такие точки входят в
+// задачу, скорости тел возвращаются к прежним, и ответ — false.
+bool ConePiece::acceptTravel(const Kick& kick, const StepArray<Twist>& travel) {
+    if (!m_problem.hasOutsidePoints()) return true;
+    recordTravel(kick.stage, travel);
     if (!m_island.findJoiningPoints(m_problem.piece(), kick.stage, 0)) {
         if (kick.moves) m_island.acceptCheckedShift(m_problem.piece());
-        return false;
+        return true;
     }
 
     restoreVelocities();
     m_problem.takeInJoiningPoints(++m_totals.cancelledKicks > kMostCancelledKicks);
-    return true;
+    return false;
 }
 
 void ConePiece::rememberVelocities() {
@@ -174,15 +171,14 @@ void ConePiece::restoreVelocities() {
 // довести до касания точку вне задачи, поэтому берётся его безопасная доля.
 void ConePiece::pushOut() {
     if (!m_solver.pushOut({kRestDepth, m_frame.step.pushSpeed * m_frame.duration()}, m_mostNewtonSteps)) return;
-    travelBySolver();
+    Real share = 1;
     if (m_problem.hasOutsidePoints()) {
         const size_t stage = m_frame.pushOutStage();
-        recordTravel(stage);
-        const Lanes safe = all(m_island.safeFraction(m_problem.piece(), stage));
-        for (Twist& travel : m_travel) travel = safe * travel;
-        recordTravel(stage);
+        recordTravel(stage, solverTravel());
+        share = m_island.safeFraction(m_problem.piece(), stage);
+        recordTravel(stage, solverTravel(share));
     }
-    moveBodies();
+    moveBodies(solverTravel(share));
     m_problem.addTravel(m_solver.maxPointTravel());
 }
 
@@ -237,27 +233,29 @@ void ConePiece::finishFrame() {
     m_problem.storeImpulses();
 }
 
-// Сдвиги — за подшаг по скоростям толчка.
-void ConePiece::travelBySubstep() {
+// За подшаг по скоростям толчка.
+const StepArray<Twist>& ConePiece::substepTravel() {
     m_travel.resize(bodyCount());
     for (size_t i = 0; i < bodyCount(); ++i) m_travel[i] = all(m_frame.h) * m_solver.bodies()[i].velocity;
+    return m_travel;
 }
 
-// Сдвиги — те, что насчитал решатель: накат или раздвигание.
-void ConePiece::travelBySolver() {
+// Доля share того, что насчитал решатель: накат или раздвигание.
+const StepArray<Twist>& ConePiece::solverTravel(Real share) {
     m_travel.resize(bodyCount());
-    for (size_t i = 0; i < bodyCount(); ++i) m_travel[i] = m_solver.displacement(i);
+    for (size_t i = 0; i < bodyCount(); ++i) m_travel[i] = all(share) * m_solver.displacement(i);
+    return m_travel;
 }
 
 // Сдвиги — в остров, на этап stage: по ним сверяются точки вне задачи.
-void ConePiece::recordTravel(size_t stage) {
+void ConePiece::recordTravel(size_t stage, const StepArray<Twist>& travel) {
     for (size_t i = 0; i < bodyCount(); ++i)
-        m_island.displacement(stage, memberAt(i)) = {__builtin_convertvector(m_travel[i].linear, Float4),
-                                                     __builtin_convertvector(m_travel[i].angular, Float4)};
+        m_island.displacement(stage, memberAt(i)) = {__builtin_convertvector(travel[i].linear, Float4),
+                                                     __builtin_convertvector(travel[i].angular, Float4)};
 }
 
-void ConePiece::moveBodies() {
-    for (size_t i = 0; i < bodyCount(); ++i) movePose(stateAt(i), m_travel[i]);
+void ConePiece::moveBodies(const StepArray<Twist>& travel) {
+    for (size_t i = 0; i < bodyCount(); ++i) movePose(stateAt(i), travel[i]);
 }
 
 // Тело с неравными главными моментами вращается и без внешнего момента. У свободного тела это поворот с постоянным

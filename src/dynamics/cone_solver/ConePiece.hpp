@@ -70,13 +70,13 @@ private:
     void rememberVelocities();
     void restoreVelocities();
     bool steadyStretchedJoints();
-    bool cancelsKick(const Kick& kick);
+    bool acceptTravel(const Kick& kick, const StepArray<Twist>& travel);
 
-    // Сдвиги тел m_travel: откуда берутся, куда записываются.
-    void travelBySubstep();
-    void travelBySolver();
-    void recordTravel(size_t stage);
-    void moveBodies();
+    // Сдвиги и повороты тел куска, м и рад. Ответ живёт до следующего вызова substepTravel или solverTravel.
+    const StepArray<Twist>& substepTravel();
+    const StepArray<Twist>& solverTravel(Real share = 1);
+    void recordTravel(size_t stage, const StepArray<Twist>& travel);
+    void moveBodies(const StepArray<Twist>& travel);
 
     // Скорости тел между решателем и состояниями кадра.
     void limitSpeeds();
@@ -98,7 +98,7 @@ private:
     int m_mostNewtonSteps = 0; // шагов Ньютона за толчок, не больше
     // По телам куска:
     StepArray<Twist> m_velocitiesBeforeKick; // м/с и рад/с
-    StepArray<Twist> m_travel;               // м и рад: сдвиг и поворот, которые проверяются или делаются
+    StepArray<Twist> m_travel;               // память ответа substepTravel и solverTravel
     StepArray<GyroscopicTurn> m_turns;       // пусто, если момент импульса ещё не посчитан
 };
 
