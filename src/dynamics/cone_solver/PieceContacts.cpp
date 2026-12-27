@@ -26,11 +26,20 @@ namespace {
 // прижимает друг к другу вся цепь.
 constexpr Real kFreeSearchDrift = kSpeculativeDistance;
 constexpr Real kJointedSearchDrift = Real(0.01);
+constexpr Real kSearchTilt = Real(0.01); // рад: насколько тело опрокидывается у стены до нового поиска
 constexpr int kLaneCount = 4;
 
 bool isPressed(const Contact& contact) {
     const std::array<float, 4>& normal = contact.impulse.normal;
     return normal[0] + normal[1] + normal[2] + normal[3] > 0;
+}
+
+// Нужен ли паре новый поиск. Стена стоит, и её плоскость верна, пока тело скользит вдоль неё или крутится на месте.
+// Опрокинулось — стены касается уже другой угол.
+bool hasTilted(const Vector3& normal, const PairTravel& travel) {
+    const Real tiltA = (travel.turnA.rotate(normal) - normal).length();
+    const Real tiltB = (travel.turnB.rotate(normal) - normal).length();
+    return std::max(tiltA, tiltB) > kSearchTilt;
 }
 
 } // namespace
@@ -59,7 +68,7 @@ void PieceProblem::findContactsAgain() {
             link.includeAll(0);
             continue;
         }
-        isPreviousFoundAgain = link.hasBothBodies() && findAgain(int(i));
+        isPreviousFoundAgain = findAgain(int(i));
         if (!isPreviousFoundAgain && link.includedPoints) addPoints(int(i), link.includedPoints, !isPressed(contact));
     }
     assemble();
@@ -70,7 +79,12 @@ void PieceProblem::findContactsAgain() {
 // Ответ: найдено ли касание; если нет, верно прежнее.
 bool PieceProblem::findAgain(int link) {
     Contact& contact = contactOf(link);
+    // Движущуюся опору ведёт DrivenSupports, в общих состояниях её пути нет.
+    if (isDriven(m_frame.bodies[size_t(contact.a())]) || isDriven(m_frame.bodies[size_t(contact.b())])) return false;
+
     const PairTravel travel(m_frame.states[size_t(contact.a())], m_frame.states[size_t(contact.b())]);
+    if (!m_island.edges[link].hasBothBodies() && !hasTilted(toReal(contact.normal), travel)) return false;
+
     const std::optional<Contact> found = findContactNow(m_frame.list, contact, m_frame.bodies, travel);
     if (!found) return false;
     m_island.keepStart(m_island.edges[link], contact);
