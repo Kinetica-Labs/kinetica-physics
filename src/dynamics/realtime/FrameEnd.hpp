@@ -37,7 +37,8 @@ private:
     void stopFollowers(StepArray<Real>& fraction, const StepArray<int>& fastBodies,
                        const StepArray<unsigned char>& isFast, ContactSearch::Obstacles obstacles,
                        const StepArray<BodyMove>& moves) const;
-    void stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigned char>& isFast) const;
+    // reach — через сколько тел остановка перестаёт передаваться дальше.
+    void stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigned char>& isFast, int reach) const;
     Links fastLinks(const StepArray<unsigned char>& isFast) const;
     int bodyAtOtherEnd(int linkEnd) const;
     Real allowedFraction(const Contact& contact, int stopped, Real at) const;

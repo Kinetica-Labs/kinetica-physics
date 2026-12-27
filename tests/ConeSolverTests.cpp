@@ -539,6 +539,36 @@ void turnedCubesPileUp(Dice& dice) {
     CHECK(nearest > 0.2, "куча повёрнутых кубов: центры сошлись до %.3g м", nearest);
 }
 
+// Из-под столбика вытянут куб, и столбик рушится. Нижние кубы останавливаются о пол и обломки, а остальные обязаны лететь:
+// за кадр куб проходит путь своей скорости. Висящим считается падающий куб, прошедший меньше половины этого пути.
+void fallingColumnKeepsMoving() {
+    constexpr int kCubes = 400;
+    constexpr Real kHalf = Real(0.1);
+    constexpr Real kPull = 60000; // Н: вдвое больше трения под весом столбика
+    World world = stepM(0.5, {0, -9.81, 0});
+    std::vector<BodyId> cubes;
+    for (int k = 0; k < kCubes; ++k)
+        cubes.push_back(world.addBody(Body::box({kHalf, kHalf, kHalf}, 1000, {0, kHalf + 2 * kHalf * k, 0})));
+
+    long falling = 0, hanging = 0;
+    std::vector<Real> heights(kCubes);
+    for (int frame = 0; frame < 210; ++frame) {
+        Body& pulled = world.body(cubes[2]);
+        if (pulled.position.x < 2 * kHalf) pulled.force = {kPull, 0, 0};
+        for (int k = 0; k < kCubes; ++k) heights[k] = world.body(cubes[k]).position.y;
+        world.step(kFrame);
+        for (int k = 0; k < kCubes; ++k) {
+            const Body& cube = world.body(cubes[k]);
+            const Real fallSpeed = -cube.linearVelocity().y;
+            if (heights[k] < 1.5 || fallSpeed < 5) continue;
+            ++falling;
+            hanging += heights[k] - cube.position.y < Real(0.5) * fallSpeed * kFrame;
+        }
+    }
+    CHECK(falling > 10000, "столбик не рухнул: летящих кубов за все кадры %ld", falling);
+    CHECK(hanging < 0.1 * falling, "падающие кубы висят в воздухе: %ld из %ld", hanging, falling);
+}
+
 // Косой удар двух вращающихся шаров в невесомости: трение раскручивает их, момент импульса пары остаётся с точностью float. Удар приходится на
 // разные места кадра: сила, приложенная не в точке касания, даёт лишний момент — трение на недокрытый зазор. Раздвигание выключено: оно
 // двигает позы, а не скорости, и момент меняет само.
@@ -922,6 +952,7 @@ void coneSolverTests() {
     for (const int substeps : {8, 16, 32, 40}) cubesLandOneByOne(25, substeps);
     Dice turns;
     for (int fall = 0; fall < 6; ++fall) turnedCubesPileUp(turns);
+    fallingColumnKeepsMoving();
     gripKeepsForce(), nestedBucketsRest();
     Dice dice;
     chainComesToRest(0, dice);

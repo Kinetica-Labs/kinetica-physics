@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <utility>
 
 namespace kp {
@@ -16,6 +17,9 @@ namespace {
 
 // м: на столько сосед остановленного тела вправе зайти глубже, чем были тела в начале или в конце кадра.
 constexpr Real kOverlapAllowance = Real(0.25) * kLinearSlop;
+// Сколько тел подряд останавливается вслед за летящим следом (stopFollowers).
+constexpr int kFollowerReach = 4;
+constexpr int kWholeChain = std::numeric_limits<int>::max();
 using Stop = std::pair<Real, int>; // доля кадра и остановленное тело
 
 template<class Act> void eachBody(FrameScheduler* task, FrameStage stage, size_t count, const Act& act) {
@@ -85,46 +89,42 @@ StepArray<Real> FrameEnd::impactFractions(const StepArray<int>& fastBodies, cons
         fraction[i] = contactSearch.sweepFraction(int(i), toReal(states[i].deltaPosition), turnOf(states[i]),
                                                   obstacles);
     });
-    stopNeighbours(fraction, isFast);
+    stopNeighbours(fraction, isFast, kWholeChain);
     stopFollowers(fraction, fastBodies, isFast, obstacles, moves);
     return fraction;
 }
 
 // Быстрое тело меряет свой путь против полного пути соседа. Если соседа остановили раньше, летящий следом вошёл бы в
-// него: касания между ними нет, пока оба летят вместе. Поэтому пути проверяются снова, только против остановленных, —
-// пока останавливать больше некого.
+// него: касания между ними нет, пока оба летят вместе. Поэтому пути проверяются ещё раз, против остановленных.
+// Летящий следом останавливает и тех, кто его касается, но не дальше kFollowerReach тел. Иначе весь падающий столбик на
+// целый кадр повисал бы в воздухе, стоит его нижнему кубу коснуться пола. А если не останавливать соседей совсем, они
+// войдут в остановленного.
 void FrameEnd::stopFollowers(StepArray<Real>& fraction, const StepArray<int>& fastBodies,
                              const StepArray<unsigned char>& isFast, ContactSearch::Obstacles obstacles,
                              const StepArray<BodyMove>& moves) const {
-    constexpr int kMaxRounds = 8;                // остановка доходит до восьмого летящего следом, дальше — в новом кадре
-    constexpr Real kLeastChange = Real(1e-3);    // доли кадра: меньше — та же остановка
-    StepArray<Real> checked(fraction.size(), 1); // доли, против которых пути уже проверены
+    StepArray<Obstacle> stopped(fraction.size(), Obstacle::None);
     StepArray<BodyMove> shortened = moves;
-    for (int round = 0; round < kMaxRounds; ++round) {
-        StepArray<Obstacle> stopped(fraction.size(), Obstacle::None);
-        bool hasStopped = false;
-        for (const int body : fastBodies) {
-            const size_t i = size_t(body);
-            if (!(fraction[i] < checked[i] - kLeastChange)) continue;
-            checked[i] = fraction[i];
-            shortened[i] = {fraction[i] * moves[i].delta, fraction[i] * moves[i].turnReach};
-            stopped[i] = Obstacle::Fast;
-            hasStopped = true;
-        }
-        if (!hasStopped) return;
-
-        const StepArray<unsigned char> branches = contactSearch.obstacleBranches(stopped.data());
-        obstacles.kindOfBody = stopped.data();
-        obstacles.branches = branches.data();
-        obstacles.moveOfBody = shortened.data();
-        eachBody(contactList.scheduler, FrameStage::Sweep, fastBodies.size(), [&](size_t k) {
-            const size_t i = size_t(fastBodies[k]);
-            const Real share = contactSearch.sweepFraction(int(i), toReal(states[i].deltaPosition), turnOf(states[i]),
-                                                           obstacles);
-            fraction[i] = std::min(fraction[i], share);
-        });
-        stopNeighbours(fraction, isFast);
+    bool hasStopped = false;
+    for (const int body : fastBodies) {
+        const size_t i = size_t(body);
+        if (!(fraction[i] < 1)) continue;
+        shortened[i] = {fraction[i] * moves[i].delta, fraction[i] * moves[i].turnReach};
+        stopped[i] = Obstacle::Fast;
+        hasStopped = true;
     }
+    if (!hasStopped) return;
+
+    const StepArray<unsigned char> branches = contactSearch.obstacleBranches(stopped.data());
+    obstacles.kindOfBody = stopped.data();
+    obstacles.branches = branches.data();
+    obstacles.moveOfBody = shortened.data();
+    eachBody(contactList.scheduler, FrameStage::Sweep, fastBodies.size(), [&](size_t k) {
+        const size_t i = size_t(fastBodies[k]);
+        const Real share = contactSearch.sweepFraction(int(i), toReal(states[i].deltaPosition), turnOf(states[i]),
+                                                       obstacles);
+        fraction[i] = std::min(fraction[i], share);
+    });
+    stopNeighbours(fraction, isFast, kFollowerReach);
 }
 
 // Группы тел, связанных сочленениями; пусто, если сочленений нет.
@@ -149,19 +149,22 @@ StepArray<int> FrameEnd::firstContactOfBodies() const {
 // Остановленное тело — препятствие для соседей: идущий в него останавливается не позже, чем вошёл бы глубже
 // касания, сочленённый — в тот же миг. Доля соседа не меньше доли остановившего, поэтому тело с наименьшей
 // долей окончательно (Dijkstra 1959), а ответ — наибольшие допустимые доли — от порядка обхода не зависит.
-void FrameEnd::stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigned char>& isFast) const {
+// Дальше reach тел остановка не идёт; порядок обхода тогда задают доля и номер тела, а не потоки.
+void FrameEnd::stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigned char>& isFast, int reach) const {
     StepArray<Stop> stops;
     for (size_t i = 0; i < fraction.size(); ++i)
         if (fraction[i] < 1) stops.push_back({fraction[i], int(i)});
     if (stops.empty()) return;
 
     const Links links = fastLinks(isFast);
+    StepArray<int> distance(fraction.size(), 0); // сколько тел до того, с кого началась остановка
     std::make_heap(stops.begin(), stops.end(), std::greater<>{});
     while (!stops.empty()) {
         std::pop_heap(stops.begin(), stops.end(), std::greater<>{});
         const auto [at, body] = stops.back();
         stops.pop_back();
         if (at > fraction[size_t(body)]) continue; // тело уже остановлено раньше
+        if (distance[size_t(body)] >= reach) continue;
 
         for (int linkEnd = links.first[size_t(body)]; linkEnd >= 0; linkEnd = links.next[linkEnd]) {
             const int other = bodyAtOtherEnd(linkEnd);
@@ -171,6 +174,7 @@ void FrameEnd::stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigne
             if (!(limit < fraction[other])) continue;
 
             fraction[other] = limit;
+            distance[other] = distance[size_t(body)] + 1;
             stops.push_back({limit, other});
             std::push_heap(stops.begin(), stops.end(), std::greater<>{});
         }
