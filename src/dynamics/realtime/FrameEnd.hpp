@@ -34,11 +34,7 @@ private:
     StepArray<int> mechanismOfBodies() const;
     StepArray<Real> impactFractions(const StepArray<int>& fastBodies, const StepArray<unsigned char>& isFast,
                                     const StepArray<Obstacle>& obstacleKinds, const StepArray<BodyMove>& moves) const;
-    void stopFollowers(StepArray<Real>& fraction, const StepArray<int>& fastBodies,
-                       const StepArray<unsigned char>& isFast, ContactSearch::Obstacles obstacles,
-                       const StepArray<BodyMove>& moves) const;
-    // reach — через сколько тел остановка перестаёт передаваться дальше.
-    void stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigned char>& isFast, int reach) const;
+    void stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigned char>& isFast) const;
     Links fastLinks(const StepArray<unsigned char>& isFast) const;
     int bodyAtOtherEnd(int linkEnd) const;
     Real allowedFraction(const Contact& contact, int stopped, Real at) const;

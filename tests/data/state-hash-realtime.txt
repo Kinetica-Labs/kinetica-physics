@@ -11,12 +11,12 @@ cradle    основной edf7d142a4f17330
 chain     основной 2c2480f5e4a21f2a
 buckets   основной 1b943215040c21ae
 balls     основной 57dc055c275cf0bf
-pile      основной d9a8948b8504c885
+pile      основной 3a16fb7c2ec8094e
 gripper   основной 80fb0d148e60bbf6
 bowl      основной 49e8b663d7626cca
 hills     основной 6b024c947e660c78
 swing     основной 725ae30bdded0ba6
-drift     основной 6f4277cd6eee9469
+drift     основной 428ed09abe881da9
 rail      основной e9958ad4355e7fe7
 thrust    основной d5896381cb83d2a8
 platforms основной ce2103820bbc88da
