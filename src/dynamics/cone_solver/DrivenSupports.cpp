@@ -4,12 +4,17 @@
 #include "body/PoseIntegration.hpp"
 #include "math/FloatLanes.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace kp {
 
-int DrivenSupports::add(const Body& body) {
+int DrivenSupports::add(int index, const Body& body) {
     if (!isDriven(body)) return -1;
+    const auto known = std::find(m_bodies.begin(), m_bodies.end(), index);
+    if (known != m_bodies.end()) return int(known - m_bodies.begin());
+
+    m_bodies.push_back(index);
     BodyState& copy = m_states.emplace_back();
     copy.linearVelocity = toFloat(body.linearVelocity());
     copy.angularVelocity = toFloat(body.angularVelocity());

@@ -386,6 +386,17 @@ template<SolverPass pass, class T> KP_FORCE_INLINE unsigned runPass(const Patch<
     return 0;
 }
 
+// На сколько пара ушла за подшаг от места, где найдена её площадка, м: сдвиг её точек друг относительно друга и
+// поворот тел, отсчитанный на меньшем из двух плеч.
+template<class T> KP_FORCE_INLINE T driftOf(const Patch<T>& patch, const LaneBodyState<T>& a, const LaneBodyState<T>& b,
+                                            float h) {
+    const auto slip = b.linearVelocity + b.angularVelocity.cross(patch.centerArmB) - a.linearVelocity -
+                      a.angularVelocity.cross(patch.centerArmA);
+    const auto turn = b.angularVelocity - a.angularVelocity;
+    const T armSquared = smaller(patch.centerArmA.dot(patch.centerArmA), patch.centerArmB.dot(patch.centerArmB));
+    return splat<T>(h) * (squareRoot(slip.dot(slip)) + squareRoot(turn.dot(turn) * armSquared));
+}
+
 // Одна площадка вне пачек: тела берутся из массива состояний, а записываются обратно только те, у которых
 // есть масса.
 template<SolverPass pass> KP_FORCE_INLINE void scalarKernel(ScalarContactConstraint& contact,
@@ -393,6 +404,7 @@ template<SolverPass pass> KP_FORCE_INLINE void scalarKernel(ScalarContactConstra
     auto a = states[contact.a];
     auto b = states[contact.b];
     runPass<pass>(contact.patch, contact.impulses, a, b, step, contact.pointCount);
+    if constexpr (pass == SolverPass::PushOut) contact.drift += driftOf(contact.patch, a, b, step.h);
     if (contact.patch.inverseMassA > 0) states[contact.a] = a;
     if (contact.patch.inverseMassB > 0) states[contact.b] = b;
 }

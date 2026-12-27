@@ -34,6 +34,9 @@ private:
     StepArray<int> mechanismOfBodies() const;
     StepArray<Real> impactFractions(const StepArray<int>& fastBodies, const StepArray<unsigned char>& isFast,
                                     const StepArray<Obstacle>& obstacleKinds, const StepArray<BodyMove>& moves) const;
+    void stopFollowers(StepArray<Real>& fraction, const StepArray<int>& fastBodies,
+                       const StepArray<unsigned char>& isFast, ContactSearch::Obstacles obstacles,
+                       const StepArray<BodyMove>& moves) const;
     void stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigned char>& isFast) const;
     Links fastLinks(const StepArray<unsigned char>& isFast) const;
     int bodyAtOtherEnd(int linkEnd) const;

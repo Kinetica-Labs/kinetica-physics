@@ -104,7 +104,10 @@ void FrameSolver::runSubsteps(JointSolver& jointSolver, StageRunner runner) {
 
     if (m_hasSharedSubstep) {
         runner.runJobsWhile(FrameStage::Islands, jobs, solveIslands, [&] {
-            for (int i = 0; i < frame.substeps; ++i) substep(jointSolver, runner);
+            for (int i = 0; i < frame.substeps; ++i) {
+                if (i > 0) renewDriftedContacts(runner);
+                substep(jointSolver, runner);
+            }
         });
         return;
     }
@@ -148,6 +151,18 @@ void FrameSolver::substep(JointSolver& jointSolver, StageRunner& runner) {
 
     jointSolver.refreshPoses(frame.bodies, frame.states);
     for (int i = 0; i < frame.step.relaxIterations; ++i) jointSolver.solve(frame.states, SolverPass::Relax, frame.step);
+}
+
+// Тела ушли от поз начала кадра, и у пар, которые двигаются друг относительно друга, площадка уже не та.
+void FrameSolver::renewDriftedContacts(StageRunner& runner) {
+    FrameData& frame = m_frame;
+    if (m_wide) {
+        m_wide->renewDrifted(frame.contacts, frame.bodies, frame.states, frame.step, runner);
+        return;
+    }
+    for (const ContactBatch& batch : m_schedule.batches)
+        for (int k = 0; k < batch.contactCount; ++k)
+            renewScalar(frame.contacts, frame.bodies, frame.states, frame.step, batch.contact[k]);
 }
 
 void FrameSolver::applyForces(StageRunner& runner) {

@@ -6,6 +6,7 @@
 
 #include "body/BodyState.hpp"
 #include "collision/narrowphase/Contact.hpp"
+#include "collision/BodyPath.hpp"
 
 #include <array>
 
@@ -48,6 +49,9 @@ template<class T> struct ContactImpulses {
     }
 };
 
+// м: пара, ушедшая дальше от места, где найдена её площадка, получает новую (ContactNow.hpp).
+constexpr float kMostDrift = float(kLinearSlop);
+
 // Площадка, решаемая поштучно, и откуда она взята.
 struct ScalarContactConstraint {
     Patch<float> patch;
@@ -55,6 +59,7 @@ struct ScalarContactConstraint {
     int a{}, b{}; // номера тел
     int pointCount{};
     int contactIndex{}; // место касания в ContactList::contacts, куда уйдут импульсы
+    float drift{};      // м: путь пары с тех пор, как найдена площадка (driftOf)
 };
 
 } // namespace kp

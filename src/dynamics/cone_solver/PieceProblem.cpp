@@ -163,8 +163,8 @@ KP_FORCE_INLINE void PieceProblem::placeBetween(int bodyA, int memberA, int body
     PatchOrigin& origin = m_origins.emplace_back();
     origin.a = bodyA;
     origin.b = bodyB;
-    origin.supports.a = m_supports.add(m_frame.bodies[size_t(origin.a)]);
-    origin.supports.b = m_supports.add(m_frame.bodies[size_t(origin.b)]);
+    origin.supports.a = m_supports.add(origin.a, m_frame.bodies[size_t(origin.a)]);
+    origin.supports.b = m_supports.add(origin.b, m_frame.bodies[size_t(origin.b)]);
     patch.a = memberA < 0 ? -1 : m_island.members[memberA].indexInPiece;
     patch.b = memberB < 0 ? -1 : m_island.members[memberB].indexInPiece;
 }

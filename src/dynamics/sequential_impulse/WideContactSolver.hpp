@@ -20,6 +20,9 @@ struct WideSolver {
     // Один проход по всем пачкам кадра, уровень за уровнем расписания.
     virtual void run(ContactList& list, StepArray<BodyState>& states, const SubstepSettings& step, SolverPass pass,
                      StageRunner& runner) = 0;
+    // Площадки пар, которые от них ушли, ищутся заново (ContactNow.hpp).
+    virtual void renewDrifted(ContactList& list, const std::vector<Body>& bodies, const StepArray<BodyState>& states,
+                              const SubstepSettings& step, StageRunner& runner) = 0;
     // Сдвиг поз подвижных тел, кроме тел островов точного решателя.
     virtual void integratePoses(StepArray<BodyState>& states, const StepArray<BodySolverData>& bodyData, float h,
                                 float maxSpin, StageRunner& runner) = 0;

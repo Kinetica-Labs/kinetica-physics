@@ -53,6 +53,7 @@ void ElasticImpacts::moveBodies(const ImpactSequence& impacts) {
         const bool isTouching = m_frame.bodyData[i].isTouching;
         m_frame.bodyData[i] = makeSolverData(body, m_frame.gravity, m_frame.step.h);
         m_frame.bodyData[i].isTouching = isTouching;
+        m_frame.bodyData[i].startsElsewhere = true;
     }
 }
 

@@ -86,7 +86,45 @@ StepArray<Real> FrameEnd::impactFractions(const StepArray<int>& fastBodies, cons
                                                   obstacles);
     });
     stopNeighbours(fraction, isFast);
+    stopFollowers(fraction, fastBodies, isFast, obstacles, moves);
     return fraction;
+}
+
+// Быстрое тело меряет свой путь против полного пути соседа. Если соседа остановили раньше, летящий следом вошёл бы в
+// него: касания между ними нет, пока оба летят вместе. Поэтому пути проверяются снова, только против остановленных, —
+// пока останавливать больше некого.
+void FrameEnd::stopFollowers(StepArray<Real>& fraction, const StepArray<int>& fastBodies,
+                             const StepArray<unsigned char>& isFast, ContactSearch::Obstacles obstacles,
+                             const StepArray<BodyMove>& moves) const {
+    constexpr int kMaxRounds = 8;                // остановка доходит до восьмого летящего следом, дальше — в новом кадре
+    constexpr Real kLeastChange = Real(1e-3);    // доли кадра: меньше — та же остановка
+    StepArray<Real> checked(fraction.size(), 1); // доли, против которых пути уже проверены
+    StepArray<BodyMove> shortened = moves;
+    for (int round = 0; round < kMaxRounds; ++round) {
+        StepArray<Obstacle> stopped(fraction.size(), Obstacle::None);
+        bool hasStopped = false;
+        for (const int body : fastBodies) {
+            const size_t i = size_t(body);
+            if (!(fraction[i] < checked[i] - kLeastChange)) continue;
+            checked[i] = fraction[i];
+            shortened[i] = {fraction[i] * moves[i].delta, fraction[i] * moves[i].turnReach};
+            stopped[i] = Obstacle::Fast;
+            hasStopped = true;
+        }
+        if (!hasStopped) return;
+
+        const StepArray<unsigned char> branches = contactSearch.obstacleBranches(stopped.data());
+        obstacles.kindOfBody = stopped.data();
+        obstacles.branches = branches.data();
+        obstacles.moveOfBody = shortened.data();
+        eachBody(contactList.scheduler, FrameStage::Sweep, fastBodies.size(), [&](size_t k) {
+            const size_t i = size_t(fastBodies[k]);
+            const Real share = contactSearch.sweepFraction(int(i), toReal(states[i].deltaPosition), turnOf(states[i]),
+                                                           obstacles);
+            fraction[i] = std::min(fraction[i], share);
+        });
+        stopNeighbours(fraction, isFast);
+    }
 }
 
 // Группы тел, связанных сочленениями; пусто, если сочленений нет.

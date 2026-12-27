@@ -5,6 +5,7 @@
 #include "ScalarContactSolver.hpp"
 #include "ContactKernel.hpp"
 #include "ContactMasses.hpp"
+#include "dynamics/ContactNow.hpp"
 #include "threads/FrameScheduler.hpp"
 
 namespace kp {
@@ -65,6 +66,15 @@ void prepareScalarContacts(ContactList& list, const SubstepSettings& step) {
 void scalarPass(ScalarContactConstraint& constraint, StepArray<BodyState>& states, const SubstepSettings& step,
                 SolverPass pass) {
     withPass(pass, [&](auto phase) { scalarKernel<decltype(phase)::value>(constraint, states, step); });
+}
+
+void renewScalar(ContactList& list, const std::vector<Body>& bodies, const StepArray<BodyState>& states,
+                 const SubstepSettings& step, int slot) {
+    const ScalarContactConstraint& constraint = list.scalarConstraints[slot];
+    if (!(constraint.drift > kMostDrift)) return;
+    storeScalarImpulses(list, constraint);
+    const int index = constraint.contactIndex;
+    if (renewContact(list, size_t(index), bodies, states)) prepareScalar(list, step, index, slot);
 }
 
 void storeScalarImpulses(ContactList& list, const ScalarContactConstraint& constraint) {

@@ -41,6 +41,7 @@ private:
     void buildSolvers(const StepArray<PointLockRow>& joints);
     void markConeIslandBodies(const StepArray<PointLockRow>& joints);
     void substep(JointSolver& jointSolver, StageRunner& runner);
+    void renewDriftedContacts(StageRunner& runner);
     void applyForces(StageRunner& runner);
     void solveContacts(SolverPass pass, StageRunner& runner);
     void scaleImpulses();

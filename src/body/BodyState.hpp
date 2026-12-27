@@ -57,6 +57,7 @@ struct BodySolverData {
     bool isInConeIsland{};      // тело решает задание острова точным решателем, а не общий подшаг
     bool isFlying{};            // ни касаний, ни сочленений: положение по параболе, а не по скорости конца подшага
     bool isTouching{};          // в острове тела касания давят или сомкнутся за кадр: сочленения решаются с ними
+    bool startsElsewhere{};     // ударенное тело летит с мнимого места: до удара его там не было (ElasticImpacts)
     bool fastRotation{};        // Body::allowFastRotation: предел вращения — kFastestSpin
 };
 

@@ -15,6 +15,9 @@ void prepareScalarContacts(ContactList& list, const SubstepSettings& step);
 // Один проход над одной площадкой; тела берутся из states и записываются обратно.
 void scalarPass(ScalarContactConstraint& contact, StepArray<BodyState>& states, const SubstepSettings& step,
                 SolverPass pass);
+// Ищет площадку заново, если пара от неё ушла.
+void renewScalar(ContactList& list, const std::vector<Body>& bodies, const StepArray<BodyState>& states,
+                 const SubstepSettings& step, int slot);
 // Импульсы площадки — обратно в касание.
 void storeScalarImpulses(ContactList& list, const ScalarContactConstraint& contact);
 

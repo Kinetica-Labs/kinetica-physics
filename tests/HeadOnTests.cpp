@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <random>
 
@@ -345,6 +346,45 @@ void bucketsPulledApart() {
     CHECK(deepest <= 0.005, "вёдра сцепились: стенки глубже %.1f мм друг в друге", 1000 * deepest);
 }
 
+// Куча падает в ящик, кубы кувыркаются. За кадр куб поворачивается на 15–25°, и площадка начала кадра к его концу уже
+// не та; а куб, летящий вслед за остановленным, не видит, что тот встал. Ни то ни другое не должно загонять кубы друг в
+// друга: на сантиметр входит редкая пара.
+void fallingPileStaysApart() {
+    constexpr int kCubes = 63;
+    constexpr int kFrames = 90;
+    constexpr double kDeep = 0.01;   // м
+    constexpr int kMostDeepPairs = 6; // за всё падение; без повторного поиска касаний их десятки
+    std::mt19937 random(11);
+    const auto within = [&](double size) { return Real(size * (2 * (random() / 4294967296.0) - 1)); };
+
+    World world;
+    world.method = StepMethod::Realtime;
+    world.addBody(Body::box({3, 0.5, 3}, 0, {0, -0.5, 0}));
+    for (const Real side : {-1.1, 1.1}) {
+        world.addBody(Body::box({0.1, 4, 1.2}, 0, {side, 4, 0}));
+        world.addBody(Body::box({1.2, 4, 0.1}, 0, {0, 4, side}));
+    }
+    const size_t firstCube = world.bodies().size();
+    for (int i = 0; i < kCubes; ++i) {
+        const Vector3 place{(i % 3 - 1) * 0.6 + within(0.07), 0.35 + (i / 9) * 0.48,
+                            (i / 3 % 3 - 1) * 0.6 + within(0.07)};
+        Body cube = Body::box({0.12, 0.12, 0.12}, 500, place);
+        cube.orientation = Quaternion::fromRotationVector({within(2), within(2), within(2)});
+        world.addBody(cube);
+    }
+
+    int deepPairs = 0;
+    for (int frame = 0; frame < kFrames; ++frame) {
+        world.step(Real(1) / 60);
+        const std::vector<Body>& bodies = world.bodies();
+        for (size_t i = firstCube; i < bodies.size(); ++i)
+            for (size_t j = 0; j < i; ++j) deepPairs += overlapDepth(bodies[j], bodies[i]) > kDeep;
+    }
+    std::printf("falling pile,cubes=%d,deep_pairs=%d\n", kCubes, deepPairs);
+    CHECK(deepPairs <= kMostDeepPairs, "кубы в падающей куче вошли друг в друга глубже %.0f мм: %d раз", 1000 * kDeep,
+          deepPairs);
+}
+
 } // namespace
 
 void headOnTests() {
@@ -355,4 +395,5 @@ void headOnTests() {
     skewedPairs();
     bodyIntoWall();
     bucketsPulledApart();
+    fallingPileStaysApart();
 }

@@ -17,10 +17,11 @@ struct PatchSupports {
 
 class DrivenSupports {
 public:
-    void clear() { m_states.clear(); }
+    void clear() { m_states.clear(), m_bodies.clear(); }
     bool empty() const { return m_states.empty(); }
-    // Заводит копию тела. Ответ — её номер или −1, если скорость тела не задана извне.
-    int add(const Body& body);
+    // Номер копии тела index или −1, если скорость тела не задана извне. Копия у тела одна на весь кадр: когда касания
+    // ищутся заново посреди кадра, опора остаётся там, куда уже доехала.
+    int add(int index, const Body& body);
     const BodyState& operator[](int index) const { return m_states[index]; }
 
     // Сдвигает опоры на подшаг h, с.
@@ -31,6 +32,7 @@ public:
 
 private:
     StepArray<BodyState> m_states; // скорости опор и сдвиг от начала кадра
+    StepArray<int> m_bodies;       // какому телу принадлежит копия
 };
 
 } // namespace kp

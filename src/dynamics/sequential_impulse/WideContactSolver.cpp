@@ -14,6 +14,7 @@
 #include "EnergyGuard.hpp"
 #include "SchedulePass.hpp"
 #include "body/PoseIntegration.hpp"
+#include "dynamics/ContactNow.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -220,10 +221,13 @@ struct Packet {
     unsigned writeMaskA{}, writeMaskB{};        // полосы, где тело a (b) подвижное и полоса настоящая
     int pointCount{};                           // наибольшее число точек среди полос
     int liveLanes{};                            // настоящих полос; остальные повторяют последнюю
+    FloatLane8 drift{};                         // м: путь пары с тех пор, как найдена её площадка (driftOf)
     // Ни у одной площадки нет импульса: тёплый старт пуст, расслаблять нечего.
     bool idle{};
 
     void prepare(const ContactBatch& batch, const ContactList& list, const SubstepSettings& step) {
+        patch = {}; // массы копятся суммами, а пачку посреди кадра собирают снова
+        pointCount = 0;
         FloatLane8 pointCounts;
         const LaneContacts contacts = pickContacts(batch, list, pointCounts);
         const unsigned live = (1u << liveLanes) - 1;
@@ -250,6 +254,24 @@ struct Packet {
             scatterPoses(states, bodyB, lanesB, writeMaskB & moved);
         }
         if (pass != SolverPass::WarmStart) idle = hasNoImpulses();
+        if constexpr (pass == SolverPass::PushOut) drift += driftOf(patch, lanesA, lanesB, step.h);
+    }
+
+    // Ищет заново площадки пар, которые от них ушли; пачка собирается снова, только если хоть одна сменилась.
+    void renewDrifted(const ContactBatch& batch, ContactList& list, const std::vector<Body>& bodies,
+                      const StepArray<BodyState>& states, const SubstepSettings& step) {
+        const unsigned drifted = lanesOf(drift > splat<FloatLane8>(kMostDrift)) & ((1u << liveLanes) - 1);
+        if (!drifted) return;
+
+        store(list, step.rollingResistance > 0);
+        bool isRenewed = false;
+        for (int k = 0; k < liveLanes; ++k) {
+            const size_t contact = size_t(contactIds[k]);
+            if (!(drifted & (1u << k)) || !renewContact(list, contact, bodies, states)) continue;
+            drift[k] = 0;
+            isRenewed = true;
+        }
+        if (isRenewed) prepare(batch, list, step);
     }
 
     // Импульсы для следующего кадра — обратно в касания, только настоящих полос.
@@ -358,6 +380,16 @@ public:
         });
     }
 
+    void renewDrifted(ContactList& list, const std::vector<Body>& bodies, const StepArray<BodyState>& states,
+                      const SubstepSettings& step, StageRunner& runner) override {
+        const size_t minimum = minimumJobsForThreads(list, m_schedule.batches.size());
+        runner.run(FrameStage::Renew, m_schedule.batches.size(), minimum, kPackBatchesPerJob,
+                   [&](size_t begin, size_t end) {
+                       for (size_t i = begin; i < end; ++i)
+                           renewBatch(m_schedule.batches[i], list, bodies, states, step);
+                   });
+    }
+
     void integratePoses(StepArray<BodyState>& states, const StepArray<BodySolverData>& data, float h, float maxSpin,
                         StageRunner& runner) override {
         runner.runMotion(data.size(),
@@ -389,6 +421,12 @@ private:
             return;
         }
         for (int k = 0; k < batch.contactCount; ++k) prepareScalar(list, step, batch.contact[k], batch.firstScalar + k);
+    }
+
+    void renewBatch(const ContactBatch& batch, ContactList& list, const std::vector<Body>& bodies,
+                    const StepArray<BodyState>& states, const SubstepSettings& step) {
+        if (batch.packetIndex >= 0) return m_packets[batch.packetIndex].renewDrifted(batch, list, bodies, states, step);
+        for (int k = 0; k < batch.contactCount; ++k) renewScalar(list, bodies, states, step, batch.firstScalar + k);
     }
 
     template<SolverPass pass> void solveBatches(ContactList& list, StepArray<BodyState>& states,
