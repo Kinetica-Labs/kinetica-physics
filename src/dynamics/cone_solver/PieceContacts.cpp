@@ -45,7 +45,7 @@ void PieceProblem::findContactsAgain() {
     for (size_t i = m_piece.edgeBegin; i < m_piece.edgeEnd; ++i) {
         IslandEdge& link = m_island.edges[i];
         const Contact& contact = contactOf(int(i));
-        if (!link.hasBothBodies() || !isBetweenBoxes(contact, m_frame.bodies)) {
+        if (!link.hasBothBodies() || !isBetweenBoxes(m_frame.list, contact)) {
             if (link.includedPoints) addPoints(int(i), link.includedPoints, !isPressed(contact));
             continue;
         }
@@ -67,7 +67,7 @@ void PieceProblem::findContactsAgain() {
 void PieceProblem::findAgain(int link) {
     Contact& contact = contactOf(link);
     const PairTravel travel(m_frame.states[size_t(contact.a())], m_frame.states[size_t(contact.b())]);
-    contact = findContactNow(contact, m_frame.bodies, travel);
+    contact = findContactNow(m_frame.list, contact, m_frame.bodies, travel);
     m_island.edges[link].includeAll(contact.pointCount);
     if (contact.pointCount) addPoints(link, m_island.edges[link].allPoints, !isPressed(contact));
     keepShiftAtSearch(link, travel);

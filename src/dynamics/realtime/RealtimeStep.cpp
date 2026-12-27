@@ -85,6 +85,7 @@ void RealtimeStep::findContacts(FrameData& frame, StageRunner runner) {
     const ContactSearch::Rules rules{frame.settings.edgeSlop, frame.dt};
     const ContactSearch::Summary found = m_contactSearch.findContacts(frame.bodies, frame.states, frame.joints, rules,
                                                                       m_last, m_now, runner.scheduler);
+    frame.contacts.placement = &m_contactSearch.placement();
     frame.contacts.hasRestitution = found.hasRestitution;
     frame.contacts.sameTopology = found.sameTopology;
     notify(frame.observer, StepStage::Pairs);

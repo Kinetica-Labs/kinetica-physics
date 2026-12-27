@@ -31,15 +31,17 @@ struct PairTravel {
 };
 
 // Обе ли части касания — бруски.
-bool isBetweenBoxes(const Contact& contact, const std::vector<Body>& bodies);
-// Касание тех же брусков там, где тела стоят сейчас: плечи — в нынешних осях, импульсы — от прежнего касания contact.
-Contact findContactNow(const Contact& contact, const std::vector<Body>& bodies, const PairTravel& travel);
+bool isBetweenBoxes(const ContactList& list, const Contact& contact);
+// Касание тех же частей там, где тела стоят сейчас: плечи — в нынешних осях, импульсы — от прежнего касания contact.
+// Точек нет, если части разошлись или пару решает только общий поиск: рельеф и многогранники, кроме брусков.
+Contact findContactNow(const ContactList& list, const Contact& contact, const std::vector<Body>& bodies,
+                       const PairTravel& travel);
 // Приводит плечи и зазоры найденного касания к началу кадра.
 void returnToFrameStart(Contact& contact, const PairTravel& travel);
 
-// Меняет касание index на найденное заново. false — касание прежнее: это не два бруска, до встречи им ещё далеко, тело
-// летит с мнимого места (BodySolverData::startsElsewhere) или это встреча вписанных шаров (ContactSearch::addMeeting),
-// которая лежит сразу за настоящим касанием той же пары.
+// Меняет касание index на найденное заново. false — касание прежнее: пара разошлась, её решает только общий поиск,
+// тело летит с мнимого места (BodySolverData::startsElsewhere) или это встреча вписанных шаров
+// (ContactSearch::addMeeting), которая лежит сразу за настоящим касанием той же пары.
 bool renewContact(ContactList& list, size_t index, const std::vector<Body>& bodies,
                   const StepArray<BodyState>& states);
 

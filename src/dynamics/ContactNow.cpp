@@ -1,8 +1,10 @@
 #include "ContactNow.hpp"
 
 #include "collision/InheritImpulses.hpp"
+#include "collision/PartPlacement.hpp"
 #include "collision/contact_patch/BoxPatch.hpp"
-#include "collision/shapes/ConvexHull.hpp"
+#include "collision/contact_patch/RoundVsHullPatch.hpp"
+#include "collision/narrowphase/Gjk.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -10,24 +12,33 @@
 namespace kp {
 namespace {
 
-// Полуразмеры части, если она брусок, иначе nullptr.
-const Vector3* boxHalfOf(const Body& body, int part) {
-    const auto& shape = body.parts ? (*body.parts)[size_t(part)].shape : body.shape;
-    const ConvexHull* hull = shape ? shape->hull() : nullptr;
-    return hull ? hull->boxHalf() : nullptr;
+size_t partIndexOf(const PartPlacement& placement, int body, int part) {
+    return size_t(placement.firstPart[size_t(body)] + part);
 }
 
-// Брусок там, где тело стоит сейчас: центр масс в centre, поворот с начала кадра turn.
-PlacedPart placeBox(const Body& body, int part, Vector3 centre, Quaternion turn) {
+// Часть там, где тело стоит сейчас: центр масс в centre, поворот с начала кадра turn.
+PlacedPart placeNow(const PlacedPart& atStart, const Body& body, int part, Vector3 centre, Quaternion turn) {
     const Transform start = body.partPose(part);
     const Transform pose{turn.rotate(start.position - body.position), turn * start.orientation};
-    PlacedPart placed;
+    PlacedPart placed = atStart;
     placed.arm = pose.position;
     placed.centre = centre + pose.position;
     placed.setAxes(pose);
-    placed.halfExtents = *boxHalfOf(body, part);
-    placed.boundingRadius = placed.halfExtents.length();
     return placed;
+}
+
+// Касание по форме частей; false — его нет или формул для такой пары нет.
+bool collideNow(const ShapedPart& a, const ShapedPart& b, const Contact& previous, Contact& found) {
+    Real separationBound = 0;
+    if (a.placed.isBox() && b.placed.isBox()) {
+        found.pinnedA = found.pinnedB = true;
+        const Within anyDistance{std::numeric_limits<Real>::infinity(), nullptr, separationBound, true};
+        return collideBoxes(a.placed, b.placed, anyDistance, &previous, found);
+    }
+    if (a.core.facet || b.core.facet) return false;
+    SimplexCache simplex;
+    const Within nearby{kSpeculativeDistance, nullptr, separationBound};
+    return collideRound(a, b, nearby, &previous, simplex, found) == TouchResult::Touching;
 }
 
 // Наименьший зазор точек касания сейчас, м, вдоль его нормали.
@@ -54,15 +65,22 @@ bool isMeeting(const EdgeArray& edges, size_t index) {
 
 } // namespace
 
-bool isBetweenBoxes(const Contact& contact, const std::vector<Body>& bodies) {
-    return boxHalfOf(bodies[size_t(contact.a())], contact.key[2]) &&
-           boxHalfOf(bodies[size_t(contact.b())], contact.key[3]);
+bool isBetweenBoxes(const ContactList& list, const Contact& contact) {
+    const PartPlacement& placement = *list.placement;
+    return placement.parts[partIndexOf(placement, contact.a(), contact.key[2])].isBox() &&
+           placement.parts[partIndexOf(placement, contact.b(), contact.key[3])].isBox();
 }
 
-Contact findContactNow(const Contact& contact, const std::vector<Body>& bodies, const PairTravel& travel) {
+Contact findContactNow(const ContactList& list, const Contact& contact, const std::vector<Body>& bodies,
+                       const PairTravel& travel) {
+    const PartPlacement& placement = *list.placement;
+    const size_t partA = partIndexOf(placement, contact.a(), contact.key[2]);
+    const size_t partB = partIndexOf(placement, contact.b(), contact.key[3]);
     const Body& a = bodies[size_t(contact.a())];
     const Body& b = bodies[size_t(contact.b())];
     const Vector3 between = b.position - a.position + travel.shift;
+    const PlacedPart nowA = placeNow(placement.parts[partA], a, contact.key[2], {}, travel.turnA);
+    const PlacedPart nowB = placeNow(placement.parts[partB], b, contact.key[3], between, travel.turnB);
 
     Contact found;
     found.key = contact.key;
@@ -70,38 +88,40 @@ Contact findContactNow(const Contact& contact, const std::vector<Body>& bodies, 
     found.restitution = contact.restitution;
     found.isDynamicA = contact.isDynamicA;
     found.isDynamicB = contact.isDynamicB;
-    found.pinnedA = found.pinnedB = true;
-    Real separationBound = 0;
-    const Within anyDistance{std::numeric_limits<Real>::infinity(), nullptr, separationBound, true};
-    if (collideBoxes(placeBox(a, contact.key[2], {}, travel.turnA), placeBox(b, contact.key[3], between, travel.turnB),
-                     anyDistance, &contact, found))
+    if (collideNow({nowA, placement.shapes[partA].core}, {nowB, placement.shapes[partB].core}, contact, found))
         inheritImpulses(found, contact, {travel.turnA, travel.turnB, between});
+    else
+        found.pointCount = 0;
     return found;
 }
 
+// Плечо в записи кадра. Точка, закреплённая на теле, повернулась с ним, и её плечо возвращается к началу кадра. По
+// круглому телу точка катится и остаётся под его центром: возвращённое плечо ушло бы в сторону, и опора тормозила бы
+// качение.
 void returnToFrameStart(Contact& contact, const PairTravel& travel) {
     const Vector3 normal = toReal(contact.normal);
     for (int k = 0; k < contact.pointCount; ++k) {
         PointInput<float>& point = contact.points[size_t(k)];
-        const Vector3 armA = toReal(point.armA);
-        const Vector3 armB = toReal(point.armB);
-        point.separation -= float(normal.dot(travel.pointShift(armA, armB)));
-        point.armA = toFloat(travel.startArmA(armA));
-        point.armB = toFloat(travel.startArmB(armB));
+        const Vector3 armA = contact.pinnedA ? travel.startArmA(toReal(point.armA)) : toReal(point.armA);
+        const Vector3 armB = contact.pinnedB ? travel.startArmB(toReal(point.armB)) : toReal(point.armB);
+        const Vector3 shift = travel.pointShift(travel.turnA.rotate(armA), travel.turnB.rotate(armB));
+        point.separation -= float(normal.dot(shift));
+        point.armA = toFloat(armA);
+        point.armB = toFloat(armB);
     }
 }
 
 bool renewContact(ContactList& list, size_t index, const std::vector<Body>& bodies,
                   const StepArray<BodyState>& states) {
     Contact& contact = list.contacts[index];
-    if (!isBetweenBoxes(contact, bodies) || isMeeting(list.edges, index)) return false;
+    if (isMeeting(list.edges, index)) return false;
     if (list.bodyData[size_t(contact.a())].startsElsewhere || list.bodyData[size_t(contact.b())].startsElsewhere)
         return false;
 
     const PairTravel travel(states[size_t(contact.a())], states[size_t(contact.b())]);
-    if (gapNow(contact, travel) > kSpeculativeDistance) return false;
+    if (isBetweenBoxes(list, contact) && gapNow(contact, travel) > kSpeculativeDistance) return false;
 
-    Contact found = findContactNow(contact, bodies, travel);
+    Contact found = findContactNow(list, contact, bodies, travel);
     if (!found.pointCount) return false;
     returnToFrameStart(found, travel);
     contact = found;

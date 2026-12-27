@@ -35,6 +35,7 @@ public:
     Summary findContacts(const std::vector<Body>& bodies, const BodyStates& states, const JointSet& joints,
                          const Rules& rules, const FrameContacts& last, FrameContacts& now,
                          FrameScheduler* task = nullptr);
+    const PartPlacement& placement() const { return m_placement; }
     // Стоит ли звать findContacts на потоках: много соседей или много тел.
     bool parallelSearch() const;
     // Тело стоит: поза с прошлого кадра та же до бита, скорости, сила и момент — ноль.

@@ -10,11 +10,13 @@
 namespace kp {
 
 class FrameScheduler;
+struct PartPlacement;
 
 struct ContactList {
     ContactArray& contacts;                    // по номеру касания
     EdgeArray& edges;                          // рёбра с теми же номерами; решаются те, у которых isActive()
     const StepArray<BodySolverData>& bodyData; // свойства тел на весь кадр
+    const PartPlacement* placement = nullptr;  // формы частей и их места в начале кадра
     FrameScheduler* scheduler = nullptr;       // потоки кадра; без них всё считается в одном потоке
     StepArray<ScalarContactConstraint> scalarConstraints = {}; // площадки, решаемые поштучно
     bool hasRestitution = false;                               // среди касаний есть упругие

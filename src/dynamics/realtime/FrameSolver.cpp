@@ -12,6 +12,9 @@
 namespace kp {
 namespace {
 
+// Через столько подшагов ушедшие пары получают новую площадку. Искать на каждом подшаге в полтора раза дороже, а тела
+// входят друг в друга лишь на десятую долю меньше.
+constexpr int kSubstepsPerRenewal = 2;
 // Точному решателю есть что решать: касания или, если их нет, одни ползуны и приводы.
 bool hasConeIslands(const ContactPlan& plan, const StepArray<PointLockRow>& joints) {
     return !plan.coneIsland.empty() ||
@@ -105,7 +108,7 @@ void FrameSolver::runSubsteps(JointSolver& jointSolver, StageRunner runner) {
     if (m_hasSharedSubstep) {
         runner.runJobsWhile(FrameStage::Islands, jobs, solveIslands, [&] {
             for (int i = 0; i < frame.substeps; ++i) {
-                if (i > 0) renewDriftedContacts(runner);
+                if (i > 0 && i % kSubstepsPerRenewal == 0) renewDriftedContacts(runner);
                 substep(jointSolver, runner);
             }
         });
