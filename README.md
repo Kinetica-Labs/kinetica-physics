@@ -134,6 +134,8 @@ cmake -B build -DKP_VIEWER=ON && cmake --build build --parallel
 
 ## Чем проверено
 
+Точность и скорость рядом с шестью другими движками, вместе с проигрышами, — [BENCHMARK.md](BENCHMARK.md).
+
 ```sh
 ctest --test-dir build --output-on-failure      # все, минуты две; одна: -R grip-limit; список: -N
 ```
