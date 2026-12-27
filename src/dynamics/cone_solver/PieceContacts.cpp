@@ -10,6 +10,7 @@
 #include "PieceProblem.hpp"
 
 #include "ConeMath.hpp"
+#include "collision/narrowphase/ContactMargin.hpp"
 #include "dynamics/ContactNow.hpp"
 #include "math/FloatLanes.hpp"
 
@@ -20,8 +21,11 @@ namespace kp {
 
 namespace {
 
-// Доля наименьшего из наибольших плеч тел: точки, ушедшие дальше, ищутся заново.
-constexpr Real kSearchDrift = Real(0.01);
+// Насколько далеко уходят точки, прежде чем касания ищутся заново. Свободные тела — на запас, с которым касания
+// найдены: ближе чужая грань ещё не страшна. Звенья под натяжением — на долю наименьшего из наибольших плеч: их
+// прижимает друг к другу вся цепь.
+constexpr Real kFreeSearchDrift = kSpeculativeDistance;
+constexpr Real kJointedSearchDrift = Real(0.01);
 constexpr int kLaneCount = 4;
 
 bool isPressed(const Contact& contact) {
@@ -32,7 +36,8 @@ bool isPressed(const Contact& contact) {
 } // namespace
 
 bool PieceProblem::areContactsOutdated() const {
-    return m_piece.edgeEnd > m_piece.edgeBegin && m_travelSinceSearch > kSearchDrift * m_smallestArm;
+    const Real mostTravel = hasJoints() ? kJointedSearchDrift * m_smallestArm : kFreeSearchDrift;
+    return m_piece.edgeEnd > m_piece.edgeBegin && m_travelSinceSearch > mostTravel;
 }
 
 // Площадки сочленений стоят первыми и остаются, площадки касаний собираются заново.
@@ -71,7 +76,7 @@ bool PieceProblem::findAgain(int link) {
     m_island.keepStart(m_island.edges[link], contact);
     contact = *found;
     m_island.edges[link].includeAll(contact.pointCount);
-    if (contact.pointCount) addPoints(link, m_island.edges[link].allPoints, !isPressed(contact));
+    addPoints(link, m_island.edges[link].allPoints, !isPressed(contact));
     keepShiftAtSearch(link, travel);
     returnToFrameStart(contact, travel);
     return true;

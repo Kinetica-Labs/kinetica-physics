@@ -140,12 +140,13 @@ void cubesHeadOn() {
             for (const Real offset : {Real(0), kCubeHalf / 2}) checkThrow({true, speed, phase, offset});
 }
 
-// Шары, неупругий удар без трения; десять мигов встречи в кадре, как у прибора head_on.
+// Шары, неупругий удар без трения; сорок мигов встречи в кадре — по пять на подшаг: среди них есть и миг, когда
+// подшаг кончается за миллиметры до удара.
 void ballsHeadOn() {
     for (const Real speed : {Real(10), Real(20), Real(30), Real(45), Real(60)})
-        for (int k = 0; k < 10; ++k)
+        for (int k = 0; k < 40; ++k)
             for (const Real offset : {Real(0), kBallRadius / 2})
-                checkThrow({false, speed, Real(0.05 + 0.1 * k), offset});
+                checkThrow({false, speed, Real(k) / 40, offset});
 }
 
 // Упругий удар двух кубов без поворота и сдвига: скорость разлёта равна скорости сближения.

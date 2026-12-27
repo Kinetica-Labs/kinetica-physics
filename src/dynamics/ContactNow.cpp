@@ -131,10 +131,7 @@ std::optional<Contact> findContactNow(const ContactList& list, const Contact& co
     found.restitution = contact.restitution;
     found.isDynamicA = contact.isDynamicA;
     found.isDynamicB = contact.isDynamicB;
-    if (!pair.collide(found)) {
-        found.pointCount = 0;
-        return found;
-    }
+    if (!pair.collide(found)) return std::nullopt;
     inheritImpulses(found, contact, {travel.turnA, travel.turnB, pair.between()});
     return found;
 }
@@ -166,7 +163,7 @@ bool renewContact(ContactList& list, size_t index, const std::vector<Body>& bodi
     if (contact.pinnedA && contact.pinnedB && gapNow(contact, travel) > kSpeculativeDistance) return false;
 
     std::optional<Contact> found = findContactNow(list, contact, bodies, travel);
-    if (!found || !found->pointCount) return false;
+    if (!found) return false;
     returnToFrameStart(*found, travel);
     contact = *found;
     return true;
