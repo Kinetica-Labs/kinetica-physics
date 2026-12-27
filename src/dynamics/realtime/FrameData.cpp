@@ -1,6 +1,7 @@
 #include "FrameData.hpp"
 
 #include "body/PoseIntegration.hpp"
+#include "dynamics/Integrator.hpp"
 #include "dynamics/Islands.hpp"
 #include "dynamics/RestingIslands.hpp"
 
@@ -96,6 +97,16 @@ void FrameData::setBodyData(const Islands& islands, const RestingIslands& restin
     for (const Joint& joint : joints) {
         bodyData[joint.a].isFlying = false;
         bodyData[joint.b].isFlying = false;
+    }
+
+    // Воздух (Body::airDrag) входит средней за кадр силой: у летящего тела скорость конца кадра выходит точной.
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        const Body& body = bodies[i];
+        if (body.airDrag == 0 || !bodyData[i].isDynamic) continue;
+        const Vector3 pull = gravity + body.mass.inverseMass * body.force;
+        const Vector3 lost = bodyData[i].isFlying ? flyThroughAir(body, pull, dt).gain - dt * pull
+                                                  : slowedByAir(body, body.linearVelocity(), dt);
+        bodyData[i].linearGain = bodyData[i].linearGain + toFloat((Real(1) / substeps) * lost);
     }
 }
 

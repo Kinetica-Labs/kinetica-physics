@@ -51,7 +51,67 @@ void rotateFreely(Body& body, Real time) {
     }
 }
 
+// Метод Гаусса с тремя узлами: доли шага, веса и скорость в узле i по ускорениям узлов j.
+struct GaussNodes {
+    static constexpr Real kRoot = Real(3.872983346207417); // √15
+    static constexpr Real kTime[3] = {Real(0.5) - kRoot / 10, Real(0.5), Real(0.5) + kRoot / 10};
+    static constexpr Real kWeight[3] = {Real(5) / 18, Real(4) / 9, Real(5) / 18};
+    static constexpr Real kReach[3][3] = {{Real(5) / 36, Real(2) / 9 - kRoot / 15, Real(5) / 36 - kRoot / 30},
+                                          {Real(5) / 36 + kRoot / 24, Real(2) / 9, Real(5) / 36 - kRoot / 24},
+                                          {Real(5) / 36 + kRoot / 30, Real(2) / 9 + kRoot / 15, Real(5) / 36}};
+};
+
 } // namespace
+
+Vector3 slowedByAir(const Body& body, Vector3 velocity, Real time) {
+    const Real slowing = body.mass.inverseMass * body.airDrag * velocity.length() * time;
+    return (-slowing / (1 + slowing)) * velocity;
+}
+
+// Ищется только поправка воздуха к параболе. Её ускорение −k |v| v берётся в трёх узлах шага, а скорость в узлах сама
+// зависит от этих ускорений — поэтому круги, пока ответ меняется. Каждый круг уменьшает ошибку примерно в 1 / (k |v| t)
+// раз: у кубика в тысячи. Порядок метода шестой, и за 1/60 с ошибка мельче округления.
+//
+// Hairer, Lubich, Wanner, «Geometric Numerical Integration», глава II.1.
+AirFlight flyThroughAir(const Body& body, Vector3 acceleration, Real time) {
+    using Nodes = GaussNodes;
+    constexpr int kMostRounds = 30;
+    constexpr Real kStrongDrag = Real(0.25); // доля скорости, которую воздух отнимает за шаг: дальше круги расходятся
+
+    const Vector3 start = body.linearVelocity();
+    const Real drag = body.mass.inverseMass * body.airDrag; // k, 1/м
+    const Real fastest = start.length() + acceleration.length() * time;
+    if (drag * fastest * time > kStrongDrag) {
+        // Пушинка: неявный шаг v₁ = v₀ + t a − k t |v₁| v₁, квадратное уравнение для |v₁|. Грубее, зато устойчиво, и
+        // предельная скорость, при которой k v² = a, точна.
+        const Vector3 pushed = start + time * acceleration;
+        const Vector3 end = (2 / (1 + sqrt(1 + 4 * drag * time * pushed.length()))) * pushed;
+        return {(time / 2) * (start + end), end - start};
+    }
+
+    Vector3 slowing[3]; // ускорение от воздуха в узлах, м/с²
+    for (int round = 0; round < kMostRounds; ++round) {
+        bool isSettled = true;
+        for (int i = 0; i < 3; ++i) {
+            const Vector3 lost = Nodes::kReach[i][0] * slowing[0] + Nodes::kReach[i][1] * slowing[1] +
+                                 Nodes::kReach[i][2] * slowing[2];
+            const Vector3 velocity = start + time * (Nodes::kTime[i] * acceleration + lost);
+            const Vector3 found = (-drag * velocity.length()) * velocity;
+            isSettled = isSettled && found == slowing[i];
+            slowing[i] = found;
+        }
+        if (isSettled) break;
+    }
+
+    // Сдвиг — двойной интеграл: ускорение в миг t действует на оставшуюся часть шага, 1 − t.
+    AirFlight flight{time * start + (time * time / 2) * acceleration, time * acceleration};
+    for (int i = 0; i < 3; ++i) {
+        const Vector3 gain = (time * Nodes::kWeight[i]) * slowing[i];
+        flight.gain += gain;
+        flight.shift += (time * (1 - Nodes::kTime[i])) * gain;
+    }
+    return flight;
+}
 
 void integratePose(Body& body, Real dt) {
     if (body.hasInfiniteMass()) return carryDriven(body, dt);

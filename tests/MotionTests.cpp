@@ -154,9 +154,89 @@ void dampingDecaysAndDoesNotHold() {
           double(world.body(id).position.y));
 }
 
+// Кубик 1 кг со стороной 10 см в воздухе. Допуски записаны до прогона: точный шаг — предел double, основной считает
+// скорость во float и ведёт кадр по параболе, его ошибка h² Δa / 12 — около 15 мкм за секунду падения.
+Body cubeInAir(Vector3 position = {}) {
+    Body cube = Body::box({0.05, 0.05, 0.05}, 1000, position);
+    cube.airDrag = Real(0.0063);
+    return cube;
+}
+
+// Падение с места: v = V th(g t / V), путь = V² / g · ln ch(g t / V), V = √(m g / airDrag).
+void fallThroughAir() {
+    const double g = 9.81, limit = std::sqrt(g / 0.0063);
+    for (const StepMethod method : kStepMethods) {
+        World world = worldOf(method);
+        const BodyId id = world.addBody(cubeInAir());
+        double worst = 0;
+        for (int frame = 1; frame <= 60; ++frame) {
+            world.step(kFrame);
+            const double path = limit * limit / g * std::log(std::cosh(g * frame / 60 / limit));
+            worst = std::max(worst, std::fabs(double(world.body(id).position.y) + path));
+        }
+        CHECK(worst < (isExact(method) ? 1e-13 : 3e-5), "%s шаг, падение в воздухе: ошибка %.3g м", nameOf(method),
+              worst);
+        CHECK_NEAR(double(world.body(id).linearVelocity().y), -limit * std::tanh(g / limit),
+                   isExact(method) ? 1e-13 : 1e-5);
+    }
+}
+
+// Бросок под углом: формулы нет, поэтому один шаг сверяется с тысячей мелких. Пушинка падает с предельной скоростью.
+void throwThroughAir() {
+    Body cube = cubeInAir();
+    cube.linearMomentum = {4, 3, 1};
+    const Vector3 gravity{0, Real(-9.81), 0};
+    const AirFlight whole = flyThroughAir(cube, gravity, kFrame);
+    Vector3 shift;
+    for (int part = 0; part < 1000; ++part) {
+        const AirFlight flight = flyThroughAir(cube, gravity, kFrame / 1000);
+        shift += flight.shift;
+        cube.linearMomentum += (1 / cube.mass.inverseMass) * flight.gain;
+    }
+    CHECK((whole.shift - shift).length() < 1e-14, "бросок в воздухе: %.3g м", double((whole.shift - shift).length()));
+
+    for (const StepMethod method : kStepMethods) {
+        World world = worldOf(method);
+        Body feather = cubeInAir();
+        feather.airDrag = 1000;
+        const BodyId id = world.addBody(feather);
+        run(world, 60);
+        CHECK_NEAR(double(world.body(id).linearVelocity().y), -std::sqrt(9.81 / 1000), 1e-6);
+    }
+}
+
+// Стоящему кубику воздух не мешает: ответ прежний до бита. Скользящий без трения тормозит как v / (1 + k v t).
+void airOnTheFloor() {
+    for (const StepMethod method : kStepMethods) {
+        Vector3 rest[2];
+        for (const bool hasAir : {false, true}) {
+            World world = worldOf(method);
+            world.addBody(slab());
+            Body cube = cubeInAir({0, Real(0.05), 0});
+            if (!hasAir) cube.airDrag = 0;
+            const BodyId id = world.addBody(cube);
+            run(world, 60);
+            rest[hasAir] = world.body(id).position;
+        }
+        CHECK(rest[0] == rest[1], "%s шаг: стоящий кубик сдвинулся от воздуха", nameOf(method));
+
+        World world = worldOf(method);
+        world.addBody(slab(20));
+        Body cube = cubeInAir({0, Real(0.05), 0});
+        cube.friction = 0;
+        cube.linearMomentum.x = 10;
+        const BodyId id = world.addBody(cube);
+        run(world, 60);
+        CHECK_NEAR(double(world.body(id).linearVelocity().x), 10 / (1 + 0.0063 * 10), 1e-4);
+    }
+}
+
 } // namespace
 
 void motionTests() {
+    fallThroughAir();
+    throwThroughAir();
+    airOnTheFloor();
     freeRotationConserves();
     freeFall();
     sineAndCosine();

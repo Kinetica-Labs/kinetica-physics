@@ -65,6 +65,7 @@ Body Body::withoutShape() const {
     copy.filter = filter;
     copy.linearDamping = linearDamping;
     copy.angularDamping = angularDamping;
+    copy.airDrag = airDrag;
     copy.force = force;
     copy.torque = torque;
     copy.allowFastRotation = allowFastRotation;

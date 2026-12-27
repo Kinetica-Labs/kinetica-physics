@@ -129,9 +129,13 @@ void ExactStep::cutAtEvents(const std::vector<ContactPair>& pairs, Real h, Real&
 void ExactStep::move(const std::vector<ContactPair>& pairs, const Forces& forces, Real time) {
     StepArray<Transform> start(m_bodies.size());
     for (size_t i = 0; i < m_bodies.size(); ++i) {
-        start[i] = m_bodies[i].pose();
-        integrateMomentum(m_bodies[i], forces.rates[i].force, forces.rates[i].torque, time / 2);
-        integratePose(m_bodies[i], time);
+        Body& body = m_bodies[i];
+        start[i] = body.pose();
+        AirFlight flight;
+        if (m_isFlying[i]) flight = flyThroughAir(body, pullOn(body), time);
+        integrateMomentum(body, forces.rates[i].force, forces.rates[i].torque, time / 2);
+        integratePose(body, time);
+        if (m_isFlying[i]) body.position = start[i].position + flight.shift;
     }
     const StepArray<Rate> lever = leverRates(m_bodies, start, pairs, m_contactForces);
     for (size_t i = 0; i < m_bodies.size(); ++i) {
@@ -143,6 +147,15 @@ void ExactStep::move(const std::vector<ContactPair>& pairs, const Forces& forces
     }
 }
 
+void ExactStep::findFlying(const std::vector<ContactPair>& pairs) {
+    m_isFlying.assign(m_bodies.size(), 0);
+    for (size_t i = 0; i < m_bodies.size(); ++i)
+        m_isFlying[i] = m_bodies[i].airDrag > 0 && !m_bodies[i].hasInfiniteMass();
+    for (const ContactPair& pair : pairs)
+        if (pair.inContact()) m_isFlying[size_t(pair.a)] = m_isFlying[size_t(pair.b)] = 0;
+    for (const Joint& joint : m_joints) m_isFlying[size_t(joint.a)] = m_isFlying[size_t(joint.b)] = 0;
+}
+
 // Один отрезок шага длиной не больше h; возвращает, сколько времени пройдено.
 Real ExactStep::advance(Real h) {
     std::vector<ContactPair> touching = contacts(0);
@@ -152,6 +165,7 @@ Real ExactStep::advance(Real h) {
     notify(StepStage::Impact);
 
     std::vector<ContactPair> pairs = contacts(h);
+    findFlying(pairs);
     Real time = h;
     Forces forces = forcesWithin(pairs, time);
     Cut cut = Cut::None;
@@ -241,13 +255,20 @@ bool ExactStep::forcesPass(const std::vector<ContactPair>& pairs, Real h, int pa
 
 // Силы — изменение импульсов за отрезок, делённое на h; тела возвращаются к началу отрезка.
 void ExactStep::solveForces(ContactSolver& solver, Real h, const std::vector<Body>& before, Forces& forces) {
-    for (Body& body : m_bodies) {
+    for (size_t i = 0; i < m_bodies.size(); ++i) {
+        Body& body = m_bodies[i];
         if (body.hasInfiniteMass()) continue;
+        // Воздух входит средней за отрезок силой. Стоящему телу он не мешает: скорость ноль, и сила ноль.
+        Vector3 air;
+        if (body.airDrag > 0)
+            air = m_isFlying[i] ? flyThroughAir(body, pullOn(body), h).gain - h * pullOn(body)
+                                : slowedByAir(body, body.linearVelocity(), h);
         const Vector3 weight = (1 / body.mass.inverseMass) * m_gravity;
         if (isForced(body))
             integrateMomentum(body, weight + body.force, body.torque, h);
         else
             integrateMomentum(body, weight, {}, h);
+        if (body.airDrag > 0) body.linearMomentum += (1 / body.mass.inverseMass) * air;
     }
     for (const Joint& joint : m_joints) joint.applyDrive(m_bodies, h);
     m_contactForces = solver.solveRestingContacts(h, m_contactForces);

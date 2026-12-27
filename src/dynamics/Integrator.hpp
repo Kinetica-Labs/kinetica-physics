@@ -29,6 +29,16 @@ inline Body bodyAfter(Body body, Vector3 force, Vector3 torque, Real t) {
     return body;
 }
 
+// Полёт сквозь воздух (Body::airDrag). Сила зависит от скорости, поэтому парабола и bodyAfter здесь не точны.
+struct AirFlight {
+    Vector3 shift; // сдвиг центра масс, м
+    Vector3 gain;  // прибавка скорости, м/с
+};
+// Тело летит время time; acceleration — ускорение от остальных сил, м/с².
+AirFlight flyThroughAir(const Body& body, Vector3 acceleration, Real time);
+// Прибавка скорости от одного воздуха, м/с: v′ = −k |v| v решается точно, v ← v / (1 + k |v| t).
+Vector3 slowedByAir(const Body& body, Vector3 velocity, Real time);
+
 // Наибольший поворот несимметричного тела за одну часть полёта, рад.
 constexpr Real kMaxTurn = Real(0.25);
 

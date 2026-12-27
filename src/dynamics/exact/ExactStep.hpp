@@ -55,6 +55,9 @@ private:
     void limitTurn(const std::vector<ContactPair>& pairs, Real& time, Forces& forces, Cut& cut);
     void cutAtEvents(const std::vector<ContactPair>& pairs, Real h, Real& time, Forces& forces, Cut& cut,
                      ContactSolver::SlidingStop& stopped);
+    // Воздух (Body::airDrag). Летящее тело — то, которого не держат ни касания, ни сочленения.
+    void findFlying(const std::vector<ContactPair>& pairs);
+    Vector3 pullOn(const Body& body) const { return m_gravity + body.mass.inverseMass * body.force; } // м/с²
     void move(const std::vector<ContactPair>& pairs, const Forces& forces, Real time);
     std::vector<ContactPair> contacts(Real h) const;
     void resolveImpacts(const std::vector<ContactPair>& touching);
@@ -77,6 +80,7 @@ private:
     ContactSolver::SlidingStop& m_stopped;
     StepReport& m_report;
     EventSearch m_events;
+    StepArray<char> m_isFlying; // летит сквозь воздух
     Real m_shortestFit = 0; // с: отрезок короче ради измеренного зазора не дробится (fitGaps)
     // Пары, у которых в этом шаге уже была остановка скольжения (ContactSolver::slidingStop).
     StepArray<std::pair<int, int>> m_stoppedThisStep;

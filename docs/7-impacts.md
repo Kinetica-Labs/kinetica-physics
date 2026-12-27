@@ -202,6 +202,7 @@ Real ExactStep::advance(Real h) {
     notify(StepStage::Impact);
 
     std::vector<ContactPair> pairs = contacts(h);
+    findFlying(pairs);
     Real time = h;
     Forces forces = forcesWithin(pairs, time);
     Cut cut = Cut::None;
