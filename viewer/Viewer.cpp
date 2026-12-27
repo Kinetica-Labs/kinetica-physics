@@ -99,8 +99,13 @@ void Viewer::eraseAt(Vector3 direction) {
     isEdited = true;
 }
 
+// Стенки ящика и чаша прозрачны, и предмет за ними виден. Поэтому мышь берёт первое подвижное тело на луче, а
+// неподвижные пропускает: в этой копии мира у них нет формы.
 bool Viewer::grabAt(Vector3 direction) {
-    const RayHit hit = castRay(world, {camera.eye(), direction});
+    std::vector<Body> movable = world.bodies();
+    for (size_t i = 0; i < movable.size(); ++i)
+        if (movable[i].hasInfiniteMass() && !world.asleep(world.idAt(int(i)))) movable[i].shape = nullptr;
+    const RayHit hit = castRay(movable, {camera.eye(), direction});
     if (!hit) return false;
     const BodyId held = world.idAt(hit.body);
     world.wake(held); // спящее тело на время сна неподвижно: сначала разбудить
