@@ -26,8 +26,8 @@ public:
 
     // Задача куска в начале кадра.
     void build(const Piece& piece);
-    // Точки, у которых закрылся зазор, — в задачу; при takeAll — все точки вне задачи.
-    void takeInJoiningPoints(bool takeAll);
+    // Точки, которые отметил IslandGraph::findJoiningPoints, — в задачу.
+    void takeInJoiningPoints();
     // Импульсы — в касания.
     void storeImpulses();
     // Звено, которое натяжение найденного толчка качает быстрее, чем успевает подшаг, получает на этот кадр большую

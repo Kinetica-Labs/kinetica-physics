@@ -111,13 +111,12 @@ void PieceProblem::addBody(size_t body) {
     m_hasGyroscopicTorque |= data.hasGyroscopicTorque;
 }
 
-void PieceProblem::takeInJoiningPoints(bool takeAll) {
+void PieceProblem::takeInJoiningPoints() {
     for (size_t i = m_piece.edgeBegin; i < m_piece.edgeEnd; ++i) {
         IslandEdge& link = m_island.edges[i];
-        const unsigned added = takeAll ? link.excludedPoints() : link.joiningPoints;
-        if (!added) continue;
-        addPoints(int(i), added, true);
-        link.includedPoints |= added;
+        if (!link.joiningPoints) continue;
+        addPoints(int(i), link.joiningPoints, true);
+        link.includedPoints |= link.joiningPoints;
     }
     assemble();
     // Зазоры и плечи новых точек сверятся с позами тел перед ближайшим толчком.

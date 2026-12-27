@@ -13,7 +13,7 @@ buckets   основной 1b943215040c21ae
 balls     основной 57dc055c275cf0bf
 pile      основной 3a16fb7c2ec8094e
 gripper   основной 80fb0d148e60bbf6
-bowl      основной 49e8b663d7626cca
+bowl      основной 3967d231ec7172b4
 hills     основной 6b024c947e660c78
 swing     основной 725ae30bdded0ba6
 drift     основной 428ed09abe881da9

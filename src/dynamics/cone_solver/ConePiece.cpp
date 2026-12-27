@@ -23,7 +23,10 @@ constexpr size_t kNewtonBudget = 36000; // хватает столбику из 
 
 constexpr Real kStillPieceShare = Real(1e-5); // доля прибавки скорости от внешних сил за кадр
 constexpr int kMostRaises = 6;                // раз за кадр поднимается инерция натянутых звеньев
-constexpr int kMostCancelledKicks = 2;        // отменённых толчков за кадр; потом — все точки куска сразу
+// Отменённых толчков за кадр, после которых в задачу входят и точки ближе kNearMargin: иначе каждая встреча — ещё один
+// отменённый толчок. Все точки куска брать нельзя: у цепи в рывке их сотни, давит десяток, а считались бы все.
+constexpr int kMostCancelledKicks = 2;
+constexpr float kNearMargin = 0.05f; // м
 
 // Сдвиг и поворот тела на travel, м и рад, — как advancePose за подшаг.
 void movePose(BodyState& state, const Twist& travel) {
@@ -153,7 +156,9 @@ bool ConePiece::acceptTravel(const Kick& kick, const StepArray<Twist>& travel) {
     }
 
     restoreVelocities();
-    m_problem.takeInJoiningPoints(++m_totals.cancelledKicks > kMostCancelledKicks);
+    if (++m_totals.cancelledKicks > kMostCancelledKicks)
+        m_island.findJoiningPoints(m_problem.piece(), kick.stage, kNearMargin);
+    m_problem.takeInJoiningPoints();
     return false;
 }
 
