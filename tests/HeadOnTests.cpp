@@ -346,11 +346,11 @@ void bucketsPulledApart() {
     CHECK(deepest <= 0.005, "вёдра сцепились: стенки глубже %.1f мм друг в друге", 1000 * deepest);
 }
 
-// Куча падает в ящик, тела кувыркаются: одни кубы или кубы, шары и капсулы. За кадр куб поворачивается на 15–25°, и
+// Куча падает в ящик, тела кувыркаются: одни кубы или все формы вперемешку. За кадр куб поворачивается на 15–25°, и
 // площадка начала кадра к его концу уже не та; а тело, летящее вслед за остановленным, не видит, что то встало. Ни то ни
-// другое не должно загонять тела друг в друга: на сантиметр входит редкая пара.
-void fallingPileStaysApart(bool isMixed) {
-    constexpr int kBodies = 63;
+// другое не должно загонять тела друг в друга: на сантиметр входит редкая пара. Большую кучу решают проходы, малую —
+// точный решатель.
+void fallingPileStaysApart(int bodyCount, bool isMixed) {
     constexpr int kFrames = 90;
     constexpr double kDeep = 0.01;   // м
     constexpr int kMostDeepPairs = 6; // за всё падение; без повторного поиска касаний их десятки
@@ -364,14 +364,17 @@ void fallingPileStaysApart(bool isMixed) {
         world.addBody(Body::box({0.1, 4, 1.2}, 0, {side, 4, 0}));
         world.addBody(Body::box({1.2, 4, 0.1}, 0, {0, 4, side}));
     }
+    const std::vector<Vector3> wedge{{-0.12, -0.1, -0.12}, {0.12, -0.1, -0.12}, {0.12, -0.1, 0.12},
+                                     {-0.12, -0.1, 0.12},  {-0.08, 0.1, 0},     {0.08, 0.12, 0.03}};
     const size_t firstBody = world.bodies().size();
-    for (int i = 0; i < kBodies; ++i) {
+    for (int i = 0; i < bodyCount; ++i) {
         const Vector3 place{(i % 3 - 1) * 0.6 + within(0.07), 0.35 + (i / 9) * 0.48,
                             (i / 3 % 3 - 1) * 0.6 + within(0.07)};
-        const int kind = isMixed ? i % 3 : 0;
+        const int kind = isMixed ? i % 4 : 0;
         Body body = kind == 0   ? Body::box({0.12, 0.12, 0.12}, 500, place)
                     : kind == 1 ? Body::sphere(0.12, 500, place)
-                                : Body::capsule(0.1, 0.08, 500, place);
+                                : kind == 2 ? Body::capsule(0.1, 0.08, 500, place)
+                                : Body::hull(wedge, 500, place);
         body.orientation = Quaternion::fromRotationVector({within(2), within(2), within(2)});
         world.addBody(body);
     }
@@ -383,7 +386,7 @@ void fallingPileStaysApart(bool isMixed) {
         for (size_t i = firstBody; i < bodies.size(); ++i)
             for (size_t j = 0; j < i; ++j) deepPairs += overlapDepth(bodies[j], bodies[i]) > kDeep;
     }
-    std::printf("falling pile,bodies=%d,mixed=%d,deep_pairs=%d\n", kBodies, isMixed, deepPairs);
+    std::printf("falling pile,bodies=%d,mixed=%d,deep_pairs=%d\n", bodyCount, isMixed, deepPairs);
     CHECK(deepPairs <= kMostDeepPairs, "тела в падающей куче вошли друг в друга глубже %.0f мм: %d раз",
           1000 * kDeep, deepPairs);
 }
@@ -398,6 +401,7 @@ void headOnTests() {
     skewedPairs();
     bodyIntoWall();
     bucketsPulledApart();
-    fallingPileStaysApart(false);
-    fallingPileStaysApart(true);
+    fallingPileStaysApart(63, false);
+    fallingPileStaysApart(63, true);
+    fallingPileStaysApart(27, true);
 }

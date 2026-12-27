@@ -11,6 +11,7 @@
 #include "collision/narrowphase/Contact.hpp"
 #include "dynamics/sequential_impulse/ContactList.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace kp {
@@ -24,22 +25,21 @@ struct PairTravel {
         : turnA(turnOf(a)), turnB(turnOf(b)), shift(toReal(b.deltaPosition - a.deltaPosition)) {}
     Vector3 startArmA(Vector3 arm) const { return turnA.rotateInverse(arm); }
     Vector3 startArmB(Vector3 arm) const { return turnB.rotateInverse(arm); }
-    // Сдвиг точки B относительно точки A с начала кадра, м; плечи — нынешние.
+    // Сдвиг точки B относительно точки A с начала кадра, м; плечи — нынешние, точки закреплены на телах.
     Vector3 pointShift(Vector3 armA, Vector3 armB) const {
         return shift + (armB - startArmB(armB)) - (armA - startArmA(armA));
     }
 };
 
-// Обе ли части касания — бруски.
-bool isBetweenBoxes(const ContactList& list, const Contact& contact);
 // Касание тех же частей там, где тела стоят сейчас: плечи — в нынешних осях, импульсы — от прежнего касания contact.
-// Точек нет, если части разошлись или пару решает только общий поиск: рельеф и многогранники, кроме брусков.
-Contact findContactNow(const ContactList& list, const Contact& contact, const std::vector<Body>& bodies,
-                       const PairTravel& travel);
+// Точек нет, если части разошлись. Ответа нет, и верно прежнее касание, если часть закрыта соседками: рельеф и
+// многогранники составных тел ведёт только поиск начала кадра.
+std::optional<Contact> findContactNow(const ContactList& list, const Contact& contact, const std::vector<Body>& bodies,
+                                      const PairTravel& travel);
 // Приводит плечи и зазоры найденного касания к началу кадра.
 void returnToFrameStart(Contact& contact, const PairTravel& travel);
 
-// Меняет касание index на найденное заново. false — касание прежнее: пара разошлась, её решает только общий поиск,
+// Меняет касание index на найденное заново. false — касание прежнее: пара разошлась, ответа нет (findContactNow),
 // тело летит с мнимого места (BodySolverData::startsElsewhere) или это встреча вписанных шаров
 // (ContactSearch::addMeeting), которая лежит сразу за настоящим касанием той же пары.
 bool renewContact(ContactList& list, size_t index, const std::vector<Body>& bodies,

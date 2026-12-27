@@ -113,7 +113,7 @@ private:
     void rotateInertia();
 
     // PieceContacts.cpp
-    void findAgain(int link);
+    bool findAgain(int link);
     void keepShiftAtSearch(int link, const PairTravel& travel);
 
     const ConeFrame& m_frame;

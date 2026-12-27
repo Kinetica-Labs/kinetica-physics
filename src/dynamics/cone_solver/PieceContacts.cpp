@@ -2,7 +2,7 @@
 //
 // Поиск касаний (ContactSearch) видит позы начала кадра. Лёгкое звено натянутой цепи за кадр успевает
 // развернуться, и нормаль из начала кадра держит уже не ту грань: звенья входили друг в друга на половину своей
-// толщины. Поэтому, когда звенья заметно ушли, площадки их брусков ищутся снова, перед ближайшим толчком. Подшаг
+// толщины. Поэтому, когда звенья заметно ушли, их площадки ищутся снова, перед ближайшим толчком. Подшаг
 // при этом прежний.
 //
 // Запись касания в кадре держит плечи и зазоры начала кадра, поэтому найденная площадка приводится к нему.
@@ -42,41 +42,45 @@ void PieceProblem::findContactsAgain() {
     const size_t jointCount = jointPatchCount();
     m_origins.resize(jointCount);
     m_solver.patches().resize(jointCount);
+    bool isPreviousFoundAgain = false;
     for (size_t i = m_piece.edgeBegin; i < m_piece.edgeEnd; ++i) {
         IslandEdge& link = m_island.edges[i];
-        const Contact& contact = contactOf(int(i));
-        if (!link.hasBothBodies() || !isBetweenBoxes(m_frame.list, contact)) {
-            if (link.includedPoints) addPoints(int(i), link.includedPoints, !isPressed(contact));
+        Contact& contact = contactOf(int(i));
+        // Второе касание той же пары — встреча вписанных шаров (ContactSearch::addMeeting). Если площадка пары найдена
+        // заново, встреча ей не нужна.
+        if (isPreviousFoundAgain && sameKey(contactOf(int(i) - 1).key, contact.key)) {
+            m_island.keepStart(link, contact);
+            contact.pointCount = 0;
+            link.includeAll(0);
             continue;
         }
-        m_island.keepStart(link, contact);
-        // Второе касание той же пары — встреча вписанных шаров (ContactSearch::addMeeting). Площадка найдена заново,
-        // и встреча ей не нужна.
-        if (i > m_piece.edgeBegin && sameKey(contactOf(int(i) - 1).key, contact.key)) {
-            contactOf(int(i)).pointCount = 0;
-            link.includeAll(0);
-        } else {
-            findAgain(int(i));
-        }
+        isPreviousFoundAgain = link.hasBothBodies() && findAgain(int(i));
+        if (!isPreviousFoundAgain && link.includedPoints) addPoints(int(i), link.includedPoints, !isPressed(contact));
     }
     assemble();
     m_travelSinceRefresh = std::numeric_limits<Real>::infinity(); // зазоры сверятся с позами перед толчком
     m_travelSinceSearch = 0;
 }
 
-void PieceProblem::findAgain(int link) {
+// Ответ: найдено ли касание; если нет, верно прежнее.
+bool PieceProblem::findAgain(int link) {
     Contact& contact = contactOf(link);
     const PairTravel travel(m_frame.states[size_t(contact.a())], m_frame.states[size_t(contact.b())]);
-    contact = findContactNow(m_frame.list, contact, m_frame.bodies, travel);
+    const std::optional<Contact> found = findContactNow(m_frame.list, contact, m_frame.bodies, travel);
+    if (!found) return false;
+    m_island.keepStart(m_island.edges[link], contact);
+    contact = *found;
     m_island.edges[link].includeAll(contact.pointCount);
     if (contact.pointCount) addPoints(link, m_island.edges[link].allPoints, !isPressed(contact));
     keepShiftAtSearch(link, travel);
     returnToFrameStart(contact, travel);
+    return true;
 }
 
 // Плечи точек касания link — в осях начала кадра; сдвиг, который пара к поиску уже прошла, скольжением точек не
-// считается.
+// считается. По круглому телу точка катится, а не поворачивается с ним: её плечо остаётся нынешним.
 void PieceProblem::keepShiftAtSearch(int link, const PairTravel& travel) {
+    const Contact& contact = contactOf(link);
     // Точки одного касания добавлены последними и лежат не больше чем в двух площадках.
     for (size_t i = m_origins.size() - std::min<size_t>(2, m_origins.size()); i < m_origins.size(); ++i) {
         PatchOrigin& origin = m_origins[i];
@@ -84,9 +88,11 @@ void PieceProblem::keepShiftAtSearch(int link, const PairTravel& travel) {
             if (origin.joint >= 0 || !(origin.live[lane] > 0) || origin.link[lane] != link) continue;
             const Vector3 armA = laneOf(origin.armA, lane);
             const Vector3 armB = laneOf(origin.armB, lane);
-            setLane(origin.armA, lane, travel.startArmA(armA));
-            setLane(origin.armB, lane, travel.startArmB(armB));
-            setLane(origin.shiftAtSearch, lane, travel.pointShift(armA, armB));
+            const Vector3 startA = contact.pinnedA ? travel.startArmA(armA) : armA;
+            const Vector3 startB = contact.pinnedB ? travel.startArmB(armB) : armB;
+            setLane(origin.armA, lane, startA);
+            setLane(origin.armB, lane, startB);
+            setLane(origin.shiftAtSearch, lane, travel.shift + (armB - startB) - (armA - startA));
         }
     }
 }

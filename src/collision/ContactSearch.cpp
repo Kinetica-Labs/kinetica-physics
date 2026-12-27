@@ -476,7 +476,7 @@ struct ContactSearch::FrameSearch {
         found->b = pair.key[1];
         found->partA = pair.key[2];
         found->partB = pair.key[3];
-        fillFromManifold(contact, *found, bodies, previous);
+        fillFromManifold(contact, *found, bodies[size_t(pair.key[0])], bodies[size_t(pair.key[1])], previous);
         return contact.pointCount > 0;
     }
 

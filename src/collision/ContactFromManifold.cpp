@@ -23,15 +23,14 @@ bool isPointPinned(const ConvexShape& shape, Quaternion orientation, Vector3 nor
 }
 
 // Номера точек площадки, которые идут в решатель; считаются в осях опорной грани, поэтому от мира не зависят.
-PatchIndices choosePoints(const ContactPair& pair, const std::vector<Body>& bodies, const Contact* previous) {
+PatchIndices choosePoints(const ContactPair& pair, const Body& a, const Body& b, const Contact* previous) {
     const ContactManifold& manifold = pair.manifold;
     PatchIndices chosen{{0, 1, 2, 3}, manifold.count};
     const auto idOf = [&](int i) { return manifold.points[i].id; };
     const auto gapOf = [&](int i) { return manifold.points[i].separation; };
     if (manifold.count <= 4 || reusePreviousChoice(previous, manifold.count, idOf, gapOf, chosen)) return chosen;
 
-    const Transform reference = manifold.faceOnB ? bodies[pair.b].partPose(pair.partB)
-                                                 : bodies[pair.a].partPose(pair.partA);
+    const Transform reference = manifold.faceOnB ? b.partPose(pair.partB) : a.partPose(pair.partA);
     const Float3 normal = toFloat(reference.localDirection(manifold.faceOnB ? -manifold.normal : manifold.normal));
 
     StepArray<reduction::CandidatePoint> points;
@@ -46,11 +45,9 @@ PatchIndices choosePoints(const ContactPair& pair, const std::vector<Body>& bodi
 
 } // namespace
 
-void fillFromManifold(Contact& contact, const ContactPair& pair, const std::vector<Body>& bodies,
+void fillFromManifold(Contact& contact, const ContactPair& pair, const Body& a, const Body& b,
                       const Contact* previous) {
-    const Body& a = bodies[pair.a];
-    const Body& b = bodies[pair.b];
-    const PatchIndices chosen = choosePoints(pair, bodies, previous);
+    const PatchIndices chosen = choosePoints(pair, a, b, previous);
     contact.normal = toFloat(pair.manifold.normal);
     contact.pointCount = static_cast<unsigned char>(chosen.pointCount);
 
