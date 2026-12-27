@@ -14,6 +14,12 @@
 
 namespace kp {
 
+// Сколько шагов Ньютона вправе сделать кусок.
+struct NewtonLimits {
+    size_t budget;    // шагов Ньютона × тел за кадр
+    int leastPerKick; // шагов за толчок, не меньше: и там, где бюджет кончился
+};
+
 class ConePiece {
 public:
     ConePiece(const ConeFrame& frame, IslandGraph& island) : m_frame(frame), m_island(island) {}
@@ -51,7 +57,7 @@ private:
     };
 
     // Ход по кадру. Ответ finishCoast и solveKick — состоялись ли толчки: если нет, их проходят снова.
-    void begin(const Piece& piece, int kicks, int leastNewtonSteps);
+    void begin(const Piece& piece, int kicks, NewtonLimits limits);
     bool finishCoast(int firstKick);
     bool solveKick(const Kick& kick);
     Kick kickAt(int number) const;

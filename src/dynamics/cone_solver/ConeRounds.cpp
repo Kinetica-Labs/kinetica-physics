@@ -207,7 +207,9 @@ void ConeRounds::solveRound(const Violation& off, int maxSteps) {
 // с податливостью покоя. Так же решаются и сочленения-дерево: у их точных требований ответ один при любых импульсах,
 // а мягкий круг подтягивал бы лёгкое звено под тяжёлым грузом на сотую долю нарушения.
 Real ConeRounds::chooseSoftness(const Violation& off) const {
-    if (m_kick.hasHoldAnswer || (m_system.hasLines && !m_system.isLooped)) return kRestSoftness;
+    // Жёсткий круг в этом кадре уже разлетался — от ответа hold он разлетится и теперь: круг сразу берётся мягче.
+    const bool startsHard = m_kick.hasHoldAnswer && !m_isCareful;
+    if (startsHard || (m_system.hasLines && !m_system.isLooped)) return kRestSoftness;
 
     const Real wrong = std::max(off.holding, off.sliding);
     const Real stiffest = m_system.hasSoftRails() ? kRailCompliance : kRestSoftness;

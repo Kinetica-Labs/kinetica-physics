@@ -14,12 +14,14 @@ namespace {
 
 using Twist = ConeSolver::Twist;
 
-// Шагов Ньютона за толчок: бюджет kNewtonBudget (шагов Ньютона × тел за кадр) делится на число толчков и тел
-// куска, чтобы кадр ломающегося столбика не рос без предела. Не больше kMostNewtonSteps; кусок, решаемый за
-// весь кадр (solveFrame), получает не меньше kLeastNewtonSteps.
+// Шагов Ньютона за толчок: бюджет (шагов Ньютона × тел за кадр) делится на число толчков и тел куска, чтобы кадр
+// ломающегося столбика не рос без предела. Не больше kMostNewtonSteps.
 constexpr int kMostNewtonSteps = 30;
-constexpr int kLeastNewtonSteps = 3;
-constexpr size_t kNewtonBudget = 36000; // хватает столбику из 400 кубов: с меньшим он падал от рывка
+// Остров, который решается точно целиком: столбик из 400 кубов ещё может устоять, и с меньшим бюджетом его роняет
+// слабый рывок.
+constexpr NewtonLimits kWholeIslandLimits{36000, 3};
+// Столбик внутри острова, который уже рушится и считается проходами: тут хватает половины.
+constexpr NewtonLimits kPillarLimits{18000, 1};
 
 constexpr Real kStillPieceShare = Real(1e-5); // доля прибавки скорости от внешних сил за кадр
 constexpr int kMostRaises = 6;                // раз за кадр поднимается инерция натянутых звеньев
@@ -48,7 +50,7 @@ bool limitSpeed(Lanes& velocity, Real limit) {
 
 // Кадр: накат там, где ни одна точка не меняет состояния — держит, скользит или открыта, — и решение там, где меняет.
 bool ConePiece::solveFrame(const Piece& piece) {
-    begin(piece, m_frame.substeps + 1, kLeastNewtonSteps);
+    begin(piece, m_frame.substeps + 1, kWholeIslandLimits);
 
     for (int kick = 0; kick <= m_frame.substeps;) {
         rememberVelocities();
@@ -71,12 +73,12 @@ bool ConePiece::solveFrame(const Piece& piece) {
 }
 
 // Задача куска на кадр из kicks толчков.
-void ConePiece::begin(const Piece& piece, int kicks, int leastNewtonSteps) {
+void ConePiece::begin(const Piece& piece, int kicks, NewtonLimits limits) {
     m_totals = {};
     m_turns.clear();
     m_problem.build(piece);
-    const int affordable = int(kNewtonBudget / (size_t(kicks) * bodyCount()));
-    m_mostNewtonSteps = std::min(kMostNewtonSteps, std::max(leastNewtonSteps, affordable));
+    const int affordable = int(limits.budget / (size_t(kicks) * bodyCount()));
+    m_mostNewtonSteps = std::min(kMostNewtonSteps, std::max(limits.leastPerKick, affordable));
 }
 
 // Тела — туда, куда их донёс накат с толчка firstKick: столько толчков подряд прошло без решения.
@@ -201,7 +203,7 @@ bool ConePiece::wasStill() {
 // Столбики (Pillars) зовут кусок на подшагах, общих с проходами: тела двигает общий подшаг, а не кусок.
 // Затухание применяет общий подшаг, поэтому в решателе оно выключено.
 void ConePiece::beginFrame(const Piece& piece) {
-    begin(piece, m_frame.substeps, 1);
+    begin(piece, m_frame.substeps, kPillarLimits);
     for (ConeBody& body : m_solver.bodies()) body.damp = {all(1), all(1)};
 }
 
