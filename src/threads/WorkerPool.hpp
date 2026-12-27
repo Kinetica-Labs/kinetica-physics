@@ -23,7 +23,7 @@ namespace kp {
 
 class WorkerPool {
 public:
-    // Общий пул процесса; потоков — по числу ядер, пока не задано иное.
+    // Общий пул процесса; потоков — по числу ядер, но не больше восьми, пока не задано иное.
     static WorkerPool& shared();
     explicit WorkerPool(int threads);
     ~WorkerPool();

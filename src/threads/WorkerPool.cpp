@@ -6,9 +6,17 @@
 #include <exception>
 
 namespace kp {
+namespace {
+
+// Потоков у общего пула, не больше. Каждый новый поток надо разбудить и дождаться, а работы в кадре на всех не
+// хватает: на процессоре с 24 потоками и пирамида, и высокий столбик считаются на восьми быстрее, чем на всех.
+// Миру из многих тысяч тел число потоков поднимает resize.
+constexpr unsigned kMostThreads = 8;
+
+} // namespace
 
 WorkerPool& WorkerPool::shared() {
-    static WorkerPool pool(int(std::max(1u, std::thread::hardware_concurrency())));
+    static WorkerPool pool(int(std::clamp(std::thread::hardware_concurrency(), 1u, kMostThreads)));
     return pool;
 }
 
