@@ -1,6 +1,7 @@
 #include "LinkageMatrix.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace kp {
 namespace {
