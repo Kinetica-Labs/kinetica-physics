@@ -238,7 +238,7 @@ set(wide_sources
 set_source_files_properties(${wide_sources} PROPERTIES COMPILE_OPTIONS "-fno-math-errno")
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$")
   set_source_files_properties(${wide_sources} PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
-  if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU") # стек там не выровнен на 32 байта
-    set_property(SOURCE dynamics/sequential_impulse/WideContactSolver.cpp APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
+  if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU") # стек там не выровнен на 32 байта, а g++ пишет в него как в выровненный
+    set_property(SOURCE ${wide_sources} APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
   endif()
 endif()

@@ -45,6 +45,9 @@ target_compile_options(unit-tests PRIVATE -Wall -Wextra)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|X86_64)$" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # Формулы точного решателя встраиваются из ConeMath.hpp: здесь они обязаны собраться теми же командами, что в библиотеке.
   set_source_files_properties(ConeSolverTests.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-math-errno")
+  if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_property(SOURCE ConeSolverTests.cpp APPEND PROPERTY COMPILE_OPTIONS "-Wa,-muse-unaligned-vector-move")
+  endif()
 endif()
 add_test(NAME unit-tests COMMAND unit-tests)
 # Правило детерминизма: в библиотеке нет вызовов sin, cos, exp и прочих функций libm.
