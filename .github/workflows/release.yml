@@ -1,9 +1,9 @@
 name: release
 
-# Пакет Python собирается на каждый пуш в dev_clear, а на PyPI уходит только с тегом: git tag v0.1.0 && git push origin v0.1.0
+# Пакет Python собирается на каждый пуш в main, а на PyPI уходит только с тегом: git tag v0.1.0 && git push origin v0.1.0
 on:
   push:
-    branches: [dev_clear]
+    branches: [main]
     tags: ["v*"]
 
 permissions:

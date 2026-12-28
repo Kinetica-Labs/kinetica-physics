@@ -4,7 +4,7 @@
 
 **Открытый движок твёрдых тел на C++17 — для игр, роботов и учёбы**
 
-[![build](https://github.com/Kinetica-Labs/kinetica-physics/actions/workflows/build.yml/badge.svg?branch=dev_clear)](https://github.com/Kinetica-Labs/kinetica-physics/actions/workflows/build.yml)
+[![build](https://github.com/Kinetica-Labs/kinetica-physics/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Kinetica-Labs/kinetica-physics/actions/workflows/build.yml)
 [![PyPI](https://img.shields.io/pypi/v/kphysics)](https://pypi.org/project/kphysics/)
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -112,6 +112,9 @@ world.show()  # что будет дальше — в браузере
 
 Ставится командой `pip install kphysics`. Готовый пакет есть для Linux на x86-64 (с AVX2) и ARM64. На других системах его пока
 никто не проверял; собрать самому — `pip install .` в этой папке. Ответ тот же, что из C++, до последнего бита: это проверяет сборка.
+
+Сам движок на C++ собирается и на Windows компилятором clang (llvm-mingw): все проверки проходят, ответ тот же, что на Linux, до бита.
+Собранный там g++ (MinGW) быстрый шаг пока падает.
 
 Другим языкам служит тот же фасад на Си — [`bindings/kphysics.h`](bindings/kphysics.h). Почти каждый язык умеет звать функции Си,
 а образец обвязки — [`kphysics`](bindings/python/kphysics/__init__.py). В фасаде есть простые формы, толчки и силы, четыре сочленения с
