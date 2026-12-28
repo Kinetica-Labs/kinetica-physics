@@ -56,7 +56,7 @@ private:
     ContactPlan m_plan;
     std::unique_ptr<ConeIslands> m_coneIslands; // острова точного решателя
     std::unique_ptr<Pillars> m_pillars;         // столбики среди проходов
-    std::unique_ptr<WideSolver> m_wide;         // проходы по восемь площадок; без AVX2 пусто
+    std::unique_ptr<WideContactSolver> m_wide;         // проходы по восемь площадок; без AVX2 пусто
     std::optional<EnergyGuard> m_guard;
     StepArray<Float3> m_spinsAfterTurn; // угловые скорости тел после поворота за подшаг, рад/с (startFreeTurns)
     bool m_hasSharedSubstep = false;

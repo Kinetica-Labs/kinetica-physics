@@ -353,7 +353,7 @@ size_t minimumJobsForThreads(const ContactList& list, size_t jobs) {
     return list.contacts.size() < kParallelContacts ? jobs + 1 : kParallelPackets;
 }
 
-class PacketSolver final : public WideSolver {
+class PacketSolver final : public WideContactSolver {
 public:
     PacketSolver(ContactList& list, const ContactSchedule& schedule, const SubstepSettings& step)
         : m_wideContacts(int(schedule.wideContacts)),
@@ -449,8 +449,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<WideSolver> makeWideSolver(ContactList& list, const ContactSchedule& schedule,
-                                           const SubstepSettings& step) {
+std::unique_ptr<WideContactSolver> makeWideContactSolver(ContactList& list, const ContactSchedule& schedule,
+                                                         const SubstepSettings& step) {
     return std::make_unique<PacketSolver>(list, schedule, step);
 }
 

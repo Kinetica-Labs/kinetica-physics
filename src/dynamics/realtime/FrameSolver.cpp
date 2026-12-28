@@ -70,7 +70,7 @@ void FrameSolver::prepare(const Islands& islands, const StepArray<PointLockRow>&
 
 void FrameSolver::buildSolvers(const StepArray<PointLockRow>& joints) {
     FrameData& frame = m_frame;
-    if (cpuHasWideLanes()) m_wide = makeWideSolver(frame.contacts, m_schedule, frame.step);
+    if (cpuHasWideLanes()) m_wide = makeWideContactSolver(frame.contacts, m_schedule, frame.step);
     if (hasConeIslands(m_plan, joints)) {
         markConeIslandBodies(joints);
         const size_t threads = size_t(WorkerPool::shared().threads());

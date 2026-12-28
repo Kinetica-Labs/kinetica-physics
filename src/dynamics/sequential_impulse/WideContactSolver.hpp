@@ -14,8 +14,8 @@ namespace kp {
 struct StageRunner;
 class EnergyGuard;
 
-struct WideSolver {
-    virtual ~WideSolver() = default;
+struct WideContactSolver {
+    virtual ~WideContactSolver() = default;
     virtual int wideContacts() const = 0; // касаний, решаемых по восемь
     // Один проход по всем пачкам кадра, уровень за уровнем расписания.
     virtual void run(ContactList& list, StepArray<BodyState>& states, const SubstepSettings& step, SolverPass pass,
@@ -33,7 +33,7 @@ struct WideSolver {
 };
 
 // Готовит пачки расписания к решению: площадки пачек по восемь — в Packet, остальные — в list.scalar.
-std::unique_ptr<WideSolver> makeWideSolver(ContactList& list, const ContactSchedule& schedule,
-                                           const SubstepSettings& step);
+std::unique_ptr<WideContactSolver> makeWideContactSolver(ContactList& list, const ContactSchedule& schedule,
+                                                         const SubstepSettings& step);
 
 } // namespace kp
