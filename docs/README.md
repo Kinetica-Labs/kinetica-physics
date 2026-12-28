@@ -199,6 +199,7 @@ impacts.restoreFrameStart();
 | [`src/dynamics/realtime/Softness.hpp`](../src/dynamics/realtime/Softness.hpp) | [5](5-solvers.md) |
 | [`src/dynamics/sequential_impulse/ContactKernel.hpp`](../src/dynamics/sequential_impulse/ContactKernel.hpp) | [5](5-solvers.md) |
 | [`src/dynamics/sequential_impulse/ContactSchedule.hpp`](../src/dynamics/sequential_impulse/ContactSchedule.hpp) | [8](8-repeatability.md) |
+| [`src/joints/CardanJoint.cpp`](../src/joints/CardanJoint.cpp) | [1](1-motion.md) |
 | [`src/math/AndersonMixing.cpp`](../src/math/AndersonMixing.cpp) | [1](1-motion.md) |
 | [`src/math/DisjointSets.hpp`](../src/math/DisjointSets.hpp) | [8](8-repeatability.md) |
 | [`src/math/Quaternion.hpp`](../src/math/Quaternion.hpp) | [9](9-rotations.md) |

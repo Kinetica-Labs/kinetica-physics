@@ -188,7 +188,14 @@ const Real length = across.length();
 if (length <= kParallel * alongA.length() * alongB.length()) return std::nullopt;
 ```
 
-Одно место пока без проверки: крестовина (`addCardan`), которой задали две параллельные оси. Осей у неё должно быть две разные.
+Крестовине (`addCardan`) нужны две разные оси. Если они параллельны, движок сразу отвечает понятной ошибкой:
+
+[`src/joints/CardanJoint.cpp`](../src/joints/CardanJoint.cpp)
+
+```cpp
+if (!(across.length() > sqrt(kEpsilon) * crossAxis.length()))
+    throw std::invalid_argument("cardan: two finite nonzero axes that are not parallel required");
+```
 
 </details>
 

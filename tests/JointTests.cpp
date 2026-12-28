@@ -3,6 +3,7 @@
 #include "TestWorld.hpp"
 
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -120,6 +121,28 @@ void weldHoldsCantilever() {
     CHECK(double((b.position - Vector3{0.55, 0, 0}).length()) < 1e-9 && double(b.linearVelocity().length()) < 1e-9,
           "приваренный брусок сдвинулся на %.2e м, скорость %.2e м/с",
           double((b.position - Vector3{0.55, 0, 0}).length()), double(b.linearVelocity().length()));
+}
+
+// Крестовине нужны две разные оси. Параллельные давали бы деление на ноль и «не число» в позе тела.
+void cardanRefusesParallelAxes() {
+    const auto isRefused = [](Vector3 axis, Vector3 cross) {
+        World world;
+        const BodyId base = world.addBody(Body::box({0.1, 0.1, 0.1}, 0));
+        const BodyId rod = world.addBody(Body::box({0.1, 0.5, 0.1}, 1000, {0, -0.6, 0}));
+        try {
+            addCardan(world, base, rod, {}, axis, cross);
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
+        return false;
+    };
+    CHECK(isRefused({0, 1, 0}, {0, 2, 0}), "кардан принял: параллельные оси");
+    CHECK(isRefused({0, 1, 0}, {0, -1, 0}), "кардан принял: встречные оси");
+    CHECK(isRefused({1, 2, 3}, {0.1, 0.2, 0.3}), "кардан принял: оси параллельны с точностью до округления");
+    CHECK(isRefused({0, 0, 0}, {1, 0, 0}), "кардан принял: нулевой вал");
+    CHECK(isRefused({1, 0, 0}, {0, 0, 0}), "кардан принял: нулевая крестовина");
+    CHECK(!isRefused({0, 1, 0}, {1, 0, 0}), "кардан отказал перпендикулярным осям");
+    CHECK(!isRefused({0, 1, 0}, {0.001, 1, 0}), "кардан отказал осям под углом 0,001 рад");
 }
 
 // Карданное сочленение: вал b на крестовине неподвижного тела a. Свободны два поворота —
@@ -244,6 +267,7 @@ void jointTests() {
     sliderOnlySlides();
     weldHoldsCantilever();
     cardanSwingsBothWays();
+    cardanRefusesParallelAxes();
     chainsHold();
     realtimeStepJointsHold();
     softJointsStayTogether();
