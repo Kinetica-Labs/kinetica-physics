@@ -4,6 +4,8 @@
 
 **Вопрос.** Одна и та же сцена, один и тот же движок. Почему на двенадцати потоках ответ может стать другим — и как этого не допустить?
 
+**Опирается на:** [проходы по касаниям](5-solvers.md#проходы-быстро-и-приближённо): их порядок и надо удержать.
+
 ## Простыми словами
 
 Компьютер округляет. Сложите длинный список чисел слева направо, а потом справа налево — в последних знаках ответы разойдутся. Когда складывают
@@ -122,7 +124,8 @@ for (const ContactEdge& edge : edges) {
     if (edge.isActiveA && edge.isActiveB) sets.unite(edge.a, edge.b);
 }
 for (const Joint& joint : joints)
-    if (joint.holds() && !bodies[joint.a].hasInfiniteMass() && !bodies[joint.b].hasInfiniteMass()) sets.unite(joint.a, joint.b);
+    if (joint.holds() && !bodies[joint.a].hasInfiniteMass() && !bodies[joint.b].hasInfiniteMass())
+        sets.unite(joint.a, joint.b);
 m_root = sets.roots();
 ```
 

@@ -1,8 +1,10 @@
 # 1. Тело и движение
 
-[Оглавление](README.md) · дальше: [2. Кто рядом](2-neighbours.md)
+[0. Ньютон и Эйлер с нуля](0-newton-and-euler.md) · [Оглавление](README.md) · дальше: [2. Кто рядом](2-neighbours.md)
 
 **Вопрос.** Книгу подбросили и закрутили. Где она будет через секунду и как повёрнута?
+
+**Опирается на:** [законы Ньютона](0-newton-and-euler.md#три-закона-ньютона) и [способы Эйлера](0-newton-and-euler.md#компьютер-рисует-мультик). **Пригодится:** в [сочленениях](6-joints.md) и [поворотах](9-rotations.md).
 
 ## Простыми словами
 
@@ -84,6 +86,109 @@ inline void applyImpulse(Body& body, Vector3 impulse, Vector3 point) {
     body.angularMomentum += (point - body.position).cross(impulse);
 }
 ```
+
+</details>
+
+## Тензор без страха
+
+Почему масса — одно число, а момент инерции — таблица? Сдвинуть тело одинаково трудно в любую сторону, а раскрутить — нет: карандаш
+вокруг грифеля крутится легко, а поперёк — тяжело. Таблица $3 \times 3$ отвечает сразу за все оси.
+
+Соберём её из точек. Точка массы $m$ с плечом $r$ при вращении $\omega$ едет со скоростью $\omega \times r$, и её запас вращения
+
+```math
+L = r \times (m\, \omega \times r) = m\,\bigl(|r|^2 \omega - r\,(r \cdot \omega)\bigr) = I \omega, \qquad
+I = m\,\bigl(|r|^2 E - r \otimes r\bigr) .
+```
+
+Здесь $r \otimes r$ — **тензорное произведение**: таблица, где в строке $i$ и столбце $j$ стоит $r_i r_j$. Его пишут и как $r r^T$.
+
+**Запись Эйнштейна** — та же формула без знаков суммы. Договор один: если буква в произведении встретилась дважды, по ней складывают
+от 1 до 3. Знак $\delta_{ij}$ — единица при $i = j$ и ноль иначе.
+
+```math
+L_i = I_{ij}\,\omega_j, \qquad I_{ij} = m\,(r_k r_k\,\delta_{ij} - r_i r_j) .
+```
+
+В коде договор превращается в цикл: повторённая буква — это `for`.
+
+**Посчитаем руками.** Масса 1 кг в точке $r = (1, 1, 0)$. Тогда $|r|^2 = 2$, и
+
+```math
+I = \begin{pmatrix} 1 & -1 & 0 \\ -1 & 1 & 0 \\ 0 & 0 & 2 \end{pmatrix}, \qquad
+\omega = \begin{pmatrix} 1 \\ 0 \\ 0 \end{pmatrix} \;\Rightarrow\; L = \begin{pmatrix} 1 \\ -1 \\ 0 \end{pmatrix} .
+```
+
+Крутим вокруг оси $x$, а запас вращения смотрит вбок! Числом такое не описать. Из этого несовпадения $L$ и $\omega$ и растёт кувыркание книги.
+
+<details><summary>Код: тензор инерции любого выпуклого тела</summary>
+
+Тело режется на тетраэдры, и суммы $x_i x_j$ по каждому известны точно. Два вложенных цикла — это и есть $r_i r_j$.
+
+[`src/body/MassFrame.cpp`](../src/body/MassFrame.cpp)
+
+```cpp
+for (Vector3 p : {a, b, c, a + b + c}) {
+    const Real x[3] = {p.x, p.y, p.z};
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column) second[row][column] += v / 20 * x[row] * x[column];
+}
+
+Real inertia[3][3];
+for (int row = 0; row < 3; ++row)
+    for (int column = 0; column < 3; ++column)
+        inertia[row][column] = (row == column ? trace : Real(0)) - second[row][column];
+return PrincipalAxes::of(inertia);
+```
+
+</details>
+<details><summary>А нужна ли ортогонализация Грама — Шмидта?</summary>
+
+Она выпрямляет векторы: из каждого следующего вычитает его части вдоль предыдущих, и остаются взаимно перпендикулярные. Если
+хранить поворот матрицей, её приходится так чинить: от округления столбцы перестают быть перпендикулярными. У нас поворот —
+кватернион. Чинить в нём нечего, кроме длины, поэтому хватает одного деления ([глава 9](9-rotations.md)).
+
+Но в одном месте Грам и Шмидт у нас работают. Точный шаг ищет трение кругами и угадывает следующий круг по нескольким прошлым. Их
+изменения делаются перпендикулярными, и тогда вес каждого находится отдельно, без системы уравнений.
+
+[`src/math/AndersonMixing.cpp`](../src/math/AndersonMixing.cpp)
+
+```cpp
+for (const Change& newer : basis) {
+    const Real along = dot(newer.residual, change.residual);
+    subtract(change.residual, along, newer.residual);
+    subtract(change.image, along, newer.image);
+}
+```
+
+</details>
+
+<details><summary>Векторное произведение: почему не матрицей и что будет, если векторы параллельны?</summary>
+
+Умножение $r \times v$ можно записать кососимметричной матрицей:
+
+```math
+r \times v = [r]_\times v, \qquad
+[r]_\times = \begin{pmatrix} 0 & -r_z & r_y \\ r_z & 0 & -r_x \\ -r_y & r_x & 0 \end{pmatrix} .
+```
+
+Ответ тот же. Но в таблице девять чисел, три из них нули, а остальные — те же три числа дважды. Прямая формула обходится шестью
+умножениями вместо девяти. Матрица удобна на бумаге, когда надо вынести $v$ за скобку: $I = -m\,[r]_\times [r]_\times$. В коде выгоднее
+прямая формула.
+
+У параллельных векторов $r \times v = 0$: ноль, а не бесконечность. Беда приходит на шаг позже, когда этот ноль делят на его длину, чтобы
+получить направление. Поэтому перед делением стоит проверка. У двух почти параллельных рёбер общей нормали нет, и такая пара просто
+пропускается:
+
+[`src/collision/narrowphase/Sat.cpp`](../src/collision/narrowphase/Sat.cpp)
+
+```cpp
+const Vector3 across = alongA.cross(alongB);
+const Real length = across.length();
+if (length <= kParallel * alongA.length() * alongB.length()) return std::nullopt;
+```
+
+Одно место пока без проверки: крестовина (`addCardan`), которой задали две параллельные оси. Осей у неё должно быть две разные.
 
 </details>
 

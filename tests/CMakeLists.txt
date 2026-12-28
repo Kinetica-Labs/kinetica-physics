@@ -53,7 +53,7 @@ add_test(NAME no-libm COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/check_no_libm.sh $<TAR
 # бите, и сцена с ним строилась по-разному у g++ и clang++ (чаша, 2026-11-20).
 add_test(NAME no-libm-scenes COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/check_no_libm.sh $<TARGET_FILE:kinetica-scenes>)
 
-# Код в книге docs/ вставляет docs/book_code.py из движка; проверка падает, если глава разошлась с кодом.
+# Каждый отрывок книги docs/ сверяется с движком, каждая ссылка — с разделом: книга не расходится с кодом.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME book-code COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/docs/book_code.py --check)
