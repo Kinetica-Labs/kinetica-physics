@@ -67,8 +67,8 @@ float pointSpeedSquared(const ContactList& list, const StepArray<BodyState>& sta
     return speed.dot(speed) / gainSquared;
 }
 
-// Квадрат скорости, которую привязь даст телу за подшаг, в той же мере. Рывок виден по ней раньше, чем по скоростям тел:
-// груда ещё стоит, но за этот кадр её сломают, и точный решатель искал бы равновесие, которого уже нет.
+// Квадрат скорости, которую привязь даст телу за подшаг, в той же мере. Рывок виден по ней раньше, чем по скоростям
+// тел: груда ещё стоит, но за этот кадр её сломают, и точный решатель искал бы равновесие, которого уже нет.
 float pullSpeedSquared(const ContactPlanInput& input, const TetherJoint& tether, int body) {
     const BodySolverData& data = input.list.bodyData[body];
     const float pulled = input.h * data.inverseMass * float(tether.tension());

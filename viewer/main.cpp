@@ -3,11 +3,11 @@
 //   viewer [--scene имя|номер] [--step exact|realtime] [--substeps N] [--measured 1]
 //          [--frames N] [--screenshot файл.ppm] [--record префикс]
 //
-// Управление — на панели и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг, R — сцена заново, E — взрыв под курсором,
-// T — состояние мира в консоль, Esc — выход. Левая кнопка мыши тянет тело, мимо тел и правая — вращают камеру,
-// средняя — сдвигает сцену, колесо — приближает.
-// С --frames окно закрывается после N кадров; --screenshot сохраняет последний, --record — каждый (префикс-0001.ppm, …).
-// KP_THREADS — потоков физики, по умолчанию не больше восьми.
+// Управление — на панели и клавишами: 1–9 — сцена, пробел — пауза, → — один шаг, R — сцена заново, E — взрыв под
+// курсором, T — состояние мира в консоль, Esc — выход. Левая кнопка мыши тянет тело, мимо тел и правая — вращают
+// камеру, средняя — сдвигает сцену, колесо — приближает. С --frames окно закрывается после N кадров; --screenshot
+// сохраняет последний, --record — каждый (префикс-0001.ppm, …). KP_THREADS — потоков физики, по умолчанию не больше
+// восьми.
 
 #include "FrameRate.hpp"
 #include "GlRenderer.hpp"
@@ -73,7 +73,8 @@ void eraseUnderCursor(GLFWwindow* window) {
 void onKey(GLFWwindow* window, int key, int, int action, int) {
     if (action == GLFW_RELEASE || ImGui::GetIO().WantCaptureKeyboard) return;
     Viewer& viewer = inputOf(window).viewer;
-    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_9 && size_t(key - GLFW_KEY_1) < scenes().size()) viewer.load(size_t(key - GLFW_KEY_1));
+    const bool isDigit = key >= GLFW_KEY_1 && key <= GLFW_KEY_9;
+    if (isDigit && size_t(key - GLFW_KEY_1) < scenes().size()) viewer.load(size_t(key - GLFW_KEY_1));
     if (key == GLFW_KEY_R) viewer.load(viewer.scene);
     if (key == GLFW_KEY_SPACE) viewer.paused = !viewer.paused;
     if (key == GLFW_KEY_RIGHT) viewer.stepOnce = true;
@@ -121,7 +122,8 @@ void pointer(GLFWwindow* window, int width, int height) {
     auto& input = inputOf(window);
     Viewer& viewer = input.viewer;
     const double dx = input.x - input.previousX, dy = input.y - input.previousY;
-    const bool turning = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS && !ImGui::GetIO().WantCaptureMouse;
+    const bool isRightDown = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS;
+    const bool turning = isRightDown && !ImGui::GetIO().WantCaptureMouse;
     viewer.dragTo(cursorRay(input, width, height));
     if (turning || input.orbitWithLeft) {
         viewer.camera.yaw -= 0.005 * dx;
@@ -131,7 +133,8 @@ void pointer(GLFWwindow* window, int width, int height) {
     if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS && !ImGui::GetIO().WantCaptureMouse) {
         const Camera::Axes axes = viewer.camera.axes();
         const double metresPerPixel = 2 * viewer.camera.distance * Camera::kTanHalfFov / height;
-        viewer.camera.target = viewer.camera.target + Real(-metresPerPixel * dx) * axes.right + Real(metresPerPixel * dy) * axes.up;
+        const Vector3 shift = Real(-metresPerPixel * dx) * axes.right + Real(metresPerPixel * dy) * axes.up;
+        viewer.camera.target = viewer.camera.target + shift;
     }
     input.previousX = input.x;
     input.previousY = input.y;
@@ -178,18 +181,22 @@ const char* wayOf(const Viewer& viewer) {
     return label ? label : titleOf(viewer.method);
 }
 
-// Заголовок: шаг и исполнитель, кадров в секунду, мс физики и рисования на кадр и что задаёт темп (FrameRate.hpp, paceOf).
+// Заголовок: шаг и исполнитель, кадров в секунду, мс физики и рисования на кадр и что задаёт темп (FrameRate.hpp,
+// paceOf).
 void showTitle(GLFWwindow* window, const Viewer& viewer, const FrameRate::Frame& frame, int hertz) {
     static std::string shown;
     const char* way = wayOf(viewer);
     char cost[160];
-    std::snprintf(cost, sizeof cost, " — %.0f кадров/с: физика %.2f мс + рисование %.2f мс на кадр, ", frame.rate, frame.physics, frame.draw);
-    const std::string title = std::string("kinetica-physics — ") + way + cost + paceOf(frame.rate, frame.physics, frame.draw, hertz);
+    std::snprintf(cost, sizeof cost, " — %.0f кадров/с: физика %.2f мс + рисование %.2f мс на кадр, ", frame.rate,
+                  frame.physics, frame.draw);
+    const std::string pace = paceOf(frame.rate, frame.physics, frame.draw, hertz);
+    const std::string title = std::string("kinetica-physics — ") + way + cost + pace;
     if (title != shown) glfwSetWindowTitle(window, title.c_str()), shown = title;
 }
 
-// Физика занимает малую долю кадра, и ядро Linux (schedutil) сбрасывает частоту процессора: шаг мира дорожает. Программа вправе попросить
-// полную частоту для своих потоков (utilization clamping); потоки, созданные позже, её наследуют. Старое ядро откажет.
+// Физика занимает малую долю кадра, и ядро Linux (schedutil) сбрасывает частоту процессора: шаг мира дорожает.
+// Программа вправе попросить полную частоту для своих потоков (utilization clamping); потоки, созданные позже, её
+// наследуют. Старое ядро откажет.
 bool askFullSpeed() {
 #ifdef __linux__
     struct { // sched_attr, linux/sched/types.h
@@ -320,7 +327,8 @@ void run(GLFWwindow* window, Viewer& viewer, const Options& options) {
         // OpenGL рисует этот кадр, а процессор тем временем считает следующий.
         glFlush();
         const double stepStart = glfwGetTime();
-        steps = clock.steps(stepStart, viewer.paused, viewer.stepOnce, options.isRecording(), viewer.lastStep / 1000, draw / 1000);
+        steps = clock.steps(stepStart, viewer.paused, viewer.stepOnce, options.isRecording(), viewer.lastStep / 1000,
+                            draw / 1000);
         viewer.stepOnce = false;
         physics = 0;
         for (int i = 0; i < steps; ++i) {

@@ -18,8 +18,8 @@ struct Viewer {
     bool paused = false, stepOnce = false;
     kp::StepMethod method = kp::StepMethod::Realtime; // чем шагает мир (World::method)
     int substeps = 8;         // подшагов на кадр основного шага
-    // Сопротивление среды и сон покоящихся тел. Без них сцена считается так же, как в проверках. У сцен с точным ответом
-    // воздуха нет никогда: формула — без него.
+    // Сопротивление среды и сон покоящихся тел. Без них сцена считается так же, как в проверках. У сцен с точным
+    // ответом воздуха нет никогда: формула — без него.
     bool isCalm = true;
     static constexpr double kAir = 0.1; // 1/с: раскачанная цепь теряет 99 % энергии за 33 с
     double air() const { return isCalm && !scenes()[scene].exact ? kAir : 0; }
@@ -29,7 +29,8 @@ struct Viewer {
     static constexpr size_t kCrowd = 500; // тел
     bool isCrowded() const { return world.bodies().size() > kCrowd; }
     ContactOverlay contactOverlay;
-    static constexpr int kMostSegments = 8; // отрезков на кадр точного шага: дальше сцена отстаёт от часов, но окно не замирает
+    // Отрезков на кадр точного шага: дальше сцена отстаёт от часов, но окно не замирает.
+    static constexpr int kMostSegments = 8;
     double lag = 0;                         // на сколько отстала, с
 
     // Захват тела мышью. Луч от курсора находит тело и точку на нём; к точке цепляется упругая

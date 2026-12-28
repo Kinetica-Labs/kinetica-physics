@@ -155,10 +155,11 @@ std::string debugText(const World& world) {
         const Vector3 p = body.position;
         const Vector3 v = body.linearVelocity();
         const Vector3 w = body.angularVelocity();
-        text += body.hasInfiniteMass() ? line("тело %d: неподвижное, центр (%.3f, %.3f, %.3f) м\n", index, p.x, p.y, p.z)
-                                : line("тело %d: центр (%.3f, %.3f, %.3f) м, скорость (%.3f, %.3f, %.3f) м/с, вращение "
-                                       "(%.3f, %.3f, %.3f) рад/с\n",
-                                       index, p.x, p.y, p.z, v.x, v.y, v.z, w.x, w.y, w.z);
+        text += body.hasInfiniteMass()
+                    ? line("тело %d: неподвижное, центр (%.3f, %.3f, %.3f) м\n", index, p.x, p.y, p.z)
+                    : line("тело %d: центр (%.3f, %.3f, %.3f) м, скорость (%.3f, %.3f, %.3f) м/с, вращение "
+                           "(%.3f, %.3f, %.3f) рад/с\n",
+                           index, p.x, p.y, p.z, v.x, v.y, v.z, w.x, w.y, w.z);
         ++index;
     }
     for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {

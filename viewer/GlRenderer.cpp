@@ -34,7 +34,8 @@ void useChecker(double cell) {
         glBindTexture(GL_TEXTURE_2D, texture);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 2, 2, 0, GL_RGB, GL_UNSIGNED_BYTE, pixels);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST), glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     }
     glBindTexture(GL_TEXTURE_2D, texture);
     const double k = 0.5 / cell, s[4] = {k, 0, 0.37 * k, 0}, t[4] = {0, k, 0.61 * k, 0};
@@ -64,8 +65,12 @@ std::vector<Meridian> capsuleProfile(double r, double h) {
     const int steps = 8;
     for (int half = 0; half < 2; ++half)
         for (int k = 0; k < steps; ++k) {
-            const double a0 = 1.5707963267948966 * k / steps, a1 = 1.5707963267948966 * (k + 1) / steps, up = half ? -1 : 1;
-            profile.push_back({r * std::cos(a0), up * (h + r * std::sin(a0)), r * std::cos(a1), up * (h + r * std::sin(a1)), std::cos(a0), up * std::sin(a0), std::cos(a1), up * std::sin(a1)});
+            const double a0 = 1.5707963267948966 * k / steps;
+            const double a1 = 1.5707963267948966 * (k + 1) / steps;
+            const double up = half ? -1 : 1;
+            profile.push_back({r * std::cos(a0), up * (h + r * std::sin(a0)),
+                               r * std::cos(a1), up * (h + r * std::sin(a1)),
+                               std::cos(a0), up * std::sin(a0), std::cos(a1), up * std::sin(a1)});
         }
     if (h > 0) profile.push_back({r, h, r, -h, 1, 0, 1, 0});
     return profile;
@@ -76,7 +81,10 @@ void drawShape(const ConvexShape& shape) {
         for (const ConvexHull::Face& face : hull->faces()) {
             glBegin(GL_POLYGON);
             glNormal3d(face.normal.x, face.normal.y, face.normal.z);
-            for (const int v : face.loop) glVertex3d(hull->vertices()[size_t(v)].x, hull->vertices()[size_t(v)].y, hull->vertices()[size_t(v)].z);
+            for (const int v : face.loop) {
+                const Vector3 corner = hull->vertices()[size_t(v)];
+                glVertex3d(corner.x, corner.y, corner.z);
+            }
             glEnd();
         }
     } else if (const auto* capsule = dynamic_cast<const Capsule*>(&shape)) {
@@ -89,7 +97,8 @@ void drawShape(const ConvexShape& shape) {
     }
 }
 
-// Форма — списком команд карты: вызовов на тело — один вместо сотни. Список держит форму, и адрес её другой не достанется.
+// Форма — списком команд карты: вызовов на тело — один вместо сотни. Список держит форму, и адрес её другой не
+// достанется.
 void callShape(const std::shared_ptr<const ConvexShape>& shape) {
     static std::map<std::shared_ptr<const ConvexShape>, GLuint> lists;
     if (lists.size() > 20000) {
@@ -109,7 +118,8 @@ void drawBody(const Body& body) {
     for (int k = 0; body.shape && k < body.partCount(); ++k) {
         const Body part = body.part(k);
         const Transform pose = part.shapePose();
-        const Vector3 x = pose.direction({1, 0, 0}), y = pose.direction({0, 1, 0}), z = pose.direction({0, 0, 1}), p = pose.position;
+        const Vector3 x = pose.direction({1, 0, 0}), y = pose.direction({0, 1, 0}), z = pose.direction({0, 0, 1});
+        const Vector3 p = pose.position;
         const double matrix[16] = {x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, p.x, p.y, p.z, 1};
         glPushMatrix();
         glMultMatrixd(matrix);
@@ -121,14 +131,23 @@ void drawBody(const Body& body) {
 // Закрашенные тела: свет сверху-сбоку, цвет по номеру тела, уснувшие — темнее. Неподвижные — серые,
 // полупрозрачные, с метровой клеткой и рисуются последними: сквозь стенку чаши видно, что в ней.
 void drawFilled(const World& world) {
-    static const float palette[][3] = {{0.90f, 0.55f, 0.35f}, {0.45f, 0.70f, 0.90f}, {0.60f, 0.80f, 0.45f}, {0.85f, 0.75f, 0.40f}, {0.75f, 0.55f, 0.85f}, {0.45f, 0.80f, 0.75f}};
-    const float direction[4] = {0.4f, 1, 0.6f, 0}, ambient[4] = {0.35f, 0.35f, 0.35f, 1}, diffuse[4] = {0.75f, 0.75f, 0.75f, 1};
-    glEnable(GL_LIGHTING), glEnable(GL_LIGHT0), glEnable(GL_COLOR_MATERIAL), glEnable(GL_NORMALIZE), glEnable(GL_TEXTURE_2D);
+    static const float palette[][3] = {{0.90f, 0.55f, 0.35f}, {0.45f, 0.70f, 0.90f}, {0.60f, 0.80f, 0.45f},
+                                       {0.85f, 0.75f, 0.40f}, {0.75f, 0.55f, 0.85f}, {0.45f, 0.80f, 0.75f}};
+    const float direction[4] = {0.4f, 1, 0.6f, 0};
+    const float ambient[4] = {0.35f, 0.35f, 0.35f, 1};
+    const float diffuse[4] = {0.75f, 0.75f, 0.75f, 1};
+    glEnable(GL_LIGHTING), glEnable(GL_LIGHT0), glEnable(GL_COLOR_MATERIAL), glEnable(GL_NORMALIZE);
+    glEnable(GL_TEXTURE_2D);
     glEnable(GL_TEXTURE_GEN_S), glEnable(GL_TEXTURE_GEN_T), glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1, 1);
     glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, 1);
-    glLightfv(GL_LIGHT0, GL_POSITION, direction), glLightfv(GL_LIGHT0, GL_AMBIENT, ambient), glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
-    const auto fixed = [&](size_t i) { return world.bodies()[i].hasInfiniteMass() && !world.asleep(BodyId(int(i))) && !isDriven(world.bodies()[i]); };
+    glLightfv(GL_LIGHT0, GL_POSITION, direction);
+    glLightfv(GL_LIGHT0, GL_AMBIENT, ambient);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, diffuse);
+    const auto fixed = [&](size_t i) {
+        const Body& body = world.bodies()[i];
+        return body.hasInfiniteMass() && !world.asleep(BodyId(int(i))) && !isDriven(body);
+    };
     useChecker(0.1);
     for (size_t i = 0; i < world.bodies().size(); ++i) {
         if (fixed(i)) continue;
@@ -142,7 +161,8 @@ void drawFilled(const World& world) {
     for (size_t i = 0; i < world.bodies().size(); ++i)
         if (fixed(i)) drawBody(world.bodies()[i]);
     glDisable(GL_BLEND), glDepthMask(GL_TRUE);
-    glDisable(GL_LIGHTING), glDisable(GL_COLOR_MATERIAL), glDisable(GL_TEXTURE_2D), glDisable(GL_TEXTURE_GEN_S), glDisable(GL_TEXTURE_GEN_T), glDisable(GL_POLYGON_OFFSET_FILL);
+    glDisable(GL_LIGHTING), glDisable(GL_COLOR_MATERIAL), glDisable(GL_TEXTURE_2D);
+    glDisable(GL_TEXTURE_GEN_S), glDisable(GL_TEXTURE_GEN_T), glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
 } // namespace
@@ -226,7 +246,8 @@ void render(const DebugGeometry& geometry, const Camera& camera, int left, int w
     glViewport(left, 0, width, height);
 
     // Перспектива: в кадр попадает всё между ближней и дальней плоскостью.
-    const double nearPlane = Camera::kNearPlane, farPlane = 500, halfHeight = Camera::kTanHalfFov * nearPlane, aspect = double(width) / height;
+    const double nearPlane = Camera::kNearPlane, farPlane = 500;
+    const double halfHeight = Camera::kTanHalfFov * nearPlane, aspect = double(width) / height;
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glFrustum(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, nearPlane, farPlane);

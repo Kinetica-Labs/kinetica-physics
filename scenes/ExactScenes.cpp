@@ -19,7 +19,8 @@ double massOf(const Body& body) { return 1 / double(body.mass.inverseMass); }
 
 // Тело вращается как целое с угловой скоростью omega вокруг оси через точку about.
 void spin(Body& body, Vector3 omega, Vector3 about) {
-    const Vector3 inertia{1 / body.mass.inverseInertia.x, 1 / body.mass.inverseInertia.y, 1 / body.mass.inverseInertia.z};
+    const Vector3 inverse = body.mass.inverseInertia;
+    const Vector3 inertia{1 / inverse.x, 1 / inverse.y, 1 / inverse.z};
     body.angularMomentum = body.orientation.rotate(inertia.scaled(body.orientation.rotateInverse(omega)));
     body.linearMomentum = Real(massOf(body)) * omega.cross(body.position - about);
 }
@@ -27,7 +28,8 @@ void spin(Body& body, Vector3 omega, Vector3 about) {
 double energy(const World& world) {
     double total = 0;
     for (const Body& body : world.bodies())
-        if (!body.hasInfiniteMass()) total += double(kineticEnergyOf(body)) + massOf(body) * kG * double(body.position.y);
+        if (!body.hasInfiniteMass())
+            total += double(kineticEnergyOf(body)) + massOf(body) * kG * double(body.position.y);
     return total;
 }
 
@@ -62,8 +64,13 @@ double pendulumExact(double time) {
     // I / (m d) = (hx² + hy²) / (3 d) + d для бруска с полуразмерами hx, hy.
     const double k = kG / ((kRodHalf * kRodHalf + 0.03 * 0.03) / (3 * kRodHalf) + kRodHalf), dt = 1e-5;
     for (; at < time - dt / 2; at += dt) {
-        const double a1 = -k * sinCos(angle).sin, v2 = speed + dt / 2 * a1, a2 = -k * sinCos(angle + dt / 2 * speed).sin;
-        const double v3 = speed + dt / 2 * a2, a3 = -k * sinCos(angle + dt / 2 * v2).sin, v4 = speed + dt * a3, a4 = -k * sinCos(angle + dt * v3).sin;
+        const double a1 = -k * sinCos(angle).sin;
+        const double v2 = speed + dt / 2 * a1;
+        const double a2 = -k * sinCos(angle + dt / 2 * speed).sin;
+        const double v3 = speed + dt / 2 * a2;
+        const double a3 = -k * sinCos(angle + dt / 2 * v2).sin;
+        const double v4 = speed + dt * a3;
+        const double a4 = -k * sinCos(angle + dt * v3).sin;
         angle += dt / 6 * (speed + 2 * v2 + 2 * v3 + v4), speed += dt / 6 * (a1 + 2 * a2 + 2 * a3 + a4);
     }
     return angle;
@@ -75,7 +82,9 @@ World heavyChain() {
     World world;
     BodyId previous = anchor(world);
     for (int i = 0; i < 10; ++i) {
-        Body link = Body::box({Real(0.1), Real(0.03), Real(0.03)}, i == 9 ? 100000 : 1000, kPivot + Vector3{Real(0.1 + 0.2 * i), 0, 0});
+        const Real density = i == 9 ? 100000 : 1000;
+        const Vector3 centre = kPivot + Vector3{Real(0.1 + 0.2 * i), 0, 0};
+        Body link = Body::box({Real(0.1), Real(0.03), Real(0.03)}, density, centre);
         link.filter.group = 1;
         const BodyId id = world.addBody(link);
         addHinge(world, previous, id, kPivot + Vector3{Real(0.2 * i), 0, 0}, {0, 0, 1});
@@ -143,7 +152,9 @@ World sliderCrank() {
     spin(crank, {0, 0, Real(kCrankSpeed)}, kPivot);
     Body rod = Body::box({Real(kRod / 2), Real(0.02), Real(0.02)}, 1000, tip + Vector3{Real(kRod / 2), 0, 0});
     spin(rod, {0, 0, Real(-kCrankSpeed * kCrank / kRod)}, pin); // в этот миг шатун поворачивается вокруг пальца поршня
-    const BodyId crankId = world.addBody(crank), rodId = world.addBody(rod), piston = world.addBody(Body::box({Real(0.06), Real(0.05), Real(0.05)}, 1000, pin));
+    const BodyId crankId = world.addBody(crank);
+    const BodyId rodId = world.addBody(rod);
+    const BodyId piston = world.addBody(Body::box({Real(0.06), Real(0.05), Real(0.05)}, 1000, pin));
     HingeJoint& drive = addHinge(world, base, crankId, kPivot, {0, 0, 1});
     drive.holdSpeed = true, drive.driveSpeed = Real(kCrankSpeed);
     addBallJoint(world, crankId, rodId, tip);
@@ -164,7 +175,8 @@ World weldedBeam() {
     World world;
     BodyId previous = anchor(world);
     for (int i = 0; i < 6; ++i) {
-        const BodyId link = world.addBody(Body::box({Real(0.1), Real(0.03), Real(0.03)}, 1000, kPivot + Vector3{Real(0.1 + 0.2 * i), 0, 0}));
+        const Vector3 centre = kPivot + Vector3{Real(0.1 + 0.2 * i), 0, 0};
+        const BodyId link = world.addBody(Body::box({Real(0.1), Real(0.03), Real(0.03)}, 1000, centre));
         addWeld(world, previous, link, kPivot + Vector3{Real(0.2 * i), 0, 0});
         previous = link;
     }
@@ -178,12 +190,16 @@ double beamExact(double) { return double(kPivot.y); }
 
 const std::vector<ExactScene>& exactScenes() {
     static const std::vector<ExactScene> all = {
-        {"pendulum", "точное: маятник, размах 120°", pendulum, {0, 2.7, 0}, 3.5, "угол маятника, рад", pendulumAngle, pendulumExact},
-        {"gyroscope", "точное: гироскоп на шаровой опоре", gyroscope, {0, 3, 0}, 2.5, "x центра диска, м", offsetX, gyroscopeExact},
-        {"cone", "точное: конический маятник", conicalPendulum, {0, 2.7, 0}, 3, "x центра бруска, м", offsetX, coneExact},
+        {"pendulum", "точное: маятник, размах 120°", pendulum, {0, 2.7, 0}, 3.5,
+         "угол маятника, рад", pendulumAngle, pendulumExact},
+        {"gyroscope", "точное: гироскоп на шаровой опоре", gyroscope, {0, 3, 0}, 2.5,
+         "x центра диска, м", offsetX, gyroscopeExact},
+        {"cone", "точное: конический маятник", conicalPendulum, {0, 2.7, 0}, 3,
+         "x центра бруска, м", offsetX, coneExact},
         {"crank", "точное: кривошип, шатун, поршень", sliderCrank, {0.4, 3, 0}, 3, "x поршня, м", pistonX, pistonExact},
         {"chain100", "точное: цепь, груз 100:1", heavyChain, {0.5, 2, 0}, 6, "энергия, Дж", energy, chainEnergy},
-        {"beam", "точное: балка из шести брусков", weldedBeam, {0.6, 2.9, 0}, 3.5, "высота конца балки, м", beamTip, beamExact},
+        {"beam", "точное: балка из шести брусков", weldedBeam, {0.6, 2.9, 0}, 3.5,
+         "высота конца балки, м", beamTip, beamExact},
     };
     return all;
 }

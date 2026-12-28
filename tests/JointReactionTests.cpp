@@ -41,7 +41,8 @@ template<class Attach> void hangingLoad(Mode mode, const char* what, Attach atta
     checkForce(reaction(world, 0), {0, weight, 0}, {}, weight, what, mode);
 }
 
-// Тело a — опора с центром в (1, 2, 0), груз — b: сила на опору −m g, момент вокруг её центра r × F = (0, 0, m g · 1 м).
+// Тело a — опора с центром в (1, 2, 0), груз — b: сила на опору −m g, момент вокруг её центра r × F = (0, 0, m g · 1
+// м).
 void loadOnB(Mode mode) {
     World world;
     setMode(world, mode);
@@ -68,8 +69,8 @@ void cantilever(Mode mode) {
     checkForce(reaction(world, 0), {0, weight, 0}, {}, weight * Real(0.5), "консоль на сварке", mode);
 }
 
-// Привод скорости «ноль» держит плечо 0,5 м горизонтально: по свободе на тело b — момент m g · 0,5 м вокруг +z; на опору a —
-// сила −m g в оси шарнира и момент −m g · 0,5 м.
+// Привод скорости «ноль» держит плечо 0,5 м горизонтально: по свободе на тело b — момент m g · 0,5 м вокруг +z; на
+// опору a — сила −m g в оси шарнира и момент −m g · 0,5 м.
 void motorHoldsArm(Mode mode) {
     World world;
     setMode(world, mode);
@@ -86,8 +87,8 @@ void motorHoldsArm(Mode mode) {
     CHECK_NEAR(r.freedomImpulse / r.duration, torque, kShare * torque);
 }
 
-// Постоянный момент привода τ = 0,5 Н·м на шар, сидящий на оси: опора a держит вес шара (сила −m g) и получает момент −τ, по
-// свободе на тело b — τ.
+// Постоянный момент привода τ = 0,5 Н·м на шар, сидящий на оси: опора a держит вес шара (сила −m g) и получает момент
+// −τ, по свободе на тело b — τ.
 void driveForceReaction(Mode mode) {
     World world;
     setMode(world, mode);
@@ -108,7 +109,8 @@ void driveForceReaction(Mode mode) {
     CHECK_NEAR(r.freedomImpulse / r.duration, Real(0.5), kShare * Real(0.5));
 }
 
-// Груз на вертикальном пути держит постоянная сила привода m g: опора получает её же вниз — вдоль пути, а не вдоль оси x.
+// Груз на вертикальном пути держит постоянная сила привода m g: опора получает её же вниз — вдоль пути, а не вдоль оси
+// x.
 void driveForceAlongPath(Mode mode) {
     World world;
     setMode(world, mode);

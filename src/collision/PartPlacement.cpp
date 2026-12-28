@@ -260,7 +260,8 @@ bool PartPlacement::placePart(size_t partIndex, const Body& body, int partNumber
     const ConvexHull* hull = proxy.shape ? proxy.shape->hull() : nullptr;
     PlacedPart placed = partInWorld(proxy, hull, pose, body.position, motion);
     placed.sealed = parts[partIndex].sealed; // не вход поиска: его даёт sealFaces после расстановки всех частей
-    const ContactProperties properties{body.filter, float(body.friction), float(body.restitution), body.hasInfiniteMass()};
+    const ContactProperties properties{body.filter, float(body.friction), float(body.restitution),
+                                       body.hasInfiniteMass()};
     const bool unchanged = sameInput(placed, parts[partIndex]) && properties == contactProperties[partIndex];
     if (!unchanged) {
         // Тело вращения от поворота вокруг своей оси не меняется, и его путь — поворот оси. Рельеф меряет

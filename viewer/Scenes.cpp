@@ -43,7 +43,11 @@ World cubeRain2000() {
     const Real a = Real(stress::halfSide), pitch = Real(0.375);
     for (int layer = 0; layer < 20; ++layer)
         for (int z = 0; z < 10; ++z)
-            for (int x = 0; x < 10; ++x) world.addBody(Body::box({a,a,a}, 64, {pitch * Real(2 * x - 9) / 2, Real(1.125) + pitch * Real(layer), pitch * Real(2 * z - 9) / 2}));
+            for (int x = 0; x < 10; ++x) {
+                const Vector3 centre{pitch * Real(2 * x - 9) / 2, Real(1.125) + pitch * Real(layer),
+                                     pitch * Real(2 * z - 9) / 2};
+                world.addBody(Body::box({a, a, a}, 64, centre));
+            }
     return world;
 }
 
@@ -119,7 +123,9 @@ World fallingHulls() {
     };
     for (int k = 0; k < 5; ++k) {
         std::vector<Vector3> cloud;
-        for (int i = 0; i < 6 + 8 * k; ++i) cloud.push_back({Real(0.5) * uniform() - Real(0.25), Real(0.4) * uniform() - Real(0.2), Real(0.5) * uniform() - Real(0.25)});
+        for (int i = 0; i < 6 + 8 * k; ++i)
+            cloud.push_back({Real(0.5) * uniform() - Real(0.25), Real(0.4) * uniform() - Real(0.2),
+                             Real(0.5) * uniform() - Real(0.25)});
         world.addBody(Body::hull(cloud, 1000, {Real(0.9) * k - Real(1.8), Real(1) + Real(0.3) * k, 0}));
     }
     std::vector<Vector3> prism;
@@ -159,7 +165,8 @@ World roundShapes() {
 World column(int count) {
     World world = withFloor();
     const Real half = Real(0.1), gap = Real(0.01);
-    for (int k = 0; k < count; ++k) world.addBody(Body::box({half, half, half}, 1000, {0, half + gap + (2 * half + gap) * k, 0}));
+    for (int k = 0; k < count; ++k)
+        world.addBody(Body::box({half, half, half}, 1000, {0, half + gap + (2 * half + gap) * k, 0}));
     return world;
 }
 World columnOfFifty() { return column(50); }
@@ -167,7 +174,10 @@ World columnOfFifty() { return column(50); }
 World pyramidOfFiftyFive() {
     World world = withFloor();
     for (int row = 0; row < 10; ++row)
-        for (int k = 0; k < 10 - row; ++k) world.addBody(Body::box({0.2, 0.2, 0.2}, 1000, {Real(0.4) * (Real(k) - Real(9 - row) / 2), Real(0.2) + Real(0.4) * row, 0}));
+        for (int k = 0; k < 10 - row; ++k) {
+            const Vector3 centre{Real(0.4) * (Real(k) - Real(9 - row) / 2), Real(0.2) + Real(0.4) * row, 0};
+            world.addBody(Body::box({0.2, 0.2, 0.2}, 1000, centre));
+        }
     return world;
 }
 World columnOfFourHundred() { return column(400); }
@@ -186,8 +196,10 @@ World cylinderRim() {
     const Cylinder sharp(.23, .16), rounded(.23, .16, .025);
     const Vector3 rim = sharp.coreRadius * radial + sharp.coreHalfHeight * up + sharp.radius * normal;
     const Vector3 cap = .3 * rounded.coreRadius * radial + (rounded.coreHalfHeight + rounded.radius) * up;
-    const Quaternion qa = (rimFrame.orientation * Quaternion::fromRotationVector(.37 * axis) * align(normal, axis)).unit();
-    const Quaternion qb = (rimFrame.orientation * Quaternion::fromRotationVector(-.52 * axis) * align(up, -axis)).unit();
+    const Quaternion qa =
+        (rimFrame.orientation * Quaternion::fromRotationVector(.37 * axis) * align(normal, axis)).unit();
+    const Quaternion qb =
+        (rimFrame.orientation * Quaternion::fromRotationVector(-.52 * axis) * align(up, -axis)).unit();
     Body left = Body::cylinder(.23, .16, 1000, rimAnchor - qa.rotate(rim));
     Body right = Body::cylinder(.23, .16, 1000, rimAnchor - qb.rotate(cap), .025);
     left.orientation = qa;
@@ -211,7 +223,10 @@ const ExactScene water{
     "floating-box", "плавучесть куба в спокойной воде", [] { return floating_box::build(floatLift); },
     {0, 0, 0}, 0.85, "осадка куба, см",
     [](const World& world) { return 100.0 * floating_box::submergedDepth(world.body(floating_box::boxId).position.y); },
-    [](double t) { return 100.0 * (floating_box::draft - floatLift * std::cos(t * std::sqrt(double(floating_box::gravity / floating_box::draft)))); }
+    [](double t) {
+        const double omega = std::sqrt(double(floating_box::gravity / floating_box::draft));
+        return 100.0 * (floating_box::draft - floatLift * std::cos(t * omega));
+    }
 };
 const ExactScene gears{
     "gear-train", "шестерни на валах, 20 и 40 зубьев", gear_train::build, {0.10, 0, 0}, 0.47,
@@ -227,7 +242,10 @@ const ExactScene rod{
 const ExactScene rack{
     "rack-pinion", "реечная передача с реверсом", rack_drive::build, {.015,0,.012}, .32, "ход рейки, мм",
     [](const World& w) { return 1000 * w.body(rack_drive::rack).position.x; },
-    [](double t) { const double inCycle = t - std::floor(t); return 1000 * rack_drive::radius * kPi * std::min(inCycle, 1-inCycle); }
+    [](double t) {
+        const double inCycle = t - std::floor(t);
+        return 1000 * rack_drive::radius * kPi * std::min(inCycle, 1 - inCycle);
+    }
 };
 const ExactScene suspension{
     "wheel-suspension", "подвеска одного колеса, 10 кг", wheel_bench::build, {0,.11,0}, .84, "высота кузова, м",
@@ -255,9 +273,13 @@ const std::vector<Scene>& scenes() {
         {"столбик из пятидесяти кубов", columnOfFifty, {0, 2, 0}, 8},
         {"столбик из четырёхсот кубов", columnOfFourHundred, {0, 1.5, 0}, 6},
       };
-      for (const ExactScene& scene : exactScenes()) list.push_back({scene.title, scene.build, scene.lookAt, scene.distance, nullptr, &scene, nullptr, "с точным ответом", scene.key});
+      for (const ExactScene& scene : exactScenes())
+          list.push_back({scene.title, scene.build, scene.lookAt, scene.distance,
+                          nullptr, &scene, nullptr, "с точным ответом", scene.key});
       // Стандартный набор сцен — тот же, что считает прибор с замерами.
-      for (const StandardScene& scene : standardScenes()) list.push_back({scene.title, scene.build, scene.lookAt, scene.distance, scene.control, nullptr, &scene, "стандартный набор", scene.key});
+      for (const StandardScene& scene : standardScenes())
+          list.push_back({scene.title, scene.build, scene.lookAt, scene.distance,
+                          scene.control, nullptr, &scene, "стандартный набор", scene.key});
       list.push_back({"цилиндры: обод касается крышки", cylinderRim, rimAnchor, 1.35,
                       startRimAtRest, nullptr, nullptr, "контакт цилиндров", "cylinder-rim"});
       list.push_back({water.title, water.build, water.lookAt, water.distance, floating_box::applyBuoyancy,
@@ -278,15 +300,21 @@ const std::vector<Scene>& scenes() {
                       nullptr, nullptr, nullptr, "контакт и равновесие", "beam-equal"});
       list.push_back({"весы — справа двойной груз", [] { return support_scene::beam(1,2); }, {0,.13,0}, 2.6,
                       nullptr, nullptr, nullptr, "контакт и равновесие", "beam-right"});
-      list.push_back({rod.title, rod.build, rod.lookAt, rod.distance, nullptr, &rod, nullptr, "механизмы и машины", rod.key});
-      list.push_back({rack.title, rack.build, rack.lookAt, rack.distance, rack_drive::drive, &rack, nullptr, "механизмы и машины", rack.key});
+      list.push_back({rod.title, rod.build, rod.lookAt, rod.distance,
+                      nullptr, &rod, nullptr, "механизмы и машины", rod.key});
+      list.push_back({rack.title, rack.build, rack.lookAt, rack.distance,
+                      rack_drive::drive, &rack, nullptr, "механизмы и машины", rack.key});
       list.push_back({suspension.title, suspension.build, suspension.lookAt, suspension.distance, wheel_bench::load,
                       &suspension, nullptr, "механизмы и машины", suspension.key, 8});
       list.push_back({"машина на четырёх колёсах", vehicle_demo::build, {0, .36, 0}, 4.5,
-                      nullptr, nullptr, nullptr, "механизмы и машины", "vehicle", 8, nullptr, true, &vehicle_demo::car()});
+                      nullptr, nullptr, nullptr, "механизмы и машины", "vehicle", 8, nullptr, true,
+                      &vehicle_demo::car()});
       // Постройки с запасом 10 % до точного предела: каждая обязана стоять.
-      for (const HardScene& scene : hardScenes()) list.push_back({scene.title, [&scene] { return scene.build(1.1); }, scene.lookAt, scene.distance, nullptr, nullptr, nullptr, "на пределе устойчивости", scene.key});
-      list.push_back({motors.title, motors.build, motors.lookAt, motors.distance, position_motors::drive, &motors, nullptr, "моторы", motors.key});
+      for (const HardScene& scene : hardScenes())
+          list.push_back({scene.title, [&scene] { return scene.build(1.1); }, scene.lookAt, scene.distance,
+                          nullptr, nullptr, nullptr, "на пределе устойчивости", scene.key});
+      list.push_back({motors.title, motors.build, motors.lookAt, motors.distance,
+                      position_motors::drive, &motors, nullptr, "моторы", motors.key});
       return list;
     }();
     return all;

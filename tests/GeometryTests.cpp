@@ -236,7 +236,9 @@ void cylinderEdgeDistance() {
         Body brick = Body::box(size, 1000), cylinder = Body::cylinder(round.x, round.y, 1000);
         brick.orientation = trial % 2 ? turn() : Quaternion{}, cylinder.orientation = turn();
         cylinder.position = 3 * Vector3{random.between(-1, 1), random.between(-1, 1), 1};
-        const auto gap = [&] { return closestPoints(*brick.shape, brick.shapePose(), *cylinder.shape, cylinder.shapePose()); };
+        const auto gap = [&] {
+            return closestPoints(*brick.shape, brick.shapePose(), *cylinder.shape, cylinder.shapePose());
+        };
         for (int step = 0; step < 4; ++step) { // подвести к касанию
             const ClosestPoints near = gap();
             wrong += std::fabs(near.distance - gapAlong(brick, cylinder, near.normal)) > 2e-5;
@@ -269,7 +271,8 @@ void boxesAboutCommonAxis() {
         // Наклон на уровне округления — такой оставляет после себя интегрирование поворота.
         const Vector3 tilt = std::pow(10.0, random.between(-17, -13)) *
                              Vector3{random.between(-1, 1), random.between(-1, 1), 0};
-        const Quaternion turned = (Quaternion::fromRotationVector(tilt) * aboutAxis({0, 0, 1}, random.between(0, 360))).unit();
+        const Quaternion turned =
+            (Quaternion::fromRotationVector(tilt) * aboutAxis({0, 0, 1}, random.between(0, 360))).unit();
         const Transform pa = at({}, aboutAxis({0, 0, 1}, random.between(0, 360)));
         const Transform pb = at({random.between(-0.35, 0.35), random.between(-0.35, 0.35), 0}, turned);
         const SeparatingAxis sat = findSeparatingAxis(wall, pa, plate, pb);
@@ -290,8 +293,9 @@ void contactPatchOfParallelFaces() {
     for (int trial = 0; trial < 2000; ++trial) {
         const Vector3 tilt = std::pow(10.0, random.between(-6, -4.5)) *
                              Vector3{random.between(-1, 1), 0, random.between(-1, 1)};
-        Transform upper = at({random.between(-0.05, 0.05), 1, random.between(-0.05, 0.05)},
-                             (Quaternion::fromRotationVector(tilt) * aboutAxis({0, 1, 0}, random.between(0, 360))).unit());
+        const Quaternion turned =
+            (Quaternion::fromRotationVector(tilt) * aboutAxis({0, 1, 0}, random.between(0, 360))).unit();
+        Transform upper = at({random.between(-0.05, 0.05), 1, random.between(-0.05, 0.05)}, turned);
         upper.position.y -= findSeparatingAxis(brick, at({}), brick, upper).separation + 1e-6;
         if (findSeparatingAxis(brick, at({}), brick, upper).kind != SeparatingAxis::Kind::EdgePair) continue;
         ++edgeAxes;

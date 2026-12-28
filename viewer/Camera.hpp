@@ -16,7 +16,8 @@ struct Camera {
     static constexpr double kNearPlane = 0.05; // ближе этого к камере ничего не рисуется, м
 
     kp::Vector3 eye() const {
-        return target + distance * kp::Vector3{std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
+        const kp::Vector3 back{std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
+        return target + distance * back;
     }
 
     // Единичные оси камеры в мире.
@@ -36,14 +37,17 @@ struct Camera {
     std::array<double, 16> view() const {
         const Axes a = axes();
         const kp::Vector3 from = eye();
-        return {a.right.x, a.up.x, -a.forward.x, 0, a.right.y, a.up.y, -a.forward.y, 0, a.right.z, a.up.z, -a.forward.z, 0,
+        return {a.right.x,          a.up.x,          -a.forward.x,          0,
+                a.right.y,          a.up.y,          -a.forward.y,          0,
+                a.right.z,          a.up.z,          -a.forward.z,          0,
                 -a.right.dot(from), -a.up.dot(from), a.forward.dot(from), 1};
     }
 
     // Направление луча из глаза через пиксель окна width × height — обратное к project.
     kp::Vector3 ray(double x, double y, int width, int height) const {
         const Axes a = axes();
-        const double side = (x - 0.5 * width) / (0.5 * height) * kTanHalfFov, rise = (0.5 * height - y) / (0.5 * height) * kTanHalfFov;
+        const double side = (x - 0.5 * width) / (0.5 * height) * kTanHalfFov;
+        const double rise = (0.5 * height - y) / (0.5 * height) * kTanHalfFov;
         const kp::Vector3 through = a.forward + kp::Real(side) * a.right + kp::Real(rise) * a.up;
         return (1 / through.length()) * through;
     }

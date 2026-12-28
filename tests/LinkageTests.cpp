@@ -119,7 +119,8 @@ void swungChainKeepsEnergy(Real loadRatio) {
     const auto energy = [&] {
         Real sum = 0;
         for (const Body& body : w.bodies())
-            if (!body.hasInfiniteMass()) sum += kineticEnergyOf(body) + kGravity * body.position.y / body.mass.inverseMass;
+            if (!body.hasInfiniteMass())
+                sum += kineticEnergyOf(body) + kGravity * body.position.y / body.mass.inverseMass;
         return sum;
     };
     const Real start = energy(), scale = loadRatio * kLinkMass * kGravity * kLinks * kLinkLength;
@@ -132,8 +133,8 @@ void swungChainKeepsEnergy(Real loadRatio) {
     CHECK(worst < kMostError, "swung chain energy error %.3g", double(worst));
 }
 
-// Цепь из десяти звеньев на шарнирах, последнее в loadRatio раз тяжелее, отпущена из горизонтали. seed чуть меняет тяжесть:
-// движение хаотично, и это даёт другую траекторию.
+// Цепь из десяти звеньев на шарнирах, последнее в loadRatio раз тяжелее, отпущена из горизонтали. seed чуть меняет
+// тяжесть: движение хаотично, и это даёт другую траекторию.
 struct FoldingChain {
     World world;
     Real gravity{};
@@ -164,7 +165,8 @@ struct FoldingChain {
         for (int frame = 0; frame < frames; ++frame) world.step(Real(1) / 60);
         Real energy = 0;
         for (const Body& body : world.bodies())
-            if (!body.hasInfiniteMass()) energy += kineticEnergyOf(body) + gravity * body.position.y / body.mass.inverseMass;
+            if (!body.hasInfiniteMass())
+                energy += kineticEnergyOf(body) + gravity * body.position.y / body.mass.inverseMass;
         return -energy / scale;
     }
 };
@@ -181,8 +183,8 @@ void foldingChainLosesEnergyInCollisions() {
           double(kTrueLoss));
 }
 
-// Груз в тысячу раз тяжелее звена, ударов нет: терять энергию нечем. На хлёсте метод Ньютона (MidpointPush) расходился, и
-// скорости становились не числами.
+// Груз в тысячу раз тяжелее звена, ударов нет: терять энергию нечем. На хлёсте метод Ньютона (MidpointPush) расходился,
+// и скорости становились не числами.
 void whippingChainStaysFinite() {
     constexpr Real kMostError = 0.03;
     Real worst = 0;
@@ -213,7 +215,8 @@ void heavyLoadKeepsEnergyOnPath() {
     for (int frame = 0; frame <= 600; ++frame) {
         Real kinetic = 0, height = 0;
         for (const Body& body : w.bodies())
-            if (!body.hasInfiniteMass()) kinetic += kineticEnergyOf(body), height += body.position.y / body.mass.inverseMass;
+            if (!body.hasInfiniteMass())
+                kinetic += kineticEnergyOf(body), height += body.position.y / body.mass.inverseMass;
         const Real energy = kinetic + kGravity * height;
         if (frame == 0) first = energy;
         fastest = std::max(fastest, kinetic);

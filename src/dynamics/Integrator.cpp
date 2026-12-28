@@ -8,7 +8,8 @@
 namespace kp {
 namespace {
 
-// Как меняется exp(u) v, когда поворот u получает добавку δ: на J δ × (exp(u) v). Здесь J δ; ряды по |u| ≤ kMaxTurn / 2.
+// Как меняется exp(u) v, когда поворот u получает добавку δ: на J δ × (exp(u) v). Здесь J δ; ряды по |u| ≤ kMaxTurn /
+// 2.
 Vector3 rotationChange(Vector3 u, Vector3 delta) {
     const Real squared = u.dot(u);
     const Real a = Real(0.5) - squared / 24;    // (1 − cos|u|) / |u|²

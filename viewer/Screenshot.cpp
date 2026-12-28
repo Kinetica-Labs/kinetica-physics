@@ -13,7 +13,8 @@ bool saveScreenshot(const std::string& path, int width, int height) {
     if (!file) return false;
     std::fprintf(file, "P6\n%d %d\n255\n", width, height);
     // OpenGL отдаёт строки снизу вверх, файл хранит сверху вниз.
-    for (int row = height - 1; row >= 0; --row) std::fwrite(&pixels[size_t(row) * size_t(width) * 3], 1, size_t(width) * 3, file);
+    const size_t rowBytes = size_t(width) * 3;
+    for (int row = height - 1; row >= 0; --row) std::fwrite(&pixels[size_t(row) * rowBytes], 1, rowBytes, file);
     std::fclose(file);
     return true;
 }

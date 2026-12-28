@@ -84,7 +84,8 @@ void drawBodyNumbers(const Viewer& viewer, int width, int height) {
     for (size_t i = 0; i < viewer.world.bodies().size(); ++i) {
         double x = 0, y = 0;
         if (!viewer.camera.project(viewer.world.bodies()[i].position, width - kPanelWidth, height, x, y)) continue;
-        ImGui::GetBackgroundDrawList()->AddText({float(x) + kPanelWidth + 6, float(y) - 8}, white, std::to_string(i).c_str());
+        const ImVec2 place{float(x) + kPanelWidth + 6, float(y) - 8};
+        ImGui::GetBackgroundDrawList()->AddText(place, white, std::to_string(i).c_str());
     }
 }
 
@@ -93,7 +94,8 @@ void drawBodyNumbers(const Viewer& viewer, int width, int height) {
 void drawPanel(Viewer& viewer, int width, int height) {
     ImGui::SetNextWindowPos({0, 0});
     ImGui::SetNextWindowSize({float(kPanelWidth), float(height)});
-    ImGui::Begin("панель", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::Begin("панель", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(kTitle, "%zu. %s", viewer.scene + 1, scenes()[viewer.scene].title);
     drawControls(viewer);
@@ -101,7 +103,8 @@ void drawPanel(Viewer& viewer, int width, int height) {
     drawNumbers(viewer);
     drawVerdict(viewer);
     ImGui::Separator();
-    ImGui::TextDisabled(scenes()[viewer.scene].vehicle ? "W/S — ход, A/D — руль" : "мышь тянет тело, E — взрыв под курсором");
+    const bool isVehicle = scenes()[viewer.scene].vehicle;
+    ImGui::TextDisabled(isVehicle ? "W/S — ход, A/D — руль" : "мышь тянет тело, E — взрыв под курсором");
     ImGui::PopTextWrapPos();
     drawScenes(viewer);
     ImGui::End();

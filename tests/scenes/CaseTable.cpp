@@ -177,7 +177,8 @@ struct Cell {
 double energy(const World& world) {
     double sum = 0;
     for (const Body& body : world.bodies())
-        if (!body.hasInfiniteMass()) sum += kineticEnergyOf(body) - world.gravity.dot(body.position) / body.mass.inverseMass;
+        if (!body.hasInfiniteMass())
+            sum += kineticEnergyOf(body) - world.gravity.dot(body.position) / body.mass.inverseMass;
     return sum;
 }
 

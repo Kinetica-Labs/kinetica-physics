@@ -459,7 +459,8 @@ GapBounds limitBounds(const Joint& joint, const Body& a, const Body& b, const Mo
     const Real armA = joint.anchorA.length();
     const Real armB = joint.anchorB.length();
     const Real parting = ma.speed + mb.speed + ma.spin * armA + mb.spin * armB; // |dd/dt|
-    const Real apart = (b.shapePose().point(joint.anchorB) - a.shapePose().point(joint.anchorA)).length() + parting * h; // |d|
+    const Vector3 between = b.shapePose().point(joint.anchorB) - a.shapePose().point(joint.anchorA);
+    const Real apart = between.length() + parting * h; // |d|
     return {parting + ma.spin * apart, (mb.acceleration - ma.acceleration).length() +
                                            (ma.spinUp + ma.spin * ma.spin) * (armA + apart) +
                                            (mb.spinUp + mb.spin * mb.spin) * armB + 2 * ma.spin * parting};

@@ -457,9 +457,9 @@ struct ContactSearch::FrameSearch {
         const ShapedPart shapeA{a, placement.shapes[pair.partA].core};
         const ShapedPart shapeB{b, placement.shapes[pair.partB].core};
         const bool isOnFacet = shapeA.core.facet || shapeB.core.facet;
-        const TouchResult result = isOnFacet ? collideOnFacet(shapeA, shapeB, within, rules.boundary, previous,
-                                                              pair.simplexCache, contact)
-                                             : collideRound(shapeA, shapeB, within, previous, pair.simplexCache, contact);
+        const TouchResult result =
+            isOnFacet ? collideOnFacet(shapeA, shapeB, within, rules.boundary, previous, pair.simplexCache, contact)
+                      : collideRound(shapeA, shapeB, within, previous, pair.simplexCache, contact);
         if (result == TouchResult::Apart) return false;
         return result == TouchResult::Touching || collideGeneral(pair, within, previous, contact);
     }

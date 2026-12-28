@@ -67,8 +67,8 @@ constexpr int kDescentLimit = 128;
 // больше apart — спуск кончается: result.beyond, и в result.distance сама граница (van den Bergen, «Collision Detection
 // in Interactive 3D Environments», 2003, раздел 4.3.4).
 //
-// enough — продвижение, меньше которого спуск кончается, доля квадрата расстояния: на гладкой кромке цилиндра он сходится
-// постепенно, и последние знаки стоят половины шагов.
+// enough — продвижение, меньше которого спуск кончается, доля квадрата расстояния: на гладкой кромке цилиндра он
+// сходится постепенно, и последние знаки стоят половины шагов.
 template<class Support> bool descend(Support&& support, Simplex& simplex, Vector3& closest, ClosestPoints& result,
                                      Real apart, Real enough = 64 * kEpsilon) {
     // Квадрат размера самой разности: относительно него closest считается нулём.
@@ -161,7 +161,8 @@ inline void remember(SimplexCache& cache, const Simplex& simplex, const PlacedSh
     }
 }
 
-// Симплекс из памяти в нынешних позах и ближайшая к началу координат точка closest; ложь — память пуста или симплекс выродился.
+// Симплекс из памяти в нынешних позах и ближайшая к началу координат точка closest; ложь — память пуста или симплекс
+// выродился.
 inline bool recall(const SimplexCache& cache, Simplex& simplex, Vector3& closest, const PlacedShape& a,
                    const PlacedShape& b, const Transform& toB) {
     for (simplex.count = 0; simplex.count < 3 && cache.a[simplex.count] != SimplexCache::kNone; ++simplex.count) {
@@ -177,7 +178,8 @@ inline bool recall(const SimplexCache& cache, Simplex& simplex, Vector3& closest
     return simplex.count > 0 && isFinite(closest.x) && isFinite(closest.y) && isFinite(closest.z);
 }
 
-// Ответ по законченному спуску: closest — ближайшая точка разности ядер в осях A. Поверхности отстоят от ядер на радиусы.
+// Ответ по законченному спуску: closest — ближайшая точка разности ядер в осях A. Поверхности отстоят от ядер на
+// радиусы.
 inline void placeOnSurfaces(ClosestPoints& result, const Simplex& simplex, Vector3 closest, const Transform& poseA,
                             Real radiusA, Real radiusB) {
     const Real coreDistance = closest.length();

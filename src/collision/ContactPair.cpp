@@ -234,8 +234,8 @@ struct AxisGap {
     Vector3 axis;
 };
 
-// Зазор вдоль оси прошлого кадра, как у Box3D (be8c73189, convex_manifold.c:1295–1451). Работа идёт в осях A, relative —
-// поза B в них. У грани зазор — от её плоскости до самой глубокой вершины другого тела; у пары рёбер, а без памяти у
+// Зазор вдоль оси прошлого кадра, как у Box3D (be8c73189, convex_manifold.c:1295–1451). Работа идёт в осях A, relative
+// — поза B в них. У грани зазор — от её плоскости до самой глубокой вершины другого тела; у пары рёбер, а без памяти у
 // линии центров, — между опорными вершинами обоих тел. Нет и оси — зазор −∞.
 static AxisGap priorSeparation(const SeparatingAxisCache& prior, const ConvexHull& a, const ConvexHull& b,
                                const Transform& relative) {

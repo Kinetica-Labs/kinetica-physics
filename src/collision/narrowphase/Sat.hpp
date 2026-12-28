@@ -29,13 +29,13 @@ struct AxisScan {
 };
 
 // Перебор всех осей; тела даны в общих осях. preference, м: насколько ось пары рёбер или грани B обязана быть лучше оси
-// грани A. distance — расстояние между телами, если оно известно (у вошедших друг в друга — ноль): зазор ни одной оси не
-// больше него, и пары рёбер, которым не победить, не перебираются.
+// грани A. distance — расстояние между телами, если оно известно (у вошедших друг в друга — ноль): зазор ни одной оси
+// не больше него, и пары рёбер, которым не победить, не перебираются.
 AxisScan scanAxes(const TransformedView& A, const TransformedView& B, Real preference,
                   Real distance = std::numeric_limits<Real>::infinity());
 
-// Лучшая ось пары рёбер с зазором больше floor; нет такой — face. Зазор больше margin разделяет тела, и перебор кончается
-// на нём. prior — ось прошлого кадра: с неё он начинается.
+// Лучшая ось пары рёбер с зазором больше floor; нет такой — face. Зазор больше margin разделяет тела, и перебор
+// кончается на нём. prior — ось прошлого кадра: с неё он начинается.
 SeparatingAxis findEdgeAbove(const TransformedView& A, const TransformedView& B, SeparatingAxis face, Real floor,
                              Real margin, const SeparatingAxisCache& prior);
 

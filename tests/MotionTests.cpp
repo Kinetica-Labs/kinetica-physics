@@ -105,8 +105,8 @@ void rotationKeepsPhase() {
     }
 }
 
-// Свободный куб без тяжести вращается со 100 рад/с: шаг как Box3D срезает его до π/4 за кадр (47,12 рад/с при 60 Гц), а с
-// allowFastRotation не трогает, как b3_allowFastRotation у Box3D.
+// Свободный куб без тяжести вращается со 100 рад/с: шаг как Box3D срезает его до π/4 за кадр (47,12 рад/с при 60 Гц), а
+// с allowFastRotation не трогает, как b3_allowFastRotation у Box3D.
 void realtimeStepFastRotation() {
     for (const bool fast : {false, true}) {
         World world = weightless(StepMethod::Realtime);

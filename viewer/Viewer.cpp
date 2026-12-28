@@ -54,7 +54,8 @@ void Viewer::step() {
     const int updates = current.updatesPerFrame;
     // Жёсткость как у Box3D: 7,5 Гц на подшаг кадра в 1/60 с (при 4 подшагах — его 30 и 60 Гц). Считается по
     // подшагам всего кадра: у сцен с одним подшагом на шаг мира иначе выходило 7,5 Гц, и столбики оседали.
-    if (method == StepMethod::Realtime) world.settings.jointHertz = 2 * Real(7.5) * Real(world.settings.substeps * updates);
+    if (method == StepMethod::Realtime)
+        world.settings.jointHertz = 2 * Real(7.5) * Real(world.settings.substeps * updates);
     const Real dt = kFrame / updates;
     lastStep = 0;
     for (int update = 0; update < updates; ++update) {
@@ -67,7 +68,8 @@ void Viewer::step() {
         lag += double(world.report().unfinished);
     }
     slowestStep = std::max(slowestStep, lastStep);
-    if (current.vehicle && world.contains(current.vehicle->chassis())) camera.target = world.body(current.vehicle->chassis()).position;
+    if (current.vehicle && world.contains(current.vehicle->chassis()))
+        camera.target = world.body(current.vehicle->chassis()).position;
     finishFrame();
 }
 
@@ -75,10 +77,11 @@ void Viewer::finishFrame() {
     ++frame;
     worstGap = std::max(worstGap, double(world.joints().largestError(world.bodies())));
     if (isEdited) return;
-    if (const StandardScene* standard = scenes()[scene].standard; standard && !judged && frame * double(kFrame) >= standard->checkAt)
+    const double time = frame * double(kFrame);
+    if (const StandardScene* standard = scenes()[scene].standard; standard && !judged && time >= standard->checkAt)
         verdict = standard->verdict(standard->build(), world), judged = true;
     if (const ExactScene* exact = scenes()[scene].exact)
-        worstError = std::max(worstError, std::abs(exact->measured(world) - exact->exact((frame * double(kFrame)) - lag)));
+        worstError = std::max(worstError, std::abs(exact->measured(world) - exact->exact(time - lag)));
 }
 
 void Viewer::explode(Vector3 direction) {
@@ -119,8 +122,10 @@ bool Viewer::grabAt(Vector3 direction) {
     int place = 0;
     while (place < int(world.bodies().size()) && !canBeHand(place)) ++place;
     const BodyId hand = place < int(world.bodies().size()) ? world.idAt(place) : world.addBody(Body{});
-    const double mass = 1 / double(world.body(held).mass.inverseMass), omega = 2 * 3.14159265358979323846 * kGrabFrequency;
-    const TetherJoint tether(int(hand), world.body(hand), hit.body, world.body(held), hit.point, hit.point, Real(mass * omega * omega), Real(2 * mass * omega));
+    const double mass = 1 / double(world.body(held).mass.inverseMass);
+    const double omega = 2 * 3.14159265358979323846 * kGrabFrequency;
+    const TetherJoint tether(int(hand), world.body(hand), hit.body, world.body(held), hit.point, hit.point,
+                             Real(mass * omega * omega), Real(2 * mass * omega));
     if (grab.tether) *grab.tether = tether;
     else grab.tether = &addTether(world, hand, hit.point, held, hit.point, tether.stiffness, tether.damping);
     grab.body = hit.body;

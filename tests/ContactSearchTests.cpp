@@ -1,5 +1,5 @@
-// Поиск касаний основного шага: дерево против полного перебора, площадки двух оболочек, круглые тела формулами против независимого расчёта GJK,
-// рельеф из треугольников, проверка пути быстрых тел.
+// Поиск касаний основного шага: дерево против полного перебора, площадки двух оболочек, круглые тела формулами против
+// независимого расчёта GJK, рельеф из треугольников, проверка пути быстрых тел.
 #include "Check.hpp"
 #include "TestWorld.hpp"
 #include "body/BodyState.hpp"
@@ -48,7 +48,8 @@ struct Search {
             all.push_back({contact.key[0], contact.key[1], contact.key[2], contact.key[3]});
         return all;
     }
-    // Доля кадра до удара: тело body проходит delta, м, и поворот turn; прочие стоят или идут, как сказано в moves (по телам).
+    // Доля кадра до удара: тело body проходит delta, м, и поворот turn; прочие стоят или идут, как сказано в moves (по
+    // телам).
     Real sweep(const std::vector<Body>& bodies, int body, Vector3 delta, Quaternion turn,
                const std::vector<ContactSearch::BodyMove>& moves = {}) {
         collect(bodies);
@@ -64,8 +65,8 @@ struct Search {
     }
 };
 
-// Соседи — ровно те пары, чьи раздутые рамки пересекаются (полный перебор), и ни одна пара в досягаемости не потеряна. Тела сдвигаются
-// понемногу и не все; каждое восьмое без массы.
+// Соседи — ровно те пары, чьи раздутые рамки пересекаются (полный перебор), и ни одна пара в досягаемости не потеряна.
+// Тела сдвигаются понемногу и не все; каждое восьмое без массы.
 void neighboursMatchOracle() {
     const Real reach = kSpeculativeDistance + kContactDistance;
     std::vector<Body> bodies;
@@ -102,7 +103,8 @@ void neighboursMatchOracle() {
             }
         found.erase(std::remove_if(found.begin(), found.end(),
                                    [&](ShapeTree::PartOwner p) {
-                                       return bodies[size_t(p.first)].hasInfiniteMass() && bodies[size_t(p.second)].hasInfiniteMass();
+                                       return bodies[size_t(p.first)].hasInfiniteMass() &&
+                                              bodies[size_t(p.second)].hasInfiniteMass();
                                    }),
                     found.end());
         CHECK(std::is_sorted(found.begin(), found.end()) && found == expected, "кадр %d: соседей %d, перебором %d",
@@ -136,8 +138,9 @@ bool segmentMeetsBox(Vector3 d, Vector3 s, Real half) {
     return in <= out;
 }
 
-// Быстрая часть (рамка раздута на путь за кадр) встречает другую быструю часть по всему пути, а медленную — как и прежде, по рамке без пути. Два дерева над одними телами:
-// у одного быстрым частям задан рост рамки на путь, у другого нет. Пара с одной быстрой частью в обоих деревьях одна и та же; пара, где обе части быстрые и их прямые пути за кадр
+// Быстрая часть (рамка раздута на путь за кадр) встречает другую быструю часть по всему пути, а медленную — как и
+// прежде, по рамке без пути. Два дерева над одними телами: у одного быстрым частям задан рост рамки на путь, у другого
+// нет. Пара с одной быстрой частью в обоих деревьях одна и та же; пара, где обе части быстрые и их прямые пути за кадр
 // сводят кубы ближе досягаемости, найдена, как бы далеко они ни были в начале.
 void fastPartsMeet() {
     constexpr int kBodies = 160;
@@ -180,7 +183,8 @@ void fastPartsMeet() {
                 spurious += !isFastPair && isFound != wasFound;
                 if (!isFastPair) continue;
 
-                // Относительный путь второго куба — отрезок d + t s; у куба первого с досягаемостью границы — ящик с полуразмером 0,2 + reach.
+                // Относительный путь второго куба — отрезок d + t s; у куба первого с досягаемостью границы — ящик с
+                // полуразмером 0,2 + reach.
                 lost += segmentMeetsBox(bodies[size_t(j)].position - bodies[size_t(i)].position,
                                         shift[size_t(j)] - shift[size_t(i)], 0.2 + reach) &&
                         !isFound;
@@ -191,7 +195,8 @@ void fastPartsMeet() {
     }
 }
 
-// Касания составного тела с несколькими: порядок (A, B, p, q) не совпадает с порядком листьев (A, p, B, q). Меняются форма и число тел.
+// Касания составного тела с несколькими: порядок (A, B, p, q) не совпадает с порядком листьев (A, p, B, q). Меняются
+// форма и число тел.
 void partOrder() {
     const auto twoSpheres = [](Real x) {
         return CompoundBodyBuilder::compound(
@@ -210,7 +215,8 @@ void partOrder() {
     }
 }
 
-// Касания из дерева — те же, что у полного перебора частей: тело поворачивается, фильтр включается и выключается, форма растёт и меняется.
+// Касания из дерева — те же, что у полного перебора частей: тело поворачивается, фильтр включается и выключается, форма
+// растёт и меняется.
 void contactsMatchAllPairs() {
     const Body part = Body::box({0.09, 0.12, 0.15}, 750, {0.32, 0.07, 0});
     std::vector<Body> bodies{CompoundBodyBuilder::compound({part, Body::sphere(0.11, 750, {-0.22, 0, 0})}),
@@ -379,9 +385,10 @@ Body anyOf(Kind kind, Dice& dice) {
     return Body::hull(points, 1000);
 }
 
-// Быстрое тело останавливают и другие быстрые: путь пары меряется по относительному сдвигу. Два куба с полуразмером 0,1 м в метре друг от друга, зазор 0,8 м,
-// остановка на зазоре kLinearSlop = 5 мм: идут навстречу по 0,6 м — доля (0,8 − 0,005) / 1,2 = 0,6625; едут вместе — доли нет; встречный стоит — доли тоже нет, 0,6 < 0,8.
-// Скорость тел задана и в самих телах: по ней дерево раздувает рамку быстрого куба на его путь, и встречный куб попадает в запрос.
+// Быстрое тело останавливают и другие быстрые: путь пары меряется по относительному сдвигу. Два куба с полуразмером 0,1
+// м в метре друг от друга, зазор 0,8 м, остановка на зазоре kLinearSlop = 5 мм: идут навстречу по 0,6 м — доля (0,8 −
+// 0,005) / 1,2 = 0,6625; едут вместе — доли нет; встречный стоит — доли тоже нет, 0,6 < 0,8. Скорость тел задана и в
+// самих телах: по ней дерево раздувает рамку быстрого куба на его путь, и встречный куб попадает в запрос.
 void fastObstacle() {
     const Quaternion straight{1, 0, 0, 0};
     const Vector3 ahead{0.6, 0, 0};
@@ -410,9 +417,9 @@ void bringClose(const Body& ground, Body& body, Vector3 way, Real gap) {
     }
 }
 
-// Круглое тело у бруска, оболочки и круглых: расстояние формул — расстояние GJK с нуля. Мера и для вошедших — зазор опорных плоскостей вдоль
-// найденной оси: у верной оси он наибольший. Дальше kNear ось не сверяется: такая площадка не давит, а у торца над краем грани нормаль —
-// грани, не края. Где формулы не берутся (unknown), решает общий поиск.
+// Круглое тело у бруска, оболочки и круглых: расстояние формул — расстояние GJK с нуля. Мера и для вошедших — зазор
+// опорных плоскостей вдоль найденной оси: у верной оси он наибольший. Дальше kNear ось не сверяется: такая площадка не
+// давит, а у торца над краем грани нормаль — грани, не края. Где формулы не берутся (unknown), решает общий поиск.
 void roundsMatchGjk(Kind other, Kind round, Real tolerance) {
     constexpr Real kNear = 0.005; // м
     Dice dice;
@@ -455,7 +462,8 @@ void roundsMatchGjk(Kind other, Kind round, Real tolerance) {
           1e3 * worst);
 }
 
-// Место отрезка, ближайшее к цилиндру, — не дальше найденного делением на три. Отрезки — любые, вдоль оси, почти вдоль и поперёк.
+// Место отрезка, ближайшее к цилиндру, — не дальше найденного делением на три. Отрезки — любые, вдоль оси, почти вдоль
+// и поперёк.
 void segmentNearCylinder() {
     Dice dice;
     double worst = 0;
@@ -482,8 +490,8 @@ void segmentNearCylinder() {
     CHECK(worst < 1e-12, "отрезок и цилиндр: найденное место дальше ближайшего на %.3g м", worst);
 }
 
-// Многогранник над одним треугольником рельефа. Самая низкая его вершина над треугольником и ближе полосы — касание обязано быть, и наименьший
-// зазор — её высота. Точки лежат над треугольником, на поверхности тела, не дальше четырёх.
+// Многогранник над одним треугольником рельефа. Самая низкая его вершина над треугольником и ближе полосы — касание
+// обязано быть, и наименьший зазор — её высота. Точки лежат над треугольником, на поверхности тела, не дальше четырёх.
 void facetTakesLowest(Kind kind) {
     Dice dice;
     int tried = 0, wrong = 0;
@@ -509,8 +517,8 @@ void facetTakesLowest(Kind kind) {
             return *std::min_element(vertices.begin(), vertices.end(),
                                      [&](Vector3 p, Vector3 q) { return height(p) < height(q); });
         };
-        body.position = body.position +
-                        (dice.between(-0.02, 0.019) - height(lowest())) * prism.shapePose().direction(facet.face.normal);
+        const Vector3 up = prism.shapePose().direction(facet.face.normal);
+        body.position = body.position + (dice.between(-0.02, 0.019) - height(lowest())) * up;
         const Vector3 low = body.shapePose().point(lowest());
         const bool inside = std::max({over(low, 1), over(low, 2), over(low, 3)}) < -1e-4, swap = dice.coin();
         Contact contact{};
@@ -518,8 +526,8 @@ void facetTakesLowest(Kind kind) {
         Real far = 0;
         const Within within{kSpeculativeDistance + kContactDistance, nullptr, far};
         const Body &a = swap ? body : prism, &b = swap ? prism : body;
-        const TouchResult met = collideOnFacet({placed(a), coreOf(a)}, {placed(b), coreOf(b)}, within, kOnBoundary, nullptr,
-                                               simplex, contact);
+        const TouchResult met = collideOnFacet({placed(a), coreOf(a)}, {placed(b), coreOf(b)}, within, kOnBoundary,
+                                               nullptr, simplex, contact);
         if (inside) ++tried, wrong += met != TouchResult::Touching;
         if (met != TouchResult::Touching) continue;
         Real least = 1;
@@ -559,7 +567,8 @@ TriangleMesh bumpy(Dice& dice, Real bump) {
     return ground;
 }
 
-// Веер из четырёх треугольников вокруг одной вершины. Углы при ней — от 40° до 140°: за тупым телу ближе бывает соседняя сторона.
+// Веер из четырёх треугольников вокруг одной вершины. Углы при ней — от 40° до 140°: за тупым телу ближе бывает
+// соседняя сторона.
 TriangleMesh fan(Dice& dice) {
     TriangleMesh ground{{{0, dice.between(0, 0.1), 0}}, {}};
     for (int k = 0; k < 4; ++k) {
@@ -585,8 +594,8 @@ bool clearOf(const Body& prism, const Body& body, Real band) {
     return false;
 }
 
-// Запас пары с треугольником рельефа: пока тело не прошло его сдвигом и поворотом вместе, касания с этим треугольником нет — и по расчёту без
-// отсева: круглого тела — точному, многогранника — по стенам.
+// Запас пары с треугольником рельефа: пока тело не прошло его сдвигом и поворотом вместе, касания с этим треугольником
+// нет — и по расчёту без отсева: круглого тела — точному, многогранника — по стенам.
 void facetSpareHolds(Kind kind) {
     constexpr Real kBand = kSpeculativeDistance + kContactDistance;
     Dice dice;
@@ -606,8 +615,8 @@ void facetSpareHolds(Kind kind) {
                 SimplexCache simplex{};
                 const Within within{kBand, nullptr, far};
                 const PlacedPart prism = placed(part), other = placed(at);
-                return (sifted ? collideOnFacet({prism, coreOf(part)}, {other, coreOf(at)}, within, kOnBoundary, nullptr,
-                                                simplex, contact)
+                return (sifted ? collideOnFacet({prism, coreOf(part)}, {other, coreOf(at)}, within, kOnBoundary,
+                                                nullptr, simplex, contact)
                                : collideRound({prism, coreOf(part)}, {other, coreOf(at)}, within, nullptr, simplex,
                                               contact)) == TouchResult::Touching &&
                        contact.points[0].separation <= kBand;
@@ -633,8 +642,8 @@ void facetSpareHolds(Kind kind) {
     CHECK(close == 0, "%s у рельефа: без отсева касание есть раньше срока %d раз", kNames[int(kind)], close);
 }
 
-// Память пар (запас, оси, симплексы) ответа не меняет: касания те же, что у поиска с нуля. Тела едут и крутятся над рельефом, turning — стоят, а
-// качается он сам.
+// Память пар (запас, оси, симплексы) ответа не меняет: касания те же, что у поиска с нуля. Тела едут и крутятся над
+// рельефом, turning — стоят, а качается он сам.
 void memoryChangesNothing(bool turning) {
     constexpr Real kBand = kSpeculativeDistance + kContactDistance,
                    kEdge = Real(1e-5); // м: на краю полосы решает округление
@@ -679,8 +688,8 @@ void memoryChangesNothing(bool turning) {
           turning ? " качается" : "", seen, lost, extra);
 }
 
-// Рельеф из случайных треугольников: ближайшее к круглому телу место обязана взять хоть одна призма. Сосед через общее ребро отдаёт ребро
-// тому, над кем оно, и если бы не отдал никто, тело провалилось бы в стык.
+// Рельеф из случайных треугольников: ближайшее к круглому телу место обязана взять хоть одна призма. Сосед через общее
+// ребро отдаёт ребро тому, над кем оно, и если бы не отдал никто, тело провалилось бы в стык.
 void terrainHasNoHoles(Kind round, Real bump) {
     Dice dice;
     int tried = 0, holes = 0;
@@ -711,8 +720,9 @@ void terrainHasNoHoles(Kind round, Real bump) {
                 SimplexCache simplex{};
                 Real far = 0;
                 const Within within{kSpeculativeDistance + kContactDistance, nullptr, far};
-                if (collideOnFacet({placed(terrain.part(p)), coreOf(terrain.part(p))}, {placed(body), coreOf(body)}, within,
-                                   kOnBoundary, nullptr, simplex, contact) != TouchResult::Touching)
+                const ShapedPart ground{placed(terrain.part(p)), coreOf(terrain.part(p))};
+                if (collideOnFacet(ground, {placed(body), coreOf(body)}, within, kOnBoundary, nullptr, simplex,
+                                   contact) != TouchResult::Touching)
                     continue;
                 for (size_t k = 0; k < contact.pointCount; ++k)
                     least = std::min(least, Real(contact.points[k].separation));

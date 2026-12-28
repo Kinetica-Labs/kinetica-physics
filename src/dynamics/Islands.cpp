@@ -12,7 +12,8 @@ Islands::Islands(const std::vector<Body>& bodies, const EdgeArray& edges, const 
         if (edge.isActiveA && edge.isActiveB) sets.unite(edge.a, edge.b);
     }
     for (const Joint& joint : joints)
-        if (joint.holds() && !bodies[joint.a].hasInfiniteMass() && !bodies[joint.b].hasInfiniteMass()) sets.unite(joint.a, joint.b);
+        if (joint.holds() && !bodies[joint.a].hasInfiniteMass() && !bodies[joint.b].hasInfiniteMass())
+            sets.unite(joint.a, joint.b);
     m_root = sets.roots();
 }
 
