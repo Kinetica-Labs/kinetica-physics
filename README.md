@@ -1,5 +1,9 @@
 # Kinetica Physics
 
+[![build](https://github.com/Kinetica-Labs/kinetica-physics/actions/workflows/build.yml/badge.svg?branch=dev_clear)](https://github.com/Kinetica-Labs/kinetica-physics/actions/workflows/build.yml)
+[![PyPI](https://img.shields.io/pypi/v/kphysics)](https://pypi.org/project/kphysics/)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 Движок твёрдых тел на C++17. Только процессор, только стандартная библиотека. Один и тот же мир даёт один и тот же ответ
 бит в бит — на любом числе потоков, у g++ и clang++, на процессорах x86-64 с AVX2 и ARM.
 
