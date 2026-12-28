@@ -98,7 +98,7 @@ void IslandSleep::wakeNearMoving(std::vector<Body>& bodies, Vector3 gravity, Rea
 void IslandSleep::wakeTouched(std::vector<Body>& bodies, const JointSet& joints, Vector3 gravity, Real dt,
                               bool enabled) {
     if (count() == 0) return;
-    if (!enabled || !(gravity == m_sleepGravity)) return wakeAll(bodies);
+    if (!enabled || gravity != m_sleepGravity) return wakeAll(bodies);
 
     for (size_t i = 0; i < bodies.size(); ++i) {
         if (!m_asleep[i]) continue;

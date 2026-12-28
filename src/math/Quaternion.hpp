@@ -1,5 +1,7 @@
 #pragma once
-// Единичный кватернион как ориентация тела: v_мир = q v_тело q*.
+// Единичный кватернион как ориентация тела: v_мир = q v_тело q*. Повороты образуют группу: произведение
+// a * b — сначала b, потом a; тождество — identity(); обратный — inverse(). Законы группы проверяют
+// случайные проверки свойств (tests/PropertyTests.cpp).
 
 #include "math/Vector3.hpp"
 
@@ -18,7 +20,12 @@ struct Quaternion {
         return UserMath<Theirs>::write(*this);
     }
 
+    // Поворот, который ничего не поворачивает.
+    static constexpr Quaternion identity() { return {}; }
     Quaternion conjugate() const { return {w, -x, -y, -z}; }
+    // Обратный поворот: q * q.inverse() = identity(). Предусловие — кватернион единичный, как у всякой
+    // ориентации; тогда обратный равен сопряжённому.
+    Quaternion inverse() const { return conjugate(); }
     Quaternion unit() const {
         const Real n = sqrt(w * w + x * x + y * y + z * z);
         return {w / n, x / n, y / n, z / n};
@@ -51,6 +58,11 @@ struct Quaternion {
     static Quaternion between(Vector3 from, Vector3 to);
 };
 
+// Точное равенство всех четырёх чисел. q и −q — один поворот, но разные кватернионы: равенство поворотов — не это.
+inline bool operator==(Quaternion a, Quaternion b) { return a.w == b.w && a.x == b.x && a.y == b.y && a.z == b.z; }
+inline bool operator!=(Quaternion a, Quaternion b) { return !(a == b); }
+
+// Произведение Гамильтона: поворот b, затем a.
 inline Quaternion operator*(Quaternion a, Quaternion b) {
     return {a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
             a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w};

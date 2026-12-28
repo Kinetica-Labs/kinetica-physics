@@ -73,13 +73,11 @@ struct Body : MotionState {
     // Где стоит само тело и где — его форма.
     Transform pose() const { return {position, orientation}; }
     Transform shapePose() const {
-        if (!placed) return pose();
-        return {position + orientation.rotate(placement.position), orientation * placement.orientation};
+        return placed ? pose() * placement : pose();
     }
     Transform partPose(int index) const {
         if (!parts) return shapePose();
-        const Transform& piece = (*parts)[index].placement;
-        return {position + orientation.rotate(piece.position), orientation * piece.orientation};
+        return pose() * (*parts)[index].placement;
     }
     // Радиус шара вокруг центра масс, в котором лежит вся форма.
     Real boundingRadius() const {

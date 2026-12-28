@@ -9,6 +9,7 @@
 #include "dynamics/exact/ContactSolver.hpp"
 #include "joints/Path.hpp"
 #include "math/ProfileMatrix.hpp"
+#include "math/Transform.hpp"
 #include "math/UpdatedCholesky.hpp"
 
 #include <algorithm>
@@ -341,6 +342,60 @@ Tally fromAxesProperty(std::uint64_t seed, int cases) {
     return tally;
 }
 
+// --- Группа поворотов и перемещений (Quaternion.hpp, Transform.hpp) ------------------------------------
+// Утверждения — законы группы: тождество ничего не меняет (точно, до бита); элемент, составленный с обратным,
+// даёт тождество; составление ассоциативно; составление перемещений согласовано с переводом точек; вектор
+// поворота обратен экспоненте. Допуски записаны до прогона: повороты — 1e-14 на компоненту (несколько
+// округлений чисел порядка единицы), перемещения на расстояниях до 100 м — 1e-12 м, вектор поворота — 1e-12 рад.
+struct GroupTallies {
+    Tally identity, inverse, associative, transformInverse, transformAssociative, transformPoint, rotationVector;
+};
+
+Quaternion randomTurn(Random& random) {
+    return Quaternion{Real(random.between(-1, 1)), Real(random.between(-1, 1)), Real(random.between(-1, 1)),
+                      Real(random.between(-1, 1))}
+        .unit();
+}
+
+double turnGap(Quaternion a, Quaternion b) {
+    return std::fmax(std::fmax(std::fabs(double(a.w - b.w)), std::fabs(double(a.x - b.x))),
+                     std::fmax(std::fabs(double(a.y - b.y)), std::fabs(double(a.z - b.z))));
+}
+
+double placeGap(const Transform& a, const Transform& b) {
+    return std::fmax(double((a.position - b.position).length()), turnGap(a.orientation, b.orientation));
+}
+
+GroupTallies groupProperty(std::uint64_t seed, int cases) {
+    Random random{seed};
+    GroupTallies tallies;
+    for (int c = 0; c < cases; ++c) {
+        const Quaternion a = randomTurn(random), b = randomTurn(random), q = randomTurn(random);
+        const Transform first{random.vector(100), a}, second{random.vector(100), b}, third{random.vector(100), q};
+        const bool keeps = Quaternion::identity() * a == a && a * Quaternion::identity() == a &&
+                           Transform::identity() * first == first && first * Transform::identity() == first;
+        tallies.identity.add(keeps ? 0 : 1, 0);
+        tallies.inverse.add(std::fmax(turnGap(a * a.inverse(), Quaternion::identity()),
+                                      turnGap(a.inverse() * a, Quaternion::identity())),
+                            1e-14);
+        tallies.associative.add(turnGap((a * b) * q, a * (b * q)), 1e-14);
+        tallies.transformInverse.add(std::fmax(placeGap(first * first.inverse(), Transform::identity()),
+                                               placeGap(first.inverse() * first, Transform::identity())),
+                                     1e-12);
+        tallies.transformAssociative.add(placeGap((first * second) * third, first * (second * third)), 1e-12);
+        const Vector3 point = random.vector(100);
+        tallies.transformPoint.add(double(((first * second).point(point) - first.point(second.point(point))).length()),
+                                   1e-12);
+        // Угол до π − 1 мрад; каждый десятый — меньше 1e-4 рад, где экспонента берётся из ряда.
+        const Vector3 axis = random.vector(1);
+        const double angle = c % 10 == 0 ? random.between(0, 1e-4) : random.between(0, 3.14059);
+        const Vector3 theta = axis.length() > 1e-3 ? Real(angle / double(axis.length())) * axis : Vector3{};
+        tallies.rotationVector.add(double((rotationVector(Quaternion::fromRotationVector(theta)) - theta).length()),
+                                   1e-12);
+    }
+    return tallies;
+}
+
 // --- Кривая пути (joints/Path.hpp) -------------------------------------------------------------------
 // Случайная пологая кривая: точки по окружности радиуса 1 м через равные углы (замкнутая — весь круг,
 // открытая — три четверти), каждая сдвинута не больше чем на 0,3 шага между точками: без петель и возвратов.
@@ -480,6 +535,14 @@ void propertyTests() {
     expectNone("обновляемый Холецкий: добавления и удаления строк", updatedCholeskyProperty(5, 20000));
     updatedCholeskySkipsDependentRow();
     expectNone("кватернион из тройки осей возвращает поворот", fromAxesProperty(12, 100000));
+    const GroupTallies group = groupProperty(13, 100000);
+    expectNone("группа: тождество ничего не меняет", group.identity);
+    expectNone("группа: поворот с обратным — тождество", group.inverse);
+    expectNone("группа: составление поворотов ассоциативно", group.associative);
+    expectNone("группа: перемещение с обратным — тождество", group.transformInverse);
+    expectNone("группа: составление перемещений ассоциативно", group.transformAssociative);
+    expectNone("группа: составленное перемещение переводит точку как два подряд", group.transformPoint);
+    expectNone("группа: вектор поворота обратен экспоненте", group.rotationVector);
     const PathTallies path = pathProperty(11, 10000);
     expectNone("путь: ближайшая точка не дальше исходного смещения", path.nearest);
     expectNone("путь: в ближайшей точке (P − x) · T = 0", path.foot);
