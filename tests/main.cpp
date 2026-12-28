@@ -35,6 +35,7 @@ void elasticWeldTests();
 void jointReactionTests();
 void vehicleTests();
 void propertyTests();
+void symmetryTests();
 void userMathTests();
 
 int main() {
@@ -73,6 +74,7 @@ int main() {
     jointReactionTests();
     vehicleTests();
     propertyTests();
+    symmetryTests();
     // Большая сцена увеличивает блоки StepMemory до конца процесса.
     // Оставляем её последней, чтобы check не затирал их на каждом малом шаге.
     realtimeStepParallelTests();
