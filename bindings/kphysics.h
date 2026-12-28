@@ -63,6 +63,7 @@ KP_API kp_body kp_add_cylinder(kp_world* world, double half_height, double radiu
 /* Выпуклая оболочка точек; position — куда поставить начало их осей. kp_position тела — его центр масс. */
 KP_API kp_body kp_add_hull(kp_world* world, const kp_vec3* points, size_t count, double mass, kp_vec3 position);
 KP_API int kp_remove_body(kp_world* world, kp_body body); /* вместе с его сочленениями */
+KP_API int kp_contains(const kp_world* world, kp_body body); /* 1 — такое тело в мире есть, 0 — нет; это не ошибка */
 
 /* Где тело и как движется. Телу массы 0 скорость задаёт программа, и ничто его не остановит: так делают платформы. */
 KP_API kp_vec3 kp_position(const kp_world* world, kp_body body);

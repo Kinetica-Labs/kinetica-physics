@@ -76,11 +76,16 @@ template<class Handle> Handle& existing(Handle* world) {
 // Номер тела — место и поколение в одном числе; единица прибавлена, чтобы ноль остался пустым номером.
 kp_body toC(BodyId id) { return {(std::uint64_t(id.generation()) << 32 | std::uint32_t(int(id))) + 1}; }
 
-BodyId idOf(const kp_world& handle, kp_body body) {
+BodyId fromC(kp_body body) {
     const std::uint64_t packed = body.id - 1;
-    const BodyId id(int(packed & 0xffffffff), int(packed >> 32));
-    require(body.id != 0 && int(id) >= 0 && handle.world.contains(id), "такого тела в мире нет");
-    return id;
+    return BodyId(int(packed & 0xffffffff), int(packed >> 32));
+}
+bool contains(const kp_world& handle, kp_body body) {
+    return body.id != 0 && int(fromC(body)) >= 0 && handle.world.contains(fromC(body));
+}
+BodyId idOf(const kp_world& handle, kp_body body) {
+    require(contains(handle, body), "такого тела в мире нет");
+    return fromC(body);
 }
 Body& bodyOf(kp_world* world, kp_body body) { return existing(world).world.body(idOf(*world, body)); }
 const Body& bodyOf(const kp_world* world, kp_body body) { return existing(world).world.body(idOf(*world, body)); }
@@ -116,6 +121,15 @@ template<class Add> kp_joint connect(kp_world* world, kp_body a, kp_body b, cons
     return {handle.joints.size()};
 }
 
+// Без AVX2 первая же широкая команда оборвала бы программу: лучше отказать словами.
+bool processorFits() {
+#if defined(__x86_64__)
+    return __builtin_cpu_supports("avx2");
+#else
+    return true;
+#endif
+}
+
 } // namespace
 
 const char* kp_error(void) { return lastError.c_str(); }
@@ -125,6 +139,7 @@ const char* kp_error(void) { return lastError.c_str(); }
 kp_world* kp_world_create(kp_step_method method) {
     return guarded([&] {
         require(method == KP_EXACT || method == KP_REALTIME, "такого шага нет");
+        require(processorFits(), "процессору не хватает команд AVX2");
         auto* const handle = new kp_world;
         handle->world.method = method == KP_EXACT ? StepMethod::Exact : StepMethod::Realtime;
         return handle;
@@ -195,6 +210,10 @@ int kp_remove_body(kp_world* world, kp_body body) {
             if (joint && (joint->a == int(id) || joint->b == int(id))) joint = nullptr;
         world->world.removeBody(id);
     });
+}
+
+int kp_contains(const kp_world* world, kp_body body) {
+    return guarded([&] { return contains(existing(world), body) ? 1 : 0; });
 }
 
 // ----------------------------------------------------------------------------------------------------------- движение

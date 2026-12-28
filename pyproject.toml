@@ -1,0 +1,41 @@
+# Движок как пакет Python: pip install . — соберёт библиотеку и положит её рядом с модулем kphysics.
+[build-system]
+requires = ["scikit-build-core>=0.10"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "kphysics"
+version = "0.1.0"
+description = "Физический движок твёрдых тел: одна сцена — один ответ до бита"
+readme = "bindings/python/README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "Kinetica Labs" }]
+keywords = ["physics", "rigid-body", "simulation", "robotics"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "License :: OSI Approved :: MIT License",
+  "Natural Language :: Russian",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.urls]
+"Код" = "https://github.com/Kinetica-Labs/kinetica-physics"
+"Книга о движке" = "https://github.com/Kinetica-Labs/kinetica-physics/blob/dev_clear/docs/README.md"
+
+[tool.scikit-build]
+cmake.define.KP_BINDINGS = "ON"
+build.targets = ["kphysics"]
+install.components = ["python"]
+wheel.packages = ["bindings/python/kphysics"]
+wheel.install-dir = "kphysics"
+wheel.py-api = "py3"
+wheel.license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+
+# Движок зовут через ctypes, поэтому один пакет годится любому Python 3.
+[tool.cibuildwheel]
+build = "cp312-manylinux_*"
+test-command = "python {project}/bindings/tests/test_kphysics.py"

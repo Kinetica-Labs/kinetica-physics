@@ -1,13 +1,16 @@
-"""Проверки обвязки. Аргумент — программа bindings-reference, та же сцена на C++."""
+"""Проверки обвязки. Аргумент — программа bindings-reference, та же сцена на C++; без него сверка с C++ пропускается."""
 
+import json
 import math
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from kphysics import EXACT, REALTIME, PhysicsError, World
 
-REFERENCE = sys.argv.pop(1)
+REFERENCE = sys.argv.pop(1) if len(sys.argv) > 1 else None
 
 
 def scene(method):
@@ -34,6 +37,7 @@ def scene(method):
     return bodies
 
 
+@unittest.skipUnless(REFERENCE, "нет программы bindings-reference")
 class SameAnswer(unittest.TestCase):
     def compare(self, method, name):
         lines = subprocess.run([REFERENCE, name], capture_output=True, text=True, check=True).stdout.splitlines()
@@ -96,6 +100,24 @@ class Laws(unittest.TestCase):
             for _ in range(60):
                 world.step(1 / 60)
             self.assertAlmostEqual(math.dist(arm.position, (0.5, 0, 0)), 0.5, delta=1e-3)
+
+
+class Show(unittest.TestCase):
+    def test_page_holds_the_motion(self):
+        world = World()
+        world.add_box((9, 1, 9), 0, (0, -0.5, 0))
+        gone = world.add_sphere(1, 1, (0, 20, 0))
+        tetrahedron = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, 0)]
+        world.add_hull(tetrahedron, 1, (0, 5, 0))
+        gone.remove()
+        with tempfile.TemporaryDirectory() as folder:
+            text = world.show(seconds=0.5, file=Path(folder) / "scene.html", browser=False).read_text(encoding="utf-8")
+        scene = json.loads(text.split("const scene = ")[1].split(";\n")[0])
+        self.assertEqual(len(scene["frames"]), 31)
+        self.assertEqual(len(scene["shapes"]), 2)  # убранного тела нет
+        self.assertEqual(len(scene["shapes"][1]["triangles"]), 4)
+        fallen = scene["frames"][0][1][1] - scene["frames"][-1][1][1]
+        self.assertAlmostEqual(fallen, 9.81 * 0.5**2 / 2, delta=1e-4)
 
 
 class Refusals(unittest.TestCase):

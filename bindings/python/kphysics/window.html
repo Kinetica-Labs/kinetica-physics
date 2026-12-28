@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>kphysics</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #e9eef3; font: 15px system-ui, sans-serif; color: #22303c; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: grab; }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px; display: flex; gap: 12px; align-items: center; }
+  button { font: inherit; padding: 6px 14px; border: 0; border-radius: 6px; background: #22303c; color: #fff; cursor: pointer; }
+  input { flex: 1; }
+  output { width: 5em; text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<canvas></canvas>
+<nav><button>Пауза</button><input type="range" min="0" value="0" aria-label="Время"><output></output></nav>
+<script>
+"use strict";
+const scene = /*СЦЕНА*/;
+const canvas = document.querySelector("canvas"), gl = canvas.getContext("webgl", { antialias: true });
+const button = document.querySelector("button"), slider = document.querySelector("input"), clock = document.querySelector("output");
+const kFrameRate = 60, kLast = scene.frames.length - 1;
+const kColors = ["#257de0", "#f47230", "#00b894", "#e0b025", "#9b6bd6", "#e05a7a"], kFixedColor = "#aab6c1";
+
+// ---- формы: тройки вершин
+
+function boxTriangles([x, y, z]) {
+  const triangles = [];
+  for (let axis = 0; axis < 3; ++axis)
+    for (const side of [-1, 1]) {
+      const corner = (u, v) => {
+        const point = [0, 0, 0];
+        point[axis] = side; point[(axis + 1) % 3] = u * side; point[(axis + 2) % 3] = v;
+        return [point[0] * x, point[1] * y, point[2] * z];
+      };
+      triangles.push([corner(-1, -1), corner(1, -1), corner(1, 1)], [corner(-1, -1), corner(1, 1), corner(-1, 1)]);
+    }
+  return triangles;
+}
+
+// Тело вращения вокруг оси y по точкам [радиус, высота] снизу вверх.
+function turnedTriangles(profile) {
+  const kSides = 28, triangles = [];
+  const at = ([r, y], k) => [r * Math.cos(2 * Math.PI * k / kSides), y, r * Math.sin(2 * Math.PI * k / kSides)];
+  for (let i = 0; i + 1 < profile.length; ++i)
+    for (let k = 0; k < kSides; ++k) {
+      const a = at(profile[i], k), b = at(profile[i], k + 1), c = at(profile[i + 1], k + 1), d = at(profile[i + 1], k);
+      triangles.push([a, d, c], [a, c, b]);
+    }
+  return triangles;
+}
+function capsuleTriangles(half, radius) { // при half = 0 — шар
+  const kRings = 16, profile = [];
+  for (let i = 0; i <= kRings; ++i) {
+    const angle = Math.PI * (i / kRings - 0.5);
+    profile.push([radius * Math.cos(angle), radius * Math.sin(angle) + (i < kRings / 2 ? -half : half)]);
+    if (i === kRings / 2) profile.splice(-1, 0, [radius, -half]);
+  }
+  return turnedTriangles(profile);
+}
+function trianglesOf(shape) {
+  if (shape.box) return boxTriangles(shape.box);
+  if (shape.capsule) return capsuleTriangles(...shape.capsule);
+  if (shape.cylinder) {
+    const [half, radius] = shape.cylinder;
+    return turnedTriangles([[0, -half], [radius, -half], [radius, half], [0, half]]);
+  }
+  return shape.triangles;
+}
+
+// ---- рисование
+
+const program = gl.createProgram();
+for (const [type, text] of [[gl.VERTEX_SHADER, `
+    attribute vec3 place, normal; uniform mat4 view; uniform vec4 turn; uniform vec3 centre; varying vec3 facing;
+    vec3 turned(vec3 v) { return v + 2.0 * cross(turn.yzw, cross(turn.yzw, v) + turn.x * v); }
+    void main() { facing = turned(normal); gl_Position = view * vec4(turned(place) + centre, 1.0); }`],
+  [gl.FRAGMENT_SHADER, `
+    precision mediump float; uniform vec3 color; varying vec3 facing;
+    void main() { gl_FragColor = vec4(color * (0.62 + 0.38 * dot(normalize(facing), vec3(-0.36, 0.80, 0.48))), 1.0); }`]]) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, text);
+  gl.compileShader(shader);
+  gl.attachShader(program, shader);
+}
+gl.linkProgram(program);
+gl.useProgram(program);
+gl.enable(gl.DEPTH_TEST);
+const uniform = name => gl.getUniformLocation(program, name);
+const [viewAt, turnAt, centreAt, colorAt] = ["view", "turn", "centre", "color"].map(uniform);
+const placeAt = gl.getAttribLocation(program, "place"), normalAt = gl.getAttribLocation(program, "normal");
+gl.enableVertexAttribArray(placeAt);
+gl.enableVertexAttribArray(normalAt);
+
+const minus = (a, b) => a.map((x, i) => x - b[i]);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = v => { const length = Math.hypot(...v) || 1; return v.map(x => x / length); };
+
+const bodies = scene.shapes.map((shape, i) => {
+  const numbers = [];
+  for (const [a, b, c] of trianglesOf(shape)) {
+    const normal = unit(cross(minus(b, a), minus(c, a)));
+    for (const corner of [a, b, c]) numbers.push(...corner, ...normal);
+  }
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(numbers), gl.STATIC_DRAW);
+  const hex = shape.fixed ? kFixedColor : kColors[i % kColors.length];
+  return { buffer, count: numbers.length / 6, color: [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16) / 255) };
+});
+
+// Камера смотрит на середину подвижных тел первого кадра и отходит так, чтобы они поместились.
+const moving = scene.frames[0].filter((_, i) => !scene.shapes[i].fixed).map(state => state.slice(0, 3));
+const shown = moving.length ? moving : scene.frames[0].map(state => state.slice(0, 3));
+const target = [0, 1, 2].map(k => (Math.min(...shown.map(p => p[k])) + Math.max(...shown.map(p => p[k]))) / 2);
+const camera = { around: 0.7, above: 0.35, distance: 6 + 2 * Math.max(...shown.map(p => Math.hypot(...minus(p, target)))) };
+
+function viewMatrix() {
+  const flat = Math.cos(camera.above);
+  const back = [flat * Math.sin(camera.around), Math.sin(camera.above), flat * Math.cos(camera.around)];
+  const right = unit(cross([0, 1, 0], back)), up = cross(back, right);
+  const eye = target.map((x, k) => x + camera.distance * back[k]);
+  const zoom = 1.7, aspect = canvas.width / canvas.height, near = 0.1, far = 1000;
+  const rows = [[...right.map(x => x * zoom / Math.max(aspect, 1)), 0], [...up.map(x => x * zoom * Math.min(aspect, 1)), 0]];
+  rows[0][3] = -dot(rows[0], eye); rows[1][3] = -dot(rows[1], eye);
+  const depth = dot(back, eye), scale = (far + near) / (near - far), shift = 2 * far * near / (near - far);
+  rows.push([...back.map(x => x * scale), -depth * scale + shift], [...back.map(x => -x), depth]);
+  return new Float32Array([0, 1, 2, 3].flatMap(column => rows.map(row => row[column])));
+}
+
+function draw(frame) {
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = canvas.clientWidth * ratio; canvas.height = canvas.clientHeight * ratio;
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.914, 0.933, 0.953, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(viewAt, false, viewMatrix());
+  bodies.forEach((body, i) => {
+    const state = scene.frames[frame][i];
+    gl.uniform3fv(centreAt, state.slice(0, 3));
+    gl.uniform4fv(turnAt, state.slice(3, 7));
+    gl.uniform3fv(colorAt, body.color);
+    gl.bindBuffer(gl.ARRAY_BUFFER, body.buffer);
+    gl.vertexAttribPointer(placeAt, 3, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(normalAt, 3, gl.FLOAT, false, 24, 12);
+    gl.drawArrays(gl.TRIANGLES, 0, body.count);
+  });
+}
+
+// ---- время и мышь
+
+slider.max = kLast;
+let playing = true, time = Math.min(Number(location.hash.slice(1)) || 0, kLast / kFrameRate), before = performance.now();
+if (location.hash) playing = false; // scene.html#1.5 — открыть на полутора секундах
+const show = () => { button.textContent = playing ? "Пауза" : "Пуск"; };
+show();
+button.onclick = () => { playing = !playing; if (time * kFrameRate >= kLast) time = 0; show(); };
+slider.oninput = () => { time = slider.value / kFrameRate; playing = false; show(); };
+canvas.onpointerdown = event => canvas.setPointerCapture(event.pointerId);
+canvas.onpointermove = event => {
+  if (!event.buttons) return;
+  camera.around -= event.movementX * 0.006;
+  camera.above = Math.min(1.5, Math.max(-0.1, camera.above + event.movementY * 0.006));
+};
+canvas.addEventListener("wheel", event => {
+  event.preventDefault();
+  camera.distance *= Math.exp(event.deltaY * 0.001);
+}, { passive: false });
+
+requestAnimationFrame(function tick(now) {
+  if (playing) time += (now - before) / 1000;
+  before = now;
+  if (playing && time * kFrameRate >= kLast) { playing = false; time = kLast / kFrameRate; show(); }
+  const frame = Math.min(kLast, Math.round(time * kFrameRate));
+  slider.value = frame;
+  clock.textContent = (frame / kFrameRate).toFixed(2) + " с";
+  draw(frame);
+  requestAnimationFrame(tick);
+});
+</script>
+</html>

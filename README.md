@@ -73,17 +73,21 @@ ball = world.add_sphere(radius=0.5, mass=1, position=(0, 3, 0))
 for frame in range(120):
     world.step(1 / 60)
 print(ball.position)  # y — около 0.5: мяч лежит на полу
+world.show()  # что будет дальше — в браузере
 ```
 
 ```sh
-cmake -B build -DKP_BINDINGS=ON && cmake --build build --parallel
-PYTHONPATH=bindings/python python3 bindings/python/falling_ball.py
+pip install kphysics
+python3 -m kphysics    # готовая сцена: шар разбивает стенку
 ```
 
-Ставить ничего не нужно, хватает самого Python. Ответ тот же, что из C++, до последнего бита: это проверяет сборка.
+![Шар пробивает стенку из кубиков: до удара и через полсекунды после](docs/figures/python-wall.png)
+
+Готовый пакет есть для Linux на x86-64 (с AVX2) и ARM64. На других системах его пока никто не проверял; собрать самому —
+`pip install .` в этой папке. Ответ тот же, что из C++, до последнего бита: это проверяет сборка.
 
 Другим языкам служит тот же фасад на Си — [`bindings/kphysics.h`](bindings/kphysics.h). Почти каждый язык умеет звать функции Си,
-а образец обвязки — [`kphysics.py`](bindings/python/kphysics.py). В фасаде есть простые формы, толчки и силы, четыре сочленения с
+а образец обвязки — [`kphysics`](bindings/python/kphysics/__init__.py). В фасаде есть простые формы, толчки и силы, четыре сочленения с
 мотором и пределами. Остального, что умеет движок, — составных тел, событий, луча, сна — в нём пока нет.
 
 ## Своя математика

@@ -14,6 +14,9 @@ endif()
 # Код внутри библиотеки обязан работать по любому адресу. Без KP_BINDINGS движок собирается как прежде.
 set_target_properties(kinetica-physics PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# pip install . кладёт библиотеку в пакет kphysics, рядом с его __init__.py (pyproject.toml).
+install(TARGETS kphysics LIBRARY DESTINATION . COMPONENT python RUNTIME DESTINATION . COMPONENT python)
+
 # Заголовок понимает настоящий компилятор Си.
 add_executable(first-cube-c tests/first_cube.c)
 target_link_libraries(first-cube-c PRIVATE kphysics)
