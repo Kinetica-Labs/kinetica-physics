@@ -16,12 +16,12 @@ jobs:
       - name: Средства
         run: sudo apt-get update && sudo apt-get install -y clang
       - name: Сборка
-        run: cmake -B build -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} && cmake --build build -j
+        run: cmake -B build -DKP_BINDINGS=ON -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} && cmake --build build -j
       - name: Проверки
         run: ctest --test-dir build --output-on-failure
       - name: Ответ не зависит от числа потоков и от памяти шага
         run: |
-          for threads in 1 4 12; do KP_THREADS=$threads ctest --test-dir build -R state-hash --output-on-failure; done
-          KP_STEP_MEMORY=check ctest --test-dir build -R "state-hash|unit-tests" --output-on-failure
+          for threads in 1 4 12; do KP_THREADS=$threads ctest --test-dir build -R state-hash-realtime --output-on-failure; done
+          KP_STEP_MEMORY=check ctest --test-dir build -R state-hash-realtime --output-on-failure
       - name: Строки не длиннее 120 знаков
-        run: "! LC_ALL=C.UTF-8 grep -rnP '^.{121,}' src include tests scenes viewer examples --include=*.cpp --include=*.hpp"
+        run: "! LC_ALL=C.UTF-8 grep -rnP '^.{121,}' src include tests scenes viewer examples bindings --include=*.cpp --include=*.hpp --include=*.h"

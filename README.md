@@ -4,7 +4,7 @@
 бит в бит — на любом числе потоков, у g++ и clang++, на процессорах x86-64 с AVX2 и ARM.
 
 **Куда дальше:** [первый куб](#первый-куб) · [примеры](#примеры) · [книга о движке: математика и код](docs/README.md) ·
-[точность и скорость рядом с другими](BENCHMARK.md) · [окно со сценами](#окно)
+[Python и другие языки](#python-и-другие-языки) · [точность и скорость рядом с другими](BENCHMARK.md) · [окно со сценами](#окно)
 
 ## Первый куб
 
@@ -61,6 +61,30 @@ target_link_libraries(my_program PRIVATE kinetica-physics)
 ```
 
 Почему ответ именно такой, объясняет [книга о движке](docs/README.md).
+
+## Python и другие языки
+
+```python
+from kphysics import World
+
+world = World()
+world.add_box(size=(20, 1, 20), mass=0, position=(0, -0.5, 0))  # пол: масса 0 — неподвижен
+ball = world.add_sphere(radius=0.5, mass=1, position=(0, 3, 0))
+for frame in range(120):
+    world.step(1 / 60)
+print(ball.position)  # y — около 0.5: мяч лежит на полу
+```
+
+```sh
+cmake -B build -DKP_BINDINGS=ON && cmake --build build --parallel
+PYTHONPATH=bindings/python python3 bindings/python/falling_ball.py
+```
+
+Ставить ничего не нужно, хватает самого Python. Ответ тот же, что из C++, до последнего бита: это проверяет сборка.
+
+Другим языкам служит тот же фасад на Си — [`bindings/kphysics.h`](bindings/kphysics.h). Почти каждый язык умеет звать функции Си,
+а образец обвязки — [`kphysics.py`](bindings/python/kphysics.py). В фасаде есть простые формы, толчки и силы, четыре сочленения с
+мотором и пределами. Остального, что умеет движок, — составных тел, событий, луча, сна — в нём пока нет.
 
 ## Своя математика
 
@@ -150,7 +174,7 @@ glm::vec3 seen = body.position;
 касания одной пары тел; точка **держит**, **скользит** или **открыта**.
 
 Рядом с движком: [`examples`](examples) — шесть примеров, начинать с [`FallingBox`](examples/FallingBox.cpp); [`scenes`](scenes) —
-сцены, общие для окна и проверок; [`tests`](tests) — проверки; [`viewer`](viewer) — окно.
+сцены, общие для окна и проверок; [`tests`](tests) — проверки; [`viewer`](viewer) — окно; [`bindings`](bindings) — фасад на Си и Python.
 
 ## Окно
 
