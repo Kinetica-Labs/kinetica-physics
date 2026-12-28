@@ -12,7 +12,7 @@ chain     основной 63a1b055fc22b192
 buckets   основной 75e5c79b3d1b60bf
 balls     основной 57dc055c275cf0bf
 pile      основной 91b7856604065495
-gripper   основной 80fb0d148e60bbf6
+gripper   основной 5c1d44b50f8a1bde
 bowl      основной 0a77cb4818cc1d8d
 hills     основной 6b024c947e660c78
 swing     основной 113059a11ae5dbb4

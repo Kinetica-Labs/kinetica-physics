@@ -313,16 +313,25 @@ struct ContactSearch::FrameSearch {
         return &contact;
     }
 
+    // Держит ли сочленение тело, которому принадлежит часть part.
+    bool isLinked(int part) const {
+        return !search.m_isLinked.empty() && search.m_isLinked[size_t(placement.owners[size_t(part)].first)];
+    }
+
     // Точки касания пары в этом кадре; false — касания нет, и пара запоминается как разошедшаяся. Касание
     // нужно, если зазор меньше kSpeculativeDistance плюс сближение пары за кадр: иначе быстрое тело входило
     // бы в опору, не получив площадки. Исключение — быстрое тело против неподвижного: его останавливает
     // проверка пути (sweepFraction), а площадка издали дала бы удар в воздухе. Против подвижного проверки
-    // пути нет: в падающем столбике куб иначе входил в остановленный под ним куб.
+    // пути нет: в падающем столбике куб иначе входил в остановленный под ним куб. И у быстрого тела на
+    // сочленении проверки пути нет: конец кадра остановил бы его одного, а сосед по сочленению шёл бы дальше — два
+    // бруска, упавшие на пол на 3,7 м/с, расходились на 25 мм. Сочленение самой опоры не в счёт: за неё держится
+    // нить мыши в окне, и тогда без проверки пути остались бы все тела над полом.
     bool touch(Neighbour& pair, const Contact* previous, Contact& contact) const {
         const PlacedPart& a = placement.parts[pair.partA];
         const PlacedPart& b = placement.parts[pair.partB];
         const PairMotion motion{b.shift - a.shift, a.rotationShift + b.rotationShift, kSpeculativeDistance};
-        const bool isPathChecked = (a.isFast && b.isFixed) || (b.isFast && a.isFixed);
+        const bool isPathChecked = (a.isFast && b.isFixed && !isLinked(pair.partA)) ||
+                                   (b.isFast && a.isFixed && !isLinked(pair.partB));
         const Real band = kSpeculativeDistance +
                           (isPathChecked ? Real(0) : motion.shift.length() + motion.rotationShift);
         Real separationBound = 0; // м: на столько тела разошлись, если касания нет

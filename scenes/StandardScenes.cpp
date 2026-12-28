@@ -427,13 +427,15 @@ std::string pileVerdict(const World&, const World& now) {
 
 // --- захват: два пальца на ползунах сжимают кубик и поднимают его ---------------------------------
 // Пальцы сводит привод скорости с пределом силы 50 Н; трение 0,5 держит кубик в килограмм силой
-// до 2 · 0,5 · 50 = 50 Н. Через секунду каретка с пальцами едет вверх на 0,2 м/с.
+// до 2 · 0,5 · 50 = 50 Н. Через секунду каретка с пальцами едет вверх на 0,2 м/с. У подъёма тоже предел — 200 Н,
+// втрое больше веса захвата с кубиком: на девятой секунде пальцы упираются в неподвижный блок наверху, и привод без
+// предела тащил бы их сквозь блок, разрывая сочленения пальцев на 373 мм.
 World gripper() {
     World world = withFloor();
     const BodyId base = world.addBody(Body::box({0.05, 0.05, 0.05}, 0, {0, 2, 0}));
     const BodyId carriage = world.addBody(Body::box({0.3, 0.03, 0.1}, 500, {0, 0.5, 0}));
     SliderJoint& lift = addSlider(world, base, carriage, {0, 0.5, 0}, {0, 1, 0});
-    lift.holdSpeed = true;
+    lift.holdSpeed = true, lift.driveStrength = 200;
     for (int side = -1; side <= 1; side += 2) {
         const BodyId finger = world.addBody(Body::box({0.02, 0.2, 0.05}, 500, {Real(0.15 * side), 0.26, 0}));
         SliderJoint& slide = addSlider(world, carriage, finger, {Real(0.15 * side), 0.5, 0}, {Real(-side), 0, 0});

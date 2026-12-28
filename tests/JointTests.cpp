@@ -213,6 +213,27 @@ void softJointsStayTogether() {
     }
 }
 
+// Два бруска на шаровом сочленении падают на пол с высоты 0,7 м и ударяются о него на 3,7 м/с. Брусок, который быстрее
+// своей толщины за кадр, касание с неподвижной опорой раньше получал только от проверки пути: конец кадра
+// останавливал его одного, второй шёл дальше, и сочленение рвалось на 25 мм (случайная сцена 1288 охотника за
+// ошибками). Допуск 5 мм — как у шага с постоянной ценой в остальных проверках сочленений.
+void fastJointedBarsHitFloor() {
+    World world = worldOf(StepMethod::Realtime);
+    world.addBody(slab(100));
+    const Vector3 firstHalf{0.1103, 0.1743, 0.0871};
+    const Vector3 secondHalf{0.1810, 0.1583, 0.1656};
+    const Vector3 first{0, 0.8753, 0};
+    const Vector3 anchorPoint = first + Vector3{firstHalf.x + Real(0.01), 0, 0};
+    const Vector3 second = anchorPoint + Vector3{secondHalf.x + Real(0.01), 0, 0};
+    const BodyId a = world.addBody(Body::box(firstHalf, 1000, first));
+    const BodyId b = world.addBody(Body::box(secondHalf, 1000, second));
+    addBallJoint(world, a, b, anchorPoint);
+    Real worst = 0;
+    for (int frame = 0; frame < 60; ++frame)
+        world.step(kFrame), worst = std::max(worst, world.joints().largestError(world.bodies()));
+    CHECK(worst < 5e-3, "быстрые бруски на сочленении у пола: разрыв %.1f мм", 1e3 * double(worst));
+}
+
 } // namespace
 
 void jointTests() {
@@ -225,4 +246,5 @@ void jointTests() {
     chainsHold();
     realtimeStepJointsHold();
     softJointsStayTogether();
+    fastJointedBarsHitFloor();
 }

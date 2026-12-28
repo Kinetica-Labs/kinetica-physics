@@ -1,4 +1,5 @@
 #include "Scenes.hpp"
+#include "world/WorldJoints.hpp"
 #include "GlRenderer.hpp"
 
 #include "scenes/BeamScene.hpp"
@@ -59,6 +60,26 @@ World ballHitsStack() {
     Body ball = Body::sphere(0.15, 1000, {-2, 0.9, 0});
     ball.linearMomentum = {5 / ball.mass.inverseMass, 0, 0};
     world.addBody(ball);
+    return world;
+}
+
+// Пять пар брусков на шаровом сочленении падают на пол с высоты от 0,6 до 2 м. Перед ударом брусок быстрый, а пол
+// неподвижен: касание с полом ему нужно заранее, иначе конец кадра остановит его одного и разорвёт сочленение.
+// Сцена найдена охотником за ошибками (случайная сцена 1288); панель показывает наибольший разрыв.
+World jointedBarsFall() {
+    World world = withFloor();
+    const Vector3 firstHalf{0.1103, 0.1743, 0.0871};
+    const Vector3 secondHalf{0.1810, 0.1583, 0.1656};
+    const Real gap = 0.01; // м между бруском и точкой сочленения
+    const Real heights[] = {0.6, 0.875, 1.2, 1.6, 2.0};
+    for (int k = 0; k < 5; ++k) {
+        const Vector3 first{0, heights[k], Real(k - 2)};
+        const Vector3 anchor = first + Vector3{firstHalf.x + gap, 0, 0};
+        const Vector3 second = anchor + Vector3{secondHalf.x + gap, 0, 0};
+        const BodyId a = world.addBody(Body::box(firstHalf, 1000, first));
+        const BodyId b = world.addBody(Body::box(secondHalf, 1000, second));
+        addBallJoint(world, a, b, anchor);
+    }
     return world;
 }
 
@@ -243,6 +264,8 @@ const std::vector<Scene>& scenes() {
                       &water, nullptr, "вода и механизмы", water.key, 8, drawWaterSurface});
       list.push_back({gears.title, gears.build, gears.lookAt, gears.distance, gear_train::drive,
                       &gears, nullptr, "вода и механизмы", gears.key, 1, drawGearMarks});
+      list.push_back({"бруски на сочленении падают на пол", jointedBarsFall, {0.15, 0.5, 0}, 6,
+                      nullptr, nullptr, nullptr, "проверка контактов", "jointed-bars"});
       list.push_back({"наклонное ведро на кромке", bucketsOnRim, {0, 0.33, 0}, 1.1,
                       nullptr, nullptr, nullptr, "проверка контактов", "bucket-rim"});
       list.push_back({"обрушение пирамиды из 1000 кубов", [] { return stressCubes(false); }, {0,1,0}, 9,

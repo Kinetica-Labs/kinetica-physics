@@ -11,7 +11,7 @@ chain     точный   1c4088eca8849e82
 buckets   точный   3de6d5e403ffca47
 balls     точный   34ad9f9b3fb5cca1
 pile      точный   15437ed24640fdd5
-gripper   точный   9a3427d6e0d01139
+gripper   точный   65bb03db45ce6684
 bowl      точный   afb88ceedec32cd8
 hills     точный   c996a417a3066c35
 swing     точный   da8081e7db2d62c3
