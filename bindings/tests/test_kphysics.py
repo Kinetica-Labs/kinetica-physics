@@ -2,6 +2,7 @@
 
 import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,14 @@ from pathlib import Path
 from kphysics import EXACT, REALTIME, PhysicsError, World
 
 REFERENCE = sys.argv.pop(1) if len(sys.argv) > 1 else None
+BROWSER = shutil.which("google-chrome")
+# Кадры по 16 мс, первый — раньше загрузки страницы: так бывает в браузере, когда страница тяжёлая.
+EARLY_FRAMES = """<!DOCTYPE html><meta charset="utf-8"><script>
+{
+  let time = performance.now() - 200;
+  window.requestAnimationFrame = draw => { time += 16; if (time < 2000) setTimeout(draw, 0, time); };
+}
+</script>"""
 
 
 def scene(method):
@@ -118,6 +127,18 @@ class Show(unittest.TestCase):
         self.assertEqual(len(scene["shapes"][1]["triangles"]), 4)
         fallen = scene["frames"][0][1][1] - scene["frames"][-1][1][1]
         self.assertAlmostEqual(fallen, 9.81 * 0.5**2 / 2, delta=1e-4)
+
+    @unittest.skipUnless(BROWSER, "нет Chrome")
+    def test_page_plays_by_itself(self):
+        world = World()
+        world.add_sphere(1, 1, (0, 5, 0))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            page = world.show(seconds=0.5, file=Path(folder) / "scene.html", browser=False)
+            page.write_text(EARLY_FRAMES + page.read_text(encoding="utf-8"), encoding="utf-8")
+            command = [BROWSER, "--headless", "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+                       f"--user-data-dir={folder}/profile", "--virtual-time-budget=3000", "--dump-dom", page.as_uri()]
+            text = subprocess.run(command, capture_output=True, text=True, timeout=60).stdout
+        self.assertIn("0.50 с</output>", text, "страница не доиграла: остановилась на ошибке")
 
 
 class Refusals(unittest.TestCase):

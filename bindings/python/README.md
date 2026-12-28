@@ -8,7 +8,7 @@ pip install kphysics
 python3 -m kphysics    # готовая сцена в браузере: шар разбивает стенку
 ```
 
-![Шар пробивает стенку из кубиков](https://raw.githubusercontent.com/Kinetica-Labs/kinetica-physics/dev_clear/docs/figures/python-wall.gif)
+![Шар пробивает стенку из кубиков](https://raw.githubusercontent.com/Kinetica-Labs/kinetica-physics/v0.1.1/docs/figures/python-wall.gif)
 
 ```python
 from kphysics import World

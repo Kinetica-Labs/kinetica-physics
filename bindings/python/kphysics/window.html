@@ -149,7 +149,7 @@ function draw(frame) {
 // ---- время и мышь
 
 slider.max = kLast;
-let playing = true, time = Math.min(Number(location.hash.slice(1)) || 0, kLast / kFrameRate), before = performance.now();
+let playing = true, time = Math.min(Number(location.hash.slice(1)) || 0, kLast / kFrameRate), before = Infinity;
 if (location.hash) playing = false; // scene.html#1.5 — открыть на полутора секундах
 const show = () => { button.textContent = playing ? "Пауза" : "Пуск"; };
 show();
@@ -167,7 +167,7 @@ canvas.addEventListener("wheel", event => {
 }, { passive: false });
 
 requestAnimationFrame(function tick(now) {
-  if (playing) time += (now - before) / 1000;
+  if (playing) time += Math.max(0, now - before) / 1000; // первый кадр времени не прибавляет
   before = now;
   if (playing && time * kFrameRate >= kLast) { playing = false; time = kLast / kFrameRate; show(); }
   const frame = Math.min(kLast, Math.round(time * kFrameRate));
