@@ -114,9 +114,8 @@ world.show()  # что будет дальше — в браузере
 никто не проверял; собрать самому — `pip install .` в этой папке. Ответ тот же, что из C++, до последнего бита: это проверяет сборка.
 
 Сам движок на C++ собирается и на Windows — clang (llvm-mingw) и g++ (MinGW): его проверки проходят, ответ тот же, что на Linux, до бита.
-Python на Windows тоже работает, но готового пакета пока нет. Соберите движок с `-DKP_BINDINGS=ON`, путь к `libkphysics.dll` укажите в
-переменной `KPHYSICS_LIBRARY`, а рядом с ней положите библиотеки компилятора (у g++ — `libstdc++-6.dll`, `libgcc_s_seh-1.dll`,
-`libwinpthread-1.dll`; у clang — `libc++.dll`, `libunwind.dll`).
+Python на Windows тоже работает, но готового пакета пока нет: соберите движок сами, с `-DKP_BINDINGS=ON` в папку `build`, и добавьте
+`bindings/python` в `PYTHONPATH`. Библиотеку `kphysics.dll` Python найдёт сам.
 
 Другим языкам служит тот же фасад на Си — [`bindings/kphysics.h`](bindings/kphysics.h). Почти каждый язык умеет звать функции Си,
 а образец обвязки — [`kphysics`](bindings/python/kphysics/__init__.py). В фасаде есть простые формы, толчки и силы, четыре сочленения с

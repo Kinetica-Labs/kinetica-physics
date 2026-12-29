@@ -11,6 +11,12 @@ set_target_properties(kphysics PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILIT
 if(UNIX AND NOT APPLE)
   target_link_options(kphysics PRIVATE -Wl,--exclude-libs,ALL)
 endif()
+# MinGW: Python ищет kphysics.dll, без приставки lib. Библиотеки компилятора — внутри: рядом с Python их нет,
+# и файл не загрузился бы.
+if(MINGW)
+  set_target_properties(kphysics PROPERTIES PREFIX "")
+  target_link_options(kphysics PRIVATE -static)
+endif()
 # Код внутри библиотеки обязан работать по любому адресу. Без KP_BINDINGS движок собирается как прежде.
 set_target_properties(kinetica-physics PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
