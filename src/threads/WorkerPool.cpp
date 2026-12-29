@@ -15,8 +15,16 @@ constexpr unsigned kMostThreads = 8;
 
 } // namespace
 
+// На Windows общий пул не удаляется. Когда движок собран в DLL, система при выходе сначала обрывает все потоки и
+// только потом удаляет статические объекты. Оборванный поток навсегда числится ждущим m_wake, и удаление m_wake
+// у g++ (MinGW) ждёт его вечно: программа всё посчитала, но не закрывается.
 WorkerPool& WorkerPool::shared() {
-    static WorkerPool pool(int(std::clamp(std::thread::hardware_concurrency(), 1u, kMostThreads)));
+    const int threads = int(std::clamp(std::thread::hardware_concurrency(), 1u, kMostThreads));
+#ifdef _WIN32
+    static WorkerPool& pool = *new WorkerPool(threads);
+#else
+    static WorkerPool pool(threads);
+#endif
     return pool;
 }
 
