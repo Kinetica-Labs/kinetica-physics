@@ -87,7 +87,7 @@ void Viewer::finishFrame() {
 void Viewer::explode(Vector3 direction) {
     constexpr Real kRadius = Real(1.5);    // м
     constexpr Real kImpulsePerArea = 1000; // Н·с/м²: куб со стороной 1 м рядом с взрывом получит 1000 Н·с
-    const RayHit hit = castRay(world, {camera.eye(), direction});
+    const CastHit hit = castRay(world, {camera.eye(), direction});
     if (hit) applyExplosionForce(world, hit.point, kRadius, kImpulsePerArea);
 }
 
@@ -108,7 +108,7 @@ bool Viewer::grabAt(Vector3 direction) {
     std::vector<Body> movable = world.bodies();
     for (size_t i = 0; i < movable.size(); ++i)
         if (movable[i].hasInfiniteMass() && !world.asleep(world.idAt(int(i)))) movable[i].shape = nullptr;
-    const RayHit hit = castRay(movable, {camera.eye(), direction});
+    const CastHit hit = castRay(movable, {camera.eye(), direction});
     if (!hit) return false;
     const BodyId held = world.idAt(hit.body);
     world.wake(held); // спящее тело на время сна неподвижно: сначала разбудить

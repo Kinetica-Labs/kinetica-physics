@@ -4,7 +4,7 @@
 #include "Check.hpp"
 
 #include "collision/ContactPair.hpp"
-#include "collision/RayCast.hpp"
+#include "collision/SceneQuery.hpp"
 #include "body/CompoundBodyBuilder.hpp"
 
 #include <algorithm>
@@ -152,7 +152,7 @@ static void filterExcludesPairs() {
         const bool found = !PairFinder(bodies, {0, Real(-9.81), 0}).pairs(Real(1) / 60).empty();
         CHECK(found == c.touch, "пол {%d %d %d}, куб {%d %d %d}: пара %s", int(c.floor.marks), int(c.floor.ignores),
               c.floor.group, int(c.box.marks), int(c.box.ignores), c.box.group, found ? "найдена" : "не найдена");
-        const RayHit below = castRay(bodies, {{0, 3, 0}, {0, -1, 0}}, &bodies[1]);
+        const CastHit below = castRay(bodies, {{0, 3, 0}, {0, -1, 0}}, &bodies[1]);
         CHECK(bool(below) == c.touch, "луч от куба вниз %s пол, а куб его %s", below ? "видит" : "не видит",
               c.touch ? "касается" : "не касается");
     }

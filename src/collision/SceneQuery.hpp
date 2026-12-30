@@ -10,7 +10,7 @@
 
 namespace kp {
 
-struct RayHit {
+struct CastHit {
     int body = -1; // номер тела; −1 — на пути никого
     int part = 0;  // номер части (Body::part)
     Real distance = 0;
@@ -23,11 +23,11 @@ struct RayHit {
 
 // Ближайшее к началу луча пересечение с поверхностями тел. Начало луча внутри тела — попадание
 // на нулевом расстоянии.
-RayHit castRay(const std::vector<Body>& bodies, const Ray& ray, const Body* excluded = nullptr);
-// Начало осей формы едет по лучу path, поворот orientation не меняется. RayHit::distance — путь до касания; ноль —
+CastHit castRay(const std::vector<Body>& bodies, const Ray& ray, const Body* excluded = nullptr);
+// Начало осей формы едет по лучу path, поворот orientation не меняется. CastHit::distance — путь до касания; ноль —
 // форма касается тела уже в начале.
-RayHit castShape(const std::vector<Body>& bodies, const ConvexShape& shape, Quaternion orientation, const Ray& path,
-                 const Body* excluded = nullptr);
+CastHit castShape(const std::vector<Body>& bodies, const ConvexShape& shape, Quaternion orientation, const Ray& path,
+                  const Body* excluded = nullptr);
 // Номера тел, которых касается форма в позе pose, по возрастанию.
 std::vector<int> overlapShape(const std::vector<Body>& bodies, const ConvexShape& shape, const Transform& pose,
                               const Body* excluded = nullptr);

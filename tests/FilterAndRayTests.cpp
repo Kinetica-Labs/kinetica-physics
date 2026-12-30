@@ -63,7 +63,7 @@ void collisionFilter() {
     car.filter.ignores = 0b1, other.filter.marks = 0b1;
     const BodyId sensor = world.addBody(car), behind = world.addBody(wall);
     world.addBody(other);
-    const RayHit seen = castRay(world.bodies(), {{3, 1, 0}, {1, 0, 0}}, &world.body(sensor));
+    const CastHit seen = castRay(world.bodies(), {{3, 1, 0}, {1, 0, 0}}, &world.body(sensor));
     CHECK(seen.body == int(behind), "луч датчика упёрся в тело %d, которого его тело не касается, а не в стену",
           seen.body);
 }
@@ -74,15 +74,15 @@ void rayFindsNearestBody() {
     const BodyId ball = world.addBody(Body::sphere(0.5, 1000, {0, 1, 0}));
     const BodyId box = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {2, 0.5, 0}));
     const BodyId ring = world.addBody(CompoundBodyBuilder::torus(0.5, 0.1, 1000, {0, 0, 4}));
-    const RayHit onBall = castRay(world, {{0, 1, 5}, {0, 0, -3}, 100});
+    const CastHit onBall = castRay(world, {{0, 1, 5}, {0, 0, -3}, 100});
     CHECK(onBall.body == int(ball), "луч вдоль −z попал в тело %d, а не в шар", onBall.body);
     CHECK_NEAR(onBall.distance, 4.5, 1e-6); // тор лежит ниже луча
-    const RayHit onBox = castRay(world, {{2, 5, 0}, {0, -1, 0}});
+    const CastHit onBox = castRay(world, {{2, 5, 0}, {0, -1, 0}});
     CHECK(onBox.body == int(box), "луч сверху попал в тело %d, а не в куб", onBox.body);
     CHECK_NEAR(onBox.distance, 4, 1e-6);
     CHECK_NEAR(onBox.normal.y, 1, 1e-6);
     CHECK_NEAR(onBox.point.y, 1, 1e-6);
-    const RayHit first = castRay(world, {{-5, 1, 0}, {1, 0, 0}});
+    const CastHit first = castRay(world, {{-5, 1, 0}, {1, 0, 0}});
     CHECK(first.body == int(ball), "из двух тел на пути луч выбрал не ближнее");
     CHECK_NEAR(first.distance, 4.5, 1e-6);
     CHECK_NEAR(first.normal.x, -1, 1e-6);
@@ -90,7 +90,7 @@ void rayFindsNearestBody() {
     CHECK(!castRay(world, {{-5, 1, 0}, {1, 0, 0}, 4}), "луч короче расстояния до тела в него попал");
     // Тор — составное тело: сквозь отверстие луч проходит, в трубку попадает.
     CHECK(!castRay(world, {{0, 5, 4}, {0, -1, 0}}), "луч прошёл не сквозь отверстие тора");
-    const RayHit onRing = castRay(world, {{0.5, 5, 4}, {0, -1, 0}});
+    const CastHit onRing = castRay(world, {{0.5, 5, 4}, {0, -1, 0}});
     CHECK(onRing.body == int(ring), "луч над трубкой тора в него не попал");
     CHECK_NEAR(onRing.distance, 4.9, 0.02);
 }
@@ -99,18 +99,18 @@ void rayFindsNearestBody() {
 void shapeCastStopsAtFirstTouch() {
     World world = weightless();
     const BodyId box = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0}));
-    const RayHit ball = castShape(world, Sphere(Real(0.3)), {}, {{0.2, 5, 0}, {0, -2, 0}});
+    const CastHit ball = castShape(world, Sphere(Real(0.3)), {}, {{0.2, 5, 0}, {0, -2, 0}});
     CHECK(ball.body == int(box), "шар не доехал до куба");
     CHECK_NEAR(ball.distance, 3.7, 1e-6);
     CHECK_NEAR((ball.point - Vector3{0.2, 1, 0}).length(), 0, 1e-6);
     CHECK_NEAR((ball.normal - Vector3{0, 1, 0}).length(), 0, 1e-6);
 
     const Quaternion edgeDown = Quaternion::fromRotationVector({0, 0, kPi / 4});
-    const RayHit edge = castShape(world, ConvexHull::box({0.5, 0.5, 0.5}), edgeDown, {{0, 5, 0}, {0, -1, 0}});
+    const CastHit edge = castShape(world, ConvexHull::box({0.5, 0.5, 0.5}), edgeDown, {{0, 5, 0}, {0, -1, 0}});
     CHECK_NEAR(edge.distance, 4 - std::sqrt(0.5), 1e-6);
     CHECK(!castShape(world, Sphere(Real(0.3)), {}, {{0, 5, 0}, {0, -1, 0}, Real(3.6)}), "путь короче, а касание есть");
     CHECK(!castShape(world, Sphere(Real(0.3)), {}, {{0.9, 5, 0}, {0, -1, 0}}), "шар прошёл мимо, а касание есть");
-    const RayHit inside = castShape(world, Sphere(Real(0.3)), {}, {{0, 0.5, 0}, {1, 0, 0}});
+    const CastHit inside = castShape(world, Sphere(Real(0.3)), {}, {{0, 0.5, 0}, {1, 0, 0}});
     CHECK(inside && inside.distance == 0, "старт внутри тела: путь %g вместо нуля", double(inside.distance));
 
     for (const Real gap : {Real(0.59), Real(0.61)}) {
@@ -147,7 +147,7 @@ void shapeCastAgreesWithDistance() {
                                                         target.shapePose());
             return closest.coresOverlap ? Real(-1) : closest.distance;
         };
-        const RayHit hit = castShape({target}, *mover, turn, {from, unit, length});
+        const CastHit hit = castShape({target}, *mover, turn, {from, unit, length});
         const Real free = hit ? hit.distance : length;
         hits += bool(hit);
         early += hit && gapAt(free - kBefore) > kBefore + 2e-7;

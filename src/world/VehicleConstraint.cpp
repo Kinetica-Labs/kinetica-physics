@@ -27,7 +27,7 @@ VehicleWheel VehicleConstraint::wheel(const World& world, size_t index, VehicleI
     const Vector3 anchor = body.pose().point(mount.anchor);
     VehicleWheel result{anchor - m_restLength * up, up.cross(heading), {}, {}};
     const Real reach = m_restLength + m_radius;
-    const RayHit hit = castRay(world.bodies(), {anchor, -up, reach}, &body);
+    const CastHit hit = castRay(world.bodies(), {anchor, -up, reach}, &body);
     if (!hit) return result;
     const Vector3 normal = hit.normal;
     const Real incidence = up.dot(normal);

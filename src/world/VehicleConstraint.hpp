@@ -22,7 +22,7 @@ struct VehicleInput {
 
 struct VehicleWheel {
     Vector3 centre, axle; // положение и ось для отображения в мире
-    RayHit ground;
+    CastHit ground;
     Vector3 force; // Н, сила дороги на шасси в точке ground.point
 };
 

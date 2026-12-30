@@ -82,7 +82,7 @@ add_library(kinetica-physics STATIC
   collision/PartPlacement.cpp
   collision/PartShape.cpp
   collision/SealedFaces.cpp
-  collision/RayCast.cpp
+  collision/SceneQuery.cpp
   collision/ShapeTree.cpp
   collision/ShapeTreeRebuild.cpp
 

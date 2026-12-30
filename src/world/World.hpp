@@ -12,7 +12,7 @@
 // шагами, идёт дальше бит в бит как оригинал.
 
 #include "body/Body.hpp"
-#include "collision/RayCast.hpp"
+#include "collision/SceneQuery.hpp"
 #include "dynamics/StepReport.hpp"
 #include "dynamics/StepSettings.hpp"
 #include "joints/JointReaction.hpp"
@@ -124,7 +124,7 @@ public:
     bool contains(BodyId id) const {
         return size_t(id) < m_bodies.size() && idAt(int(id)) == id && isTaken(id.generation());
     }
-    // Номер тела, которое сейчас стоит на месте place, — например, того, в которое попал луч (RayHit::body).
+    // Номер тела, которое сейчас стоит на месте place, — например, того, в которое попал луч (CastHit::body).
     BodyId idAt(int place) const { return BodyId(place, m_generations[size_t(place)]); }
 
     Body& body(BodyId id) {
@@ -187,10 +187,10 @@ JointReaction reaction(const World& world, size_t joint);
 // них есть импульс, но нет силы. Спящие тела в шаге Exact сил не показывают (World::asleep).
 std::vector<PointForce> contactForces(const World& world);
 
-// Первое тело на пути луча (collision/RayCast.hpp).
-inline RayHit castRay(const World& world, const Ray& ray) { return castRay(world.bodies(), ray); }
+// Первое тело на пути луча (collision/SceneQuery.hpp).
+inline CastHit castRay(const World& world, const Ray& ray) { return castRay(world.bodies(), ray); }
 // Докуда доедет форма, не поворачиваясь: castShape(world, Capsule(0.5, 0.3), {}, {position, direction, 2}).
-inline RayHit castShape(const World& world, const ConvexShape& shape, Quaternion orientation, const Ray& path) {
+inline CastHit castShape(const World& world, const ConvexShape& shape, Quaternion orientation, const Ray& path) {
     return castShape(world.bodies(), shape, orientation, path);
 }
 // Кто стоит в этой области: overlapShape(world, Sphere(2), {centre, {}}).

@@ -1,6 +1,6 @@
 #include "SensorTracker.hpp"
 
-#include "collision/RayCast.hpp"
+#include "collision/SceneQuery.hpp"
 
 #include <algorithm>
 #include <iterator>
