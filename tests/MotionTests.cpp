@@ -231,6 +231,22 @@ void airOnTheFloor() {
     }
 }
 
+// Ведомый винт — тело без массы с заданным вращением 100 рад/с. С allowFastRotation предел в π/4 за кадр его
+// не держит. Подшаг h складывает кватернион с его производной и нормирует, поэтому поворот за него — 2 atan(ω h / 2):
+// 1,6607 рад за кадр вместо 1,6667.
+void drivenPropellerTurnsFast() {
+    World world = weightless(StepMethod::Realtime);
+    Body propeller = Body::box({0.5, 0.1, 0.1}, 0);
+    propeller.drivenSpin = {0, 0, 100};
+    propeller.allowFastRotation = true;
+    const BodyId id = world.addBody(propeller);
+    run(world, 1);
+    const Vector3 blade = world.body(id).orientation.rotate({1, 0, 0});
+    const int substeps = world.settings.substeps;
+    const double expected = 2 * substeps * std::atan(100.0 / (60 * substeps) / 2);
+    CHECK_NEAR(std::atan2(double(blade.y), double(blade.x)), expected, 1e-5);
+}
+
 } // namespace
 
 void motionTests() {
@@ -243,4 +259,5 @@ void motionTests() {
     rotationKeepsPhase();
     realtimeStepFastRotation();
     dampingDecaysAndDoesNotHold();
+    drivenPropellerTurnsFast();
 }

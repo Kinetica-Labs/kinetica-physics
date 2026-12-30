@@ -17,6 +17,7 @@ VehicleConstraint::VehicleConstraint(BodyId chassis, std::vector<WheelMount> mou
 
 VehicleWheel VehicleConstraint::wheel(const World& world, size_t index, VehicleInput input) const {
     const WheelMount& mount = m_mounts.at(index);
+    if (!world.contains(m_chassis)) return {}; // машину убрали: на её месте может стоять чужое тело
     const Body& body = world.bodies().at(size_t(m_chassis));
     if (!std::isfinite(input.rimSpeed) || !(abs(input.steering) <= kPi / 2))
         throw std::invalid_argument("invalid drive input");

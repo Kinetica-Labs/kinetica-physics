@@ -3,6 +3,7 @@
 #include "TestWorld.hpp"
 
 #include "world/AreaImpulse.hpp"
+#include "world/DebugGeometry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -426,6 +427,37 @@ void contactsShowFriction(StepMethod method) {
           double(force.y), double(force.z));
 }
 
+// Взрыв и толчок будят спящий куб и дают ему тот же импульс, что бодрствующему.
+void blastWakesSleeper(StepMethod method) {
+    Vector3 momentum[2];
+    for (const bool sleeps : {false, true}) {
+        World world = worldOf(method);
+        world.sleeping = sleeps;
+        world.addBody(slab());
+        const BodyId cube = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0}));
+        if (sleeps) run(world, 60);
+        CHECK(world.asleep(cube) == sleeps, "%s: куб уснул не так, как задумано", nameOf(method));
+        CHECK(applyExplosionForce(world, {0, 0.5, 1}, 2, 1000) == 1, "%s: взрыв не задел куб", nameOf(method));
+        CHECK(!world.asleep(cube), "%s: взрыв не разбудил куб", nameOf(method));
+        momentum[sleeps] = world.body(cube).linearMomentum;
+    }
+    CHECK(momentum[0].length() > 0 && (momentum[1] - momentum[0]).length() < 1e-3 * momentum[0].length(),
+          "%s: спящему достался другой импульс", nameOf(method));
+}
+
+// Спящий куб рисуется подвижным, как и бодрствующий.
+void sleeperIsDrawnMoving(StepMethod method) {
+    World world = worldOf(method);
+    world.sleeping = true;
+    world.addBody(slab());
+    const BodyId cube = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0}));
+    run(world, 60);
+    CHECK(world.asleep(cube), "%s: куб не уснул", nameOf(method));
+    int moving = 0;
+    for (const DebugLine& line : debugBodyGeometry(world).lines) moving += line.kind == DebugKind::Shape;
+    CHECK(moving == 12, "%s: подвижных рёбер %d вместо 12", nameOf(method), moving);
+}
+
 } // namespace
 
 void forceTests() {
@@ -441,4 +473,5 @@ void forceTests() {
         contactsShowFriction(method);
     }
     contactsCarryWeight(StepMethod::Realtime, true);
+    for (const StepMethod method : kStepMethods) blastWakesSleeper(method), sleeperIsDrawnMoving(method);
 }

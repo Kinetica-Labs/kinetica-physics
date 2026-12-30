@@ -37,8 +37,9 @@ template<class IsReached, class Push> int pushReached(World& world, const IsReac
     int touched = 0;
     for (size_t i = 0; i < world.bodies().size(); ++i) {
         const Body& body = world.bodies()[i];
-        if (body.hasInfiniteMass() || !isReached(body)) continue;
         const BodyId id = world.idAt(int(i));
+        // В точном шаге у спящего масса снята, но оно подвижно.
+        if ((body.hasInfiniteMass() && !world.asleep(id)) || !isReached(body)) continue;
         world.wake(id);
         push(world.body(id));
         ++touched;

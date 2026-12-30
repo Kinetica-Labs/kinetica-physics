@@ -128,6 +128,18 @@ void steeringAndBrake(bool soft) {
     CHECK(straight.body(chassis).linearVelocity().z < -1, "нет заднего хода");
     std::printf("vehicle,fast=%d,straight_z_m=%.9g,left_x_m=%.9g,right_x_m=%.9g\n", int(soft), a.z, b.x, c.x);
 }
+// Машину убрали, на её месте стоит другое тело: у колеса нет ни опоры, ни силы.
+void wheelOfRemovedCar() {
+    World world = build();
+    const Vector3 place = world.body(chassis).position;
+    CHECK(bool(car().wheel(world, 0, {}).ground), "колесо целой машины не достаёт до дороги");
+    world.removeBody(chassis);
+    const BodyId other = world.addBody(Body::box({1, 0.2, 1}, 1000, place));
+    CHECK(int(other) == int(chassis), "новое тело встало не на место машины");
+    const VehicleWheel wheel = car().wheel(world, 0, {});
+    CHECK(!wheel.ground && wheel.force.length() == 0, "колесо убранной машины держится за чужое тело");
+}
+
 } // namespace
 
 void vehicleTests() {
@@ -138,4 +150,5 @@ void vehicleTests() {
     slopeNormal();
     steeringAndBrake(false);
     steeringAndBrake(true);
+    wheelOfRemovedCar();
 }

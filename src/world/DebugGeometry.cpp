@@ -113,8 +113,9 @@ DebugGeometry debugBodyGeometry(const World& world, bool withTree, bool withMovi
     if (withTree) geometry.add(PairFinder(world.bodies(), world.gravity).tree(0));
     for (size_t k = 0; k < world.bodies().size(); ++k) {
         const Body& body = world.bodies()[k];
-        const bool fixed = body.hasInfiniteMass() && !isDriven(body);
-        if (!withMoving && (!fixed || world.asleep(BodyId(int(k))))) continue; // у спящего масса снята, но оно подвижно
+        // В точном шаге у спящего масса снята, но оно подвижно.
+        const bool fixed = body.hasInfiniteMass() && !isDriven(body) && !world.asleep(world.idAt(int(k)));
+        if (!withMoving && !fixed) continue;
         for (int i = 0; body.shape && i < body.partCount(); ++i) {
             const Body part = body.part(i);
             geometry.add(*part.shape, part.shapePose(), fixed ? DebugKind::StaticShape : DebugKind::Shape);

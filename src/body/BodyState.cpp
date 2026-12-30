@@ -90,6 +90,7 @@ BodySolverData makeSolverData(const Body& body, Vector3 gravity, float h) {
     BodySolverData data{};
     data.isDynamic = !body.hasInfiniteMass();
     data.isMovable = data.isDynamic || isDriven(body);
+    data.fastRotation = body.allowFastRotation;
     if (!data.isDynamic) {
         data.linearDampingFactor = data.angularDampingFactor = 1.0f;
         return data;
@@ -105,7 +106,6 @@ BodySolverData makeSolverData(const Body& body, Vector3 gravity, float h) {
     data.principalInertia = {reciprocal(inversePrincipal.x), reciprocal(inversePrincipal.y),
                              reciprocal(inversePrincipal.z)};
     data.hasGyroscopicTorque = needsGyroscopic(data.principalInertia);
-    data.fastRotation = body.allowFastRotation;
     return data;
 }
 
