@@ -62,6 +62,30 @@ flowchart LR
     M --> Q["9. Повороты"]
 ```
 
+## Чьи это идеи
+
+В одном кадре движка работают люди, которые жили в разные века. У каждой главы есть рассказ об одном из них.
+
+| Что | Кто | Когда | Глава |
+|---|---|---|---|
+| три закона движения | [Исаак Ньютон](https://en.wikipedia.org/wiki/Philosophiae_Naturalis_Principia_Mathematica) | 1687 | [0](0-newton-and-euler.md) |
+| шаг Эйлера | [Леонард Эйлер](https://mathshistory.st-andrews.ac.uk/Biographies/Euler/) | 1768 | [0](0-newton-and-euler.md) |
+| две половинки толчка | [Жан Батист Деламбр, Карл Штёрмер, Лу Верле: каждый нашёл заново](https://en.wikipedia.org/wiki/Verlet_integration) | 1791, 1907, 1967 | [0](0-newton-and-euler.md) |
+| кувырок книги | [Луи Пуансо](https://en.wikipedia.org/wiki/Tennis_racket_theorem) | 1834 | [1](1-motion.md) |
+| дерево, которое само держит равновесие | [Георгий Адельсон-Вельский и Евгений Ландис](https://en.wikipedia.org/wiki/AVL_tree) | 1962 | [2](2-neighbours.md) |
+| сложение и разделение выпуклых тел | [Герман Минковский](https://mathshistory.st-andrews.ac.uk/Biographies/Minkowski/) | около 1900 | [3](3-contact.md) |
+| GJK, расстояние между телами | [Элмер Гилберт, Дэниел Джонсон, Сатия Кирти](https://en.wikipedia.org/wiki/Gilbert%E2%80%93Johnson%E2%80%93Keerthi_distance_algorithm) | 1988 | [3](3-contact.md) |
+| обрезка грани гранью | [Айвен Сазерленд и Гэри Ходжман](https://en.wikipedia.org/wiki/Sutherland%E2%80%93Hodgman_algorithm) | 1974 | [3](3-contact.md) |
+| законы трения | [Гийом Амонтон и Шарль Кулон](https://en.wikipedia.org/wiki/Friction) | 1699, 1781 | [4](4-contact-law.md) |
+| механика с «либо — либо» | [Жан Жак Моро](https://en.wikipedia.org/wiki/Jean_Jacques_Moreau) | 1963 | [4](4-contact-law.md) |
+| проходы | [Карл Гаусс и Людвиг Зейдель](https://en.wikipedia.org/wiki/Gauss%E2%80%93Seidel_method) | 1823, 1874 | [5](5-solvers.md) |
+| точное решение, $LL^T$ | [Андре-Луи Холецкий](https://mathshistory.st-andrews.ac.uk/Biographies/Cholesky/) | 1924, посмертно | [5](5-solvers.md) |
+| работа связей и множитель $\lambda$ | [Иоганн Бернулли и Жозеф Луи Лагранж](https://en.wikipedia.org/wiki/Virtual_work) | 1710-е, 1788 | [6](6-joints.md) |
+| отскок | [Исаак Ньютон](https://en.wikipedia.org/wiki/Coefficient_of_restitution) | 1687 | [7](7-impacts.md) |
+| маленькая ошибка, которая растёт | [Эдвард Лоренц](https://en.wikipedia.org/wiki/Edward_Norton_Lorenz) | 1961 | [8](8-repeatability.md) |
+| округление до бита, IEEE 754 | [комитет, где главным был Уильям Кэхэн](https://en.wikipedia.org/wiki/IEEE_754) | 1985 | [8](8-repeatability.md) |
+| повороты и кватернионы | [Олинд Родриг и Уильям Гамильтон](https://mathshistory.st-andrews.ac.uk/Biographies/Hamilton/) | 1840, 1843 | [9](9-rotations.md) |
+
 ## Кадр по кускам
 
 Дональд Кнут предлагал писать программу как рассказ для человека: в том порядке, в каком её легче понять, и по частям, у каждой из
