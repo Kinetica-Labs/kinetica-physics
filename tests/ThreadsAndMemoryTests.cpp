@@ -52,6 +52,25 @@ void stepMemoryScopeReturnsEarly() {
     CHECK(kept.front() == 7 && kept.back() == 7, "массив до отметки: %d … %d", kept.front(), kept.back());
 }
 
+// Мир живёт в коротком потоке: поток сделал три шага и закрылся. У g++ на Windows выход потока, в котором есть
+// thread_local std::vector, портит кучу, и программа падает — поэтому рабочие массивы решателя берутся из памяти шага.
+void shortThreadsKeepHeap() {
+    std::atomic<int> bodies{0};
+    for (int round = 0; round < 40; ++round) {
+        std::vector<std::thread> threads;
+        for (int k = 0; k < 8; ++k)
+            threads.emplace_back([&] {
+                World world;
+                world.addBody(slab());
+                for (int i = 0; i < 3; ++i) world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, Real(0.5 + i), 0}));
+                run(world, 3);
+                bodies += int(world.bodies().size());
+            });
+        for (std::thread& thread : threads) thread.join();
+    }
+    CHECK(bodies == 40 * 8 * 4, "тел во всех мирах %d", bodies.load());
+}
+
 // Основной шаг считает проходы решателя всеми потоками. Пирамида
 // из 385 кубов даёт около 1 900 контактов — достаточно, чтобы потоки включились; куб, брошенный ей в бок,
 // даёт удары и контакты, найденные посреди шага. Ответ обязан совпасть с одним потоком бит в бит.
@@ -109,6 +128,7 @@ void poolStopsRightAfterStart() {
 void threadsAndMemoryTests() {
     threadsKeepAnswer();
     stepMemoryScopeReturnsEarly();
+    shortThreadsKeepHeap();
     stepMemoryReturnsPerThread();
     poolStopsRightAfterStart();
 }

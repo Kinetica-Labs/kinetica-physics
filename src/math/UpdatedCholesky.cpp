@@ -1,7 +1,6 @@
 #include "UpdatedCholesky.hpp"
 
 #include <algorithm>
-#include <vector>
 
 namespace kp {
 
@@ -54,9 +53,8 @@ void UpdatedCholesky::append(int first, const StepArray<Real>& line, Real diagon
 // f > position вращения начинаются со столбца f − 1 (левее — нули), и её профиль сдвигается на один.
 void UpdatedCholesky::remove(int position) {
     const int n = size();
-    thread_local std::vector<Real> cosine, sine; // рабочие массивы потока: правка не выделяет память
-    cosine.assign(size_t(n), 1);
-    sine.assign(size_t(n), 0);
+    const StepMemory::Scope scope; // первым: массивы ниже берут память уже из него
+    StepArray<Real> cosine(size_t(n), 1), sine(size_t(n), 0);
     size_t write = m_start[position];
     for (int i = position + 1; i < n; ++i) {
         const int f = m_first[i];

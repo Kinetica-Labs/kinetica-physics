@@ -8,7 +8,6 @@
 #include "math/math_functions.hpp"
 
 #include <algorithm>
-#include <vector>
 
 namespace kp {
 
@@ -85,7 +84,8 @@ template<class Mask, class Vector> void solveFactored(const ProfileMatrix& a, co
 
 // Однократное решение. При нескольких правых частях достаточно одного factorCholesky.
 template<class Vector> void solveCholesky(ProfileMatrix& a, Vector& b, Real dependent = kDependentPivot) {
-    thread_local std::vector<char> skipped;
+    const StepMemory::Scope scope; // первым: массив ниже берёт память уже из него
+    StepArray<char> skipped;
     factorCholesky(a, skipped, dependent);
     solveFactored(a, skipped, b);
 }
