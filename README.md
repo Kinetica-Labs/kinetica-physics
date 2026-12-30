@@ -91,6 +91,7 @@ target_link_libraries(my_program PRIVATE kinetica-physics)
 | [`Euler`](examples/Euler.cpp) | три способа посчитать падение по кадрам и сам движок рядом |
 | [`Pendulum`](examples/Pendulum.cpp) | стержень на шарнире; период сходится с формулой |
 | [`Platform`](examples/Platform.cpp) | ящик на плите, которую двигает программа: так делают двери и конвейеры |
+| [`Slope`](examples/Slope.cpp) | ящик на горке: стоит или едет, путь сходится с формулой |
 | [`Explosion`](examples/Explosion.cpp) | взрыв толкает и закручивает тела |
 | [`FloatingBox`](examples/FloatingBox.cpp) | куб качается на воде: своя сила на каждом шаге |
 
@@ -197,7 +198,7 @@ glm::vec3 seen = body.position;
 Слова: **толчок** — мгновенная прибавка скорости от сил и касаний, между толчками тела летят; **площадка** — до четырёх точек
 касания одной пары тел; точка **держит**, **скользит** или **открыта**.
 
-Рядом с движком: [`examples`](examples) — шесть примеров, начинать с [`FallingBox`](examples/FallingBox.cpp); [`scenes`](scenes) —
+Рядом с движком: [`examples`](examples) — семь примеров, начинать с [`FallingBox`](examples/FallingBox.cpp); [`scenes`](scenes) —
 сцены, общие для окна и проверок; [`tests`](tests) — проверки; [`viewer`](viewer) — окно; [`bindings`](bindings) — фасад на Си и Python.
 
 ## Окно

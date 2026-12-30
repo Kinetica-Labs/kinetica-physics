@@ -1,5 +1,5 @@
-# Шесть примеров, начинать с FallingBox. Каждый запускается как проверка: его ответ известен заранее.
-foreach(example FallingBox Euler Pendulum Explosion Platform FloatingBox)
+# Семь примеров, начинать с FallingBox. Каждый запускается как проверка: его ответ известен заранее.
+foreach(example FallingBox Euler Pendulum Explosion Platform FloatingBox Slope)
   add_executable(${example} ${example}.cpp)
   target_link_libraries(${example} PRIVATE kinetica-physics kinetica-scenes)
   target_compile_options(${example} PRIVATE -Wall -Wextra)
@@ -10,11 +10,14 @@ add_test(NAME example-pendulum COMMAND Pendulum)
 add_test(NAME example-explosion COMMAND Explosion)
 add_test(NAME example-platform COMMAND Platform)
 add_test(NAME example-floating-box COMMAND FloatingBox)
+add_test(NAME example-slope COMMAND Slope)
 set_tests_properties(example-falling-box PROPERTIES PASS_REGULAR_EXPRESSION "t = 2.00 с   высота центра куба 0\\.500[01] м")
 set_tests_properties(example-euler PROPERTIES PASS_REGULAR_EXPRESSION "3 с: явный 30, полунеявный 60, две половинки 45, движок 45 м")
 set_tests_properties(example-pendulum PROPERTIES PASS_REGULAR_EXPRESSION "период 1\\.6382[0-9] с, по формуле 1\\.6382[0-9] с")
 set_tests_properties(example-explosion PROPERTIES PASS_REGULAR_EXPRESSION "взрыв задел тел: 4 из 5")
 set_tests_properties(example-platform PROPERTIES PASS_REGULAR_EXPRESSION "t = 2.0 с   плита .0\\.500; 1\\.000.   ящик отстал на 0\\.0191 м и стоит над плитой на 0\\.2500 м")
+set_tests_properties(example-slope PROPERTIES PASS_REGULAR_EXPRESSION
+  "26°: движок 0\\.0000 м, по формуле 0\\.0000 м.*30°: движок 0\\.328[56] м, по формуле 0\\.3286 м")
 
 # Самый первый пример живёт на первом экране README. Сборка берёт программу оттуда, поэтому он не может устареть.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/README.md)
