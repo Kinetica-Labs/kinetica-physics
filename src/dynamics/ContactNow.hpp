@@ -43,7 +43,7 @@ void returnToFrameStart(Contact& contact, const PairTravel& travel);
 
 // Меняет касание index на найденное заново. false — касание прежнее: ответа нет (findContactNow),
 // тело летит с мнимого места (BodySolverData::startsElsewhere) или это встреча вписанных шаров
-// (ContactSearch::addMeeting), которая лежит сразу за настоящим касанием той же пары.
+// (PairTouch::fillBallContact), которая лежит сразу за настоящим касанием той же пары.
 bool renewContact(ContactList& list, size_t index, const std::vector<Body>& bodies,
                   const StepArray<BodyState>& states);
 

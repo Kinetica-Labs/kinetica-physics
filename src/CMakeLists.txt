@@ -78,7 +78,9 @@ add_library(kinetica-physics STATIC
   collision/DynamicTree.cpp
   collision/InheritImpulses.cpp
   collision/Neighbours.cpp
+  collision/PairCulling.cpp
   collision/PairFinder.cpp
+  collision/PairTouch.cpp
   collision/PartPlacement.cpp
   collision/PartShape.cpp
   collision/SealedFaces.cpp

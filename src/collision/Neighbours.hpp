@@ -24,7 +24,7 @@ public:
         SimplexCache simplexCache{};     // и симплекс GJK у круглых форм
         // Пара прошлый раз была врозь. between — вектор между центрами рамок частей в тот миг, slack — на сколько
         // зазор тогда превышал досягаемость касания, м, плюс путь поворотов обеих частей до того мига. Пока сдвиг
-        // центров от between, ход за кадр и повороты не съели slack, касания нет (ContactSearch::distant).
+        // центров от between, ход за кадр и повороты не съели slack, касания нет (PairCulling::meetingIndices).
         float between[3] = {};
         Real slack = -std::numeric_limits<Real>::infinity();
     };

@@ -60,7 +60,7 @@ void PieceProblem::findContactsAgain() {
     for (size_t i = m_piece.edgeBegin; i < m_piece.edgeEnd; ++i) {
         IslandEdge& link = m_island.edges[i];
         Contact& contact = contactOf(int(i));
-        // Второе касание той же пары — встреча вписанных шаров (ContactSearch::addMeeting). Если площадка пары найдена
+        // Второе касание той же пары — встреча вписанных шаров (PairTouch::fillBallContact). Если площадка пары найдена
         // заново, встреча ей не нужна.
         if (isPreviousFoundAgain && sameKey(contactOf(int(i) - 1).key, contact.key)) {
             m_island.keepStart(link, contact);
