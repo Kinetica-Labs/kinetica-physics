@@ -456,6 +456,40 @@ void sleeperIsDrawnMoving(StepMethod method) {
     int moving = 0;
     for (const DebugLine& line : debugBodyGeometry(world).lines) moving += line.kind == DebugKind::Shape;
     CHECK(moving == 12, "%s: подвижных рёбер %d вместо 12", nameOf(method), moving);
+    CHECK(debugText(world).find("тело 1: спит") != std::string::npos, "%s: в тексте спящий не назван", nameOf(method));
+}
+
+// Отладка показывает касания самого шага, а не найденные ею заново: у куба, скользящего со скоростью 3 м/с, отметка
+// стоит в каждой точке, где решатель приложил силу. Поиск по позам конца кадра ошибся бы в шаге Realtime на 5 см.
+void markersAreThoseOfTheStep(StepMethod method) {
+    World world = worldOf(method);
+    world.addBody(slab(50));
+    Body cube = Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0});
+    cube.linearMomentum = {3 / cube.mass.inverseMass, 0, 0};
+    world.addBody(cube);
+    run(world, 5);
+
+    const DebugGeometry shown = debugGeometry(world);
+    const std::vector<PointForce> forces = contactForces(world);
+    CHECK(!forces.empty(), "%s: куб не давит на пол", nameOf(method));
+    for (const PointForce& force : forces) {
+        double nearest = 1;
+        for (const DebugPoint& point : shown.points)
+            nearest = std::min(nearest, double((point.position - force.position).length()));
+        CHECK(nearest < 1e-3, "%s: до ближайшей отметки %.4f м", nameOf(method), nearest);
+    }
+}
+
+// Куб в сантиметре над полом: решатель уже взял четыре точки, но касания ещё нет, и отметки у них другие.
+void awaitedPointsDiffer() {
+    World world = worldOf(StepMethod::Realtime);
+    world.addBody(slab());
+    world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.51, 0}));
+    world.step(kFrame);
+    int awaited = 0, touching = 0;
+    for (const DebugPoint& point : debugGeometry(world).points)
+        (point.kind == DebugKind::AwaitedPoint ? awaited : touching) += 1;
+    CHECK(awaited == 4 && touching == 0, "точек заранее %d, касающихся %d, ждали 4 и 0", awaited, touching);
 }
 
 } // namespace
@@ -473,5 +507,10 @@ void forceTests() {
         contactsShowFriction(method);
     }
     contactsCarryWeight(StepMethod::Realtime, true);
-    for (const StepMethod method : kStepMethods) blastWakesSleeper(method), sleeperIsDrawnMoving(method);
+    for (const StepMethod method : kStepMethods) {
+        blastWakesSleeper(method);
+        sleeperIsDrawnMoving(method);
+        markersAreThoseOfTheStep(method);
+    }
+    awaitedPointsDiffer();
 }

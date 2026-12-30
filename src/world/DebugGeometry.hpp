@@ -20,7 +20,15 @@ class DynamicTree;
 struct ContactManifold;
 
 // Что означает точка или отрезок. Цвет выбирает тот, кто рисует.
-enum class DebugKind { Shape, StaticShape, ContactPoint, ContactNormal, ClosestPoints, TreeNode };
+enum class DebugKind {
+    Shape,
+    StaticShape,
+    ContactPoint,
+    AwaitedPoint, // тела ещё врозь: решатель взял точку заранее, чтобы встретить их в этом кадре
+    ContactNormal,
+    ClosestPoints,
+    TreeNode
+};
 
 struct DebugPoint {
     Vector3 position; // мир
@@ -40,6 +48,8 @@ struct DebugGeometry {
     DebugGeometry& add(const ConvexShape& shape, const Transform& pose, DebugKind kind = DebugKind::Shape);
     // Точки контакта на теле A и нормаль из каждой.
     DebugGeometry& add(const ContactManifold& manifold);
+    // Те самые касания, которые решал последний шаг. Точки — по позам, где он их нашёл: в шаге Realtime это начало
+    // кадра, и у быстрого тела они отстают от нарисованной формы на его путь за кадр. До первого шага касаний нет.
     void addContactMarkers(const World& world);
     // Ближайшие точки двух форм и отрезок между ними.
     DebugGeometry& add(const ClosestPoints& closest);
@@ -47,12 +57,12 @@ struct DebugGeometry {
     DebugGeometry& add(const DynamicTree& tree);
 };
 
-// Весь мир: формы всех тел и контакты касающихся пар; по желанию — узлы дерева поиска пар.
+// Весь мир: формы всех тел и касания последнего шага; по желанию — узлы дерева поиска пар.
 DebugGeometry debugGeometry(const World& world, bool withTree = false);
 // Формы и сочленения в текущих позах. Просмотрщик отдельно добавляет на них контактные отметки.
 DebugGeometry debugBodyGeometry(const World& world, bool withTree = false, bool withMoving = true);
 
-// То же словами, для консоли: по строке на тело, на пару в контакте и на последний шаг.
+// То же словами, для консоли: по строке на тело, на касание последнего шага и на сам шаг.
 std::string debugText(const World& world);
 
 } // namespace kp

@@ -5,6 +5,7 @@
 #include "collision/shapes/Cylinder.hpp"
 #include "joints/DistanceJoint.hpp"
 #include "joints/PathJoint.hpp"
+#include "world/StepObserver.hpp"
 
 #include <cstdio>
 
@@ -79,7 +80,8 @@ DebugGeometry& DebugGeometry::add(const ConvexShape& shape, const Transform& pos
 DebugGeometry& DebugGeometry::add(const ContactManifold& manifold) {
     for (int k = 0; k < manifold.count; ++k) {
         const Vector3 point = manifold.points[k].onA;
-        points.push_back({point, DebugKind::ContactPoint});
+        const bool isAwaited = manifold.points[k].separation > kContactDistance;
+        points.push_back({point, isAwaited ? DebugKind::AwaitedPoint : DebugKind::ContactPoint});
         lines.push_back({point, point + normalLength * manifold.normal, DebugKind::ContactNormal});
     }
     return *this;
@@ -139,8 +141,7 @@ DebugGeometry debugBodyGeometry(const World& world, bool withTree, bool withMovi
 }
 
 void DebugGeometry::addContactMarkers(const World& world) {
-    for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0))
-        if (pair.inContact()) add(pair.manifold);
+    for (const ContactPair& pair : StepObserver::contactPairs(world)) add(pair.manifold);
 }
 
 DebugGeometry debugGeometry(const World& world, bool withTree) {
@@ -151,20 +152,21 @@ DebugGeometry debugGeometry(const World& world, bool withTree) {
 
 std::string debugText(const World& world) {
     std::string text;
-    int index = 0;
-    for (const Body& body : world.bodies()) {
+    for (int index = 0; index < int(world.bodies().size()); ++index) {
+        const Body& body = world.bodies()[size_t(index)];
         const Vector3 p = body.position;
         const Vector3 v = body.linearVelocity();
         const Vector3 w = body.angularVelocity();
-        text += body.hasInfiniteMass()
-                    ? line("тело %d: неподвижное, центр (%.3f, %.3f, %.3f) м\n", index, p.x, p.y, p.z)
+        const bool isAsleep = world.asleep(world.idAt(index));
+        text += isAsleep || (body.hasInfiniteMass() && !isDriven(body))
+                    ? line("тело %d: %s, центр (%.3f, %.3f, %.3f) м\n", index, isAsleep ? "спит" : "неподвижное", p.x,
+                           p.y, p.z)
                     : line("тело %d: центр (%.3f, %.3f, %.3f) м, скорость (%.3f, %.3f, %.3f) м/с, вращение "
                            "(%.3f, %.3f, %.3f) рад/с\n",
                            index, p.x, p.y, p.z, v.x, v.y, v.z, w.x, w.y, w.z);
-        ++index;
     }
-    for (const ContactPair& pair : PairFinder(world.bodies(), world.gravity).pairs(0)) {
-        if (!pair.inContact()) continue;
+    for (const ContactPair& pair : StepObserver::contactPairs(world)) {
+        if (pair.manifold.count == 0) continue;
         const Vector3 n = pair.manifold.normal;
         text += line("контакт тел %d и %d: точек %d, нормаль (%.3f, %.3f, %.3f), зазор %.2e м\n", pair.a, pair.b,
                      pair.manifold.count, n.x, n.y, n.z, pair.distance);
