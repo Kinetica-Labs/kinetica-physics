@@ -49,8 +49,7 @@ struct ContactProperties {
     float friction = 0, restitution = 0;
     bool isStatic = false; // без массы
     bool operator==(const ContactProperties& other) const {
-        return filter.marks == other.filter.marks && filter.ignores == other.filter.ignores &&
-               filter.group == other.filter.group && friction == other.friction && restitution == other.restitution &&
+        return filter == other.filter && friction == other.friction && restitution == other.restitution &&
                isStatic == other.isStatic;
     }
 };

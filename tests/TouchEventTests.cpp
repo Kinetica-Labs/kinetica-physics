@@ -153,6 +153,79 @@ void listeningChangesNothing(StepMethod method) {
         CHECK(heard.bodies()[i].position == silent.bodies()[i].position, "%s: тело %d ушло", nameOf(method), int(i));
 }
 
+// Записывает входы в датчики и выходы из них.
+struct Gate : EventListener {
+    std::vector<BodyId> entered, left;
+    int touched = 0;
+    void onTouchBegin(World&, const Touch&) override { ++touched; }
+    void onSensorEnter(World&, BodyId, BodyId visitor) override { entered.push_back(visitor); }
+    void onSensorLeave(World&, BodyId, BodyId visitor) override { left.push_back(visitor); }
+};
+
+Body gateAt(Vector3 position, Vector3 half) {
+    Body gate = Body::box(half, 0, position);
+    gate.filter.isSensor = true;
+    return gate;
+}
+
+// Шар падает сквозь датчик на пол: один вход, один выход, а путь до бита тот же, что без датчика. Луч датчика не видит.
+void sensorNoticesAndDoesNotPush(StepMethod method) {
+    World world = worldOf(method);
+    world.addBody(slab());
+    const BodyId ball = world.addBody(ballAt({0, 2, 0}));
+    World plain = world;
+    world.addBody(gateAt({0, 1, 0}, {1, Real(0.2), 1}));
+    Gate gate;
+    world.listener = &gate;
+    CHECK_NEAR(double(castRay(world, {{Real(0.5), 3, 0}, {0, -1, 0}}).distance), 3, 1e-6);
+    run(world, 25); // за 0,417 с шар прошёл 0,85 м и вошёл: до датчика 0,7 м
+    CHECK(gate.entered == std::vector<BodyId>{ball} && gate.left.empty(), "%s: вошло %d, вышло %d вместо 1 и 0",
+          nameOf(method), int(gate.entered.size()), int(gate.left.size()));
+    run(world, 95), run(plain, 120);
+    CHECK(gate.entered.size() == 1 && gate.left == std::vector<BodyId>{ball}, "%s: вошло %d, вышло %d вместо 1 и 1",
+          nameOf(method), int(gate.entered.size()), int(gate.left.size()));
+    CHECK(gate.touched == 1, "%s: касаний %d, а должно быть одно — с полом", nameOf(method), gate.touched);
+    CHECK(world.body(ball).position == plain.body(ball).position, "%s: датчик сдвинул шар", nameOf(method));
+}
+
+// Стены, пол и тела с чужой меткой датчику не видны; уснувший внутри — виден и не выходит; убранный — выходит.
+void sensorChoosesVisitors(StepMethod method) {
+    World world = worldOf(method);
+    world.sleeping = true;
+    world.addBody(slab());
+    Body zone = gateAt({0, Real(0.5), 0}, {1, 1, 1});
+    zone.filter.ignores = 0b1;
+    world.addBody(zone);
+    Body stranger = ballAt({Real(0.5), kRadius, 0});
+    stranger.filter.marks = 0b1;
+    world.addBody(stranger);
+    const BodyId cube = world.addBody(Body::box({kRadius, kRadius, kRadius}, 1000, {0, kRadius, 0}));
+    Gate gate;
+    world.listener = &gate;
+    run(world, 90);
+    CHECK(world.asleep(cube), "%s: куб не уснул", nameOf(method));
+    CHECK(gate.entered == std::vector<BodyId>{cube} && gate.left.empty(), "%s: вошло %d, вышло %d вместо 1 и 0",
+          nameOf(method), int(gate.entered.size()), int(gate.left.size()));
+    world.removeBody(cube);
+    run(world, 1);
+    CHECK(gate.left == std::vector<BodyId>{cube}, "%s: убранный куб из датчика не вышел", nameOf(method));
+}
+
+// Быстрое тело (60 м/с, метр за кадр) датчик не останавливает, хотя проверка пути у него включена.
+void sensorDoesNotStopFastBody() {
+    World world = weightless(StepMethod::Realtime);
+    world.addBody(gateAt({2, 0, 0}, {1, 1, 1}));
+    Body bullet = ballAt({0, 0, 0});
+    bullet.linearMomentum = {60 / bullet.mass.inverseMass, 0, 0};
+    const BodyId id = world.addBody(bullet);
+    Gate gate;
+    world.listener = &gate;
+    run(world, 10);
+    CHECK_NEAR(double(world.body(id).position.x), 10, 1e-4);
+    CHECK(gate.entered.size() == 1 && gate.left.size() == 1, "пуля: вошла %d, вышла %d", int(gate.entered.size()),
+          int(gate.left.size()));
+}
+
 } // namespace
 
 void touchEventTests() {
@@ -165,4 +238,6 @@ void touchEventTests() {
         standingPileDoesNotFlicker(method);
         listeningChangesNothing(method);
     }
+    for (const StepMethod method : kStepMethods) sensorNoticesAndDoesNotPush(method), sensorChoosesVisitors(method);
+    sensorDoesNotStopFastBody();
 }

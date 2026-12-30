@@ -8,6 +8,7 @@
 #include "dynamics/realtime/RealtimeStep.hpp"
 #include "joints/JointReaction.hpp"
 #include "IslandSleep.hpp"
+#include "SensorTracker.hpp"
 #include "TouchTracker.hpp"
 #include "world/World.hpp"
 
@@ -26,7 +27,8 @@ struct World::Steps {
     ContactSolver::SlidingStop slidingStop; // пара, остановкой скольжения которой кончился прошлый точный шаг
     IslandSleep sleep;
 
-    TouchTracker touches; // для слушателя событий
+    TouchTracker touches;  // для слушателя событий
+    SensorTracker sensors; // тоже для него
 
     std::vector<JointReaction> reactions;      // сочленений за последний шаг
     mutable std::vector<ContactPair> observed; // касания основного шага — парами, для приборов

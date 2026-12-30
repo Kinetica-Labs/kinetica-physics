@@ -53,8 +53,7 @@ bool PartShape::update(const ConvexShape* next, const Transform& placement) {
 
 bool PartPlacement::FixedBodySnapshot::matches(const Body& body) const {
     return shape == body.shape && parts == body.parts && samePose(pose, body.pose()) && placed == body.placed &&
-           samePose(placement, body.placement) && filter.marks == body.filter.marks &&
-           filter.ignores == body.filter.ignores && filter.group == body.filter.group && friction == body.friction &&
+           samePose(placement, body.placement) && filter == body.filter && friction == body.friction &&
            restitution == body.restitution;
 }
 

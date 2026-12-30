@@ -62,7 +62,7 @@ const MassProperties& World::mass(BodyId id) const {
 void World::step(Real dt) {
     const bool isHeard = dt > 0 && listener;
     if (isHeard) m_steps->touches.startStep(*this);
-    else if (dt > 0) m_steps->touches = {};
+    else if (dt > 0) m_steps->touches = {}, m_steps->sensors = {};
     advance(dt);
     if (isHeard) reportTouches(dt);
 }
@@ -84,9 +84,12 @@ void World::reportTouches(Real dt) {
     else m_steps->forEachPoint(see);
 
     const TouchTracker::Changes changes = touches.finishStep(*this);
+    const SensorTracker::Changes visits = m_steps->sensors.finishStep(*this);
     EventListener& told = *listener; // слушатель может сам от мира отключиться
     for (const Touch& touch : changes.ended) told.onTouchEnd(*this, touch.a, touch.b);
     for (const Touch& touch : changes.began) told.onTouchBegin(*this, touch);
+    for (const auto& [sensor, visitor] : visits.left) told.onSensorLeave(*this, sensor, visitor);
+    for (const auto& [sensor, visitor] : visits.entered) told.onSensorEnter(*this, sensor, visitor);
 }
 
 void World::advance(Real dt) {
@@ -183,6 +186,12 @@ void World::Steps::forgetJoint(std::vector<Body>& bodies, const Joint& joint, si
 JointReaction reaction(const World& world, size_t joint) {
     const std::vector<JointReaction>& reactions = world.m_steps->reactions;
     return joint < reactions.size() ? reactions[joint] : JointReaction{};
+}
+
+std::vector<BodyId> overlapShape(const World& world, const ConvexShape& shape, const Transform& pose) {
+    std::vector<BodyId> found;
+    for (const int body : overlapShape(world.bodies(), shape, pose)) found.push_back(world.idAt(body));
+    return found;
 }
 
 std::vector<PointForce> contactForces(const World& world) {

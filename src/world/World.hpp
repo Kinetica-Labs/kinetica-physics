@@ -85,6 +85,9 @@ public:
     // сам слушатель или программа, поэтому номер стоит проверить (World::contains).
     virtual void onTouchBegin(World&, const Touch&) {}
     virtual void onTouchEnd(World&, BodyId, BodyId) {}
+    // Тело вошло в датчик (Body::filter, isSensor) и вышло из него.
+    virtual void onSensorEnter(World&, BodyId /*sensor*/, BodyId /*visitor*/) {}
+    virtual void onSensorLeave(World&, BodyId /*sensor*/, BodyId /*visitor*/) {}
 };
 
 class World {
@@ -186,5 +189,11 @@ std::vector<PointForce> contactForces(const World& world);
 
 // Первое тело на пути луча (collision/RayCast.hpp).
 inline RayHit castRay(const World& world, const Ray& ray) { return castRay(world.bodies(), ray); }
+// Докуда доедет форма, не поворачиваясь: castShape(world, Capsule(0.5, 0.3), {}, {position, direction, 2}).
+inline RayHit castShape(const World& world, const ConvexShape& shape, Quaternion orientation, const Ray& path) {
+    return castShape(world.bodies(), shape, orientation, path);
+}
+// Кто стоит в этой области: overlapShape(world, Sphere(2), {centre, {}}).
+std::vector<BodyId> overlapShape(const World& world, const ConvexShape& shape, const Transform& pose);
 
 } // namespace kp

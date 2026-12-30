@@ -3,8 +3,14 @@
 #include "TestWorld.hpp"
 
 #include "body/CompoundBodyBuilder.hpp"
+#include "collision/narrowphase/ClosestPoints.hpp"
+#include "collision/shapes/Capsule.hpp"
+#include "collision/shapes/ConvexHull.hpp"
+#include "collision/shapes/Sphere.hpp"
 
 #include <cmath>
+#include <memory>
+#include <random>
 
 namespace {
 using namespace kp;
@@ -89,10 +95,95 @@ void rayFindsNearestBody() {
     CHECK_NEAR(onRing.distance, 4.9, 0.02);
 }
 
+// Проезд формы по формулам: шар над кубом, куб ребром вниз, капсула в проёме шире и уже себя, старт внутри тела.
+void shapeCastStopsAtFirstTouch() {
+    World world = weightless();
+    const BodyId box = world.addBody(Body::box({0.5, 0.5, 0.5}, 1000, {0, 0.5, 0}));
+    const RayHit ball = castShape(world, Sphere(Real(0.3)), {}, {{0.2, 5, 0}, {0, -2, 0}});
+    CHECK(ball.body == int(box), "шар не доехал до куба");
+    CHECK_NEAR(ball.distance, 3.7, 1e-6);
+    CHECK_NEAR((ball.point - Vector3{0.2, 1, 0}).length(), 0, 1e-6);
+    CHECK_NEAR((ball.normal - Vector3{0, 1, 0}).length(), 0, 1e-6);
+
+    const Quaternion edgeDown = Quaternion::fromRotationVector({0, 0, kPi / 4});
+    const RayHit edge = castShape(world, ConvexHull::box({0.5, 0.5, 0.5}), edgeDown, {{0, 5, 0}, {0, -1, 0}});
+    CHECK_NEAR(edge.distance, 4 - std::sqrt(0.5), 1e-6);
+    CHECK(!castShape(world, Sphere(Real(0.3)), {}, {{0, 5, 0}, {0, -1, 0}, Real(3.6)}), "путь короче, а касание есть");
+    CHECK(!castShape(world, Sphere(Real(0.3)), {}, {{0.9, 5, 0}, {0, -1, 0}}), "шар прошёл мимо, а касание есть");
+    const RayHit inside = castShape(world, Sphere(Real(0.3)), {}, {{0, 0.5, 0}, {1, 0, 0}});
+    CHECK(inside && inside.distance == 0, "старт внутри тела: путь %g вместо нуля", double(inside.distance));
+
+    for (const Real gap : {Real(0.59), Real(0.61)}) {
+        World door = weightless();
+        for (const Real side : {-1, 1}) door.addBody(Body::box({1, 1, 0.1}, 0, {side * (1 + gap / 2), 0, 0}));
+        const bool isStopped = bool(castShape(door, Capsule(Real(0.5), Real(0.3)), {}, {{0, 0, -3}, {0, 0, 1}, 6}));
+        CHECK(isStopped == (gap < 0.6), "капсула шириной 0,6 м и проём %g м", double(gap));
+    }
+}
+
+// Случайные бруски, шары и капсулы: за микрометр до остановки зазор есть, но не больше микрометра с допуском касания;
+// не остановилась — зазор есть на всём пути. В самой точке остановки ядра касаются, и расстояние там не определено.
+void shapeCastAgreesWithDistance() {
+    std::mt19937 random(7);
+    const auto pick = [&](double from, double to) { return Real(from + (to - from) * (random() / 4294967296.0)); };
+    const auto vector = [&](double size) { return Vector3{pick(-size, size), pick(-size, size), pick(-size, size)}; };
+    const auto shape = [&](unsigned kind) -> std::unique_ptr<ConvexShape> {
+        if (kind % 3 == 0) return std::make_unique<Sphere>(pick(0.1, 0.5));
+        if (kind % 3 == 1) return std::make_unique<Capsule>(pick(0.1, 0.5), pick(0.1, 0.4));
+        return std::make_unique<ConvexHull>(ConvexHull::box({pick(0.1, 0.5), pick(0.1, 0.5), pick(0.1, 0.5)}));
+    };
+    constexpr Real kBefore = Real(1e-6); // м
+    int hits = 0, early = 0, late = 0;
+    for (int trial = 0; trial < 3000; ++trial) {
+        Body target = Body::box({pick(0.1, 0.6), pick(0.1, 0.6), pick(0.1, 0.6)}, 0, vector(0.5));
+        target.orientation = Quaternion::fromRotationVector(vector(3));
+        const auto mover = shape(random());
+        const Quaternion turn = Quaternion::fromRotationVector(vector(3));
+        const Vector3 from = Vector3{-3, 0, 0} + vector(1), to = Vector3{3, 0, 0} + vector(1);
+        const Real length = (to - from).length();
+        const Vector3 unit = (1 / length) * (to - from);
+        const auto gapAt = [&](Real path) {
+            const ClosestPoints closest = closestPoints(*mover, {from + path * unit, turn}, *target.shape,
+                                                        target.shapePose());
+            return closest.coresOverlap ? Real(-1) : closest.distance;
+        };
+        const RayHit hit = castShape({target}, *mover, turn, {from, unit, length});
+        const Real free = hit ? hit.distance : length;
+        hits += bool(hit);
+        early += hit && gapAt(free - kBefore) > kBefore + 2e-7;
+        bool isFree = gapAt(free - kBefore) > 0;
+        for (int k = 0; k < 50; ++k) isFree = isFree && gapAt(free * k / 50) > 0;
+        late += !isFree;
+    }
+    CHECK(hits > 500 && hits < 2900, "проезд формы: касаний %d из 3000", hits);
+    CHECK(early == 0 && late == 0, "проезд формы: рано остановилась %d раз, поздно — %d", early, late);
+}
+
+// Кто в области: шар радиуса 1 вокруг начала. Тор — составное тело: шарик в его отверстии тора не касается.
+void overlapFindsWhoIsInside() {
+    World world = weightless();
+    const BodyId touching = world.addBody(Body::sphere(0.5, 1000, {1.49, 0, 0}));
+    world.addBody(Body::sphere(0.5, 1000, {0, 1.51, 0}));
+    const BodyId gone = world.addBody(Body::sphere(0.5, 1000));
+    const BodyId corner = world.addBody(Body::box({0.5, 0.5, 0.5}, 0, {-1.05, -1.05, -1.05})); // угол в 0,95 м
+    world.addBody(Body::box({0.5, 0.5, 0.5}, 0, {1.09, -1.09, -1.09}));                         // угол в 1,02 м
+    world.removeBody(gone);
+    const std::vector<BodyId> found = overlapShape(world, Sphere(1), {{0, 0, 0}, {}});
+    CHECK(found == (std::vector<BodyId>{touching, corner}), "в области найдено %d тел вместо двух", int(found.size()));
+
+    World ring = weightless();
+    ring.addBody(CompoundBodyBuilder::torus(0.5, 0.1, 1000));
+    CHECK(overlapShape(ring, Sphere(Real(0.3)), {{0, 0, 0}, {}}).empty(), "шарик в отверстии коснулся тора");
+    CHECK(overlapShape(ring, Sphere(Real(0.45)), {{0, 0, 0}, {}}).size() == 1, "шарик шире отверстия тора не коснулся");
+}
+
 } // namespace
 
 void filterAndRayTests() {
     filterLetsBodiesThrough();
     collisionFilter();
     rayFindsNearestBody();
+    shapeCastStopsAtFirstTouch();
+    shapeCastAgreesWithDistance();
+    overlapFindsWhoIsInside();
 }
