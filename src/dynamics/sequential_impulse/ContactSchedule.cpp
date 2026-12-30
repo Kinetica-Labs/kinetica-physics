@@ -57,6 +57,9 @@ RegionBins sortByRegion(const EdgeArray& edges, const ContactSearch& geometry) {
         return bins.firstRegion[level] + size_t(a);
     };
 
+    // В мире без единой формы областей нет, а с ними и касаний.
+    if (bins.firstRegion.back() == 0) return bins;
+
     // Сортировка подсчётом: порядок касаний внутри области прежний.
     StepArray<int> region(edges.size(), -1);
     bins.end.assign(bins.firstRegion.back(), 0);

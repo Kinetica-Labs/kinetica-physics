@@ -152,6 +152,16 @@ void coordinateGoesBeyondEnds() {
     CHECK_NEAR(double(coordinate(world, rail)), 1.02, 1e-12);
 }
 
+// Две точки круга не дают: замкнутая кривая через них — тот же отрезок с концами.
+void twoPointsAreNotALoop() {
+    const Path path({{0, 0, 0}, {1, 0, 0}}, true);
+    CHECK(!path.closed(), "кривая через две точки названа замкнутой");
+    for (const Real u : {Real(0), Real(0.5), Real(1)}) {
+        CHECK((path.tangent(u) - Vector3{1, 0, 0}).length() < 1e-12, "касательная отрезка при u = %g", double(u));
+        CHECK(std::fabs(double(path.normal(u).length()) - 1) < 1e-12, "нормаль отрезка при u = %g", double(u));
+    }
+}
+
 } // namespace
 
 void pathJointTests() {
@@ -161,4 +171,5 @@ void pathJointTests() {
     openPathEndStops();
     for (const StepMethod method : kStepMethods) wagonTurnsWithPath(method, false), wagonTurnsWithPath(method, true);
     coordinateGoesBeyondEnds();
+    twoPointsAreNotALoop();
 }

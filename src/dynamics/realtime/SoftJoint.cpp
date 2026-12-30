@@ -6,6 +6,11 @@ namespace kp {
 
 SoftJoint::SoftJoint(const Bond& bond, const StepArray<SolverBody>& states, Real& impulse)
     : m_bond(bond), m_impulse(&impulse) {
+    // Пружина без жёсткости и затухания не действует; её податливость 1 / (h² k + h c) была бы бесконечной.
+    if (bond.soft && bond.stiffness == 0 && bond.damping == 0) {
+        impulse = 0;
+        return;
+    }
     const SolverBody& a = states[bond.a];
     const SolverBody& b = states[bond.b];
     const Real response = (a.inverseMass + b.inverseMass) * bond.linear.dot(bond.linear) +

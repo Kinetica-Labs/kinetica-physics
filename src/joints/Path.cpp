@@ -35,7 +35,8 @@ Vector3 anyAcross(Vector3 t) {
 } // namespace
 
 Path::Path(std::vector<Vector3> through, bool closed)
-    : m_through(std::move(through)), m_closed(closed), m_segments(int(m_through.size()) - (closed ? 0 : 1)) {
+    : m_through(std::move(through)), m_closed(closed && m_through.size() > 2),
+      m_segments(int(m_through.size()) - (m_closed ? 0 : 1)) {
     solveSlopes();
     tabulateLength();
     boundSegments();

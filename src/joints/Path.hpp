@@ -20,7 +20,8 @@ namespace kp {
 
 class Path {
 public:
-    // through — точки, через которые идёт кривая, не меньше двух и без совпадающих соседних.
+    // through — точки, через которые идёт кривая, не меньше двух и без совпадающих соседних. Две точки
+    // круга не дают: такая кривая — отрезок, даже если просили замкнутую.
     Path(std::vector<Vector3> through, bool closed);
     bool closed() const { return m_closed; }
     Real span() const { return Real(m_segments); }

@@ -23,7 +23,7 @@ struct JointReaction {
 };
 
 // По связям rows и их импульсам λ за подшаг: impulse = −n Σ λ_k linear_k, angularImpulse = −n Σ λ_k
-// angularA_k, freedomImpulse = n Σ λ_k по связям свободы. Связь вне полосы предела (idle) не действует.
+// angularA_k, freedomImpulse = n Σ side_k λ_k по связям свободы. Связь вне полосы предела (idle) не действует.
 JointReaction rowReaction(const std::vector<Bond>& rows, const std::vector<Real>& impulses, int substeps);
 // Постоянный привод driveForce шарнира или ползуна за время dt (SingleFreedomJoint::applyDrive) — в реакцию.
 void addDrive(const Joint& joint, const std::vector<Body>& bodies, Real dt, JointReaction& reaction);

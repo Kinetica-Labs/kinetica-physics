@@ -107,6 +107,23 @@ void pileDoesNotBreakBoard() {
     CHECK(isFinite && widest < 0.05, "стыки разошлись на %.4g м", double(widest));
 }
 
+// Сварка без жёсткости и затухания изгибу не мешает, но точку держит — и проходами, и точным решателем. То же привязь,
+// которой запрещено тянуть.
+void slackSpringsStayFinite() {
+    for (const int conePoints : {0, 4096}) {
+        World world = weightless(StepMethod::Realtime);
+        world.settings.conePoints = conePoints;
+        const BodyId a = world.addBody(Body::sphere(Real(0.1), 1000));
+        const BodyId b = world.addBody(Body::sphere(Real(0.1), 1000, {1, 0, 0}));
+        const BodyId c = world.addBody(Body::sphere(Real(0.1), 1000, {2, 0, 0}));
+        addElasticWeld(world, a, b, {Real(0.5), 0, 0}, {1, 0, 0}, {});
+        addTether(world, b, {1, 0, 0}, c, {Real(1.5), 0, 0}, 100, 0).maxForce = 0;
+        run(world, 30);
+        CHECK((world.body(b).position - Vector3{1, 0, 0}).length() < 1e-6, "сварка без жёсткости сдвинула тело");
+        CHECK((world.body(c).position - Vector3{2, 0, 0}).length() < 1e-6, "привязь с нулевой силой сдвинула тело");
+    }
+}
+
 } // namespace
 
 void elasticWeldTests() {
@@ -116,4 +133,5 @@ void elasticWeldTests() {
     loadBendsBeam(StepMethod::Exact, 1e10, 0.01);
     for (const Real youngModulus : {1e9, 1e10}) releasedBeamSwings(youngModulus);
     pileDoesNotBreakBoard();
+    slackSpringsStayFinite();
 }

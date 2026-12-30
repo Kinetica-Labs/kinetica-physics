@@ -133,6 +133,26 @@ void exactIsUnknown() {
     CHECK(!reaction(world, 0).known, "точный шаг реакцию не считает: known обязано быть false");
 }
 
+// Плечо 0,5 м лежит на пределе хода шарнира: предел держит его моментом m g · 0,5 м вокруг +z мира. У верхнего предела
+// ось шарнира смотрит в −z, и по свободе момент отрицателен. Проходами и точным решателем — одно и то же.
+void limitHoldsArm(int conePoints, bool isUpper) {
+    World world;
+    setMode(world, kRealtime);
+    world.settings.conePoints = conePoints;
+    Body support;
+    support.position = {0, 2, 0};
+    const BodyId anchor = world.addBody(support);
+    const BodyId arm = world.addBody(Body::box({Real(0.1), Real(0.1), Real(0.1)}, 500, {Real(0.5), 2, 0}));
+    const Real side = isUpper ? -1 : 1;
+    HingeJoint& hinge = addHinge(world, anchor, arm, {0, 2, 0}, {0, 0, side});
+    hinge.lower = isUpper ? -1 : 0;
+    hinge.upper = isUpper ? 0 : 1;
+    run(world, 60);
+    const Real torque = weightOf(world, arm) * Real(0.5);
+    const JointReaction r = reaction(world, 0);
+    CHECK_NEAR(r.freedomImpulse / r.duration, side * torque, kShare * torque);
+}
+
 } // namespace
 
 void jointReactionTests() {
@@ -146,4 +166,5 @@ void jointReactionTests() {
     motorHoldsArm(kRealtime);
     driveForceReaction(kRealtime), driveForceAlongPath(kRealtime);
     exactIsUnknown();
+    for (const int conePoints : {0, 4096}) limitHoldsArm(conePoints, false), limitHoldsArm(conePoints, true);
 }

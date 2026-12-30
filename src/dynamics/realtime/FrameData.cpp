@@ -94,7 +94,9 @@ void FrameData::setBodyData(const Islands& islands, const RestingIslands& restin
     if (joints.size() > 0) markTouchingIslands(islands);
 
     // Летит тело без касаний и сочленений: решатель его не трогает, и сдвиг за подшаг берётся по параболе.
+    // Отпущенная привязь ничего не держит, и полёту она не помеха.
     for (const Joint& joint : joints) {
+        if (!joint.holds()) continue;
         bodyData[joint.a].isFlying = false;
         bodyData[joint.b].isFlying = false;
     }

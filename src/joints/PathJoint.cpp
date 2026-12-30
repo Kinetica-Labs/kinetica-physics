@@ -16,7 +16,7 @@ PathJoint::PathJoint(int m_a, const Body& bodyA, int m_b, const Body& bodyB, Vec
     : SingleFreedomJoint(m_a, bodyA, m_b, bodyB, anchor),
       m_path(std::make_shared<const Path>(localTo(bodyA, through), closed)) {
     // У открытой кривой есть концы: без пределов хода тело съехало бы с неё по касательной.
-    if (!closed) {
+    if (!m_path->closed()) {
         lower = 0;
         upper = m_path->length();
     }

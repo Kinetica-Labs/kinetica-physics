@@ -139,7 +139,7 @@ void FrameEnd::stopNeighbours(StepArray<Real>& fraction, const StepArray<unsigne
     }
 }
 
-// Касания и сочленения между быстрыми телами.
+// Касания и сочленения между быстрыми телами. Отпущенная привязь ничего не держит и соседа не остановит.
 FrameEnd::Links FrameEnd::fastLinks(const StepArray<unsigned char>& isFast) const {
     const size_t contacts = contactList.edges.size();
     Links links{StepArray<int>(isFast.size(), -1), StepArray<int>(2 * (contacts + joints.size()))};
@@ -149,7 +149,8 @@ FrameEnd::Links FrameEnd::fastLinks(const StepArray<unsigned char>& isFast) cons
         links.next[2 * c + 1] = std::exchange(links.first[b], int(2 * c + 1));
     };
     for (size_t c = 0; c < contacts; ++c) link(c, contactList.edges[c].a, contactList.edges[c].b);
-    for (size_t j = 0; j < joints.size(); ++j) link(contacts + j, joints[j].a, joints[j].b);
+    for (size_t j = 0; j < joints.size(); ++j)
+        if (joints[j].holds()) link(contacts + j, joints[j].a, joints[j].b);
     return links;
 }
 

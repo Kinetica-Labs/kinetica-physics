@@ -872,6 +872,49 @@ void countsSubsteps() {
     }
 }
 
+// Мир без единой формы: пустой, с телом без формы и после удаления последнего тела.
+void emptyWorldSteps() {
+    World world = worldOf(StepMethod::Realtime);
+    run(world, 2);
+    const BodyId ball = world.addBody(Body::sphere(Real(0.1), 1000));
+    run(world, 2);
+    world.removeBody(ball);
+    run(world, 2);
+    World shapeless = worldOf(StepMethod::Realtime);
+    shapeless.addBody(Body{});
+    run(shapeless, 2);
+    CHECK(shapeless.bodies().size() == 1, "мир без форм потерял тело");
+}
+
+// Отпущенная привязь ничего не держит: шар с ней падает до бита так же, как без неё.
+void releasedTetherLeavesFlight() {
+    Vector3 end[2];
+    for (const bool isTied : {false, true}) {
+        World world = worldOf(StepMethod::Realtime);
+        const BodyId a = world.addBody(Body::sphere(Real(0.1), 1000));
+        const BodyId b = world.addBody(Body::sphere(Real(0.1), 1000, {5, 0, 0}));
+        if (isTied) addTether(world, a, {}, b, {5, 0, 0}, 0, 0);
+        run(world, 60);
+        end[isTied] = world.body(b).position;
+    }
+    CHECK(end[0].x == end[1].x && end[0].y == end[1].y && end[0].z == end[1].z,
+          "отпущенная привязь сдвинула падение на %g м", double((end[1] - end[0]).length()));
+}
+
+// Два шара летят на 300 м/с, один — в стену. Отпущенная привязь второго не остановит: за кадр он пройдёт 5 м.
+void releasedTetherLeavesFastBody() {
+    World world = weightless(StepMethod::Realtime);
+    world.addBody(Body::box({Real(0.01), 1, 1}, 0));
+    const BodyId blocked = world.addBody(Body::sphere(Real(0.1), 1000, {-1, 0, 0}));
+    const BodyId free = world.addBody(Body::sphere(Real(0.1), 1000, {-1, 5, 0}));
+    for (const BodyId id : {blocked, free})
+        world.body(id).linearMomentum = {300 / world.body(id).mass.inverseMass, 0, 0};
+    addTether(world, blocked, {-1, 0, 0}, free, {-1, 5, 0}, 0, 0);
+    run(world, 1);
+    CHECK(world.body(blocked).position.x < 0, "шар прошёл сквозь стену");
+    CHECK_NEAR(world.body(free).position.x, 4, 1e-4);
+}
+
 } // namespace
 
 void realtimeStepTests() {
@@ -904,4 +947,7 @@ void realtimeStepTests() {
 void realtimeStepParallelTests() {
     workerNumbers();
     parallelFrame();
+    emptyWorldSteps();
+    releasedTetherLeavesFlight();
+    releasedTetherLeavesFastBody();
 }

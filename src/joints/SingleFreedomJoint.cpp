@@ -90,6 +90,7 @@ void SingleFreedomJoint::addFreedomBonds(const Bond& freedom, Real at, std::vect
         stop.angularB = limit.side * stop.angularB;
         stop.drift = limit.side * stop.drift;
         stop.oneSided = true;
+        stop.side = limit.side;
         stop.gap = limit.gap;
         stop.idle = limit.gap > kLimitBand;
         bonds.push_back(stop);

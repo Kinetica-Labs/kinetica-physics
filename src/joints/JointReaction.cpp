@@ -12,7 +12,7 @@ JointReaction rowReaction(const std::vector<Bond>& rows, const std::vector<Real>
         const Real impulse = Real(substeps) * impulses[k];
         reaction.impulse -= impulse * rows[k].linear;
         reaction.angularImpulse -= impulse * rows[k].angularA;
-        if (rows[k].driven || rows[k].soft || rows[k].oneSided) reaction.freedomImpulse += impulse;
+        if (rows[k].driven || rows[k].soft || rows[k].oneSided) reaction.freedomImpulse += rows[k].side * impulse;
     }
     return reaction;
 }
